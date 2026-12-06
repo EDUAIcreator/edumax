@@ -522,8 +522,8 @@ service cloud.firestore {
         && d.createdAt == request.time
         && d.updatedAt == request.time
         && (isAdmin()
-            || ((isTeacher() || isUnit())
-                && d.role in ['student', 'parent']
+            || (isUnit()
+                && d.role == 'parent'
                 && d.unitId == myUnitId()));
     }
 
@@ -550,8 +550,8 @@ service cloud.firestore {
                     && tokenEmailVerified())))
           // Admin sửa mọi hồ sơ.
           || isAdmin()
-          // Giáo viên/đơn vị duyệt học sinh trong đơn vị của mình.
-          || ((isTeacher() || isUnit())
+          // Đơn vị duyệt học sinh trong đơn vị của mình; giáo viên chỉ xem.
+          || (isUnit()
               && request.auth.uid != uid
               && sameUnit(resource.data.unitId)
               && request.resource.data.diff(resource.data).affectedKeys()

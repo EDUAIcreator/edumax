@@ -433,6 +433,11 @@ const __fbBuildState = async () => {
     try {
       usersRaw = profile.role === 'admin' ? await FB.loadAllUsers() : await FB.loadUnitUsers(profile.unitId);
     } catch (e) { usersRaw = []; }
+    if (profile.role === 'teacher') {
+      const ownStudentIds = new Set(classesRaw.flatMap(c => c.studentIds || []));
+      const ownTeacherIds = new Set(classesRaw.flatMap(c => c.teacherIds || []));
+      usersRaw = usersRaw.filter(u => u.id === profile.id || (u.role === 'student' && ownStudentIds.has(u.id)) || (u.role === 'teacher' && ownTeacherIds.has(u.id)));
+    }
     __fbUsersRaw = usersRaw;
     db.users = usersRaw.filter(u => u.status !== 'deleted').map(u => __fbLegacyUser(u, classesRaw.filter(c => (c.studentIds || []).includes(u.id) || (c.teacherIds || []).includes(u.id)).map(c => c.id)));
     db.meta.students = usersRaw.filter(u => u.role === 'student' && u.status === 'approved').length;
@@ -680,6 +685,7 @@ const __fbSave = async (c, up, del) => {
     return { ok: true };
   }
   if (c === 'users') {
+    if (profile.role === 'teacher') throw new Error('Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp hoặc sửa tài khoản học sinh.');
     const credentials = [];
     const catalog = __fbCatalog || await FB.loadCatalog().catch(() => null);
     const firstUnit = catalog && catalog.units && catalog.units[0] ? catalog.units[0].id : '';
@@ -703,8 +709,8 @@ const __fbSave = async (c, up, del) => {
       } else {
         const role = it.role || 'student';
         if (!String(it.name || '').trim()) throw new Error('Hãy nhập họ tên tài khoản.');
-        if (profile.role !== 'admin' && ['admin', 'unit', 'teacher'].includes(role)) {
-          throw new Error('Chỉ quản trị mới tạo được tài khoản quản trị, đơn vị hoặc giáo viên.');
+        if (profile.role !== 'admin' && ['admin', 'unit', 'teacher', 'student'].includes(role)) {
+          throw new Error('Chỉ Quản trị viên mới cấp tài khoản học sinh, giáo viên, đơn vị hoặc quản trị.');
         }
         if (String(it.pass || '').trim() && String(it.pass).trim().length < 8) throw new Error('Mật khẩu tạm phải dài ít nhất 8 ký tự.');
         let unitId = it.unit || profile.unitId || firstUnit || '';
@@ -735,6 +741,7 @@ const __fbStaffClasses = async FB => {
 const __fbBulkCreate = async body => {
   const FB = await __fbReady();
   const profile = __fbProfile;
+  if (profile.role !== 'admin') throw new Error('Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên.');
   const kind = String(body.kind || '');
   const mode = body.mode || 'skip';
   const defaultPassword = String(body.defaultPassword || '').trim();
@@ -1874,6 +1881,41 @@ function ChatbotPage(){
   </section>`}
  </div>`}
 
+function FloatingChatbot(){
+ const {user,go}=useA();
+ const [open,setOpen]=useState(false);
+ const [classes,setClasses]=useState([]);
+ const [classId,setClassId]=useState('');
+ const [kbs,setKbs]=useState([]);
+ const [kbId,setKbId]=useState('');
+ const [question,setQuestion]=useState('');
+ const [msgs,setMsgs]=useState([{from:'bot',text:'Chào bạn, mình là Trợ lý EduMax. Mình chỉ trả lời từ tài liệu giáo viên đã nạp cho lớp/môn của bạn.'}]);
+ const [busy,setBusy]=useState(false);
+ const [loaded,setLoaded]=useState(false);
+ const [lastQ,setLastQ]=useState('');
+ const [lastA,setLastA]=useState(null);
+ const selectedKb=kbs.find(k=>k.id===kbId)||null;
+ const push=(from,text,sources)=>setMsgs(m=>[...m.slice(-19),{from,text,sources:sources||[]}]);
+ const loadKbs=async(FB,cid)=>{const rows=cid?await FB.loadKnowledgeBasesForClass(cid):[];setKbs(rows||[]);setKbId((rows||[])[0]?(rows||[])[0].id:'')};
+ const loadAll=async()=>{if(loaded||busy)return;setBusy(true);try{const FB=await __fbReady();let rows=[];if(user.role==='admin')rows=await FB.loadAllClasses();else if(user.role==='unit')rows=await FB.loadUnitClasses(user.unit);else rows=await FB.loadMyClasses();setClasses(rows||[]);const cid=(rows||[])[0]?(rows||[])[0].id:'';setClassId(cid);await loadKbs(FB,cid);setLoaded(true)}catch(e){push('bot',e.message||'Chưa tải được kho tri thức. Hãy thử lại.')}finally{setBusy(false)}};
+ const changeClass=async(cid)=>{setClassId(cid);setBusy(true);try{const FB=await __fbReady();await loadKbs(FB,cid)}catch(e){push('bot',e.message||'Chưa tải được kho tri thức. Hãy thử lại.')}finally{setBusy(false)}};
+ const ask=async()=>{const q=question.trim();if(!q||busy)return;push('me',q);setQuestion('');setLastQ(q);setLastA(null);if(!kbId){push('bot','Lớp này chưa có kho tri thức để trả lời. Giáo viên cần nạp tài liệu hoặc quản trị viên cần tạo kho trong trang Trợ lý EduMax.');return}setBusy(true);try{const FB=await __fbReady();const out=await FB.askKnowledgeBase({kbId,question:q});setLastA(out);push('bot',out.answer,out.sources||[])}catch(e){push('bot',e.message||'Chưa trả lời được. Hãy thử lại.')}finally{setBusy(false)}};
+ const sendToTeacher=async()=>{if(busy||!lastQ)return;setBusy(true);try{const FB=await __fbReady();const text=lastA?`${lastQ}\n\nTrợ lý EduMax đã trả lời: ${lastA.answer}\n\nEm vẫn chưa hiểu, nhờ thầy/cô giải thích thêm.`:lastQ;await FB.createChatThread({classId,subjectId:selectedKb?selectedKb.subjectId:'',kbId,topic:selectedKb?selectedKb.topic:'',question:text,sourceDocIds:lastA?(lastA.sources||[]).map(s=>s.docId):[]});push('bot','Đã gửi câu hỏi tới giáo viên phụ trách. Bạn xem trả lời trong trang Trợ lý EduMax, mục Chat với giáo viên.')}catch(e){push('bot',e.message||'Chưa gửi được câu hỏi cho giáo viên.')}finally{setBusy(false)}};
+ if(!user||user.status!=='approved'||user.role==='parent')return null;
+ if(!open)return h`<div class="fixed right-4 bottom-4 z-[60]"><button class="${btn} rounded-full shadow-xl" onClick=${()=>{setOpen(true);loadAll()}} aria-label="Mở Trợ lý EduMax"><${Owl} cls="h-5 w-5 inline -mt-1 mr-1" inv=${true}/>Trợ lý</button></div>`;
+ return h`<section class="fixed right-3 bottom-3 z-[60] w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--sf)] shadow-2xl" aria-label="Trợ lý EduMax">
+  <header class="flex items-center gap-2 bg-red-700 px-3 py-2 text-white"><${Owl} cls="h-7 w-7" inv=${true}/><div class="flex-1 leading-tight"><b class="block text-sm">Trợ lý EduMax</b><span class="block text-[11px] opacity-85">Trả lời từ tài liệu của lớp</span></div><button class="rounded-full bg-white/15 px-2 py-1 text-xs font-bold" onClick=${()=>{setOpen(false);go('chatbot')}}>Mở trang</button><button class="rounded-full bg-white/15 px-2 py-1 text-xs font-bold" onClick=${()=>setOpen(false)} aria-label="Thu gọn trợ lý">—</button></header>
+  <div class="grid gap-2 p-3">
+   ${classes.length>1&&h`<select class="${inp} !py-1.5 text-sm" value=${classId} onChange=${e=>changeClass(e.target.value)} aria-label="Chọn lớp">${classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select>`}
+   ${kbs.length>1&&h`<select class="${inp} !py-1.5 text-sm" value=${kbId} onChange=${e=>setKbId(e.target.value)} aria-label="Chọn kho tri thức">${kbs.map(k=>h`<option key=${k.id} value=${k.id}>${k.name}${k.topic?' · '+k.topic:''}</option>`)}</select>`}
+   <div class="grid max-h-[46vh] gap-2 overflow-auto pr-1">${msgs.map((m,i)=>h`<div key=${i} class="rounded-2xl p-2.5 text-sm leading-relaxed ${m.from==='me'?'ml-8 bg-red-700 text-white':'mr-6 bg-[var(--sf2)]'}"><p class="whitespace-pre-wrap">${m.text}</p>${m.sources&&m.sources.length>0&&h`<div class="mt-2 grid gap-1">${m.sources.map(s=>h`<p key=${s.docId} class="rounded-lg bg-[var(--sf)] border border-[var(--line)] p-2 text-xs"><b>${s.title}</b><span class="block em-mut mt-0.5">${s.excerpt}</span></p>`)}</div>`}</div>`)}</div>
+   ${busy&&h`<p class="text-xs em-mut">Trợ lý đang tìm trong tài liệu…</p>`}
+   <div class="flex gap-2"><input class="${inp} flex-1 !py-2" value=${question} onInput=${e=>setQuestion(e.target.value)} onKeyDown=${e=>{if(e.key==='Enter')ask()}} placeholder="Hỏi theo tài liệu…" maxlength="1000"/><button class=${btn} disabled=${busy||!question.trim()} onClick=${ask}>Gửi</button></div>
+   ${user.role==='student'&&lastQ&&h`<button class=${btn2} disabled=${busy} onClick=${sendToTeacher}>Chưa hiểu — gửi giáo viên</button>`}
+  </div>
+ </section>`;
+}
+
 function SchedulePage(){
  const {db,user}=useA();
  const isStaff=user&&['admin','unit','teacher'].includes(user.role);
@@ -2219,7 +2261,7 @@ function ArenaPage(){const {db,user,go}=useA();const staff=proIsStaff(user);cons
  <section class=${card}><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-lg">Bảng xếp hạng</h2><div class="flex gap-2"><select class="${inp} !w-auto" value=${boardMode} onChange=${e=>setBoardMode(e.target.value)} aria-label="Phạm vi xếp hạng"><option value="set">Theo bộ câu</option><option value="class">Theo lớp của bộ</option><option value="week">7 ngày gần đây</option></select><button class=${btn2} disabled=${busy} onClick=${()=>loadBoard(false)}>Làm mới</button></div></div>
  ${boardRows.length?boardRows.map((r,i)=>h`<p key=${r.id} class="text-sm flex justify-between gap-2 border-t border-[var(--line)] py-2"><span>${i+1}. ${r.studentName||'Học sinh'}</span><span>${r.scoreClaimed||0} điểm · ${r.durationSec||0} giây · combo x${r.bestCombo||0}</span></p>`):h`<p class="text-sm em-mut mt-2">Chưa có lượt đấu nào được xếp hạng.</p>`}</section></div>`}
 
-function Tutor(){const {go,user}=useA();if(!user||user.status!=='approved')return null;return h`<div class="fixed right-4 bottom-4 z-30"><button class="${btn} rounded-full" onClick=${()=>go('chatbot')}><${Owl} cls="h-5 w-5 inline -mt-1 mr-1" inv=${true}/>Trợ lý EduMax</button></div>`}
+function Tutor(){return h`<${FloatingChatbot}/>`}
 
 const RANK={student:1,parent:1,teacher:2,unit:3,admin:4};
 const VIEWS={admin:['admin','unit','teacher','student','parent'],unit:['unit','teacher','student','parent'],teacher:['teacher','student'],student:['student'],parent:['parent']};
@@ -2608,8 +2650,8 @@ function NotifBell(){
 const NAV={guest:[['home','Trang chủ'],['news','Tin tức'],['practice','Làm thử'],['library','Học liệu'],['mocks','Thi thử'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
  student:[['dash','Trang chủ'],['practice','Luyện đề'],['mocks','Thi thử'],['rank','Xếp hạng'],['library','Học liệu'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
  parent:[['parent','Theo dõi con'],['mocks','Lịch thi'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
- teacher:[['dash','Tổng quan'],['adm:questions','Ngân hàng câu hỏi'],['adm:exams','Tạo đề'],['examimport','Nhập đề'],['classes','Lớp học'],['bulk','Nhập học sinh'],['mocks','Cổng thi thử'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- unit:[['dash','Tổng quan'],['adm:users','Giáo viên & học sinh'],['bulk','Nhập tài khoản'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['adm:mocks','Lịch thi đơn vị'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ teacher:[['dash','Tổng quan'],['adm:questions','Ngân hàng câu hỏi'],['adm:exams','Tạo đề'],['examimport','Nhập đề'],['classes','Lớp học'],['mocks','Cổng thi thử'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ unit:[['dash','Tổng quan'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['adm:mocks','Lịch thi đơn vị'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
  admin:[['dash','Tổng quan'],['adm:programs','Chương trình / Kỳ thi'],['adm:banners','Banner'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:questions','Câu hỏi'],['adm:exams','Đề thi'],['examimport','Nhập đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['adm:mocks','Kỳ thi thử'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
 
@@ -2662,7 +2704,7 @@ function App(){
  if(!ready)return h`<div class="min-h-screen grid place-items-center em-mut">Đang tải…</div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${Home}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:h`<${BulkPage}/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`}[page]||h`<${Home}/>`;
+ else body={home:h`<${Home}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
