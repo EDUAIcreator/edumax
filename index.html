@@ -1220,8 +1220,11 @@ function Empty({text,to,label}){const {user,go}=useA();
 
 /* ---------- Generic CRUD ---------- */
 function Crud({col,title,fields,canEdit=true}){
- const {db,save,log,user}=useA();const [ed,setEd]=useState(null);const lock=i=>col==='users'&&(i.role==='admin'||(user.role!=='admin'&&RANK[i.role]>=RANK[user.role]));
- const items=db[col];
+ const {db,save,log,user}=useA();const [ed,setEd]=useState(null);const [uq,setUq]=useState('');const [uClass,setUClass]=useState('');const [uRole,setURole]=useState('');const lock=i=>col==='users'&&(i.role==='admin'||(user.role!=='admin'&&RANK[i.role]>=RANK[user.role]));
+ const userClassIds=i=>(db.classes||[]).filter(c=>(c.studentIds||[]).includes(i.id)||(c.teacherIds||[]).includes(i.id)).map(c=>c.id);
+ const userClassNames=i=>userClassIds(i).map(id=>((db.classes||[]).find(c=>c.id===id)||{}).name).filter(Boolean).join(', ')||'–';
+ const allItems=db[col];
+ const items=col==='users'?allItems.filter(i=>{const q=uq.trim().toLowerCase();const hay=((i.name||'')+' '+(i.username||'')+' '+(i.email||'')+' '+userClassNames(i)).toLowerCase();return(!q||hay.includes(q))&&(!uClass||userClassIds(i).includes(uClass))&&(!uRole||i.role===uRole)}):allItems;
  const submit=e=>{e.preventDefault();const f=ed;
   const rec={...f,id:f.id||uid()};
   save(col,f.id?items.map(i=>i.id===f.id?rec:i):[...items,rec]);log((f.id?'Sửa ':'Thêm ')+title+': '+(rec.title||rec.name||rec.content||rec.id).toString().slice(0,40));setEd(null)};
@@ -1231,6 +1234,7 @@ function Crud({col,title,fields,canEdit=true}){
   if(f.type==='multi')return (v||[]).length+' mục';if(f.type==='checkbox')return v?'Có':'Không';if(f.type==='datetime')return fmt(v);return v||'–'};
  return h`<div><div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold">${title}</h2>
  ${canEdit&&h`<button class=${btn} onClick=${()=>setEd({})}>+ Thêm mới</button>`}</div>
+ ${col==='users'&&h`<div class="flex flex-wrap gap-2 mb-3"><input class="${inp} flex-1 min-w-[220px]" value=${uq} onInput=${e=>setUq(e.target.value)} placeholder="Tìm theo họ tên, tên đăng nhập, email hoặc lớp..."/><select class=${inp} value=${uClass} onChange=${e=>setUClass(e.target.value)}><option value="">Tất cả lớp</option>${(db.classes||[]).map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><select class=${inp} value=${uRole} onChange=${e=>setURole(e.target.value)}><option value="">Tất cả vai trò</option>${Object.entries(ROLES).map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select><span class="text-sm em-mut self-center">${items.length}/${allItems.length} tài khoản</span></div>`}
  ${ed&&h`<form onSubmit=${submit} class="${card} mb-4 grid gap-3 sm:grid-cols-2">
   ${fields.map(f=>h`<label key=${f.k} class="text-sm grid gap-1 ${f.type==='textarea'||f.type==='multi'?'sm:col-span-2':''}"><span class="font-medium">${f.label}</span>
   ${f.type==='textarea'?h`<textarea rows=${f.rows||4} class=${inp} value=${ed[f.k]||''} onChange=${e=>setEd({...ed,[f.k]:e.target.value})} required=${!f.opt}/>`
@@ -1241,8 +1245,8 @@ function Crud({col,title,fields,canEdit=true}){
   :h`<input class=${inp} type=${f.type==='datetime'?'datetime-local':f.type||'text'} value=${ed[f.k]||''} onChange=${e=>setEd({...ed,[f.k]:e.target.value})} required=${!f.opt}/>`}</label>`)}
   <div class="sm:col-span-2 flex gap-2"><button class=${btn}>Lưu</button><button type="button" class=${btn2} onClick=${()=>setEd(null)}>Hủy</button></div></form>`}
  ${items.length===0?h`<${Empty} text="Chưa có dữ liệu. Nhấn “Thêm mới” để nhập mục đầu tiên."/>`:
- h`<div class="overflow-x-auto ${card} p-0"><table class="w-full text-sm"><thead class="text-left bg-slate-100 dark:bg-slate-800"><tr>${fields.slice(0,4).map(f=>h`<th key=${f.k} class="p-2">${f.label}</th>`)}<th class="p-2"></th></tr></thead>
- <tbody>${items.map(i=>h`<tr key=${i.id} class="border-t border-slate-200 dark:border-slate-800">${fields.slice(0,4).map(f=>h`<td key=${f.k} class="p-2 max-w-[220px] truncate">${show(f,i)}</td>`)}
+ h`<div class="overflow-x-auto ${card} p-0"><table class="w-full text-sm"><thead class="text-left bg-slate-100 dark:bg-slate-800"><tr>${fields.slice(0,4).map(f=>h`<th key=${f.k} class="p-2">${f.label}</th>`)}${col==='users'&&h`<th class="p-2">Lớp</th>`}<th class="p-2"></th></tr></thead>
+ <tbody>${items.map(i=>h`<tr key=${i.id} class="border-t border-slate-200 dark:border-slate-800">${fields.slice(0,4).map(f=>h`<td key=${f.k} class="p-2 max-w-[220px] truncate">${show(f,i)}</td>`)}${col==='users'&&h`<td class="p-2 max-w-[220px] truncate">${userClassNames(i)}</td>`}
  <td class="p-2 text-right whitespace-nowrap">${canEdit&&!lock(i)?h`<button class=${btn2} onClick=${()=>setEd(i)}>Sửa</button> <button class="${btn2} text-red-600" onClick=${()=>del(i)}>Xóa</button>`:h`<span class="text-xs text-slate-400">Được bảo vệ</span>`}</td></tr>`)}</tbody></table></div>`}</div>`}
 
 const SUBJ={k:'subject',label:'Môn học',type:'ref',ref:'subjects'};
