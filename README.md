@@ -144,7 +144,11 @@ miền vào `Content-Security-Policy` trong `vercel.json`.
    tiên email thật khi có thể. Nút **Xóa tài khoản** trong Nhập tài khoản
    sẽ chuyển tài khoản sang trạng thái đã xóa, gỡ khỏi lớp và chặn truy
    cập EduMax; nhập lại cùng tên đăng nhập ở chế độ cập nhật sẽ khôi phục
-   tài khoản nhưng không đổi mật khẩu đăng nhập cũ.
+   tài khoản nhưng không đổi mật khẩu đăng nhập cũ. Trang **Người dùng**
+   có nút **Thêm mới**, **Sửa** và **Xóa** cho từng tài khoản: thêm mới
+   hiển thị mật khẩu tạm một lần sau khi tạo; sửa tài khoản cũ đổi được họ
+   tên, vai trò/trạng thái theo quyền quản trị, nhưng không đổi tên đăng
+   nhập/email và không đổi mật khẩu hộ trên Firebase Spark.
 5. Tạo lớp, gán học sinh và giáo viên, liên kết phụ huynh với học sinh.
 
 ## Bước 9. Kiểm tra nhanh sau cài đặt

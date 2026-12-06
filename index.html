@@ -680,25 +680,49 @@ const __fbSave = async (c, up, del) => {
     return { ok: true };
   }
   if (c === 'users') {
+    const credentials = [];
+    const catalog = __fbCatalog || await FB.loadCatalog().catch(() => null);
+    const firstUnit = catalog && catalog.units && catalog.units[0] ? catalog.units[0].id : '';
     for (const it of up) {
       const existing = __fbUsersRaw.find(u => u.id === String(it.id));
       if (existing) {
-        await FB.adminUpdateUser(existing.id, { name: it.name, role: it.role, status: it.status, unitId: it.unit || existing.unitId });
+        if (String(it.pass || '').trim()) throw new Error('Firebase không đổi mật khẩu hộ được. Hãy để trống ô mật khẩu khi sửa tài khoản cũ; học sinh dùng email thật để đặt lại mật khẩu hoặc quản trị cấp tên đăng nhập mới.');
+        if (String(it.username || '').trim().toLowerCase() !== String(existing.username || '').toLowerCase()
+          || String(it.email || '').trim().toLowerCase() !== String(existing.email || '').toLowerCase()) {
+          throw new Error('Không đổi tên đăng nhập/email của tài khoản đã tạo. Hãy xóa tài khoản sai và thêm tài khoản mới nếu cần đổi tên đăng nhập.');
+        }
+        const status = it.locked ? 'pending' : (it.status || existing.status || 'approved');
+        if (profile.role === 'admin') {
+          await FB.adminUpdateUser(existing.id, { name: it.name, role: it.role || existing.role, status, unitId: it.unit || existing.unitId });
+        } else {
+          if ((it.role && it.role !== existing.role) || (it.unit && it.unit !== existing.unitId)) {
+            throw new Error('Chỉ quản trị mới đổi được vai trò hoặc đơn vị của tài khoản.');
+          }
+          await FB.adminUpdateUser(existing.id, { name: it.name, status });
+        }
       } else {
         const role = it.role || 'student';
-        let unitId = it.unit || profile.unitId || '';
+        if (!String(it.name || '').trim()) throw new Error('Hãy nhập họ tên tài khoản.');
+        if (profile.role !== 'admin' && ['admin', 'unit', 'teacher'].includes(role)) {
+          throw new Error('Chỉ quản trị mới tạo được tài khoản quản trị, đơn vị hoặc giáo viên.');
+        }
+        if (String(it.pass || '').trim() && String(it.pass).trim().length < 8) throw new Error('Mật khẩu tạm phải dài ít nhất 8 ký tự.');
+        let unitId = it.unit || profile.unitId || firstUnit || '';
         if (role === 'unit') {
           unitId = 'unit_' + Math.random().toString(36).slice(2, 9);
           await FB.saveUnit({ id: unitId, name: it.name, code: unitId, active: true });
         }
+        if (role !== 'admin' && !unitId) throw new Error('Chưa có đơn vị/trường trong hệ thống. Hãy tạo tài khoản đơn vị trước.');
         const username = String(it.username || '').trim().toLowerCase() || __fbSlug(String(it.email || '').split('@')[0]);
-        const res = (await FB.bulkCreateAccounts([{ name: it.name, username, email: it.email || '', password: it.pass || '', role, unitId }]))[0];
+        if (!username) throw new Error('Hãy nhập tên đăng nhập hoặc email cho tài khoản mới.');
+        const res = (await FB.bulkCreateAccounts([{ name: it.name, username, email: it.email || '', password: String(it.pass || '').trim(), role, unitId }]))[0];
         if (!res || res.status === 'error') throw new Error(res ? res.error : 'Không tạo được tài khoản.');
         if (res.status === 'exists') throw new Error('Tên đăng nhập đã tồn tại.');
+        credentials.push({ id: res.uid, name: it.name, username, password: res.tempPassword });
       }
     }
     for (const id of del) await FB.adminDeleteUser(String(id));
-    return { ok: true };
+    return { ok: true, credentials };
   }
   throw new Error('Thao tác chưa hỗ trợ trên bản Firebase.');
 };
@@ -1031,7 +1055,7 @@ function Empty({text,to,label}){const {user,go}=useA();
 
 /* ---------- Generic CRUD ---------- */
 function Crud({col,title,fields,canEdit=true}){
- const {db,save,log,user}=useA();const [ed,setEd]=useState(null);const lock=i=>col==='users'&&(i.email==='admin@edumax.vn'||(user.role!=='admin'&&RANK[i.role]>=RANK[user.role]));
+ const {db,save,log,user}=useA();const [ed,setEd]=useState(null);const lock=i=>col==='users'&&(i.role==='admin'||(user.role!=='admin'&&RANK[i.role]>=RANK[user.role]));
  const items=db[col];
  const submit=e=>{e.preventDefault();const f=ed;
   const rec={...f,id:f.id||uid()};
@@ -1078,7 +1102,7 @@ const CFG={
  mocks:{t:'Kỳ thi thử',f:[{k:'title',label:'Tên kỳ thi'},{k:'start',label:'Bắt đầu',type:'datetime'},{k:'end',label:'Kết thúc',type:'datetime'},
   {k:'mode',label:'Hình thức',type:'select',options:[['sync','Thi đồng thời'],['flex','Thi linh hoạt']]},{k:'exam',label:'Đề thi',type:'ref',ref:'exams',opt:true},
   {k:'level',label:'Mức giám sát',type:'select',options:[['M0','M0'],['M1','M1'],['M2','M2'],['M3','M3'],['M4','M4']]},PROG]},
- users:{t:'Người dùng',f:[{k:'name',label:'Họ tên'},{k:'email',label:'Email',type:'email',opt:true},{k:'username',label:'Tên đăng nhập',opt:true},{k:'role',label:'Vai trò',type:'select',options:Object.entries(ROLES)},{k:'subject',label:'Môn dạy (giáo viên)',type:'ref',ref:'subjects',opt:true},{k:'status',label:'Trạng thái (duyệt giáo viên / đơn vị)',type:'select',opt:true,options:[['approved','Đã duyệt'],['pending','Chờ duyệt']]},{k:'locked',label:'Khóa tài khoản',type:'checkbox'},{k:'pass',label:'Mật khẩu (≥8 ký tự; để trống nếu không đổi)',opt:true}]}
+ users:{t:'Người dùng',f:[{k:'name',label:'Họ tên'},{k:'username',label:'Tên đăng nhập',opt:true},{k:'email',label:'Email',type:'email',opt:true},{k:'role',label:'Vai trò',type:'select',options:Object.entries(ROLES)},{k:'status',label:'Trạng thái',type:'select',opt:true,options:[['approved','Đã duyệt'],['pending','Chờ duyệt / khóa']]},{k:'locked',label:'Khóa tài khoản',type:'checkbox'},{k:'pass',label:'Mật khẩu tạm khi thêm mới (≥8 ký tự; sửa tài khoản cũ để trống)',type:'password',opt:true},{k:'subject',label:'Môn dạy (giáo viên)',type:'ref',ref:'subjects',opt:true}]}
 };
 const CrudPage=({col,canEdit})=>{const {user,db,prog}=useA();let f=CFG[col].f;if(col==='users'&&user.role!=='admin')f=f.map(x=>x.k==='role'?{...x,options:x.options.filter(o=>RANK[o[0]]<RANK[user.role])}:x);return h`<${Crud} key=${col} col=${col} title=${CFG[col].t} fields=${f} canEdit=${canEdit}/>`};
 
@@ -2608,7 +2632,7 @@ function App(){
  const save=async(k,v)=>{const old=db[k]||[],oid=new Set(old.map(x=>x.id)),nid=new Set(v.map(x=>x.id));
   const up=v.filter(x=>!oid.has(x.id)||JSON.stringify(old.find(o=>o.id===x.id))!==JSON.stringify(x));
   const del=old.filter(x=>!nid.has(x.id)).map(x=>x.id);
-  try{await api('save',{c:k,up:outItems(k,up),del});await refresh()}catch(e){alert(e.message);await refresh().catch(()=>{})}};
+  try{const out=await api('save',{c:k,up:outItems(k,up),del});await refresh();if(out&&out.credentials&&out.credentials.length)alert('Đã tạo tài khoản. Mật khẩu tạm chỉ hiển thị một lần:\n'+out.credentials.map(c=>c.name+' · '+c.username+' · '+c.password).join('\n'))}catch(e){alert(e.message);await refresh().catch(()=>{})}};
  const log=()=>{};
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
