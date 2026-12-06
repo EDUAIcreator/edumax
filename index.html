@@ -2659,8 +2659,8 @@ function App(){
  <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
    <span class="${side?'lg:hidden':'xl:hidden'}"><button class="em-btn2 !p-2" onClick=${()=>setMenu(!menu)} aria-label="Mở menu" aria-expanded=${menu}><${Ic} n="menu" cls="h-5 w-5"/></button></span>
    <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>go(nav[0]?nav[0][0]:'home')} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?ROLES[role]:'Ôn luyện cho mọi kỳ thi'}</span></span></button>
-   ${!side?h`<nav class="hidden xl:flex items-center justify-start gap-0.5 ml-2" aria-label="Điều hướng chính">${nav.map(n=>NavBtn(n,false))}</nav>`:null}
-   ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden sm:block" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
+   ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden sm:block ml-2" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
+   ${!side?h`<nav class="hidden xl:flex items-center justify-start gap-0.5" aria-label="Điều hướng chính">${nav.map(n=>NavBtn(n,false))}</nav>`:null}
    <div class="flex-1"/>
    ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
    ${user&&h`<${GlobalSearch}/>`}${user&&h`<${ProNotifBell}/>`}
