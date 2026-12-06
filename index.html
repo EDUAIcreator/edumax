@@ -65,7 +65,23 @@ textarea.code{tab-size:2;white-space:pre}
 .em-foot a:hover,.em-foot button.fl:hover{color:var(--ink);text-decoration:underline}
 
 /* trang chủ */
-.em-hero{position:relative;border:1px solid var(--line);border-radius:20px;background:var(--sf);overflow:hidden}
+.em-hero{position:relative;border:1px solid var(--line);border-radius:24px;background:var(--sf);overflow:hidden}
+.em-card{border-radius:20px;box-shadow:0 10px 28px rgba(185,28,28,.06);transition:transform .18s ease,box-shadow .18s ease}
+.em-card:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(185,28,28,.10)}
+.em-btn,.em-btn2{border-radius:999px;transition:transform .15s ease,box-shadow .15s ease}
+.em-btn{box-shadow:0 8px 18px rgba(185,28,28,.22)}
+.em-btn:hover,.em-btn2:hover{transform:translateY(-1px) scale(1.02)}
+.em-btn:active,.em-btn2:active{transform:scale(.98)}
+.em-cute{background:linear-gradient(92deg,#b91c1c,#ea580c 55%,#f59e0b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.em-sticker{display:inline-flex;align-items:center;gap:.35rem;border:1.5px solid var(--line);background:var(--sf2);border-radius:999px;padding:.3rem .7rem;font-size:.78rem;font-weight:700;transform:rotate(-1.5deg)}
+.em-sticker:nth-child(2){transform:rotate(1.5deg)}
+.em-sticker:nth-child(3){transform:rotate(-1deg)}
+.em-hero::after{content:'';position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle at 88% 18%,rgba(245,158,11,.20) 0 26px,transparent 27px),radial-gradient(circle at 76% 82%,rgba(185,28,28,.12) 0 18px,transparent 19px),radial-gradient(circle at 6% 88%,rgba(245,158,11,.14) 0 14px,transparent 15px)}
+.em-wiggle{animation:em-wiggle 2.6s ease-in-out infinite;transform-origin:50% 80%}
+@keyframes em-wiggle{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg) translateY(-2px)}}
+.em-nav button{border-radius:14px}
+.em-h1{letter-spacing:-.03em}
+@media (prefers-reduced-motion:reduce){.em-wiggle{animation:none}.em-card,.em-btn,.em-btn2{transition:none}.em-card:hover,.em-btn:hover,.em-btn2:hover{transform:none}}
 .em-ruled{background-image:linear-gradient(to bottom,transparent 47px,var(--line) 47px,var(--line) 48px);background-size:100% 48px}
 .em-ruled:before{content:"";position:absolute;top:0;bottom:0;left:var(--m);width:2px;background:var(--brand);opacity:.4}
 .em-hero-in{position:relative;padding:48px 24px 48px calc(var(--m) + 24px)}
@@ -1574,11 +1590,12 @@ function HomeV2(){
  return h`<div class="grid gap-14">
   <section class="grid lg:grid-cols-[1fr_460px] gap-8 items-center">
    <div>
-    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight leading-tight text-red-950 dark:text-white">Chinh phục <span class="text-[var(--brand)]">mọi kỳ thi</span><br/>với EduMax</h1>
+    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight leading-tight text-red-950 dark:text-white">Chinh phục <span class="em-cute">mọi kỳ thi</span><br/>với EduMax</h1>
     <p class="mt-4 max-w-lg em-mut leading-6">${b0?b0.title+(b0.text?'. '+b0.text:''):'Luyện đề theo cấu trúc mới, thi thử có giám sát và theo dõi tiến bộ của bạn từng ngày.'}</p>
+    <div class="mt-4 flex flex-wrap gap-2"><span class="em-sticker"><${Ic} n="flame" s=${14}/> Học vui mỗi ngày</span><span class="em-sticker"><${Ic} n="trophy" s=${14}/> Leo rank cùng bạn bè</span><span class="em-sticker"><${Ic} n="star" s=${14}/> Nhận huy hiệu</span></div>
     <div class="mt-5 flex flex-wrap gap-3">${user?h`<button class=${btn} onClick=${()=>go('dash')}>Vào trang học tập</button>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập / Đăng ký</button>`}<button class=${btn2} onClick=${()=>go('practice')}>Làm thử đề</button></div>
     ${stats.length>0&&h`<dl class="mt-10 flex flex-wrap gap-x-10 gap-y-4">${stats.map(([l,v])=>h`<div key=${l} class="em-stat"><b>${v}${v>=100?'+':''}</b><span>${l}</span></div>`)}</dl>`}
-    <div class="mt-6"><${VietnamClock}/></div>
+    <div class="mt-6 em-wiggle inline-block"><${VietnamClock}/></div>
    </div>
    <div class="relative">
     <div class="em-card !p-0 overflow-hidden">
@@ -2515,9 +2532,21 @@ function HomeworkPage(){
  const [form,setForm]=useState({title:'',classId:'',subjectId:'',type:'mcq',dueAt:'',instructions:''});
  const [qs,setQs]=useState([{stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}]);
  const [ans,setAns]=useState({}),[mySub,setMySub]=useState(null),[keys,setKeys]=useState(null),[subs,setSubs]=useState(null),[posts,setPosts]=useState(null),[postText,setPostText]=useState(''),[grades,setGrades]=useState({});
+ const [camOn,setCamOn]=useState(false),[camStartedAt,setCamStartedAt]=useState(0);
+ const videoRef=useRef(null),streamRef=useRef(null);
+ const stopCamera=()=>{if(streamRef.current){streamRef.current.getTracks().forEach(t=>t.stop());streamRef.current=null}setCamOn(false)};
+ const startCamera=async()=>{setErr('');
+  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Trình duyệt này không hỗ trợ camera. Hãy mở EduMax bằng Chrome/Safari mới nhất.');
+   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+   streamRef.current=stream;
+   stream.getVideoTracks().forEach(t=>{t.onended=()=>{setCamOn(false);setErr('Camera đã tắt. Hãy bật lại camera để tiếp tục làm bài.')}});
+   if(videoRef.current){videoRef.current.srcObject=stream;await videoRef.current.play().catch(()=>{})}
+   setCamStartedAt(Date.now());setCamOn(true);
+  }catch(e){setCamOn(false);setErr(e.name==='NotAllowedError'?'Bạn đã từ chối quyền camera. Hãy cho phép EduMax dùng camera rồi bấm Bật camera.':(e.message||'Không bật được camera.'))}};
+ useEffect(()=>()=>stopCamera(),[]);
  const load=async()=>{try{const FB=await __fbReady();setList(await FB.loadHomeworks(classIds))}catch(e){setErr(e.message);setList([])}};
  useEffect(()=>{load()},[]);
- const open=async hw=>{setOpenId(hw.id);setAns({});setMySub(null);setKeys(null);setSubs(null);setPosts(null);setErr('');setMsg('');
+ const open=async hw=>{stopCamera();setOpenId(hw.id);setAns({});setMySub(null);setKeys(null);setSubs(null);setPosts(null);setErr('');setMsg('');
   try{const FB=await __fbReady();
    if(user.role==='student'){const sub=await FB.loadMyHomeworkSub(hw.id);setMySub(sub);if(sub){setAns(sub.answers||{});setKeys(await FB.loadHomeworkKeys(hw.id).catch(()=>null))}}
    if(staff){setSubs(await FB.loadHomeworkSubs(hw.id).catch(()=>[]));setKeys(await FB.loadHomeworkKeys(hw.id).catch(()=>null))}
@@ -2540,7 +2569,8 @@ function HomeworkPage(){
    setMsg('Đã giao bài tập về nhà.');setForm({title:'',classId:'',subjectId:'',type:'mcq',dueAt:'',instructions:''});await load();
   }catch(e){setErr(e.message)}};
  const submit=async hw=>{setErr('');setMsg('');
-  try{const FB=await __fbReady();await FB.submitHomework(hw.id,ans);setMsg('Đã nộp bài tập.');await open(hw)}catch(e){setErr(e.message)}};
+  if(!camOn){setErr('Hãy bật camera và giữ camera mở trong lúc làm bài.');return}
+  try{const FB=await __fbReady();await FB.submitHomework(hw.id,ans,{cameraOn:true,cameraStartedAtMs:camStartedAt});stopCamera();setMsg('Đã nộp bài tập.');await open(hw)}catch(e){setErr(e.message)}};
  const post=async hw=>{setErr('');
   try{const FB=await __fbReady();await FB.createHomeworkPost(hw.id,postText);setPostText('');setPosts(await FB.loadHomeworkPosts(hw.id))}catch(e){setErr(e.message)}};
  const grade=async sub=>{setErr('');setMsg('');
@@ -2557,7 +2587,7 @@ function HomeworkPage(){
    ${form.type==='code'&&h`<label class="grid gap-1 text-sm font-medium">Ngôn ngữ<input class=${inp} value=${q.language} onInput=${e=>set('language',e.target.value)}/></label><label class="grid gap-1 text-sm font-medium">Code mẫu<textarea class=${inp} rows="4" value=${q.starterCode} onInput=${e=>set('starterCode',e.target.value)}></textarea></label><label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
   </div>`};
  const answerField=(hw,q)=>{
-  const v=ans[q.id]||'';const setA=x=>setAns({...ans,[q.id]:x});const done=!!mySub;
+  const v=ans[q.id]||'';const setA=x=>setAns({...ans,[q.id]:x});const done=!!mySub||!camOn;
   if(q.type==='mcq')return h`<div class="grid gap-2">${(q.options||[]).map((o,j)=>h`<label key=${j} class="flex gap-2 items-center text-sm"><input type="radio" name=${'hw'+q.id} checked=${v==='ABCD'[j]} disabled=${done} onChange=${()=>setA('ABCD'[j])}/>${'ABCD'[j]}. ${o}</label>`)}</div>`;
   if(q.type==='truefalse')return h`<div class="grid gap-2">${(q.statements||[]).map((o,j)=>h`<div key=${j} class="flex gap-2 items-center text-sm"><span class="flex-1">${'abcd'[j]}) ${o}</span><select class=${inp} disabled=${done} value=${v[j]||'Đ'} onChange=${e=>{const a=(v||'ĐĐĐĐ').split('');a[j]=e.target.value;setA(a.join(''))}}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`;
   if(q.type==='code')return h`<div class="grid gap-2"><span class="text-xs em-mut">${q.language||'Code'}</span><textarea class=${inp} rows="8" disabled=${done} value=${v||q.starterCode||''} onInput=${e=>setA(e.target.value)}></textarea></div>`;
@@ -2584,14 +2614,18 @@ function HomeworkPage(){
  </section>
  ${hw&&h`<section class=${card}><b class="text-lg">${hw.title}</b><p class="text-sm em-mut mt-1">${hwTypeLabel(hw.type)} · Hạn nộp ${hw.dueAt?fmt(new Date(hw.dueAt).toISOString()):''}</p>
   ${hw.instructions&&h`<p class="text-sm mt-2">${hw.instructions}</p>`}
+  ${user.role==='student'&&!mySub&&h`<div class="mt-4 rounded-2xl border border-[var(--line)] p-3 grid gap-2 sm:grid-cols-[180px_1fr] items-center">
+    <video ref=${el=>{videoRef.current=el;if(el&&streamRef.current&&el.srcObject!==streamRef.current)el.srcObject=streamRef.current}} autoPlay muted playsInline class="w-full aspect-video rounded-xl bg-black object-cover"></video>
+    <div class="grid gap-2"><b class="text-sm">Camera làm bài</b><p class="text-xs em-mut">${camOn?'Camera đang mở. Hãy giữ camera mở trong suốt quá trình làm bài.':'Bài tập yêu cầu bật camera điện thoại/máy tính trước khi làm bài. Hình ảnh chỉ hiển thị trên máy của bạn, EduMax không ghi hình hay tải video lên.'}</p>${camOn?h`<span class="text-xs font-bold text-emerald-600">Camera đang bật</span>`:h`<button class=${btn} onClick=${startCamera}>Bật camera</button>`}</div>
+   </div>`}
   ${hw.type==='forum'?h`<div class="grid gap-3 mt-4">
     ${(posts||[]).map((p,i)=>h`<div key=${i} class="rounded-xl border border-[var(--line)] p-3"><b class="text-sm">${p.authorName||'Học sinh'}</b><p class="text-sm mt-1">${p.text}</p></div>`)}
-    <textarea class=${inp} rows="3" value=${postText} onInput=${e=>setPostText(e.target.value)} placeholder="Viết bài trao đổi..."></textarea>
-    <button class=${btn} onClick=${()=>post(hw)}>Đăng bài</button></div>`
+    <textarea class=${inp} rows="3" disabled=${user.role==='student'&&!camOn} value=${postText} onInput=${e=>setPostText(e.target.value)} placeholder="Viết bài trao đổi..."></textarea>
+    <button class=${btn} disabled=${user.role==='student'&&!camOn} onClick=${()=>post(hw)}>Đăng bài</button></div>`
   :user.role==='student'?h`<div class="grid gap-4 mt-4">
-    ${hw.type==='qa'?h`<textarea class=${inp} rows="6" disabled=${!!mySub} value=${ans.qa||''} onInput=${e=>setAns({qa:e.target.value})} placeholder="Câu trả lời của bạn"></textarea>`
+    ${hw.type==='qa'?h`<textarea class=${inp} rows="6" disabled=${!!mySub||!camOn} value=${ans.qa||''} onInput=${e=>setAns({qa:e.target.value})} placeholder="Câu trả lời của bạn"></textarea>`
     :(hw.questions||[]).map(q=>h`<div key=${q.id} class="grid gap-2"><b class="text-sm">${q.stem}</b>${answerField(hw,q)}</div>`)}
-    ${mySub?h`<p class="text-sm">Đã nộp bài.${mySub.score!=null?' Điểm: '+mySub.score:''}${mySub.feedback?' Nhận xét: '+mySub.feedback:''}</p>`:h`<button class=${btn} onClick=${()=>submit(hw)}>Nộp bài</button>`}
+    ${mySub?h`<p class="text-sm">Đã nộp bài.${mySub.score!=null?' Điểm: '+mySub.score:''}${mySub.feedback?' Nhận xét: '+mySub.feedback:''}</p>`:h`<button class=${btn} disabled=${!camOn} onClick=${()=>submit(hw)}>Nộp bài</button>`}
     ${keys&&h`<p class="text-sm em-mut">Điểm tự chấm phần trắc nghiệm: ${hwAutoScore(hw,keys,ans).score}/${hwAutoScore(hw,keys,ans).max}</p>`}
    </div>`
   :h`<div class="grid gap-3 mt-4"><b class="text-sm">Bài nộp của học sinh</b>

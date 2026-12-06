@@ -4161,9 +4161,12 @@ async function loadHomeworks(classIds = []) {
   });
 }
 
-async function submitHomework(hwId, answers = {}) {
+async function submitHomework(hwId, answers = {}, options = {}) {
   return guard(async () => {
     const profile = requireApprovedStudent();
+    if (options.cameraOn !== true) {
+      throw new EduMaxError('edumax/homework-camera', 'Hãy bật camera và giữ camera mở trong lúc làm bài tập về nhà.');
+    }
     const hw = await getData(doc(db, 'homeworks', hwId));
     if (!hw) throw new EduMaxError('edumax/homework-not-found', 'Không tìm thấy bài tập.');
     const cleanAnswers = {};
@@ -4179,6 +4182,8 @@ async function submitHomework(hwId, answers = {}) {
       score: null,
       feedback: '',
       gradedBy: '',
+      cameraOn: true,
+      cameraStartedAt: Timestamp.fromMillis(Number(options.cameraStartedAtMs) || Date.now()),
       submittedAt: serverTimestamp(),
     });
     return { ok: true };

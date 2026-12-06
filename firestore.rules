@@ -1886,7 +1886,7 @@ service cloud.firestore {
         || (isUnit() && sameUnit(resource.data.unitId));
       allow create: if isApprovedStudent()
         && subId == request.auth.uid + '_' + request.resource.data.hwId
-        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'answers', 'score', 'feedback', 'gradedBy', 'submittedAt'])
+        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'answers', 'score', 'feedback', 'gradedBy', 'cameraOn', 'cameraStartedAt', 'submittedAt'])
         && request.resource.data.uid == request.auth.uid
         && exists(hwPath(request.resource.data.hwId))
         && get(hwPath(request.resource.data.hwId)).data.classId == request.resource.data.classId
@@ -1895,6 +1895,8 @@ service cloud.firestore {
         && request.resource.data.score == null
         && request.resource.data.feedback == ''
         && request.resource.data.gradedBy == ''
+        && request.resource.data.cameraOn == true
+        && request.resource.data.cameraStartedAt is timestamp
         && request.resource.data.submittedAt == request.time;
       allow update: if (isAdmin() || (isTeacher() && hwClassMember(resource.data.classId)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'feedback', 'gradedBy'])
