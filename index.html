@@ -1760,13 +1760,13 @@ function Dash(){const {db,user,go,prog,setProg}=useA();
  const pill='inline-flex items-center gap-1.5 rounded-full bg-[var(--sf)] px-3.5 py-1.5 text-sm font-semibold border';
  const last35=Array.from({length:35},(_,k)=>{const dt=new Date(+new Date(today+'T00:00:00Z')-(34-k)*864e5);const key=dt.toISOString().slice(0,10);return{key,on:days.has(key),label:dt.getUTCDate()+'/'+(dt.getUTCMonth()+1)}});
  const dow=(new Date(today+'T00:00:00Z').getUTCDay()+6)%7;const weekCount=last35.slice(35-dow-1).filter(x=>x.on).length;const weekGoal=5;
- const nextMile=[3,7,14,30,60,100].find(m=>m>streak);
+ const nextMile=[3,7,14,30,60,100].find(m=>m>streak);const myClasses=(db.classes||[]).filter(c=>(db.classMembers||[]).some(m=>m.classId===c.id&&m.studentId===user.id));const myClassText=myClasses.length?myClasses.map(c=>c.name).join(', '):'Chưa được xếp lớp';
  return h`<div class="grid gap-5">
  <section class="em-card !p-6 sm:!p-8">
   <div class="flex items-start justify-between gap-4"><div class="min-w-0">
    <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-red-900 dark:text-white">Chào mừng trở lại, ${user.name}! 👋</h1>
    <p class="mt-2 text-red-600 dark:text-red-300">${dl==null?'Hôm nay là ngày tuyệt vời để ôn tập cho kỳ thi của bạn':dl>=0?`Còn ${dl} ngày đến ${target?target.name:'kỳ thi của bạn'}, cố lên nhé!`:'Kỳ thi đã qua, chúc bạn đạt kết quả tốt!'}</p>
-   <div class="mt-4 flex flex-wrap gap-2">${streakOn&&h`<span class="${pill} border-orange-200 text-orange-700"><${Ic} n="flame"/>Chuỗi hiện tại ${streak} ngày</span><span class="${pill} ${kept?'border-emerald-200 text-emerald-700':'border-amber-200 text-amber-700'}"><${Ic} n="check"/>${kept?'Đã giữ chuỗi hôm nay':'Chưa giữ chuỗi hôm nay'}</span><span class="${pill} border-red-200 text-red-700"><${Ic} n="trophy"/>Chuỗi dài nhất ${longest} ngày</span>`}
+   <div class="mt-4 flex flex-wrap gap-2"><span class="${pill} border-red-200 text-red-700"><${Ic} n="users"/>Lớp của bạn: ${myClassText}</span>${streakOn&&h`<span class="${pill} border-orange-200 text-orange-700"><${Ic} n="flame"/>Chuỗi hiện tại ${streak} ngày</span><span class="${pill} ${kept?'border-emerald-200 text-emerald-700':'border-amber-200 text-amber-700'}"><${Ic} n="check"/>${kept?'Đã giữ chuỗi hôm nay':'Chưa giữ chuỗi hôm nay'}</span><span class="${pill} border-red-200 text-red-700"><${Ic} n="trophy"/>Chuỗi dài nhất ${longest} ngày</span>`}
     <label class="${pill} border-slate-200 text-slate-600 font-medium">Ngày thi <input type="date" class="bg-transparent text-sm outline-none" value=${exd} onChange=${e=>saveDate(e.target.value)}/></label>
     <label class="${pill} border-slate-200 text-slate-500 font-medium cursor-pointer"><input type="checkbox" checked=${streakOn} onChange=${e=>{setStreakOn(e.target.checked);localStorage.setItem('em_streak',e.target.checked?'on':'off')}}/>Hiện chuỗi</label></div></div>
    ${streakOn&&h`<div class="hidden sm:flex shrink-0 flex-col items-center justify-center h-28 w-28 rounded-3xl bg-orange-600 text-white"><span class="text-[11px] font-semibold tracking-widest opacity-90">CHUỖI</span><span class="text-5xl font-black leading-none my-1">${streak}</span><span class="text-xs font-medium">ngày</span></div>`}</div>
@@ -3008,7 +3008,7 @@ function ParentPage(){
 function ProfilePage({forced}){
  const {db,user,refresh,setProg}=useA();
  const st0=db.settings||{};
- const [name,setName]=useState(user.name),[tp,setTp]=useState(st0.targetProgram||''),[ed,setEd]=useState(st0.examDate||'');
+ const myClasses=(db.classes||[]).filter(c=>(db.classMembers||[]).some(m=>m.classId===c.id&&m.studentId===user.id));const [name,setName]=useState(user.name),[tp,setTp]=useState(st0.targetProgram||''),[ed,setEd]=useState(st0.examDate||'');
  const [cur,setCur]=useState(''),[np,setNp]=useState(''),[np2,setNp2]=useState(''),[msg,setMsg]=useState(''),[code,setCode]=useState(''),[sid,setSid]=useState('');
  const saveInfo=async e=>{e.preventDefault();setMsg('');try{await api('profile',{name,targetProgram:tp,examDate:ed});if(tp)setProg(tp);await refresh();setMsg('Đã lưu hồ sơ.')}catch(x){setMsg(x.message)}};
  const changePass=async e=>{e.preventDefault();setMsg('');if(np!==np2)return setMsg('Mật khẩu mới nhập lại chưa khớp.');
@@ -3018,7 +3018,7 @@ function ProfilePage({forced}){
  ${forced&&h`<p class="mt-2 rounded-xl bg-[var(--gold-soft)] px-4 py-3 text-sm">Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu mới để tiếp tục sử dụng EduMax.</p>`}</header>
  <form onSubmit=${saveInfo} class="${card} grid gap-3"><h2 class="font-bold text-lg">Thông tin</h2>
  <label class="grid gap-1 text-sm"><span class="font-medium">Họ tên</span><input class=${inp} value=${name} onInput=${e=>setName(e.target.value)} required/></label>
- <p class="text-sm em-mut">Tài khoản: ${user.username||user.email||''} · ${ROLES[user.role]}</p>
+ <p class="text-sm em-mut">Tài khoản: ${user.username||user.email||''} · ${ROLES[user.role]}</p>${user.role==='student'&&h`<p class="text-sm em-mut">Lớp đang học: ${myClasses.length?myClasses.map(c=>c.name).join(', '):'Chưa được xếp lớp'}</p>`}
  ${user.role==='student'&&h`<label class="grid gap-1 text-sm"><span class="font-medium">Kỳ thi mục tiêu</span><select class=${inp} value=${tp} onChange=${e=>setTp(e.target.value)}><option value="">– Chưa chọn –</option>${db.programs.map(p=>h`<option key=${p.id} value=${p.id}>${p.name}</option>`)}</select></label>
  <label class="grid gap-1 text-sm"><span class="font-medium">Ngày thi mục tiêu</span><input type="date" class=${inp} value=${ed} onInput=${e=>setEd(e.target.value)}/></label>`}
  <div><button class=${btn}>Lưu hồ sơ</button></div></form>
@@ -3115,7 +3115,7 @@ function App(){
  return h`<${Ctx.Provider} value=${{db,save,log,user,setUser,go,prog,setProg,refresh}}><div class="min-h-screen flex flex-col">
  <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
    <span class="${side?'lg:hidden':'xl:hidden'}"><button class="em-btn2 !p-2" onClick=${()=>setMenu(!menu)} aria-label="Mở menu" aria-expanded=${menu}><${Ic} n="menu" cls="h-5 w-5"/></button></span>
-   <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>go(nav[0]?nav[0][0]:'home')} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?ROLES[role]:'Ôn luyện cho mọi kỳ thi'}</span></span></button>
+   <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>go(nav[0]?nav[0][0]:'home')} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?(role==='student'?('Học sinh · Lớp '+(((db.classes||[]).filter(c=>(db.classMembers||[]).some(m=>m.classId===c.id&&m.studentId===user.id)).map(c=>c.name).join(', '))||'chưa xếp lớp')):ROLES[role]):'Ôn luyện cho mọi kỳ thi'}</span></span></button>
    <div class="flex-1"/>
    ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
    ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden sm:block" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
