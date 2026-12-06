@@ -65,7 +65,23 @@ textarea.code{tab-size:2;white-space:pre}
 .em-foot a:hover,.em-foot button.fl:hover{color:var(--ink);text-decoration:underline}
 
 /* trang chủ */
-.em-hero{position:relative;border:1px solid var(--line);border-radius:20px;background:var(--sf);overflow:hidden}
+.em-hero{position:relative;border:1px solid var(--line);border-radius:24px;background:var(--sf);overflow:hidden}
+.em-card{border-radius:20px;box-shadow:0 10px 28px rgba(185,28,28,.06);transition:transform .18s ease,box-shadow .18s ease}
+.em-card:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(185,28,28,.10)}
+.em-btn,.em-btn2{border-radius:999px;transition:transform .15s ease,box-shadow .15s ease}
+.em-btn{box-shadow:0 8px 18px rgba(185,28,28,.22)}
+.em-btn:hover,.em-btn2:hover{transform:translateY(-1px) scale(1.02)}
+.em-btn:active,.em-btn2:active{transform:scale(.98)}
+.em-cute{background:linear-gradient(92deg,#b91c1c,#ea580c 55%,#f59e0b);-webkit-background-clip:text;background-clip:text;color:transparent}
+.em-sticker{display:inline-flex;align-items:center;gap:.35rem;border:1.5px solid var(--line);background:var(--sf2);border-radius:999px;padding:.3rem .7rem;font-size:.78rem;font-weight:700;transform:rotate(-1.5deg)}
+.em-sticker:nth-child(2){transform:rotate(1.5deg)}
+.em-sticker:nth-child(3){transform:rotate(-1deg)}
+.em-hero::after{content:'';position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(circle at 88% 18%,rgba(245,158,11,.20) 0 26px,transparent 27px),radial-gradient(circle at 76% 82%,rgba(185,28,28,.12) 0 18px,transparent 19px),radial-gradient(circle at 6% 88%,rgba(245,158,11,.14) 0 14px,transparent 15px)}
+.em-wiggle{animation:em-wiggle 2.6s ease-in-out infinite;transform-origin:50% 80%}
+@keyframes em-wiggle{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg) translateY(-2px)}}
+.em-nav button{border-radius:14px}
+.em-h1{letter-spacing:-.03em}
+@media (prefers-reduced-motion:reduce){.em-wiggle{animation:none}.em-card,.em-btn,.em-btn2{transition:none}.em-card:hover,.em-btn:hover,.em-btn2:hover{transform:none}}
 .em-ruled{background-image:linear-gradient(to bottom,transparent 47px,var(--line) 47px,var(--line) 48px);background-size:100% 48px}
 .em-ruled:before{content:"";position:absolute;top:0;bottom:0;left:var(--m);width:2px;background:var(--brand);opacity:.4}
 .em-hero-in{position:relative;padding:48px 24px 48px calc(var(--m) + 24px)}
@@ -1574,11 +1590,12 @@ function HomeV2(){
  return h`<div class="grid gap-14">
   <section class="grid lg:grid-cols-[1fr_460px] gap-8 items-center">
    <div>
-    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight leading-tight text-red-950 dark:text-white">Chinh phục <span class="text-[var(--brand)]">mọi kỳ thi</span><br/>với EduMax</h1>
+    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight leading-tight text-red-950 dark:text-white">Chinh phục <span class="em-cute">mọi kỳ thi</span><br/>với EduMax</h1>
     <p class="mt-4 max-w-lg em-mut leading-6">${b0?b0.title+(b0.text?'. '+b0.text:''):'Luyện đề theo cấu trúc mới, thi thử có giám sát và theo dõi tiến bộ của bạn từng ngày.'}</p>
+    <div class="mt-4 flex flex-wrap gap-2"><span class="em-sticker"><${Ic} n="flame" s=${14}/> Học vui mỗi ngày</span><span class="em-sticker"><${Ic} n="trophy" s=${14}/> Leo rank cùng bạn bè</span><span class="em-sticker"><${Ic} n="star" s=${14}/> Nhận huy hiệu</span></div>
     <div class="mt-5 flex flex-wrap gap-3">${user?h`<button class=${btn} onClick=${()=>go('dash')}>Vào trang học tập</button>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập / Đăng ký</button>`}<button class=${btn2} onClick=${()=>go('practice')}>Làm thử đề</button></div>
     ${stats.length>0&&h`<dl class="mt-10 flex flex-wrap gap-x-10 gap-y-4">${stats.map(([l,v])=>h`<div key=${l} class="em-stat"><b>${v}${v>=100?'+':''}</b><span>${l}</span></div>`)}</dl>`}
-    <div class="mt-6"><${VietnamClock}/></div>
+    <div class="mt-6 em-wiggle inline-block"><${VietnamClock}/></div>
    </div>
    <div class="relative">
     <div class="em-card !p-0 overflow-hidden">
