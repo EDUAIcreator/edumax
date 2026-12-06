@@ -4078,6 +4078,172 @@ async function loadMyArenaPlay(setId) {
   });
 }
 
+// ============================================================================
+// BÀI TẬP VỀ NHÀ — giáo viên giao bài cho lớp mình dạy; học sinh nộp bài;
+// đáp án tách riêng và chỉ mở sau khi học sinh đã nộp bài của chính mình.
+// ============================================================================
+
+const HOMEWORK_TYPES = ['qa', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum'];
+
+async function saveHomework(input = {}) {
+  return guard(async () => {
+    const profile = requireStaff();
+    const type = HOMEWORK_TYPES.includes(input.type) ? input.type : 'qa';
+    const hwId = cleanScheduleId(input.id || randomId('hw'), 80, 'Mã bài tập', true);
+    const classId = cleanScheduleId(input.classId, 64, 'Mã lớp', true);
+    const access = await loadScheduleClassAccess(classId, { write: true });
+    const classData = access.classData;
+    const questions = (input.questions || []).slice(0, 50).map((q, i) => ({
+      id: cleanScheduleId(q.id || `q${i + 1}`, 64, 'Mã câu hỏi', true),
+      type: q.type || type,
+      stem: cleanScheduleText(q.stem, 4000, 'Nội dung câu hỏi', true),
+      options: Array.isArray(q.options) ? q.options.map((o) => cleanScheduleText(o, 500, 'Phương án')) : [],
+      statements: Array.isArray(q.statements) ? q.statements.map((o) => cleanScheduleText(o, 500, 'Ý đúng/sai')) : [],
+      language: cleanScheduleText(q.language, 40, 'Ngôn ngữ lập trình'),
+      starterCode: cleanScheduleText(q.starterCode, 4000, 'Code mẫu'),
+      points: Math.max(0.25, Math.min(10, Number(q.points) || 1)),
+      answer: q.answer,
+      accepted: q.accepted,
+      rubric: q.rubric,
+      explanation: q.explanation || '',
+    }));
+    if (['mcq', 'truefalse', 'short', 'essay', 'code'].includes(type) && !questions.length) {
+      throw new EduMaxError('edumax/homework-questions', 'Bài tập cần ít nhất một câu hỏi.');
+    }
+    const { examQuestions, answers } = splitExamQuestions(questions);
+    const publicQuestions = examQuestions.map((q, i) => ({
+      id: q.id, type: q.type, stem: q.stem,
+      options: q.options || [], statements: q.statements || [],
+      language: questions[i].language || '', starterCode: questions[i].starterCode || '',
+      points: Number(q.points) || 1,
+    }));
+    const dueAtMs = Number(input.dueAtMs) || (Date.now() + 7 * 86400000);
+    const uid = requireUser().uid;
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'homeworks', hwId), {
+      title: cleanScheduleText(input.title, 200, 'Tên bài tập', true),
+      type,
+      classId,
+      unitId: classData.unitId,
+      subjectId: cleanScheduleId(input.subjectId, 64, 'Mã môn', true),
+      subjectName: cleanScheduleText(input.subjectName, 120, 'Tên môn'),
+      teacherId: profile.role === 'teacher' ? uid : cleanScheduleId(input.teacherId || uid, 64, 'Mã giáo viên', true),
+      teacherName: profile.name || '',
+      instructions: cleanScheduleText(input.instructions, 3000, 'Hướng dẫn bài tập'),
+      dueAt: Timestamp.fromMillis(dueAtMs),
+      questions: publicQuestions,
+      questionCount: publicQuestions.length,
+      createdBy: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+    batch.set(doc(db, 'homeworkKeys', hwId), {
+      answers,
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+    await batch.commit();
+    return { id: hwId };
+  });
+}
+
+async function loadHomeworks(classIds = []) {
+  return guard(async () => {
+    const ids = [...new Set((classIds || []).filter(Boolean))].slice(0, 20);
+    const rows = [];
+    for (const classId of ids) {
+      const part = await queryData(query(collection(db, 'homeworks'), where('classId', '==', classId))).catch(() => []);
+      rows.push(...part);
+    }
+    return rows.map((r) => ({ ...r, dueAt: r.dueAt && r.dueAt.toMillis ? r.dueAt.toMillis() : r.dueAt }))
+      .sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0));
+  });
+}
+
+async function submitHomework(hwId, answers = {}) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const hw = await getData(doc(db, 'homeworks', hwId));
+    if (!hw) throw new EduMaxError('edumax/homework-not-found', 'Không tìm thấy bài tập.');
+    const cleanAnswers = {};
+    Object.entries(answers || {}).slice(0, 60).forEach(([k, v]) => {
+      cleanAnswers[cleanScheduleId(k, 64, 'Mã câu hỏi', true)] = String(v == null ? '' : v).slice(0, 8000);
+    });
+    await setDoc(doc(db, 'homeworkSubs', `${profile.id}_${hwId}`), {
+      hwId,
+      classId: hw.classId,
+      unitId: hw.unitId,
+      uid: profile.id,
+      answers: cleanAnswers,
+      score: null,
+      feedback: '',
+      gradedBy: '',
+      submittedAt: serverTimestamp(),
+    });
+    return { ok: true };
+  });
+}
+
+async function loadMyHomeworkSub(hwId) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    return getData(doc(db, 'homeworkSubs', `${profile.id}_${hwId}`)).catch(() => null);
+  });
+}
+
+async function loadHomeworkKeys(hwId) {
+  return guard(async () => getData(doc(db, 'homeworkKeys', hwId)));
+}
+
+async function loadHomeworkSubs(hwId) {
+  return guard(async () => {
+    requireStaff();
+    return queryData(query(collection(db, 'homeworkSubs'), where('hwId', '==', hwId)));
+  });
+}
+
+async function gradeHomeworkSub(subId, score, feedback) {
+  return guard(async () => {
+    requireStaff();
+    await updateDoc(doc(db, 'homeworkSubs', subId), {
+      score: score === '' || score == null ? null : Number(score),
+      feedback: cleanScheduleText(feedback, 2000, 'Nhận xét'),
+      gradedBy: requireUser().uid,
+    });
+    return { ok: true };
+  });
+}
+
+async function createHomeworkPost(hwId, text) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const hw = await getData(doc(db, 'homeworks', hwId));
+    if (!hw) throw new EduMaxError('edumax/homework-not-found', 'Không tìm thấy bài tập.');
+    await setDoc(doc(collection(db, 'homeworkPosts')), {
+      hwId,
+      classId: hw.classId,
+      unitId: hw.unitId,
+      authorId: profile.id,
+      authorName: profile.name || '',
+      text: cleanScheduleText(text, 2000, 'Nội dung trao đổi', true),
+      createdAt: serverTimestamp(),
+    });
+    return { ok: true };
+  });
+}
+
+async function loadHomeworkPosts(hwId) {
+  return guard(async () => {
+    const rows = await queryData(query(collection(db, 'homeworkPosts'), where('hwId', '==', hwId)));
+    return rows.sort((a, b) => {
+      const ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
+      const tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
+      return ta - tb;
+    }).slice(-100);
+  });
+}
+
 async function saveArenaSet(input = {}) {
   return guard(async () => {
     const profile = requireStaff();
@@ -4377,6 +4543,15 @@ const EduMaxFirebase = {
   loadArenaSet,
   loadArenaKeys,
   loadMyArenaPlay,
+  saveHomework,
+  loadHomeworks,
+  submitHomework,
+  loadMyHomeworkSub,
+  loadHomeworkKeys,
+  loadHomeworkSubs,
+  gradeHomeworkSub,
+  createHomeworkPost,
+  loadHomeworkPosts,
   saveArenaSet,
   submitArenaPlay,
   loadArenaLeaderboard,
@@ -4527,6 +4702,15 @@ export {
   loadArenaSet,
   loadArenaKeys,
   loadMyArenaPlay,
+  saveHomework,
+  loadHomeworks,
+  submitHomework,
+  loadMyHomeworkSub,
+  loadHomeworkKeys,
+  loadHomeworkSubs,
+  gradeHomeworkSub,
+  createHomeworkPost,
+  loadHomeworkPosts,
   saveArenaSet,
   submitArenaPlay,
   loadArenaLeaderboard,

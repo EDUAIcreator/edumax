@@ -1803,6 +1803,123 @@ service cloud.firestore {
     }
 
     // ========================================================================
+    // Bài tập về nhà: homeworks, homeworkKeys, homeworkSubs, homeworkPosts
+    // Giáo viên tạo bài cho lớp mình dạy; học sinh trong lớp làm bài;
+    // đáp án chỉ mở cho học sinh đã nộp bài của chính mình.
+    // ========================================================================
+
+    function hwPath(hwId) {
+      return /databases/$(database)/documents/homeworks/$(hwId);
+    }
+
+    function hwClassMember(classId) {
+      return exists(classPath(classId))
+        && (request.auth.uid in classDataOf(classId).studentIds
+            || request.auth.uid in classDataOf(classId).teacherIds);
+    }
+
+    function canManageHomework(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (isTeacher() && d.teacherId == request.auth.uid
+            && d.unitId == myUnitId()
+            && exists(classPath(d.classId))
+            && request.auth.uid in classDataOf(d.classId).teacherIds);
+    }
+
+    function validHomework(d) {
+      return d.keys().hasOnly(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'dueAt', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'dueAt', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.type in ['qa', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum']
+        && d.classId is string && d.classId.size() >= 1 && d.classId.size() <= 64
+        && d.unitId is string && d.unitId.size() >= 1 && d.unitId.size() <= 64
+        && d.subjectId is string && d.subjectId.size() <= 64
+        && d.subjectName is string && d.subjectName.size() <= 120
+        && d.teacherId is string && d.teacherId.size() >= 1
+        && d.teacherName is string && d.teacherName.size() <= 120
+        && d.instructions is string && d.instructions.size() <= 3000
+        && d.dueAt is timestamp
+        && d.questions is list && d.questions.size() <= 50
+        && d.questionCount is int && d.questionCount == d.questions.size()
+        && d.createdBy == request.auth.uid
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    match /homeworks/{hwId} {
+      allow read: if isAdmin()
+        || (isUnit() && sameUnit(resource.data.unitId))
+        || (isTeacher() && hwClassMember(resource.data.classId))
+        || (isApprovedStudent() && hwClassMember(resource.data.classId));
+      allow create: if validHomework(request.resource.data)
+        && canManageHomework(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if validHomework(request.resource.data)
+        && canManageHomework(resource.data)
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.teacherId == resource.data.teacherId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin() || canManageHomework(resource.data);
+    }
+
+    match /homeworkKeys/{hwId} {
+      allow read: if isAdmin()
+        || (isUnit() && exists(hwPath(hwId)) && sameUnit(get(hwPath(hwId)).data.unitId))
+        || (isTeacher() && exists(hwPath(hwId)) && hwClassMember(get(hwPath(hwId)).data.classId))
+        || (isApprovedStudent()
+            && exists(/databases/$(database)/documents/homeworkSubs/$(request.auth.uid + '_' + hwId)));
+      allow create, update: if exists(hwPath(hwId))
+        && canManageHomework(get(hwPath(hwId)).data)
+        && request.resource.data.keys().hasOnly(['answers', 'updatedAt', 'updatedBy'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /homeworkSubs/{subId} {
+      allow read: if isAdmin()
+        || (isApprovedStudent() && resource.data.uid == request.auth.uid)
+        || (isTeacher() && hwClassMember(resource.data.classId))
+        || (isUnit() && sameUnit(resource.data.unitId));
+      allow create: if isApprovedStudent()
+        && subId == request.auth.uid + '_' + request.resource.data.hwId
+        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'answers', 'score', 'feedback', 'gradedBy', 'submittedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && exists(hwPath(request.resource.data.hwId))
+        && get(hwPath(request.resource.data.hwId)).data.classId == request.resource.data.classId
+        && hwClassMember(request.resource.data.classId)
+        && request.resource.data.answers is map
+        && request.resource.data.score == null
+        && request.resource.data.feedback == ''
+        && request.resource.data.gradedBy == ''
+        && request.resource.data.submittedAt == request.time;
+      allow update: if (isAdmin() || (isTeacher() && hwClassMember(resource.data.classId)))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'feedback', 'gradedBy'])
+        && request.resource.data.gradedBy == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /homeworkPosts/{postId} {
+      allow read: if isAdmin()
+        || (isUnit() && sameUnit(resource.data.unitId))
+        || (isSignedIn() && hwClassMember(resource.data.classId));
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'authorId', 'authorName', 'text', 'createdAt'])
+        && request.resource.data.authorId == request.auth.uid
+        && exists(hwPath(request.resource.data.hwId))
+        && get(hwPath(request.resource.data.hwId)).data.classId == request.resource.data.classId
+        && hwClassMember(request.resource.data.classId)
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
+    }
+
+    // ========================================================================
     // MẶC ĐỊNH TỪ CHỐI MỌI ĐƯỜNG DẪN CÒN LẠI
     // ========================================================================
 
