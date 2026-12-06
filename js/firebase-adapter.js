@@ -2857,8 +2857,8 @@ async function loadKnowledgeDocs(kbId, { force = false } = {}) {
     if (!force && cached && !canRefresh(key)) return cached.docs;
     const profile = requireApprovedUser();
     const rows = profile.role === 'student'
-      ? await queryData(query(collection(db, 'knowledgeDocs'), where('kbId', '==', kbId), where('status', '==', 'approved')))
-      : await queryData(query(collection(db, 'knowledgeDocs'), where('kbId', '==', kbId)));
+      ? await queryData(query(collection(db, 'knowledgeDocs'), where('kbId', '==', kbId), where('classId', '==', kb.classId), where('noExamAnswers', '==', true), where('status', '==', 'approved')))
+      : await queryData(query(collection(db, 'knowledgeDocs'), where('kbId', '==', kbId), where('classId', '==', kb.classId), where('noExamAnswers', '==', true)));
     const docs = sortBy(rows, 'title');
     memoryCache.set(key, { version: kb.version, docs });
     markRefreshed(key);
