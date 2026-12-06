@@ -126,6 +126,28 @@ cho phép đúng các CDN EduMax đang dùng (Tailwind, React, htm, KaTeX,
 SheetJS, Firebase và Google Fonts). Nếu sau này thêm CDN mới, bổ sung tên
 miền vào `Content-Security-Policy` trong `vercel.json`.
 
+### Bật AI tạo câu nháp bằng Gemini
+
+Tính năng AI dùng Vercel Function `api/ai-generate.js`. Khóa Gemini chỉ đặt
+trong Vercel Environment Variables, không dán vào chat, GitHub, Firestore
+hoặc mã trình duyệt. Trong Vercel project `edumax`, vào **Settings >
+Environment Variables** và thêm cho môi trường Production:
+
+```text
+AI_PROVIDER=gemini
+AI_API_KEY=<khóa Gemini của quản trị viên>
+AI_MODEL=gemini-2.5-flash
+FIREBASE_PROJECT_ID=edumax-44cf9
+AI_DAILY_LIMIT=20
+AI_MAX_QUESTIONS=20
+AI_ALLOWED_ORIGINS=https://edumax-ebon.vercel.app,https://edumax.id.vn,https://www.edumax.id.vn
+```
+
+Sau khi thêm biến môi trường, bấm **Redeploy** bản production mới nhất.
+Đồng thời phải xuất bản `firestore.rules` mới có `aiQuestionDrafts` và
+`aiUsage`. AI chỉ tạo câu nháp; giáo viên phải sửa/duyệt trước khi đưa vào
+ngân hàng, bài tập hoặc đề thi.
+
 ## Bước 8. Admin đăng nhập lần đầu và tạo cấu hình mặc định
 
 1. Mở domain Vercel, đăng nhập bằng Google với đúng email admin đã khai báo.

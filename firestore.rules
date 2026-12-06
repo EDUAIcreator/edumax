@@ -378,6 +378,83 @@ service cloud.firestore {
     }
 
     // ========================================================================
+    // aiQuestionDrafts + aiUsage — AI tạo câu nháp cho giáo viên duyệt.
+    // Câu nháp chứa đáp án nên chỉ giáo viên tạo nháp và admin đọc được.
+    // Học sinh/phụ huynh không có đường đọc. aiUsage chỉ tăng từng lượt.
+    // ========================================================================
+
+    function isAiTeacher() {
+      return isAdmin() || (isTeacher() && profile().status == 'approved');
+    }
+
+    function validAiDraft(d) {
+      return d.keys().hasOnly(['programId', 'subjectId', 'subjectName', 'topic', 'purpose', 'classId', 'question', 'status', 'createdBy', 'createdAt', 'updatedAt', 'requestId', 'model', 'reviewedBy', 'reviewedAt', 'bankBundleId'])
+        && d.keys().hasAll(['programId', 'subjectId', 'subjectName', 'topic', 'purpose', 'classId', 'question', 'status', 'createdBy', 'createdAt', 'updatedAt', 'requestId', 'model', 'reviewedBy', 'reviewedAt', 'bankBundleId'])
+        && isStr(d.programId, 80)
+        && isNonEmptyStr(d.subjectId, 80)
+        && isStr(d.subjectName, 120)
+        && isStr(d.topic, 160)
+        && d.purpose in ['homework', 'exam', 'bank']
+        && isStr(d.classId, 80)
+        && d.question is map && d.question.size() >= 1 && d.question.size() <= 24
+        && d.status in ['draft', 'approved', 'rejected']
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp
+        && isStr(d.requestId, 80)
+        && isStr(d.model, 80)
+        && isStr(d.reviewedBy, 128)
+        && (d.reviewedAt == null || d.reviewedAt is timestamp)
+        && isStr(d.bankBundleId, 80)
+        && (d.status != 'draft' || (d.reviewedBy == '' && d.reviewedAt == null && d.bankBundleId == ''))
+        && (d.status != 'approved' || (d.reviewedBy == request.auth.uid && d.reviewedAt == request.time && d.bankBundleId.size() >= 1))
+        && (d.status != 'rejected' || (d.reviewedBy == request.auth.uid && d.reviewedAt == request.time));
+    }
+
+    match /aiQuestionDrafts/{draftId} {
+      allow read: if isAdmin() || (isAiTeacher() && resource.data.createdBy == request.auth.uid);
+      allow create: if isAiTeacher()
+        && validAiDraft(request.resource.data)
+        && request.resource.data.status == 'draft'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAiTeacher()
+        && validAiDraft(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (isAdmin() || resource.data.createdBy == request.auth.uid);
+      allow delete: if isAdmin()
+        || (isAiTeacher() && resource.data.createdBy == request.auth.uid && resource.data.status == 'draft');
+    }
+
+    function validAiUsage(d, usageId) {
+      return d.keys().hasOnly(['uid', 'dateKey', 'count', 'updatedAt'])
+        && d.keys().hasAll(['uid', 'dateKey', 'count', 'updatedAt'])
+        && d.uid == request.auth.uid
+        && d.dateKey is string && d.dateKey.matches('^[0-9]{8}$')
+        && usageId == d.uid + '_' + d.dateKey
+        && d.count is int && d.count >= 1 && d.count <= 1000
+        && d.updatedAt == request.time;
+    }
+
+    match /aiUsage/{usageId} {
+      allow get: if isAdmin()
+        || (isAiTeacher() && usageId.matches('^' + request.auth.uid + '_[0-9]{8}$'));
+      allow list: if isAdmin();
+      allow create: if isAiTeacher()
+        && validAiUsage(request.resource.data, usageId)
+        && request.resource.data.count == 1;
+      allow update: if isAiTeacher()
+        && validAiUsage(request.resource.data, usageId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.dateKey == resource.data.dateKey
+        && request.resource.data.count == resource.data.count + 1;
+      allow delete: if false;
+    }
+
+    // ========================================================================
     // exams/{examId} — đề thi KHÔNG chứa đáp án (1 đề = 1 document)
     // Học sinh đã được duyệt chỉ đọc đề đã xuất bản và chỉ từ thời điểm
     // mở đề, để câu hỏi không lộ trước giờ thi. Nhân sự đọc mọi trạng
