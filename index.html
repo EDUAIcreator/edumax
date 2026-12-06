@@ -2637,9 +2637,16 @@ function HomeworkPage(){
  const create=async()=>{setErr('');setMsg('');
   try{if(!form.title.trim())throw new Error('Hãy nhập tên bài tập.');
    if(!form.classId)throw new Error('Hãy chọn lớp giao bài.');
+   if(!form.subjectId)throw new Error('Hãy chọn môn học.');
    const subj=(db.subjects||[]).find(s=>s.id===form.subjectId);
    const FB=await __fbReady();
    const built=['qa','forum'].includes(form.type)?[]:buildQuestions();
+   if(!['qa','forum'].includes(form.type)&&!built.length)throw new Error('Hãy nhập ít nhất một câu hỏi.');
+   for(let i=0;i<built.length;i++){const q=built[i];const label='Câu '+(i+1);
+    if(q.type==='mcq'&&((q.options||[]).length!==4||q.options.some(o=>!String(o||'').trim())))throw new Error(label+': trắc nghiệm cần đủ 4 phương án.');
+    if(q.type==='truefalse'&&((q.statements||[]).length!==4||q.statements.some(o=>!String(o||'').trim())))throw new Error(label+': đúng/sai cần đủ 4 ý.');
+    if(q.type==='short'&&!String(q.answer||'').trim())throw new Error(label+': hãy nhập đáp án trả lời ngắn.');
+    if((q.type==='essay'||q.type==='code')&&!String(q.rubric||'').trim())throw new Error(label+': hãy nhập thang chấm.');}
    const qTypes=[...new Set(built.map(q=>q.type))];
    const hwType=['qa','forum'].includes(form.type)?form.type:(qTypes.length>1?'mixed':(qTypes[0]||'mixed'));
    const out=await FB.saveHomework({title:form.title,classId:form.classId,subjectId:form.subjectId,subjectName:subj?subj.name:'',type:hwType,instructions:form.instructions,dueAtMs:form.dueAt?new Date(form.dueAt).getTime():Date.now()+7*864e5,questions:built});

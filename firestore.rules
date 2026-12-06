@@ -1949,7 +1949,12 @@ service cloud.firestore {
         || (isTeacher() && exists(hwPath(hwId)) && hwClassMember(get(hwPath(hwId)).data.classId))
         || (isApprovedStudent()
             && exists(/databases/$(database)/documents/homeworkSubs/$(request.auth.uid + '_' + hwId)));
-      allow create, update: if exists(hwPath(hwId))
+      allow create: if existsAfter(hwPath(hwId))
+        && canManageHomework(getAfter(hwPath(hwId)).data)
+        && request.resource.data.keys().hasOnly(['answers', 'updatedAt', 'updatedBy'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if exists(hwPath(hwId))
         && canManageHomework(get(hwPath(hwId)).data)
         && request.resource.data.keys().hasOnly(['answers', 'updatedAt', 'updatedBy'])
         && request.resource.data.updatedAt == request.time
