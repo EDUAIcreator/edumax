@@ -1831,7 +1831,7 @@ service cloud.firestore {
       return d.keys().hasOnly(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'dueAt', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && d.keys().hasAll(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'dueAt', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
-        && d.type in ['qa', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum']
+        && d.type in ['qa', 'mixed', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum']
         && d.classId is string && d.classId.size() >= 1 && d.classId.size() <= 64
         && d.unitId is string && d.unitId.size() >= 1 && d.unitId.size() <= 64
         && d.subjectId is string && d.subjectId.size() <= 64
