@@ -1860,7 +1860,8 @@ async function addClassAssignment(classId, examId) {
 
 async function approveStudent(uid, approved = true) {
   return guard(async () => {
-    requireStaff();
+    const profile = requireStaff();
+    if (profile.role === 'teacher') throw new EduMaxError('edumax/teacher-view-only', 'Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp hoặc sửa tài khoản học sinh.');
     await updateDoc(doc(db, 'users', uid), {
       status: approved ? 'approved' : 'pending',
       updatedAt: serverTimestamp(),
@@ -2160,7 +2161,11 @@ async function parseAccountsFile(file) {
 
 async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } = {}) {
   return guard(async () => {
-    requireStaff();
+    const profile = requireStaff();
+    if (profile.role === 'teacher') throw new EduMaxError('edumax/teacher-view-only', 'Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp tài khoản học sinh.');
+    if (profile.role !== 'admin' && rows.some((row) => ['student', 'teacher', 'unit', 'admin'].includes(row.role || 'student'))) {
+      throw new EduMaxError('edumax/admin-only', 'Chỉ Quản trị viên mới cấp tài khoản học sinh, giáo viên, đơn vị hoặc quản trị.');
+    }
     const secondary = await getSecondaryAuth();
     const results = [];
     for (let index = 0; index < rows.length; index += 1) {
@@ -2458,7 +2463,8 @@ async function updateMyName(name) {
 
 async function adminUpdateUser(uid, patch = {}) {
   return guard(async () => {
-    requireStaff();
+    const profile = requireStaff();
+    if (profile.role === 'teacher') throw new EduMaxError('edumax/teacher-view-only', 'Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp hoặc sửa tài khoản học sinh.');
     const data = { updatedAt: serverTimestamp() };
     if (patch.name !== undefined) data.name = String(patch.name).trim();
     if (patch.role !== undefined) data.role = patch.role;
@@ -2478,8 +2484,8 @@ async function adminDeleteUser(uid) {
     if (profile.role !== 'admin' && target.unitId !== profile.unitId) {
       throw new EduMaxError('edumax/delete-scope', 'Bạn chỉ xóa được tài khoản trong đơn vị của mình.');
     }
-    if (profile.role === 'teacher' && target.role !== 'student') {
-      throw new EduMaxError('edumax/delete-scope', 'Giáo viên chỉ xóa được tài khoản học sinh.');
+    if (profile.role === 'teacher') {
+      throw new EduMaxError('edumax/teacher-view-only', 'Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp hoặc sửa tài khoản học sinh.');
     }
     const classes = profile.role === 'admin'
       ? await loadAllClasses()
@@ -3692,14 +3698,21 @@ async function loadMySchedule({ nowMs = Date.now() } = {}) {
 // không lưu file nhị phân và không dùng Firebase Storage.
 // ============================================================================
 
-const FREE_MATERIAL_FILE_TYPES = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'zip', 'link', 'other'];
+const FREE_MATERIAL_FILE_TYPES = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'zip', 'png', 'jpg', 'jpeg', 'mp3', 'mp4', 'link', 'other'];
+const FREE_MATERIAL_MAX_BYTES = 3 * 1024 * 1024;
+const FREE_MATERIAL_CHUNK_CHARS = 700000;
 const FREE_MATERIAL_STATUSES = ['pending', 'approved', 'hidden'];
 
 // __FREE_MATERIAL_PURE_START__
 function validateFreeMaterialFields(input = {}) {
-  const fileUrl = sanitizeUrl(input.fileUrl);
-  if (!fileUrl) throw new EduMaxError('edumax/material-url', 'Liên kết tài liệu phải bắt đầu bằng https://.');
+  const storage = input.storage === 'firestore' ? 'firestore' : 'link';
+  const fileUrl = storage === 'firestore' ? '' : sanitizeUrl(input.fileUrl);
+  if (storage === 'link' && !fileUrl) throw new EduMaxError('edumax/material-url', 'Hãy chọn file để đẩy lên hoặc nhập liên kết tài liệu bắt đầu bằng https://.');
   if (fileUrl.length > 1000) throw new EduMaxError('edumax/material-url', 'Liên kết tài liệu tối đa 1000 ký tự.');
+  const fileId = storage === 'firestore' ? cleanScheduleId(input.fileId, 80, 'Mã file tài liệu', true) : '';
+  const chunkCount = storage === 'firestore' ? Number(input.chunkCount || 1) : 0;
+  if (storage === 'firestore' && (!Number.isInteger(chunkCount) || chunkCount < 1 || chunkCount > 12)) throw new EduMaxError('edumax/material-file', 'File tài liệu chưa hợp lệ.');
+  const mimeType = storage === 'firestore' ? cleanScheduleText(input.mimeType || 'application/octet-stream', 120, 'Loại nội dung file', true) : '';
   const fileType = cleanScheduleText(input.fileType || 'link', 24, 'Loại file', true).toLowerCase();
   if (!FREE_MATERIAL_FILE_TYPES.includes(fileType)) throw new EduMaxError('edumax/material-type', 'Loại file tài liệu chưa hợp lệ.');
   const status = cleanScheduleText(input.status || 'pending', 24, 'Trạng thái tài liệu', true);
@@ -3713,6 +3726,10 @@ function validateFreeMaterialFields(input = {}) {
     classId: cleanScheduleId(input.classId, 64, 'Mã lớp'),
     topic: cleanScheduleText(input.topic, 160, 'Chủ đề'),
     fileUrl,
+    storage,
+    fileId,
+    chunkCount,
+    mimeType,
     fileName: cleanScheduleText(input.fileName, 200, 'Tên file'),
     fileType,
     fileSizeText: cleanScheduleText(input.fileSizeText, 40, 'Dung lượng file'),
@@ -3833,6 +3850,71 @@ async function saveFreeMaterial(input = {}) {
     };
     await setDoc(doc(db, 'freeMaterials', materialId), data);
     return normalizeFreeMaterialDoc({ id: materialId, ...data, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+}
+
+function freeMaterialFileMeta(file) {
+  const name = String(file && file.name || '').slice(0, 200);
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  return {
+    fileName: name,
+    fileType: FREE_MATERIAL_FILE_TYPES.includes(ext) ? ext : 'other',
+    fileSizeText: file && file.size ? `${(file.size / 1024 / 1024).toFixed(file.size >= 1024 * 1024 ? 2 : 3)} MB` : '',
+    mimeType: String(file && file.type || 'application/octet-stream').slice(0, 120),
+  };
+}
+
+async function saveFreeMaterialWithFile(input = {}, file) {
+  return guard(async () => {
+    if (!file) throw new EduMaxError('edumax/material-file', 'Hãy chọn file tài liệu để đẩy lên.');
+    if (file.size > FREE_MATERIAL_MAX_BYTES) throw new EduMaxError('edumax/material-file-size', 'File đẩy trực tiếp tối đa 3 MB. File lớn hơn hãy tải lên Google Drive rồi dán liên kết HTTPS.');
+    const materialId = cleanScheduleId(input.id || randomId('mat'), 80, 'Mã tài liệu', true);
+    const meta = freeMaterialFileMeta(file);
+    const saved = await saveFreeMaterial({ ...input, id: materialId, storage: 'firestore', fileId: materialId, chunkCount: 1, ...meta });
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    const base64 = btoa(binary);
+    const chunkCount = Math.max(1, Math.ceil(base64.length / FREE_MATERIAL_CHUNK_CHARS));
+    const profile = requireApprovedUser();
+    for (let index = 0; index < chunkCount; index += 1) {
+      await setDoc(doc(db, 'freeFileChunks', `${materialId}_${index}`), {
+        materialId,
+        index,
+        data: base64.slice(index * FREE_MATERIAL_CHUNK_CHARS, (index + 1) * FREE_MATERIAL_CHUNK_CHARS),
+        ownerId: profile.id,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await updateDoc(doc(db, 'freeMaterials', materialId), { chunkCount, updatedAt: serverTimestamp(), updatedBy: profile.id });
+    return { ...saved, chunkCount };
+  });
+}
+
+async function downloadFreeMaterial(materialOrId) {
+  return guard(async () => {
+    const material = typeof materialOrId === 'string' ? await loadFreeMaterial(materialOrId) : materialOrId;
+    if (!material || material.storage !== 'firestore') return { id: material && material.id, fileUrl: material && material.fileUrl };
+    const loaded = await loadFreeMaterial(material.id);
+    let base64 = '';
+    for (let index = 0; index < Number(loaded.chunkCount || 0); index += 1) {
+      const chunk = await getData(doc(db, 'freeFileChunks', `${loaded.id}_${index}`));
+      if (!chunk || typeof chunk.data !== 'string') throw new EduMaxError('edumax/material-file-missing', 'File tài liệu chưa tải lên đầy đủ. Hãy liên hệ giáo viên cung cấp.');
+      base64 += chunk.data;
+    }
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: loaded.mimeType || 'application/octet-stream' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = loaded.fileName || loaded.title || 'tai-lieu';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    return { id: loaded.id };
   });
 }
 
@@ -4281,6 +4363,8 @@ const EduMaxFirebase = {
   loadFreeMaterialsForMe,
   loadFreeMaterial,
   saveFreeMaterial,
+  saveFreeMaterialWithFile,
+  downloadFreeMaterial,
   setFreeMaterialStatus,
   deleteFreeMaterial,
   loadArenaIndex,
@@ -4429,6 +4513,8 @@ export {
   loadFreeMaterialsForMe,
   loadFreeMaterial,
   saveFreeMaterial,
+  saveFreeMaterialWithFile,
+  downloadFreeMaterial,
   setFreeMaterialStatus,
   deleteFreeMaterial,
   loadArenaIndex,
