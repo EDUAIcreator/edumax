@@ -2706,6 +2706,7 @@ function HomeworkPage(){
  const [qs,setQs]=useState([{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}]);
  const [ans,setAns]=useState({}),[mySub,setMySub]=useState(null),[keys,setKeys]=useState(null),[subs,setSubs]=useState(null),[posts,setPosts]=useState(null),[postText,setPostText]=useState(''),[grades,setGrades]=useState({});
  const [aiDraftIds,setAiDraftIds]=useState([]);
+ const [wordBusy,setWordBusy]=useState(false);
  const [camOn,setCamOn]=useState(false),[camStartedAt,setCamStartedAt]=useState(0);
  const videoRef=useRef(null),streamRef=useRef(null);
  const stopCamera=()=>{if(streamRef.current){streamRef.current.getTracks().forEach(t=>t.stop());streamRef.current=null}setCamOn(false)};
@@ -2735,6 +2736,23 @@ function HomeworkPage(){
   if(qt==='essay')return{...base,rubric:q.rubric.trim()||'Chấm theo thang điểm của giáo viên.'};
   if(qt==='code')return{...base,language:q.language,starterCode:q.starterCode,rubric:q.rubric.trim()||'Chấm theo mức độ đúng và chất lượng code.'};
   return base});
+ const importWord=async file=>{if(!file)return;setErr('');setMsg('');setWordBusy(true);
+  try{if(!/\.docx$/i.test(file.name))throw new Error('Hãy chọn file Word .docx theo mẫu EduMax.');
+   const FB=await __fbReady();const out=await FB.extractKnowledgeFile(file);const parsed=__fbParseDocxExam(out.text);
+   const pad4=a=>{const x=(a||[]).slice(0,4);while(x.length<4)x.push('');return x};
+   const mapped=parsed.map(q=>{
+    const base={stem:q.content||'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''};
+    if(q.type==='tf')return{...base,type:'truefalse',statements:pad4(q.options),tf:String(q.answer||'ĐĐĐĐ').split('').slice(0,4).map(x=>x==='S'?'S':'Đ')};
+    if(q.type==='short')return{...base,type:'short',short:q.answer||''};
+    if(q.type==='essay')return{...base,type:'essay',rubric:q.explain||'Chấm theo thang điểm của giáo viên.'};
+    return{...base,type:'mcq',options:pad4(q.options),answer:/^[A-D]$/.test(q.answer)?q.answer:'A'}});
+   if(!mapped.length)throw new Error('Không đọc được câu hỏi nào trong file Word.');
+   const hasCurrent=qs.some(q=>q.stem.trim());
+   setQs(hasCurrent?[...qs,...mapped]:mapped);
+   const types=[...new Set(mapped.map(q=>q.type))];
+   setForm(f=>({...f,type:types.length>1?'mixed':types[0],title:f.title.trim()?f.title:file.name.replace(/\.docx$/i,'')}));
+   setMsg('Đã nhập '+mapped.length+' câu hỏi từ file Word. Hãy kiểm tra lại đáp án rồi bấm Giao bài tập.');
+  }catch(e){setErr(e.message)}finally{setWordBusy(false)}};
  const create=async()=>{setErr('');setMsg('');
   try{if(!form.title.trim())throw new Error('Hãy nhập tên bài tập.');
    if(!form.classId)throw new Error('Hãy chọn lớp giao bài.');
@@ -2793,6 +2811,7 @@ function HomeworkPage(){
    <label class="grid gap-1 text-sm font-medium">Hạn nộp<input type="datetime-local" class=${inp} value=${form.dueAt} onInput=${e=>setForm({...form,dueAt:e.target.value})}/></label>
    <label class="grid gap-1 text-sm font-medium">Hướng dẫn<input class=${inp} value=${form.instructions} onInput=${e=>setForm({...form,instructions:e.target.value})}/></label>
   </div>
+  ${!['qa','forum'].includes(form.type)&&h`<div class="mt-4 rounded-2xl border border-[var(--line)] p-3 grid gap-2"><div class="flex flex-wrap items-center justify-between gap-2"><b class="text-sm">Nhập câu hỏi từ file Word mẫu</b><a class=${btn2} href="assets/mau-cau-hoi-edumax.docx" download>Tải mẫu Word</a></div><p class="text-xs em-mut">Dùng mẫu PHẦN I–IV, Câu 1..., phương án A–D, ý a)–d) cho đúng/sai và bảng đáp án sau dòng HẾT. Công thức nên viết dạng chữ $...$; MathType/ảnh chèn trong Word có thể không đọc được.</p><label class="grid gap-1 text-sm font-medium"><span>Chọn file .docx</span><input class=${inp} type="file" accept=".docx" disabled=${wordBusy} onChange=${e=>{importWord(e.target.files&&e.target.files[0]);e.target.value=''}}/></label>${wordBusy&&h`<p class="text-xs em-mut">Đang đọc file Word...</p>`}</div>`}
   ${!['qa','forum'].includes(form.type)&&h`<div class="mt-4"><${AiHomeworkPanel} db=${db} user=${user} form=${form} setForm=${setForm} qs=${qs} setQs=${setQs} setAiDraftIds=${setAiDraftIds} setMsg=${setMsg} setErr=${setErr}/></div>`}
   ${!['qa','forum'].includes(form.type)&&h`<div class="grid gap-3 mt-4">${qs.map(qField)}<button class=${btn2} onClick=${()=>setQs([...qs,{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}])}>Thêm câu hỏi</button></div>`}
   ${form.type==='qa'&&h`<p class="text-sm em-mut mt-3">Hỏi đáp: học sinh gửi câu trả lời dạng văn bản, giáo viên chấm và nhận xét.</p>`}
