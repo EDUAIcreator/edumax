@@ -51,7 +51,7 @@ textarea.code{tab-size:2;white-space:pre}
 /* khung trang */
 .em-head{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--sf) 94%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .em-head:before{content:"";display:block;height:3px;background:var(--btn)}
-.em-nav{position:relative;display:inline-flex;align-items:center;gap:.4rem;padding:.55rem .6rem;font-size:13px;font-weight:600;color:var(--mut);border-radius:8px;white-space:nowrap;cursor:pointer;background:none;border:0;transition:background .15s,color .15s}
+.em-nav{position:relative;display:inline-flex;align-items:center;gap:.4rem;padding:.55rem .65rem;font-size:14px;font-weight:650;color:var(--ink);border-radius:8px;white-space:nowrap;cursor:pointer;background:none;border:0;transition:background .15s,color .15s}
 .em-nav:hover{color:var(--ink);background:var(--sf2)}
 .em-nav[aria-current=page]{color:var(--brand)}
 .em-nav:not(.em-nav-m)[aria-current=page]:after{content:"";position:absolute;left:.6rem;right:.6rem;bottom:-.9rem;height:2px;background:var(--brand);border-radius:2px}
@@ -2659,9 +2659,10 @@ function App(){
  <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
    <span class="${side?'lg:hidden':'xl:hidden'}"><button class="em-btn2 !p-2" onClick=${()=>setMenu(!menu)} aria-label="Mở menu" aria-expanded=${menu}><${Ic} n="menu" cls="h-5 w-5"/></button></span>
    <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>go(nav[0]?nav[0][0]:'home')} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?ROLES[role]:'Ôn luyện cho mọi kỳ thi'}</span></span></button>
-   ${!side?h`<nav class="hidden xl:flex flex-1 items-center justify-center gap-0.5" aria-label="Điều hướng chính">${nav.map(n=>NavBtn(n,false))}</nav>`:h`<div class="flex-1"/>`}
-   ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
+   ${!side?h`<nav class="hidden xl:flex items-center justify-start gap-0.5 ml-2" aria-label="Điều hướng chính">${nav.map(n=>NavBtn(n,false))}</nav>`:null}
    ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden sm:block" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
+   <div class="flex-1"/>
+   ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
    ${user&&h`<${GlobalSearch}/>`}${user&&h`<${ProNotifBell}/>`}
    <button class="em-btn2 !p-2" onClick=${()=>setDark(!dark)} aria-label=${dark?'Chuyển sang giao diện sáng':'Chuyển sang giao diện tối'}><${Ic} n=${dark?'sun':'moon'} cls="h-5 w-5"/></button>
    ${user?h`<${UserMenu}/>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập</button>`}</div>
