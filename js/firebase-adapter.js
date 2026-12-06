@@ -1887,16 +1887,29 @@ async function adminSetUserRole(uid, role, unitId) {
   });
 }
 
-async function linkParent({ parentUid, childIds, classIds, unitId }) {
+async function linkParent(input, childIdArg, classIdsArg, unitIdArg) {
   return guard(async () => {
     requireStaff();
+    const args = input && typeof input === 'object'
+      ? input
+      : { parentUid: input, childIds: childIdArg, classIds: classIdsArg, unitId: unitIdArg };
+    const parentUid = String(args.parentUid || '');
+    const childIds = (Array.isArray(args.childIds) ? args.childIds : [args.childIds]).filter(Boolean).map(String);
+    const classIds = (Array.isArray(args.classIds) ? args.classIds : [args.classIds]).filter(Boolean).map(String);
+    if (!parentUid || !childIds.length) {
+      throw new EduMaxError('edumax/link-invalid', 'Thiếu phụ huynh hoặc học sinh cần liên kết.');
+    }
+    const existing = await getData(doc(db, 'links', parentUid)).catch(() => null);
+    const mergedChildIds = [...new Set([...(existing?.childIds || []), ...childIds])].slice(0, 6);
+    const mergedClassIds = [...new Set([...(existing?.classIds || []), ...classIds])].slice(0, 6);
     await setDoc(doc(db, 'links', parentUid), {
-      childIds: childIds.slice(0, 6),
-      classIds: (classIds || []).slice(0, 6),
-      unitId,
+      childIds: mergedChildIds,
+      classIds: mergedClassIds,
+      unitId: String(args.unitId || existing?.unitId || ''),
       updatedAt: serverTimestamp(),
       updatedBy: requireUser().uid,
     });
+    return { parentUid, childIds: mergedChildIds, classIds: mergedClassIds };
   });
 }
 
@@ -2550,6 +2563,149 @@ async function loadAllUsers() {
 
 async function loadAllClasses() {
   return guard(async () => queryData(collection(db, 'classes')));
+}
+
+async function loadAccountLinkAudit() {
+  return guard(async () => {
+    requireAdmin();
+    const [users, classes, links, usernames, units, catalog] = await Promise.all([
+      queryData(collection(db, 'users')).catch(() => []),
+      queryData(collection(db, 'classes')).catch(() => []),
+      queryData(collection(db, 'links')).catch(() => []),
+      queryData(collection(db, 'usernames')).catch(() => []),
+      queryData(collection(db, 'units')).catch(() => []),
+      loadCatalog().catch(() => ({ programs: [] })),
+    ]);
+    const issues = [];
+    const add = (severity, type, message) => { if (issues.length < 300) issues.push({ severity, type, message }); };
+    const userById = new Map(users.map((u) => [u.id, u]));
+    const classById = new Map(classes.map((c) => [c.id, c]));
+    const unitIds = new Set(units.map((u) => u.id));
+    const programById = new Map((catalog.programs || []).map((p) => [p.id, p]));
+    const labelUser = (u) => u ? `${u.name || 'Không tên'} (${u.username || u.email || u.id})` : 'tài khoản không tồn tại';
+    const labelClass = (c) => c ? c.name || c.id : 'lớp không tồn tại';
+    const seenUsername = new Map();
+    const seenEmail = new Map();
+    users.forEach((u) => {
+      const username = String(u.username || '').trim().toLowerCase();
+      const email = String(u.email || '').trim().toLowerCase();
+      if (username) {
+        if (seenUsername.has(username)) add('error', 'Trùng tên đăng nhập', `${labelUser(u)} trùng tên đăng nhập với ${labelUser(userById.get(seenUsername.get(username)))}.`);
+        else seenUsername.set(username, u.id);
+      }
+      if (email) {
+        if (seenEmail.has(email)) add('error', 'Trùng email', `${labelUser(u)} trùng email với ${labelUser(userById.get(seenEmail.get(email)))}.`);
+        else seenEmail.set(email, u.id);
+      }
+      if (u.role !== 'admin' && u.unitId && unitIds.size && !unitIds.has(u.unitId)) add('error', 'Đơn vị không tồn tại', `${labelUser(u)} thuộc đơn vị không còn tồn tại.`);
+      if (u.status === 'pending') add('warn', 'Tài khoản chờ duyệt', `${labelUser(u)} đang chờ duyệt.`);
+    });
+    const usernameByUid = new Map();
+    usernames.forEach((row) => {
+      const u = userById.get(row.uid);
+      if (!u) { add('error', 'Tên đăng nhập mồ côi', `Tên đăng nhập ${row.id} trỏ tới tài khoản không tồn tại.`); return; }
+      usernameByUid.set(row.uid, row);
+      if (String(row.email || '').toLowerCase() !== String(u.email || '').toLowerCase()) add('error', 'Tên đăng nhập lệch email', `Tên đăng nhập ${row.id} không khớp email của ${labelUser(u)}.`);
+      if (u.username && String(u.username).toLowerCase() !== String(row.id).toLowerCase()) add('warn', 'Tên đăng nhập lệch hồ sơ', `Hồ sơ ${labelUser(u)} ghi tên đăng nhập khác với bảng tra cứu ${row.id}.`);
+      if (u.status === 'deleted') add('warn', 'Tên đăng nhập của tài khoản đã xóa', `Tên đăng nhập ${row.id} vẫn còn dù tài khoản đã bị xóa.`);
+    });
+    users.filter((u) => u.username && u.status !== 'deleted').forEach((u) => {
+      if (!usernameByUid.has(u.id)) add('warn', 'Thiếu bảng tra cứu tên đăng nhập', `${labelUser(u)} chưa có bản ghi tra cứu tên đăng nhập, đăng nhập bằng tên đăng nhập có thể lỗi.`);
+    });
+    const studentClasses = new Map();
+    const teacherClasses = new Map();
+    classes.forEach((c) => {
+      if (c.unitId && unitIds.size && !unitIds.has(c.unitId)) add('error', 'Lớp thuộc đơn vị không tồn tại', `Lớp ${labelClass(c)} thuộc đơn vị không còn tồn tại.`);
+      if (c.programId) {
+        const program = programById.get(c.programId);
+        if (!program) add('error', 'Lớp thuộc chương trình không tồn tại', `Lớp ${labelClass(c)} gắn với chương trình không còn tồn tại.`);
+        else if (!(program.subjects || []).length) add('warn', 'Chương trình của lớp chưa có môn', `Lớp ${labelClass(c)} thuộc chương trình “${program.name || c.programId}” chưa có môn học.`);
+      }
+      const teachers = (c.teacherIds || []).map((id) => userById.get(id));
+      if (!(c.teacherIds || []).length) add('error', 'Lớp chưa có giáo viên', `Lớp ${labelClass(c)} chưa có giáo viên phụ trách.`);
+      if (!teachers.some((u) => u && u.role === 'teacher' && u.status === 'approved')) add('warn', 'Lớp chưa có giáo viên thật', `Lớp ${labelClass(c)} chưa có giáo viên đã duyệt phụ trách.`);
+      (c.teacherIds || []).forEach((id) => {
+        const u = userById.get(id);
+        teacherClasses.set(id, [...(teacherClasses.get(id) || []), c.id]);
+        if (!u) add('error', 'Giáo viên lớp không tồn tại', `Lớp ${labelClass(c)} chứa mã giáo viên không tồn tại.`);
+        else if (u.status === 'deleted') add('error', 'Giáo viên lớp đã bị xóa', `Lớp ${labelClass(c)} còn chứa ${labelUser(u)} đã bị xóa.`);
+        else if (!['teacher', 'admin', 'unit'].includes(u.role)) add('error', 'Vai trò giáo viên lớp sai', `Lớp ${labelClass(c)} chứa ${labelUser(u)} không phải giáo viên.`);
+        else if (u.unitId && c.unitId && u.unitId !== c.unitId) add('warn', 'Giáo viên khác đơn vị với lớp', `${labelUser(u)} khác đơn vị với lớp ${labelClass(c)}.`);
+      });
+      (c.studentIds || []).forEach((id) => {
+        const u = userById.get(id);
+        studentClasses.set(id, [...(studentClasses.get(id) || []), c.id]);
+        if (!u) add('error', 'Học sinh lớp không tồn tại', `Lớp ${labelClass(c)} chứa mã học sinh không tồn tại.`);
+        else if (u.status === 'deleted') add('error', 'Học sinh lớp đã bị xóa', `Lớp ${labelClass(c)} còn chứa ${labelUser(u)} đã bị xóa.`);
+        else if (u.role !== 'student') add('error', 'Vai trò học sinh lớp sai', `Lớp ${labelClass(c)} chứa ${labelUser(u)} không phải học sinh.`);
+        else if (u.unitId && c.unitId && u.unitId !== c.unitId) add('warn', 'Học sinh khác đơn vị với lớp', `${labelUser(u)} khác đơn vị với lớp ${labelClass(c)}.`);
+      });
+    });
+    let studentsWithoutClass = 0;
+    let teachersWithoutClass = 0;
+    users.forEach((u) => {
+      if (u.role === 'student' && u.status === 'approved') {
+        const list = studentClasses.get(u.id) || [];
+        if (!list.length) { studentsWithoutClass += 1; add('warn', 'Học sinh chưa xếp lớp', `${labelUser(u)} chưa thuộc lớp nào.`); }
+        if (list.length > 1) add('warn', 'Học sinh thuộc nhiều lớp', `${labelUser(u)} thuộc ${list.length} lớp: ${list.map((id) => labelClass(classById.get(id))).join(', ')}.`);
+      }
+      if (u.role === 'teacher' && u.status === 'approved' && !(teacherClasses.get(u.id) || []).length) {
+        teachersWithoutClass += 1;
+        add('warn', 'Giáo viên chưa được gán lớp', `${labelUser(u)} chưa phụ trách lớp nào.`);
+      }
+    });
+    const linkedParents = new Set();
+    const linkedStudents = new Set();
+    links.forEach((row) => {
+      const parent = userById.get(row.id);
+      linkedParents.add(row.id);
+      if (!parent) add('error', 'Liên kết phụ huynh mồ côi', 'Có liên kết phụ huynh trỏ tới tài khoản không tồn tại.');
+      else if (parent.role !== 'parent') add('error', 'Liên kết phụ huynh sai vai trò', `${labelUser(parent)} có liên kết phụ huynh nhưng không phải phụ huynh.`);
+      else if (parent.status === 'deleted') add('error', 'Phụ huynh đã xóa còn liên kết', `${labelUser(parent)} đã bị xóa nhưng vẫn còn liên kết với con.`);
+      (row.childIds || []).forEach((childId) => {
+        const child = userById.get(childId);
+        linkedStudents.add(childId);
+        if (!child) add('error', 'Liên kết con không tồn tại', `${labelUser(parent)} liên kết với học sinh không tồn tại.`);
+        else if (child.role !== 'student') add('error', 'Liên kết con sai vai trò', `${labelUser(parent)} liên kết với ${labelUser(child)} không phải học sinh.`);
+        else {
+          const childClassIds = studentClasses.get(childId) || [];
+          childClassIds.forEach((classId) => {
+            if (!(row.classIds || []).includes(classId)) add('warn', 'Liên kết phụ huynh thiếu lớp của con', `${labelUser(parent)} chưa có lớp ${labelClass(classById.get(classId))} của ${labelUser(child)} trong liên kết.`);
+          });
+          if (parent && parent.unitId && child.unitId && parent.unitId !== child.unitId) add('warn', 'Phụ huynh khác đơn vị với con', `${labelUser(parent)} khác đơn vị với ${labelUser(child)}.`);
+        }
+      });
+      (row.classIds || []).forEach((classId) => {
+        const c = classById.get(classId);
+        if (!c) add('error', 'Liên kết lớp phụ huynh không tồn tại', `${labelUser(parent)} liên kết với lớp không tồn tại.`);
+        else if (!(row.childIds || []).some((childId) => (c.studentIds || []).includes(childId))) add('warn', 'Liên kết lớp phụ huynh không khớp con', `${labelUser(parent)} có lớp ${labelClass(c)} nhưng không có con nào trong lớp đó.`);
+      });
+    });
+    const parentsWithoutLink = users.filter((u) => u.role === 'parent' && u.status === 'approved' && !linkedParents.has(u.id));
+    parentsWithoutLink.forEach((u) => add('warn', 'Phụ huynh chưa liên kết con', `${labelUser(u)} chưa được liên kết với học sinh nào.`));
+    const studentsWithoutParent = users.filter((u) => u.role === 'student' && u.status === 'approved' && !linkedStudents.has(u.id)).length;
+    const byRole = {};
+    const byStatus = {};
+    users.forEach((u) => { byRole[u.role || 'unknown'] = (byRole[u.role || 'unknown'] || 0) + 1; byStatus[u.status || 'unknown'] = (byStatus[u.status || 'unknown'] || 0) + 1; });
+    return {
+      checkedAt: Date.now(),
+      summary: {
+        users: users.length,
+        classes: classes.length,
+        links: links.length,
+        usernames: usernames.length,
+        studentsWithoutClass,
+        teachersWithoutClass,
+        parentsWithoutLink: parentsWithoutLink.length,
+        studentsWithoutParent,
+        errors: issues.filter((x) => x.severity === 'error').length,
+        warnings: issues.filter((x) => x.severity === 'warn').length,
+        byRole,
+        byStatus,
+      },
+      issues,
+    };
+  });
 }
 
 async function loadUnitClasses(unitId) {
@@ -4506,6 +4662,7 @@ const EduMaxFirebase = {
   adminDeleteUser,
   loadAllUsers,
   loadAllClasses,
+  loadAccountLinkAudit,
   loadUnitClasses,
   removeClassAssignment,
   loadBankKeys,
@@ -4665,6 +4822,7 @@ export {
   adminDeleteUser,
   loadAllUsers,
   loadAllClasses,
+  loadAccountLinkAudit,
   loadUnitClasses,
   removeClassAssignment,
   loadBankKeys,
