@@ -691,7 +691,7 @@ const __fbSave = async (c, up, del) => {
           || String(it.email || '').trim().toLowerCase() !== String(existing.email || '').toLowerCase()) {
           throw new Error('Không đổi tên đăng nhập/email của tài khoản đã tạo. Hãy xóa tài khoản sai và thêm tài khoản mới nếu cần đổi tên đăng nhập.');
         }
-        const status = it.locked ? 'pending' : (it.status || existing.status || 'approved');
+        const status = it.locked ? 'pending' : (['admin', 'unit', 'teacher'].includes(it.role || existing.role) ? 'approved' : (it.status || existing.status || 'approved'));
         if (profile.role === 'admin') {
           await FB.adminUpdateUser(existing.id, { name: it.name, role: it.role || existing.role, status, unitId: it.unit || existing.unitId });
         } else {
@@ -814,24 +814,38 @@ const __fbBulkCreate = async body => {
         const unitId = profile.unitId || firstUnit;
         const out = (await FB.bulkCreateAccounts([{ name: res.name, username, email, password: rowPassword, role: 'teacher', unitId }]))[0];
         res.username = username;
+        const assignTeacherClasses = async uid => {
+          const classNames = String(row.classes || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
+          for (const cn of classNames) {
+            let cls = findClass(cn);
+            if (!cls) {
+              const classId = __fbSanitizeId('class_' + __fbSlug(cn) + '_' + Math.random().toString(36).slice(2, 6));
+              await FB.saveClass({ id: classId, name: cn, unitId, programId: '', teacherIds: [uid], studentIds: [], assignments: [], active: true });
+              cls = { id: classId, name: cn, unitId, teacherIds: [uid], studentIds: [] };
+              classes.push(cls);
+            } else if (!(cls.teacherIds || []).includes(uid)) {
+              await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: [...(cls.teacherIds || []), uid].slice(0, 5), studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
+              cls.teacherIds = [...(cls.teacherIds || []), uid].slice(0, 5);
+            }
+          }
+        };
         if (out.status === 'created') {
           res.status = 'created';
           res.password = out.tempPassword;
-          const classNames = String(row.classes || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
-          for (const cn of classNames) {
-            const cls = findClass(cn);
-            if (cls && !(cls.teacherIds || []).includes(out.uid)) {
-              await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: [...(cls.teacherIds || []), out.uid].slice(0, 5), studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
-            }
-          }
+          await assignTeacherClasses(out.uid);
         } else if (out.status === 'exists') {
-          const users = await FB.loadUnitUsers(unitId).catch(() => []);
-          const ex = users.find(u => u.username === username);
-          if (ex && ex.status === 'deleted' && mode !== 'error') {
-            await FB.adminUpdateUser(ex.id, { name: res.name, status: 'approved' });
-            res.status = 'updated';
-            res.message = 'Đã khôi phục tài khoản đã xóa; mật khẩu đăng nhập không đổi.';
-          } else { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
+          if (mode === 'error') { res.status = 'error'; res.message = 'Tài khoản đã tồn tại.'; }
+          else {
+            const users = profile.role === 'admin' ? await FB.loadAllUsers().catch(() => []) : await FB.loadUnitUsers(unitId).catch(() => []);
+            const ex = users.find(u => u.username === username);
+            if (ex) {
+              if (profile.role === 'admin') await FB.adminUpdateUser(ex.id, { name: res.name, role: 'teacher', status: 'approved', unitId });
+              else if (ex.role === 'teacher' && ex.status !== 'approved') throw new Error('Tài khoản giáo viên đang chờ duyệt; quản trị viên cần duyệt trước.');
+              await assignTeacherClasses(ex.id);
+              res.status = 'updated';
+              res.message = ex.status === 'deleted' ? 'Đã khôi phục tài khoản đã xóa và gán lớp; mật khẩu đăng nhập không đổi.' : 'Đã duyệt giáo viên và cập nhật lớp phụ trách.';
+            } else { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
+          }
         }
         else { res.status = 'error'; res.message = out.error || 'Không tạo được tài khoản.'; }
       }
