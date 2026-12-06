@@ -2652,23 +2652,22 @@ function App(){
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
- const side=!!user&&['admin','unit','teacher'].includes(role);
+ const side=nav.length>0&&page!=='login';
  const cur=PAGE_NAV[page]||page;
  const NavBtn=([k,l],mob)=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)} class="em-nav ${mob?'em-nav-m':''}"><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-4 w-4"/>${l}</button>`;
  return h`<${Ctx.Provider} value=${{db,save,log,user,setUser,go,prog,setProg,refresh}}><div class="min-h-screen flex flex-col">
  <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
    <span class="${side?'lg:hidden':'xl:hidden'}"><button class="em-btn2 !p-2" onClick=${()=>setMenu(!menu)} aria-label="Mở menu" aria-expanded=${menu}><${Ic} n="menu" cls="h-5 w-5"/></button></span>
    <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>go(nav[0]?nav[0][0]:'home')} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?ROLES[role]:'Ôn luyện cho mọi kỳ thi'}</span></span></button>
-   ${!side?h`<nav class="hidden xl:flex items-center justify-start gap-0.5 ml-2" aria-label="Điều hướng chính">${nav.map(n=>NavBtn(n,false))}</nav>`:null}
    <div class="flex-1"/>
    ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
    ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden sm:block" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
    ${user&&h`<${GlobalSearch}/>`}${user&&h`<${ProNotifBell}/>`}
    <button class="em-btn2 !p-2" onClick=${()=>setDark(!dark)} aria-label=${dark?'Chuyển sang giao diện sáng':'Chuyển sang giao diện tối'}><${Ic} n=${dark?'sun':'moon'} cls="h-5 w-5"/></button>
    ${user?h`<${UserMenu}/>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập</button>`}</div>
-  ${menu&&h`<div class="${side?'lg:hidden':'xl:hidden'} border-t border-[var(--line)] px-3 py-2 grid sm:grid-cols-2 gap-1 max-w-7xl mx-auto">${nav.map(n=>NavBtn(n,true))}</div>`}</header>
+ </header>
  <div class="max-w-7xl mx-auto w-full px-3 sm:px-4 py-6 flex-1 ${side?'lg:grid lg:grid-cols-[230px_1fr] gap-6':''}">
-  ${side&&h`<nav class="${menu?'block':'hidden'} lg:block mb-4 lg:mb-0 lg:sticky lg:top-24 self-start" aria-label="Quản trị"><div class="${card} !p-2 grid gap-1">${nav.map(n=>NavBtn(n,true))}</div></nav>`}
+  ${side&&h`<nav class="${menu?'block':'hidden'} lg:block mb-4 lg:mb-0 lg:sticky lg:top-24 self-start" aria-label="Điều hướng chính"><div class="${card} !p-2 grid gap-1">${nav.map(n=>NavBtn(n,true))}</div></nav>`}
   <main class="min-w-0">${body}</main></div>
  <${Footer}/>
  ${user&&user.status==='approved'&&['student','teacher','unit','admin'].includes(role)&&h`<${Tutor}/>`}</div><//>`}
