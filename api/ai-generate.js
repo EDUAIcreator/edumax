@@ -146,6 +146,7 @@ async function firestoreGet(path, token) {
   if (!r.ok) {
     const err = new Error('firestore-get');
     err.status = r.status;
+    err.stage = 'firestore';
     throw err;
   }
   return parseFirestoreDoc(await r.json());
@@ -163,6 +164,7 @@ async function firestoreCreate(collection, id, fields, token) {
   if (!r.ok) {
     const err = new Error('firestore-create');
     err.status = r.status;
+    err.stage = 'firestore';
     throw err;
   }
   return parseFirestoreDoc(await r.json());
@@ -182,6 +184,7 @@ async function firestorePatch(path, fields, token, updateTime) {
   if (!r.ok) {
     const err = new Error('firestore-patch');
     err.status = r.status;
+    err.stage = 'firestore';
     throw err;
   }
   return parseFirestoreDoc(await r.json());
@@ -213,6 +216,7 @@ async function firestoreSetAiUsage(usageId, fields, token, updateTime) {
   if (!r.ok) {
     const err = new Error('firestore-ai-usage');
     err.status = r.status;
+    err.stage = 'firestore';
     throw err;
   }
   return r.json().catch(() => ({}));
@@ -335,20 +339,44 @@ async function callGemini(input, useSchema) {
   if (!r.ok) {
     const err = new Error('gemini');
     err.status = r.status;
+    err.stage = 'gemini';
     err.data = data;
     throw err;
   }
   const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
   const text = parts.map((p) => p.text || '').join('').trim();
-  if (!text) throw new Error('gemini-empty');
+  if (!text) {
+    const err = new Error('gemini-empty');
+    err.stage = 'gemini';
+    throw err;
+  }
   try {
     return JSON.parse(text);
   } catch (_) {
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start >= 0 && end > start) return JSON.parse(text.slice(start, end + 1));
-    throw new Error('gemini-json');
+    const err = new Error('gemini-json');
+    err.stage = 'gemini';
+    throw err;
   }
+}
+
+function geminiErrorMessage(e) {
+  const googleError = (e && e.data && e.data.error) || {};
+  const raw = String(googleError.message || '').replace(/\s+/g, ' ').trim();
+  const lower = raw.toLowerCase();
+  if (lower.includes('api key not valid') || lower.includes('api_key_invalid') || lower.includes('api key expired') || lower.includes('leaked')) {
+    return 'Khóa Gemini không hợp lệ, đã bị xóa hoặc đã bị chặn. Quản trị viên cần tạo khóa mới và cập nhật AI_API_KEY trên Vercel.';
+  }
+  if ((e && e.status === 404) || lower.includes('model') && (lower.includes('not found') || lower.includes('not supported') || lower.includes('not available'))) {
+    return `AI_MODEL ${AI_MODEL} chưa khả dụng cho khóa Gemini này. Quản trị viên cần kiểm tra AI_MODEL trên Vercel.`;
+  }
+  if (e && (e.message === 'gemini-empty' || e.message === 'gemini-json')) {
+    return 'Gemini trả về nội dung chưa đúng định dạng. Hãy thử lại với số câu ít hơn.';
+  }
+  if (raw) return `Gemini từ chối yêu cầu: ${raw.slice(0, 220)}`;
+  return 'Chưa tạo được câu bằng AI. Hãy kiểm tra khóa Gemini, AI_MODEL và thử lại.';
 }
 
 module.exports = async (req, res) => {
@@ -414,8 +442,9 @@ module.exports = async (req, res) => {
       questions,
     });
   } catch (e) {
-    if (e.status === 403) return fail(res, 403, 'Firestore Rules chưa mở quyền AI hoặc tài khoản chưa đủ quyền. Quản trị viên cần xuất bản Rules mới.', 'ai/rules');
-    if (e.status === 429) return fail(res, 429, 'Gemini đang giới hạn lượt gọi. Hãy thử lại sau.', 'ai/gemini-limit');
+    if (e.stage === 'firestore' && e.status === 403) return fail(res, 403, 'Firestore Rules chưa mở quyền AI hoặc tài khoản chưa đủ quyền. Quản trị viên cần xuất bản Rules mới.', 'ai/rules');
+    if (e.stage === 'gemini' && e.status === 429) return fail(res, 429, 'Gemini đang giới hạn lượt gọi. Hãy thử lại sau.', 'ai/gemini-limit');
+    if (e.stage === 'gemini') return fail(res, 502, geminiErrorMessage(e), 'ai/gemini');
     return fail(res, 502, 'Chưa tạo được câu bằng AI. Hãy kiểm tra khóa Gemini, AI_MODEL và thử lại.', 'ai/gemini');
   }
 };
