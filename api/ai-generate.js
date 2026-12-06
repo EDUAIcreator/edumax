@@ -8,7 +8,8 @@ const crypto = require('crypto');
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'edumax-44cf9';
 const AI_PROVIDER = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
 const AI_API_KEY = process.env.AI_API_KEY || process.env.GEMINI_API_KEY || '';
-const AI_MODEL = process.env.AI_MODEL || 'gemini-2.5-flash';
+const AI_MODEL = process.env.AI_MODEL || 'gemini-2.5-flash-lite';
+const AI_MODEL_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
 const AI_DAILY_LIMIT = clampInt(process.env.AI_DAILY_LIMIT, 20, 1, 500);
 const AI_MAX_QUESTIONS = clampInt(process.env.AI_MAX_QUESTIONS, 20, 1, 40);
 const ADMIN_EMAILS = (process.env.AI_ADMIN_EMAILS || 'binhdo1104.gv@gmail.com')
@@ -320,13 +321,13 @@ function buildPrompt(input) {
   ].join('\n');
 }
 
-async function callGemini(input, useSchema) {
+async function callGemini(input, useSchema, model) {
   const generationConfig = {
     temperature: 0.35,
     responseMimeType: 'application/json',
   };
   if (useSchema) generationConfig.responseJsonSchema = questionSchema();
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(AI_MODEL)}:generateContent`, {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || AI_MODEL)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': AI_API_KEY.trim() },
     body: JSON.stringify({
@@ -359,6 +360,50 @@ async function callGemini(input, useSchema) {
     const err = new Error('gemini-json');
     err.stage = 'gemini';
     throw err;
+  }
+}
+
+function isModelUnavailable(e) {
+  const googleError = (e && e.data && e.data.error) || {};
+  const lower = String(googleError.message || '').toLowerCase();
+  return (e && e.status === 404) || (lower.includes('model') && (lower.includes('not found') || lower.includes('not supported') || lower.includes('not available')));
+}
+
+async function listGeminiModels() {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+    headers: { 'x-goog-api-key': AI_API_KEY.trim() },
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) return [];
+  return (data.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => String(m.name || '').replace(/^models\//, ''))
+    .filter(Boolean);
+}
+
+async function callGeminiWithFallback(input) {
+  try {
+    return { out: await callGemini(input, true, AI_MODEL), model: AI_MODEL };
+  } catch (e) {
+    if (e.status === 400 && !isModelUnavailable(e)) {
+      return { out: await callGemini(input, false, AI_MODEL), model: AI_MODEL };
+    }
+    if (!isModelUnavailable(e)) throw e;
+  }
+  const available = await listGeminiModels();
+  const fallback = AI_MODEL_FALLBACKS.find((m) => m !== AI_MODEL && available.includes(m)) || available.find((m) => m !== AI_MODEL && !m.includes('image'));
+  if (!fallback) {
+    const err = new Error('gemini');
+    err.status = 404;
+    err.stage = 'gemini';
+    err.data = { error: { message: `model ${AI_MODEL} not found` } };
+    throw err;
+  }
+  try {
+    return { out: await callGemini(input, true, fallback), model: fallback };
+  } catch (e) {
+    if (e.status === 400 && !isModelUnavailable(e)) return { out: await callGemini(input, false, fallback), model: fallback };
+    throw e;
   }
 }
 
@@ -424,20 +469,14 @@ module.exports = async (req, res) => {
     const nextCount = currentCount + 1;
     await firestoreSetAiUsage(usageId, { uid: payload.sub, dateKey, count: nextCount }, token, usage ? usage._updateTime : '');
 
-    let out;
-    try {
-      out = await callGemini(input, true);
-    } catch (e) {
-      if (e.status === 400) out = await callGemini(input, false);
-      else throw e;
-    }
+    const { out, model } = await callGeminiWithFallback(input);
     const questions = Array.isArray(out.questions) ? out.questions : [];
     if (questions.length !== input.total) return fail(res, 502, 'AI trả về sai số câu. Hãy thử lại với số câu ít hơn.', 'ai/count');
     return sendJson(res, 200, {
       ok: true,
       requestId: `ai_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
       provider: 'gemini',
-      model: AI_MODEL,
+      model,
       usage: { dateKey, count: nextCount, limit: AI_DAILY_LIMIT },
       questions,
     });
