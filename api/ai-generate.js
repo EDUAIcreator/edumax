@@ -187,6 +187,37 @@ async function firestorePatch(path, fields, token, updateTime) {
   return parseFirestoreDoc(await r.json());
 }
 
+function docName(path) {
+  return `projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
+}
+
+async function firestoreSetAiUsage(usageId, fields, token, updateTime) {
+  const write = {
+    update: {
+      name: docName(`aiUsage/${usageId}`),
+      fields: {
+        uid: firestoreValue(fields.uid),
+        dateKey: firestoreValue(fields.dateKey),
+        count: firestoreValue(fields.count),
+      },
+    },
+    updateMask: { fieldPaths: ['uid', 'dateKey', 'count', 'updatedAt'] },
+    updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+    currentDocument: updateTime ? { updateTime } : { exists: false },
+  };
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes: [write] }),
+  });
+  if (!r.ok) {
+    const err = new Error('firestore-ai-usage');
+    err.status = r.status;
+    throw err;
+  }
+  return r.json().catch(() => ({}));
+}
+
 function normalizeCounts(input) {
   const raw = input.counts || {};
   const counts = {
@@ -363,11 +394,7 @@ module.exports = async (req, res) => {
     const currentCount = usage ? Number(usage.count) || 0 : 0;
     if (currentCount >= AI_DAILY_LIMIT) return fail(res, 429, 'Đã đạt hạn mức tạo câu AI hôm nay. Hãy thử lại vào ngày mai hoặc liên hệ quản trị.', 'ai/limit');
     const nextCount = currentCount + 1;
-    if (usage) {
-      await firestorePatch(`aiUsage/${usageId}`, { uid: payload.sub, dateKey, count: nextCount, updatedAt: new Date() }, token, usage._updateTime);
-    } else {
-      await firestoreCreate('aiUsage', usageId, { uid: payload.sub, dateKey, count: 1, updatedAt: new Date() }, token);
-    }
+    await firestoreSetAiUsage(usageId, { uid: payload.sub, dateKey, count: nextCount }, token, usage ? usage._updateTime : '');
 
     let out;
     try {
