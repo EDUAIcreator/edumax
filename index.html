@@ -180,6 +180,15 @@ main table tbody tr:hover{background:color-mix(in srgb,var(--c4) 7%,var(--sf))}
 :root.dark .em-tone-1,:root.dark .em-tone-2,:root.dark .em-tone-3,:root.dark .em-tone-4,:root.dark .em-tone-5,:root.dark .em-tone-6{background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 18%,var(--sf)),var(--sf) 66%)}
 @media(max-width:639px){body{font-size:15.5px}.em-icon-bubble{width:42px;height:42px;border-radius:14px}.em-age-chip{font-size:.78rem}}
 @media(prefers-reduced-motion:reduce){.em-color-strip{box-shadow:none}}
+:root{--em-font-scale:1}
+body{font-size:calc(17px*var(--em-font-scale));line-height:1.6}
+.em-h1{font-size:clamp(1.9rem,3.2vw,2.5rem);line-height:1.18}
+.em-nav{font-size:15px;padding:.62rem .72rem}
+.em-btn,.em-btn2,.em-inp{font-size:1rem}
+.em-btn,.em-btn2{min-height:42px}
+main table{font-size:.98rem}
+.em-effects-canvas{position:fixed;inset:0;pointer-events:none;z-index:35}
+@media(max-width:639px){body{font-size:calc(16.5px*var(--em-font-scale))}.em-h1{font-size:1.8rem}.em-mobile-nav button{font-size:12px}}
 @media(max-width:639px){.em-role-hero{padding:18px}.em-action-card{padding:14px}.em-side-panel{border-radius:16px}}
 @media(hover:none){.em-action-card:hover,.em-kpi:hover{transform:none}}
 .em-nfeat h3{font-family:var(--serif);font-weight:700;font-size:clamp(1.4rem,2.6vw,1.9rem);line-height:1.2;letter-spacing:-.01em}
@@ -547,7 +556,7 @@ const __fbBuildState = async () => {
   const metaById = {};
   catalog.examsIndex.forEach(x => metaById[x.examId] = __fbExamMeta(x));
   const db = {
-    programs: [], subjects: [], topics: [], news: [], honors: [], banners: [], feedbacks: [], footer: null,
+    programs: [], subjects: [], topics: [], news: [], honors: [], banners: [], feedbacks: [], footer: null, appearance: null,
     questions: [], exams: [], docs: [], labs: [], mocks: [], classes: [], classMembers: [],
     teacherClasses: [], classExams: [], users: [], results: [], audit: [], notifications: [],
     links: [], settings: { targetProgram: '', examDate: '' }, meta: { students: 0, publicBoard: true },
@@ -573,6 +582,7 @@ const __fbBuildState = async () => {
     term: x.term || '', score: x.score || '', photo: x.photo || '', featured: !!x.featured
   }));
   db.footer = catalog.footer || null;
+  db.appearance = catalog.appearance || null;
   db.feedbacks = (catalog.feedbacks || []).map(x => ({
     id: x.id, name: x.name || '', role: x.role || '', rating: x.rating || '5',
     status: x.status || 'approved', content: x.content || ''
@@ -1755,6 +1765,53 @@ function FooterAdminPage(){
  <section class=${card}><b class="text-lg">Thông tin chân trang</b><p class="text-sm text-slate-500 mt-1">Quản trị viên cập nhật địa chỉ, liên hệ, kênh cộng đồng và dòng bản quyền hiển thị ở cuối mọi trang.</p>
  <div class="grid sm:grid-cols-2 gap-3 mt-3">${F.map(([k,l,ic])=>h`<label key=${k} class="grid gap-1 text-sm font-medium"><span class="flex items-center gap-2"><span aria-hidden="true">${ic}</span>${l}</span><input class=${inp} value=${f[k]||''} onInput=${e=>setF({...f,[k]:e.target.value})}/></label>`)}</div>
  <button class="${btn} mt-4" onClick=${save}>Lưu chân trang</button></section></div>`}
+
+const EM_BUILTIN_TRACKS=[
+ {id:'builtin-xmas',title:'Giáng sinh (nhạc có sẵn)',type:'mp3',src:'assets/music/music-1.mp3',season:'christmas'},
+ {id:'builtin-tet',title:'Tết (nhạc có sẵn)',type:'mp3',src:'assets/music/music-2.mp3',season:'tet'}
+];
+const emYtId=v=>{const s=String(v||'').trim();if(/^[A-Za-z0-9_-]{11}$/.test(s))return s;const m=s.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);return m?m[1]:''};
+const emDefaultAppearance=()=>({fontScale:1,effectMode:'christmas',autoplay:true,volume:12,loop:true,activeTrackId:'builtin-xmas',tracks:[]});
+const emNormAppearance=a=>{const d=emDefaultAppearance();const x=Object.assign({},d,a||{});x.fontScale=Math.min(1.15,Math.max(.95,Number(x.fontScale)||1));x.volume=Math.min(50,Math.max(0,Number(x.volume)||0));if(!['none','snow','christmas','tet'].includes(x.effectMode))x.effectMode='christmas';x.tracks=Array.isArray(x.tracks)?x.tracks.slice(0,30).map((t,i)=>({id:String(t.id||('yt-'+i)),title:String(t.title||'Nhạc YouTube').slice(0,120),url:String(t.url||''),videoId:emYtId(t.videoId||t.url),season:['general','christmas','tet'].includes(t.season)?t.season:'general',enabled:t.enabled!==false})).filter(t=>t.videoId):[];return x};
+const emActiveTrack=cfg=>{const yt=cfg.tracks.filter(t=>t.enabled!==false&&t.videoId).map(t=>({...t,type:'youtube'}));const all=[...EM_BUILTIN_TRACKS,...yt];return all.find(t=>t.id===cfg.activeTrackId)||yt[0]||EM_BUILTIN_TRACKS.find(t=>t.season===cfg.effectMode)||EM_BUILTIN_TRACKS[0]};
+
+function AppearanceEffects(){
+ const {db}=useA();const cfg=emNormAppearance(db.appearance);const active=emActiveTrack(cfg);
+ const canvasRef=useRef(null),audioRef=useRef(null),ytRef=useRef(null);const [ytKey,setYtKey]=useState(0);
+ useEffect(()=>{document.documentElement.style.setProperty('--em-font-scale',String(cfg.fontScale))},[cfg.fontScale]);
+ useEffect(()=>{const canvas=canvasRef.current;if(!canvas)return;const reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;if(cfg.effectMode==='none'||reduced){canvas.style.display='none';return}canvas.style.display='block';const ctx=canvas.getContext('2d');if(!ctx)return;let raf=0,W=0,H=0,flakes=[];const resize=()=>{W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;const n=Math.min(110,Math.max(40,Math.floor(W/14)));flakes=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:1+Math.random()*3.2,s:.35+Math.random()*1.1,d:Math.random()*1.4+.3,p:Math.random()*Math.PI*2,o:.35+Math.random()*.55,rot:Math.random()*Math.PI}))};const draw=()=>{ctx.clearRect(0,0,W,H);const dark=document.documentElement.classList.contains('dark');flakes.forEach(f=>{f.y+=f.s;f.p+=.008;f.x+=Math.sin(f.p)*f.d*.35;f.rot+=.01;if(f.y>H+8){f.y=-8;f.x=Math.random()*W}if(f.x>W+8)f.x=-8;if(f.x<-8)f.x=W+8;if(cfg.effectMode==='tet'){ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.rot);ctx.fillStyle=f.r>2.4?'rgba(245,158,11,'+f.o+')':'rgba(220,38,38,'+f.o+')';ctx.fillRect(-f.r*1.4,-f.r*.7,f.r*2.8,f.r*1.4);ctx.restore()}else if(f.r>3.1){ctx.font=(f.r*4.2)+'px serif';ctx.fillStyle=dark?'rgba(255,255,255,'+f.o+')':'rgba(140,175,220,'+f.o+')';ctx.fillText('❄',f.x,f.y)}else{ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fillStyle=dark?'rgba(255,255,255,'+f.o+')':'rgba(165,195,232,'+f.o+')';ctx.fill()}});raf=requestAnimationFrame(draw)};resize();draw();window.addEventListener('resize',resize);return()=>{cancelAnimationFrame(raf);window.removeEventListener('resize',resize);ctx.clearRect(0,0,W,H)}},[cfg.effectMode]);
+ useEffect(()=>{if(!cfg.autoplay||!active)return;let done=false;const start=()=>{if(done)return;done=true;if(active.type==='youtube'){setYtKey(k=>k+1);setTimeout(()=>{try{ytRef.current&&ytRef.current.contentWindow&&ytRef.current.contentWindow.postMessage(JSON.stringify({event:'command',func:'setVolume',args:[cfg.volume]}),'*');ytRef.current&&ytRef.current.contentWindow&&ytRef.current.contentWindow.postMessage(JSON.stringify({event:'command',func:'playVideo',args:[]}),'*')}catch(e){}},700);return}try{if(audioRef.current)audioRef.current.pause();const a=new Audio(active.src);a.loop=cfg.loop;a.volume=Math.min(.5,cfg.volume/100);audioRef.current=a;const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{done=false})}catch(e){done=false}};start();const evs=['pointerdown','touchstart','keydown'];evs.forEach(ev=>window.addEventListener(ev,start,{once:true,passive:true}));return()=>{evs.forEach(ev=>window.removeEventListener(ev,start));if(audioRef.current){try{audioRef.current.pause()}catch(e){}audioRef.current=null}}},[active&&active.id,active&&active.type,cfg.autoplay,cfg.volume,cfg.loop]);
+ const ytSrc=active&&active.type==='youtube'?('https://www.youtube-nocookie.com/embed/'+active.videoId+'?autoplay=1&loop='+(cfg.loop?1:0)+'&playlist='+active.videoId+'&controls=0&playsinline=1&enablejsapi=1&origin='+encodeURIComponent(location.origin)):'';
+ return h`<div aria-hidden="true"><canvas ref=${canvasRef} class="em-effects-canvas"></canvas>${cfg.autoplay&&ytSrc?h`<iframe ref=${ytRef} key=${active.videoId+'-'+ytKey} title="Nhạc nền EduMax" src=${ytSrc} allow="autoplay; encrypted-media" style=${{position:'fixed',width:'1px',height:'1px',opacity:0,pointerEvents:'none',left:'-10px',bottom:'-10px',border:0}}></iframe>`:null}</div>`}
+
+function AppearanceAdminPage(){
+ const {db,refresh}=useA();const [cfg,setCfg]=useState(()=>emNormAppearance(db.appearance));const [msg,setMsg]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ const set=(k,v)=>setCfg(c=>({...c,[k]:v}));
+ const setTrack=(i,k,v)=>setCfg(c=>({...c,tracks:c.tracks.map((t,j)=>j===i?{...t,[k]:v}:t)}));
+ const addTrack=()=>setCfg(c=>({...c,tracks:[...c.tracks,{id:'yt-'+Date.now(),title:'',url:'',videoId:'',season:'general',enabled:true}]}));
+ const removeTrack=i=>setCfg(c=>{const tracks=c.tracks.filter((_,j)=>j!==i);return{...c,tracks,activeTrackId:c.activeTrackId===c.tracks[i].id?'builtin-xmas':c.activeTrackId}});
+ const save=async()=>{setErr('');setMsg('');const tracks=cfg.tracks.map(t=>({...t,videoId:emYtId(t.url||t.videoId),title:(t.title||'Nhạc YouTube').trim().slice(0,120)}));const bad=tracks.find(t=>!t.videoId);if(bad){setErr('Có liên kết YouTube chưa đúng. Hãy dán link youtube.com/watch?v=..., youtu.be/... hoặc mã video 11 ký tự.');return}const out=emNormAppearance({...cfg,tracks});setBusy(true);try{const FB=await __fbReady();await FB.saveContent('appearance',[{id:'appearance',...out}]);await refresh();setCfg(out);setMsg('Đã lưu nhạc và hiệu ứng. Trang web sẽ dùng cài đặt này cho mọi người.')}catch(e){setErr(e.message)}finally{setBusy(false)}};
+ const allTracks=[...EM_BUILTIN_TRACKS,...cfg.tracks.map(t=>({...t,type:'youtube'}))];
+ return h`<div class="grid gap-4 max-w-4xl"><h2 class="text-2xl font-extrabold tracking-tight text-red-950 dark:text-white">Nhạc & hiệu ứng</h2>
+ ${msg&&h`<p class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-sm">${msg}</p>`}
+ ${err&&h`<p class="p-3 rounded-xl bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 text-sm">${err}</p>`}
+ <section class=${card}><b class="text-lg">Cỡ chữ và hiệu ứng</b><p class="text-sm em-mut mt-1">Các nút tuyết, Giáng sinh, Tết và loa chỉ nằm trong trang quản trị này. Người học không thấy thanh điều khiển ngoài giao diện chính.</p>
+ <div class="grid sm:grid-cols-2 gap-4 mt-4">
+ <label class="grid gap-1 text-sm font-medium"><span>Cỡ chữ toàn web: ${Math.round(cfg.fontScale*100)}%</span><input type="range" min="95" max="115" step="1" value=${Math.round(cfg.fontScale*100)} onInput=${e=>set('fontScale',Number(e.target.value)/100)}/><span class="text-xs em-mut">Mặc định 100% đã lớn hơn bản trước một chút.</span></label>
+ <label class="grid gap-1 text-sm font-medium"><span>Hiệu ứng mùa</span><select class=${inp} value=${cfg.effectMode} onChange=${e=>set('effectMode',e.target.value)}><option value="none">Tắt hiệu ứng</option><option value="snow">Tuyết rơi</option><option value="christmas">Giáng sinh (tuyết)</option><option value="tet">Tết (hoa giấy đỏ vàng)</option></select></label>
+ <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked=${cfg.autoplay} onChange=${e=>set('autoplay',e.target.checked)}/>Luôn mở nhạc khi mở web</label>
+ <label class="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked=${cfg.loop} onChange=${e=>set('loop',e.target.checked)}/>Lặp lại nhạc</label>
+ <label class="grid gap-1 text-sm font-medium"><span>Âm lượng loa: ${cfg.volume}%</span><input type="range" min="0" max="50" step="1" value=${cfg.volume} onInput=${e=>set('volume',Number(e.target.value))}/></label>
+ <label class="grid gap-1 text-sm font-medium"><span>Bài đang phát</span><select class=${inp} value=${cfg.activeTrackId} onChange=${e=>set('activeTrackId',e.target.value)}>${allTracks.map(t=>h`<option key=${t.id} value=${t.id}>${t.title||t.id}</option>`)}</select></label>
+ </div><p class="text-xs em-mut mt-3">Trình duyệt có thể chặn nhạc có tiếng trước lần chạm/click đầu tiên; EduMax sẽ tự phát ngay khi người dùng chạm hoặc bấm phím đầu tiên.</p></section>
+ <section class=${card}><div class="flex flex-wrap items-center justify-between gap-3"><div><b class="text-lg">Nhạc YouTube quản trị tự thêm</b><p class="text-sm em-mut mt-1">Dán liên kết YouTube bất kỳ. Video phải cho phép nhúng; nếu video bị tắt nhúng, hãy chọn video khác.</p></div><button class=${btn2} onClick=${addTrack}>+ Thêm nhạc YouTube</button></div>
+ ${cfg.tracks.length?cfg.tracks.map((t,i)=>h`<div key=${t.id} class="grid md:grid-cols-[1fr_1.4fr_auto] gap-3 border-t border-[var(--line)] py-3 mt-3">
+ <label class="grid gap-1 text-sm font-medium"><span>Tên bài</span><input class=${inp} value=${t.title||''} onInput=${e=>setTrack(i,'title',e.target.value)} placeholder="Ví dụ: Nhạc Tết vui"/></label>
+ <label class="grid gap-1 text-sm font-medium"><span>Liên kết YouTube</span><input class=${inp} value=${t.url||''} onInput=${e=>setTrack(i,'url',e.target.value)} placeholder="https://www.youtube.com/watch?v=..."/></label>
+ <div class="flex flex-wrap items-end gap-2"><label class="flex items-center gap-2 text-sm"><input type="radio" name="em-active-track" checked=${cfg.activeTrackId===t.id} onChange=${()=>set('activeTrackId',t.id)}/>Đang phát</label><label class="flex items-center gap-2 text-sm"><input type="checkbox" checked=${t.enabled!==false} onChange=${e=>setTrack(i,'enabled',e.target.checked)}/>Bật</label><button class="em-btn2 text-red-600" onClick=${()=>removeTrack(i)}>Xóa</button></div>
+ <label class="grid gap-1 text-sm font-medium"><span>Mùa</span><select class=${inp} value=${t.season||'general'} onChange=${e=>setTrack(i,'season',e.target.value)}><option value="general">Thường</option><option value="christmas">Giáng sinh</option><option value="tet">Tết</option></select></label>
+ <p class="text-xs em-mut self-end">${emYtId(t.url||t.videoId)?'Mã video: '+emYtId(t.url||t.videoId):'Chưa nhận diện được mã video.'}</p></div>`):h`<p class="text-sm em-mut mt-3">Chưa có nhạc YouTube. Hiện web dùng nhạc có sẵn Giáng sinh/Tết.</p>`}
+ <button class="${btn} mt-4" disabled=${busy} onClick=${save}>Lưu nhạc & hiệu ứng</button></section></div>`}
 
 function Home(){const {db,go,user,prog,setProg}=useA();const b0=db.banners[0],meta=db.meta||{};
  const stats=[['Đề thi',db.exams.filter(e=>inProg(e,prog)).length],['Câu hỏi',db.questions.length],['Học liệu',db.docs.filter(d=>inProg(d,prog)).length],['Học sinh',meta.students||0]].filter(s=>s[1]>0);
@@ -3254,7 +3311,7 @@ const NAV={guest:[['home','Trang chủ'],['news','Tin tức'],['practice','Làm 
  parent:[['parent','Theo dõi con'],['mocks','Lịch thi'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['homework','Bài tập về nhà'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
  teacher:[['dash','Tổng quan'],['adm:questions','Ngân hàng câu hỏi'],['adm:exams','Tạo đề'],['examimport','Nhập đề'],['adm:mocks','Tạo kỳ thi'],['homework','Bài tập về nhà'],['classes','Lớp học'],['mocks','Cổng thi thử'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
  unit:[['dash','Tổng quan'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['adm:mocks','Lịch thi đơn vị'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- admin:[['dash','Tổng quan'],['adm:programs','Chương trình / Kỳ thi'],['adm:banners','Banner'],['footeradmin','Chân trang'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:questions','Câu hỏi'],['adm:exams','Đề thi'],['examimport','Nhập đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['adm:mocks','Kỳ thi thử'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['homework','Bài tập về nhà'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
+ admin:[['dash','Tổng quan'],['adm:programs','Chương trình / Kỳ thi'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:questions','Câu hỏi'],['adm:exams','Đề thi'],['examimport','Nhập đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['adm:mocks','Kỳ thi thử'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['homework','Bài tập về nhà'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
 
 function UserMenu(){const {user,setUser,go}=useA();const [o,setO]=useState(false);const ref=useRef(null);
@@ -3272,7 +3329,7 @@ function Footer({nav}){const {db,go,user}=useA();const F=Object.assign({address:
   ${L.map(([t,a])=>h`<nav key=${t} aria-label=${t}><p class="text-sm font-bold mb-3 flex items-center gap-2">${t==='Học tập'?icBook:icCompass}${t}</p><div class="grid gap-2 justify-items-start">${a.map(([k,l])=>h`<button key=${k} class="fl" onClick=${()=>go(k)}>${l}</button>`)}</div></nav>`)}${soc.length>0&&h`<nav aria-label="Kênh cộng đồng"><p class="text-sm font-bold mb-3 flex items-center gap-2">${icUsers}Kênh cộng đồng</p><div class="grid gap-2 justify-items-start">${soc.map(([l,u,ini,c])=>h`<a key=${l} class="fl flex items-center gap-2" href=${u} target="_blank" rel="noreferrer"><span class="w-6 h-6 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0" style=${{background:c}}>${ini}</span>${l}</a>`)}</div></nav>`}</div>
   <div class="border-t border-[var(--line)]"><p class="max-w-7xl mx-auto px-4 py-4 text-xs em-mut">${F.copyright}</p></div></footer>`}
 
-const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['practice','mocks','homework','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['adm:questions','adm:exams','examimport','adm:mocks','classes','grading','qquality','report']],['Điều hành',['ops','schedule','chatbot','system','audit']],['Quản trị',['adm:programs','adm:banners','footeradmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
+const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['practice','mocks','homework','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['adm:questions','adm:exams','examimport','adm:mocks','classes','grading','qquality','report']],['Điều hành',['ops','schedule','chatbot','system','audit']],['Quản trị',['adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
 const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
 function App(){
  const [db,setDb]=useState(loadDB);
@@ -3296,7 +3353,7 @@ function App(){
  const log=()=>{};
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
- const ACT=['practice','wrong','lab','splab','library','mocks','rank','chatbot','schedule','freematerials','ops','grading','qquality','system','arena','footeradmin','homework'];
+ const ACT=['practice','wrong','lab','splab','library','mocks','rank','chatbot','schedule','freematerials','ops','grading','qquality','system','arena','footeradmin','homework','appearanceadmin'];
  const go=p=>{if(p.startsWith('adm:')&&!user)return setPage('login');if(!user&&ACT.includes(p))return setPage('login');
   if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');history.replaceState(null,'','#tin-'+id)}
   else{if(location.hash)history.replaceState(null,'',location.pathname+location.search);setPage(p)}
@@ -3308,7 +3365,7 @@ function App(){
  if(!ready)return h`<div class="min-h-screen grid place-items-center em-mut">Đang tải…</div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,homework:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${HomeworkPage}/>`:h`<${Empty} text="Bài tập về nhà dành cho học sinh và giáo viên."/>`}[page]||h`<${Home}/>`;
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,homework:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${HomeworkPage}/>`:h`<${Empty} text="Bài tập về nhà dành cho học sinh và giáo viên."/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
@@ -3331,61 +3388,7 @@ function App(){
   <main class="min-w-0">${body}</main></div>
  ${side&&h`<nav class="em-mobile-nav" aria-label="Điều hướng nhanh">${nav.slice(0,4).map(([k,l])=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)}><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-5 w-5"/><span>${l}</span></button>`)}<button onClick=${()=>setMenu(true)} aria-label="Mở toàn bộ menu"><${Ic} n="menu" cls="h-5 w-5"/><span>Menu</span></button></nav>`}
  <${Footer}/>
- ${user&&user.status==='approved'&&['student','teacher','unit','admin'].includes(role)&&h`<${Tutor}/>`}</div><//>`}
+ <${AppearanceEffects}/>${user&&user.status==='approved'&&['student','teacher','unit','admin'].includes(role)&&h`<${Tutor}/>`}</div><//>`}
 ReactDOM.createRoot(document.getElementById('root')).render(h`<${App}/>`);
-</script>
-<style>
-#em-snow-canvas{position:fixed;inset:0;pointer-events:none;z-index:35}
-#em-season{position:fixed;left:12px;bottom:12px;z-index:50;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-family:'Be Vietnam Pro',system-ui,sans-serif}
-.em-season-btn{border:1px solid rgba(181,18,27,.25);background:rgba(255,255,255,.92);color:#7f1d1d;border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.12);cursor:pointer;backdrop-filter:blur(6px)}
-.em-season-btn:hover{transform:translateY(-1px)}
-.em-season-btn.on{background:#b5121b;color:#fff;border-color:#b5121b}
-.em-season-vol{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.92);border:1px solid rgba(181,18,27,.25);border-radius:999px;padding:5px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
-.em-season-vol input{width:64px;accent-color:#b5121b}
-.dark .em-season-btn,.dark .em-season-vol{background:rgba(30,34,44,.92);color:#ffd9d9;border-color:rgba(255,255,255,.18)}
-.dark .em-season-btn.on{background:#b5121b;color:#fff}
-</style>
-<script>
-(function(){
- var reduced=false;try{reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
- var snowOn=true;try{var sv=localStorage.getItem('em_snow');snowOn=sv===null?!reduced:sv==='1'}catch(e){snowOn=!reduced}
- var vol=0.12;try{var vv=parseFloat(localStorage.getItem('em_vol'));if(!isNaN(vv))vol=Math.min(0.3,Math.max(0,vv))}catch(e){}
- var canvas=document.createElement('canvas');canvas.id='em-snow-canvas';canvas.setAttribute('aria-hidden','true');
- var bar=document.createElement('div');bar.id='em-season';
- bar.innerHTML='<button type="button" class="em-season-btn" id="em-snow-btn" aria-pressed="false">❄ Tuyết</button>'
-  +'<button type="button" class="em-season-btn" id="em-xmas-btn" aria-pressed="false">🎄 Giáng sinh</button>'
-  +'<button type="button" class="em-season-btn" id="em-tet-btn" aria-pressed="false">🧧 Tết</button>'
-  +'<span class="em-season-vol" title="Âm lượng nhỏ">🔈<input id="em-vol" type="range" min="0" max="30" step="1" aria-label="Âm lượng nhạc"></span>';
- document.body.appendChild(canvas);document.body.appendChild(bar);
- var snowBtn=document.getElementById('em-snow-btn'),xmasBtn=document.getElementById('em-xmas-btn'),tetBtn=document.getElementById('em-tet-btn'),volInput=document.getElementById('em-vol');
- volInput.value=Math.round(vol*100);
- var ctx=null;try{ctx=canvas.getContext('2d')}catch(e){}
- var flakes=[],raf=null,W=0,H=0;
- function resize(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight}
- function makeFlakes(){flakes=[];var n=Math.min(110,Math.max(40,Math.floor(window.innerWidth/14)));for(var i=0;i<n;i++)flakes.push({x:Math.random()*W,y:Math.random()*H,r:1+Math.random()*3.2,s:0.35+Math.random()*1.1,d:Math.random()*1.4+0.3,p:Math.random()*Math.PI*2,o:0.35+Math.random()*0.55})}
- function draw(){if(!ctx)return;ctx.clearRect(0,0,W,H);var dark=document.documentElement.classList.contains('dark');
-  for(var i=0;i<flakes.length;i++){var f=flakes[i];f.y+=f.s;f.p+=0.008;f.x+=Math.sin(f.p)*f.d*0.35;
-   if(f.y>H+8){f.y=-8;f.x=Math.random()*W}if(f.x>W+8)f.x=-8;if(f.x<-8)f.x=W+8;
-   if(f.r>3.1){ctx.font=(f.r*4.2)+'px serif';ctx.fillStyle=dark?('rgba(255,255,255,'+f.o+')'):('rgba(140,175,220,'+f.o+')');ctx.fillText('❄',f.x,f.y)}
-   else{ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,Math.PI*2);ctx.fillStyle=dark?('rgba(255,255,255,'+f.o+')'):('rgba(165,195,232,'+f.o+')');ctx.fill()}}
-  raf=requestAnimationFrame(draw)}
- function setSnow(on){snowOn=on;try{localStorage.setItem('em_snow',on?'1':'0')}catch(e){}
-  snowBtn.classList.toggle('on',on);snowBtn.setAttribute('aria-pressed',on?'true':'false');
-  canvas.style.display=on?'block':'none';
-  if(on&&ctx){resize();makeFlakes();if(!raf)draw()}else if(raf){cancelAnimationFrame(raf);raf=null;if(ctx)ctx.clearRect(0,0,W,H)}}
- window.addEventListener('resize',function(){if(snowOn&&ctx){resize();makeFlakes()}});
- snowBtn.addEventListener('click',function(){setSnow(!snowOn)});
- var TRACKS={xmas:'assets/music/music-1.mp3',tet:'assets/music/music-2.mp3'};
- var audio=null,current=null;
- function updateBtns(){[['xmas',xmasBtn],['tet',tetBtn]].forEach(function(pair){pair[1].classList.toggle('on',current===pair[0]);pair[1].setAttribute('aria-pressed',current===pair[0]?'true':'false')})}
- function stopTrack(){if(audio){try{audio.pause();audio.currentTime=0}catch(e){}}current=null;updateBtns()}
- function playTrack(name){if(current===name){stopTrack();return}if(audio){try{audio.pause()}catch(e){}}
-  audio=new Audio(TRACKS[name]);audio.loop=true;audio.volume=vol;current=name;updateBtns();
-  var pr=audio.play();if(pr&&pr.catch)pr.catch(function(){current=null;updateBtns()})}
- xmasBtn.addEventListener('click',function(){playTrack('xmas')});
- tetBtn.addEventListener('click',function(){playTrack('tet')});
- volInput.addEventListener('input',function(){vol=Math.min(0.3,Math.max(0,parseInt(volInput.value,10)/100));try{localStorage.setItem('em_vol',String(vol))}catch(e){}if(audio)audio.volume=vol});
- setSnow(snowOn);
-})();
 </script>
 </body></html>

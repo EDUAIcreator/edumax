@@ -287,9 +287,9 @@ service cloud.firestore {
     }
 
     match /content/{docId} {
-      allow read: if docId == 'news' || docId == 'honors' || docId == 'footer' || docId == 'feedbacks';
+      allow read: if docId == 'news' || docId == 'honors' || docId == 'footer' || docId == 'feedbacks' || docId == 'appearance';
       allow create, update: if isAdmin()
-        && (docId == 'news' || docId == 'honors' || docId == 'footer' || docId == 'feedbacks')
+        && (docId == 'news' || docId == 'honors' || docId == 'footer' || docId == 'feedbacks' || docId == 'appearance')
         && validContent(docId, request.resource.data);
       allow delete: if false;
     }
