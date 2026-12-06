@@ -50,6 +50,15 @@ const MAX_STUDENTS_PER_CLASS = 60;
 const MAX_WRONG_QUESTIONS = 200;
 const STREAK_HISTORY_DAYS = 35;
 const DAILY_GOAL_MIN_ANSWERED = 10;
+const MAX_KNOWLEDGE_TEXT_CHARS = 60000;
+const MAX_KNOWLEDGE_CHUNKS = 40;
+const MAX_KNOWLEDGE_CHUNK_CHARS = 1800;
+const MAX_CHAT_TEXT_CHARS = 2000;
+const CHAT_SEND_COOLDOWN_MS = 3000;
+const MAX_TIMETABLE_ENTRIES = 80;
+const MAX_SCHEDULE_EVENTS_PER_CLASS_VIEW = 160;
+const SCHEDULE_REMINDER_DAYS = 7;
+const DEFAULT_EXAM_RULES_TEXT = 'Thí sinh làm bài độc lập, không mở tài liệu hay ứng dụng khác trong lúc thi. Hãy kiểm tra thiết bị, mạng và không gian yên tĩnh trước giờ thi. Hệ thống ghi nhận ở mức trình duyệt các sự kiện chuyển tab, mất tiêu điểm hoặc thoát toàn màn hình; đây là dữ liệu tham khảo, không phải giám sát tuyệt đối. Hãy kiểm tra kỹ trước khi nộp bài.';
 
 const CATALOG_CACHE_KEY = 'edumax_catalog_cache_v1';
 const DRAFT_KEY_PREFIX = 'edumax_draft_';
@@ -293,6 +302,22 @@ function requireStaff() {
   if (isAdminEmail(currentUser)) return profile;
   if (!profile || !['teacher', 'unit'].includes(profile.role)) {
     throw new EduMaxError('edumax/not-staff', 'Chỉ giáo viên, đơn vị hoặc quản trị mới thực hiện được thao tác này.');
+  }
+  return profile;
+}
+
+function requireAdmin() {
+  requireUser();
+  if (!isAdminEmail(currentUser)) {
+    throw new EduMaxError('edumax/not-admin', 'Chỉ quản trị viên mới thực hiện được thao tác này.');
+  }
+  return currentProfile;
+}
+
+function requireApprovedUser() {
+  const profile = requireProfile();
+  if (!isAdminEmail(currentUser) && profile.status !== 'approved') {
+    throw new EduMaxError('edumax/not-approved', 'Tài khoản chưa được duyệt.');
   }
   return profile;
 }
@@ -910,6 +935,17 @@ async function loadExamResults(examId) {
   });
 }
 
+// Hàng đợi chấm bài chỉ nạp kết quả của tối đa 8 đề trong một lần mở trang
+// để tránh đọc toàn bộ lịch sử kết quả trên gói Spark.
+async function loadGradingQueue({ examIds = [], maxExams = 8 } = {}) {
+  return guard(async () => {
+    requireStaff();
+    const ids = [...new Set((examIds || []).map((id) => String(id || '')).filter(Boolean))].slice(0, Math.max(1, Math.min(8, Number(maxExams) || 8)));
+    const groups = await Promise.all(ids.map((examId) => loadExamResults(examId).catch(() => [])));
+    return sortBy(groups.flat(), 'submittedAt', true);
+  });
+}
+
 async function loadBankBundlesBySubject(subjectId) {
   return guard(async () => {
     requireStaff();
@@ -1127,7 +1163,24 @@ function buildStreakAfterSubmit(oldStreak, profile, answeredCount, totalQuestion
   };
 }
 
-async function submitExam({ exam, answers, startedAtMs, classId = '' }) {
+function cleanProctoringSummary(summary = {}) {
+  const clamp = (value) => Math.max(0, Math.min(999, Math.floor(Number(value) || 0)));
+  const tabHidden = clamp(summary.tabHidden);
+  const blur = clamp(summary.blur);
+  const fullscreenExit = clamp(summary.fullscreenExit);
+  const copyBlocked = clamp(summary.copyBlocked);
+  const contextMenuBlocked = clamp(summary.contextMenuBlocked);
+  return {
+    tabHidden,
+    blur,
+    fullscreenExit,
+    copyBlocked,
+    contextMenuBlocked,
+    totalEvents: tabHidden + blur + fullscreenExit + copyBlocked + contextMenuBlocked,
+  };
+}
+
+async function submitExam({ exam, answers, startedAtMs, classId = '', proctoringSummary = {} }) {
   return guard(async () => {
     const profile = requireApprovedStudent();
     const cleaned = cleanAnswers(answers);
@@ -1168,6 +1221,7 @@ async function submitExam({ exam, answers, startedAtMs, classId = '' }) {
           durationSec: Math.max(0, Math.round((submittedAtMs - startedAtMs) / 1000)),
           scoreClaimed: scoreResult ? scoreResult.score : 0,
           sectionScoresClaimed: scoreResult ? scoreResult.sectionScores : {},
+          proctoringSummary: cleanProctoringSummary(proctoringSummary),
           maxScore: exam.maxScore,
           attemptNo,
         });
@@ -1395,6 +1449,15 @@ function validateExamClient(input) {
   if (!sections.length) errors.push('Đề thi chưa có phần thi.');
   if (!questions.length) errors.push('Đề thi chưa có câu hỏi.');
   if (questions.length > MAX_QUESTIONS_PER_EXAM) errors.push(`Đề thi tối đa ${MAX_QUESTIONS_PER_EXAM} câu.`);
+  const durationMin = Number(input.durationMin);
+  if (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 600) errors.push('Thời lượng thi phải từ 1 đến 600 phút.');
+  const waitingRoomMinutes = input.waitingRoomMinutes == null ? 15 : Number(input.waitingRoomMinutes);
+  if (!Number.isInteger(waitingRoomMinutes) || waitingRoomMinutes < 0 || waitingRoomMinutes > 240) errors.push('Thời gian mở phòng chờ phải từ 0 đến 240 phút.');
+  const lateEntryMinutes = input.lateEntryMinutes == null ? 15 : Number(input.lateEntryMinutes);
+  if (!Number.isInteger(lateEntryMinutes) || lateEntryMinutes < 0 || lateEntryMinutes > 600) errors.push('Hạn vào phòng thi muộn phải từ 0 đến 600 phút.');
+  if (input.openAtMs && input.closeAtMs && Number(input.closeAtMs) <= Number(input.openAtMs)) errors.push('Giờ đóng đề phải sau giờ mở đề.');
+  if (input.rulesText && String(input.rulesText).length > 2000) errors.push('Quy định/quy chế thi tối đa 2000 ký tự.');
+  if (input.supervision && !['M0', 'M1', 'M2', 'M3', 'M4'].includes(input.supervision)) errors.push('Mức giám sát chưa hợp lệ.');
   const sectionIds = new Set(sections.map((s) => s.id));
   const seenQids = new Set();
   questions.forEach((question, index) => {
@@ -1572,9 +1635,11 @@ async function saveExam(input) {
       durationMin: Number(input.durationMin) || 45,
       openAt: toTimestamp(input.openAtMs),
       closeAt: toTimestamp(input.closeAtMs),
+      waitingRoomMinutes: input.waitingRoomMinutes == null ? (input.mode === 'practice' ? 0 : 15) : Number(input.waitingRoomMinutes),
+      lateEntryMinutes: input.lateEntryMinutes == null ? (input.mode === 'practice' ? 0 : 15) : Number(input.lateEntryMinutes),
       status: input.status || 'draft',
       supervision: input.supervision || 'M1',
-      rulesText: input.rulesText || '',
+      rulesText: String(input.rulesText || '').trim() || DEFAULT_EXAM_RULES_TEXT,
       shuffleQuestions: !!input.shuffleQuestions,
       shuffleOptions: !!input.shuffleOptions,
       structureId: input.structureId || 'tudo',
@@ -1616,6 +1681,15 @@ async function saveExam(input) {
       maxScore: examDoc.maxScore,
       openAt: input.openAtMs,
       closeAt: input.closeAtMs,
+      waitingRoomMinutes: examDoc.waitingRoomMinutes,
+      lateEntryMinutes: examDoc.lateEntryMinutes,
+      keysRelease: examDoc.keysRelease,
+      supervision: examDoc.supervision,
+      rulesText: examDoc.rulesText,
+      shuffleQuestions: examDoc.shuffleQuestions,
+      shuffleOptions: examDoc.shuffleOptions,
+      structureId: examDoc.structureId,
+      orient: examDoc.orient,
       status: examDoc.status,
     });
     batch.set(doc(db, 'catalog', 'examsIndex'), {
@@ -1875,7 +1949,7 @@ async function updateLeaderboard(scope) {
   });
 }
 
-async function gradeExamOfficial(examId, essayScoresByResultId = {}) {
+async function gradeExamOfficial(examId, essayScoresByResultId = {}, feedbackByResultId = {}) {
   return guard(async () => {
     requireStaff();
     const [exam, keys, results] = await Promise.all([
@@ -1890,11 +1964,15 @@ async function gradeExamOfficial(examId, essayScoresByResultId = {}) {
         const auto = computeScore(exam, keys, result.answers || {});
         const essayScore = Number(essayScoresByResultId[result.id]) || 0;
         const officialScore = Math.min(exam.maxScore, round2(auto.score + essayScore));
-        batch.update(doc(db, 'results', result.id), {
+        const gradeUpdate = {
           officialScore,
           gradedBy: requireUser().uid,
           gradedAt: serverTimestamp(),
-        });
+        };
+        if (Object.prototype.hasOwnProperty.call(feedbackByResultId || {}, result.id)) {
+          gradeUpdate.teacherFeedback = String(feedbackByResultId[result.id] || '').trim().slice(0, 1000);
+        }
+        batch.update(doc(db, 'results', result.id), gradeUpdate);
         graded.push({ resultId: result.id, uid: result.uid, officialScore });
       });
       await batch.commit();
@@ -2454,6 +2532,1542 @@ async function loadWrongQuestions(stats) {
   });
 }
 
+// ============================================================================
+// 12. CHATBOT NỘI SINH VÀ CHAT HỌC SINH–GIÁO VIÊN
+// Kho tri thức theo lớp/môn. Chatbot chỉ tìm trong tài liệu đã duyệt của
+// kho được chọn, trả lời trích xuất kèm nguồn và không đọc examKeys.
+// ============================================================================
+
+const KNOWLEDGE_STOPWORDS = new Set([
+  'la', 'cua', 'va', 'cac', 'cho', 'trong', 'mot', 'nhung', 'duoc', 'co', 'khong',
+  'nay', 'do', 'khi', 'voi', 'tu', 'den', 'the', 'nao', 'gi', 'sao', 'vi', 'tai',
+  'em', 'ban', 'minh', 'hay', 'can', 'phai', 'se', 'da', 'dang', 've', 'theo',
+]);
+
+function normalizeVietnameseText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+function tokenizeVietnamese(value) {
+  return normalizeVietnameseText(value)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((term) => term.length >= 2 && !KNOWLEDGE_STOPWORDS.has(term));
+}
+
+function chunkKnowledgeText(text, title = '') {
+  const clean = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!clean) throw new EduMaxError('edumax/knowledge-empty', 'Tài liệu chưa có nội dung để nạp.');
+  if (clean.length > MAX_KNOWLEDGE_TEXT_CHARS) {
+    throw new EduMaxError('edumax/knowledge-too-long', `Tài liệu quá dài. Hãy chia nhỏ dưới ${MAX_KNOWLEDGE_TEXT_CHARS} ký tự.`);
+  }
+  const blocks = clean.split(/\n{2,}/).map((x) => x.trim()).filter(Boolean);
+  const chunks = [];
+  let current = '';
+  const push = () => {
+    const value = current.trim();
+    if (!value) return;
+    chunks.push({
+      id: `c${chunks.length + 1}`,
+      title: String(title || '').slice(0, 160),
+      text: value.slice(0, MAX_KNOWLEDGE_CHUNK_CHARS),
+      terms: [...new Set(tokenizeVietnamese(`${title} ${value}`))].slice(0, 80),
+    });
+    current = '';
+  };
+  blocks.forEach((block) => {
+    if ((current + '\n\n' + block).length <= MAX_KNOWLEDGE_CHUNK_CHARS) {
+      current = current ? `${current}\n\n${block}` : block;
+      return;
+    }
+    push();
+    if (block.length <= MAX_KNOWLEDGE_CHUNK_CHARS) {
+      current = block;
+      return;
+    }
+    for (let i = 0; i < block.length; i += MAX_KNOWLEDGE_CHUNK_CHARS - 120) {
+      current = block.slice(i, i + MAX_KNOWLEDGE_CHUNK_CHARS);
+      push();
+    }
+  });
+  push();
+  if (!chunks.length || chunks.length > MAX_KNOWLEDGE_CHUNKS) {
+    throw new EduMaxError('edumax/knowledge-chunks', `Tài liệu phải chia được thành tối đa ${MAX_KNOWLEDGE_CHUNKS} đoạn.`);
+  }
+  return chunks;
+}
+
+function validateKnowledgeChunks(chunks) {
+  if (!Array.isArray(chunks) || !chunks.length || chunks.length > MAX_KNOWLEDGE_CHUNKS) {
+    throw new EduMaxError('edumax/knowledge-chunks', 'Tài liệu chưa được chia đoạn hợp lệ.');
+  }
+  let total = 0;
+  return chunks.map((chunk, index) => {
+    const text = String((chunk && chunk.text) || '').trim();
+    if (!text || text.length > MAX_KNOWLEDGE_CHUNK_CHARS) {
+      throw new EduMaxError('edumax/knowledge-chunk-text', 'Một đoạn tài liệu trống hoặc quá dài.');
+    }
+    total += text.length;
+    if (total > MAX_KNOWLEDGE_TEXT_CHARS) {
+      throw new EduMaxError('edumax/knowledge-too-long', 'Tài liệu quá dài.');
+    }
+    return {
+      id: String((chunk && chunk.id) || `c${index + 1}`).slice(0, 40),
+      title: String((chunk && chunk.title) || '').slice(0, 160),
+      text,
+      terms: [...new Set(tokenizeVietnamese(`${(chunk && chunk.title) || ''} ${text}`))].slice(0, 80),
+    };
+  });
+}
+
+const loadedScripts = new Map();
+function loadScriptOnce(src, globalName) {
+  if (globalName && window[globalName]) return Promise.resolve(window[globalName]);
+  if (!loadedScripts.has(src)) {
+    loadedScripts.set(src, new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve(globalName ? window[globalName] : true);
+      script.onerror = () => reject(new EduMaxError('edumax/library-load', 'Không tải được thư viện đọc tài liệu. Hãy kiểm tra mạng rồi thử lại.'));
+      document.head.appendChild(script);
+    }));
+  }
+  return loadedScripts.get(src);
+}
+
+async function extractKnowledgeFile(file) {
+  return guard(async () => {
+    if (!file) throw new EduMaxError('edumax/file-missing', 'Hãy chọn file tài liệu.');
+    if (file.size > 3 * 1024 * 1024) {
+      throw new EduMaxError('edumax/file-too-large', 'File tài liệu tối đa 3 MB trong bản Spark.');
+    }
+    const name = String(file.name || '').toLowerCase();
+    let text = '';
+    let sourceType = 'txt';
+    if (/\.(txt|md|csv|json)$/.test(name) || String(file.type || '').startsWith('text/')) {
+      text = await file.text();
+      sourceType = name.endsWith('.md') ? 'md' : name.endsWith('.csv') ? 'csv' : name.endsWith('.json') ? 'json' : 'txt';
+    } else if (name.endsWith('.docx')) {
+      const mammoth = await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js', 'mammoth');
+      const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      text = result.value || '';
+      sourceType = 'docx';
+    } else if (name.endsWith('.pdf')) {
+      const pdfjs = await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
+      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      const pages = [];
+      for (let pageNo = 1; pageNo <= Math.min(pdf.numPages, 30); pageNo += 1) {
+        const page = await pdf.getPage(pageNo);
+        const content = await page.getTextContent();
+        pages.push(content.items.map((item) => item.str).join(' '));
+      }
+      text = pages.join('\n\n');
+      sourceType = 'pdf';
+      if (text.trim().length < 50) {
+        throw new EduMaxError('edumax/pdf-scanned', 'PDF này không có lớp chữ đọc được, có thể là PDF quét ảnh. Hãy dùng PDF có chữ hoặc dán nội dung văn bản.');
+      }
+    } else {
+      throw new EduMaxError('edumax/file-type', 'Chỉ hỗ trợ file TXT, MD, CSV, JSON, DOCX hoặc PDF có chữ.');
+    }
+    if (text.length > MAX_KNOWLEDGE_TEXT_CHARS) {
+      throw new EduMaxError('edumax/knowledge-too-long', `Nội dung trích xuất quá dài. Hãy chia tài liệu dưới ${MAX_KNOWLEDGE_TEXT_CHARS} ký tự.`);
+    }
+    return { text, sourceType, sourceName: file.name || '' };
+  });
+}
+
+async function getClassOrThrow(classId) {
+  const classData = await loadClass(classId);
+  if (!classData) throw new EduMaxError('edumax/class-not-found', 'Không tìm thấy lớp học.');
+  return classData;
+}
+
+function assertKnowledgeClassAccess(classData, { write = false } = {}) {
+  const profile = requireApprovedUser();
+  if (isAdminEmail(currentUser)) return profile;
+  if (profile.role === 'unit' && profile.unitId === classData.unitId) return profile;
+  if (profile.role === 'teacher' && (classData.teacherIds || []).includes(profile.id)) return profile;
+  if (!write && profile.role === 'student' && (classData.studentIds || []).includes(profile.id)) return profile;
+  throw new EduMaxError('edumax/knowledge-scope', 'Bạn không thuộc phạm vi lớp/môn của kho tri thức này.');
+}
+
+async function loadKnowledgeBase(kbId) {
+  return guard(async () => {
+    const kb = await getData(doc(db, 'knowledgeBases', kbId));
+    if (!kb) throw new EduMaxError('edumax/kb-not-found', 'Không tìm thấy kho tri thức.');
+    return kb;
+  });
+}
+
+async function loadKnowledgeBasesForClass(classId) {
+  return guard(async () => {
+    const classData = await getClassOrThrow(classId);
+    assertKnowledgeClassAccess(classData);
+    const profile = requireApprovedUser();
+    const rows = profile.role === 'student'
+      ? await queryData(query(collection(db, 'knowledgeBases'), where('classId', '==', classId), where('status', '==', 'active')))
+      : await queryData(query(collection(db, 'knowledgeBases'), where('classId', '==', classId)));
+    return sortBy(rows, 'name');
+  });
+}
+
+async function loadKnowledgeBasesForMe() {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const classes = await loadMyClasses();
+    const groups = await Promise.all(classes.map((c) => loadKnowledgeBasesForClass(c.id).catch(() => [])));
+    return groups.flat();
+  });
+}
+
+async function saveKnowledgeBase(input = {}) {
+  return guard(async () => {
+    requireAdmin();
+    const classData = await getClassOrThrow(String(input.classId || ''));
+    const kbId = String(input.id || randomId('kb'));
+    const existing = input.id ? await getData(doc(db, 'knowledgeBases', kbId)) : null;
+    const data = {
+      name: String(input.name || '').trim().slice(0, 160),
+      unitId: classData.unitId,
+      programId: String(input.programId || classData.programId || ''),
+      subjectId: String(input.subjectId || ''),
+      classId: classData.id,
+      topic: String(input.topic || '').trim().slice(0, 160),
+      status: ['draft', 'active', 'archived'].includes(input.status) ? input.status : 'draft',
+      version: existing ? (Number(existing.version) || 0) + 1 : 1,
+      createdBy: existing ? existing.createdBy : requireUser().uid,
+      updatedAt: serverTimestamp(),
+      updatedBy: requireUser().uid,
+    };
+    if (!data.name || !data.programId || !data.subjectId) {
+      throw new EduMaxError('edumax/kb-invalid', 'Hãy nhập tên kho, chương trình và môn học.');
+    }
+    await setDoc(doc(db, 'knowledgeBases', kbId), data);
+    memoryCache.delete(`knowledgeDocs_${kbId}`);
+    return { id: kbId, ...data, updatedAt: Date.now() };
+  });
+}
+
+async function loadKnowledgeDocs(kbId, { force = false } = {}) {
+  return guard(async () => {
+    const kb = await loadKnowledgeBase(kbId);
+    const classData = await getClassOrThrow(kb.classId);
+    assertKnowledgeClassAccess(classData);
+    const key = `knowledgeDocs_${kbId}`;
+    const cached = memoryCache.get(key);
+    if (!force && cached && cached.version === kb.version) return cached.docs;
+    if (!force && cached && !canRefresh(key)) return cached.docs;
+    const profile = requireApprovedUser();
+    const rows = profile.role === 'student'
+      ? await queryData(query(collection(db, 'knowledgeDocs'), where('kbId', '==', kbId), where('status', '==', 'approved')))
+      : await queryData(query(collection(db, 'knowledgeDocs'), where('kbId', '==', kbId)));
+    const docs = sortBy(rows, 'title');
+    memoryCache.set(key, { version: kb.version, docs });
+    markRefreshed(key);
+    return docs;
+  });
+}
+
+async function saveKnowledgeDoc(input = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const kb = await loadKnowledgeBase(String(input.kbId || ''));
+    const classData = await getClassOrThrow(kb.classId);
+    assertKnowledgeClassAccess(classData, { write: true });
+    if (input.noExamAnswers !== true) {
+      throw new EduMaxError('edumax/knowledge-answers', 'Hãy xác nhận tài liệu không chứa đáp án đề thi đang khóa.');
+    }
+    const title = String(input.title || '').trim().slice(0, 200);
+    if (!title) throw new EduMaxError('edumax/knowledge-title', 'Hãy nhập tiêu đề tài liệu.');
+    const chunks = validateKnowledgeChunks(input.chunks || chunkKnowledgeText(input.text || '', title));
+    const docId = String(input.id || randomId('kdoc'));
+    const existing = input.id ? await getData(doc(db, 'knowledgeDocs', docId)) : null;
+    if (existing && existing.kbId !== kb.id) {
+      throw new EduMaxError('edumax/knowledge-doc-scope', 'Tài liệu không thuộc kho tri thức đã chọn.');
+    }
+    const data = {
+      kbId: kb.id,
+      unitId: kb.unitId,
+      programId: kb.programId,
+      subjectId: kb.subjectId,
+      classId: kb.classId,
+      topic: String(input.topic || kb.topic || '').trim().slice(0, 160),
+      title,
+      sourceName: String(input.sourceName || '').slice(0, 200),
+      sourceType: ['paste', 'txt', 'md', 'csv', 'json', 'pdf', 'docx', 'link'].includes(input.sourceType) ? input.sourceType : 'paste',
+      status: ['draft', 'approved', 'archived'].includes(input.status) ? input.status : 'draft',
+      noExamAnswers: true,
+      chunkCount: chunks.length,
+      chunks,
+      createdBy: existing ? existing.createdBy : profile.id,
+      createdAt: existing ? Timestamp.fromMillis(toMillis(existing.createdAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'knowledgeDocs', docId), data);
+    batch.update(doc(db, 'knowledgeBases', kb.id), {
+      version: (Number(kb.version) || 0) + 1,
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    });
+    await batch.commit();
+    memoryCache.delete(`knowledgeDocs_${kb.id}`);
+    return { id: docId, ...data, createdAt: Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function setKnowledgeDocStatus(kbId, docId, status) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!['draft', 'approved', 'archived'].includes(status)) {
+      throw new EduMaxError('edumax/knowledge-status', 'Trạng thái tài liệu không hợp lệ.');
+    }
+    const kb = await loadKnowledgeBase(kbId);
+    const classData = await getClassOrThrow(kb.classId);
+    assertKnowledgeClassAccess(classData, { write: true });
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'knowledgeDocs', docId), { status, updatedAt: serverTimestamp(), updatedBy: profile.id });
+    batch.update(doc(db, 'knowledgeBases', kb.id), {
+      version: (Number(kb.version) || 0) + 1,
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    });
+    await batch.commit();
+    memoryCache.delete(`knowledgeDocs_${kb.id}`);
+    return { id: docId, status };
+  });
+}
+
+function searchKnowledgeChunks(chunks, question, { topic = '' } = {}) {
+  const queryTerms = [...new Set(tokenizeVietnamese(question))];
+  const phrase = normalizeVietnameseText(question).trim();
+  const topicNorm = normalizeVietnameseText(topic);
+  const rows = (chunks || []).filter((chunk) => !topicNorm || normalizeVietnameseText(`${chunk.topic || ''} ${chunk.docTopic || ''}`).includes(topicNorm));
+  const df = new Map();
+  rows.forEach((chunk) => {
+    const terms = new Set(chunk.terms || tokenizeVietnamese(`${chunk.title || ''} ${chunk.text || ''}`));
+    terms.forEach((term) => df.set(term, (df.get(term) || 0) + 1));
+  });
+  const scored = rows.map((chunk) => {
+    const textNorm = normalizeVietnameseText(`${chunk.title || ''} ${chunk.docTitle || ''} ${chunk.text || ''}`);
+    const termSet = new Set(chunk.terms || tokenizeVietnamese(textNorm));
+    let score = 0;
+    let matched = 0;
+    queryTerms.forEach((term) => {
+      if (!termSet.has(term) && !textNorm.includes(term)) return;
+      matched += 1;
+      const idf = Math.log(1 + (rows.length + 1) / ((df.get(term) || 0) + 1));
+      const tf = textNorm.split(term).length - 1;
+      score += idf * (1 + Math.min(tf, 5) * 0.25);
+      if (normalizeVietnameseText(chunk.title || '').includes(term)) score += 0.8;
+      if (normalizeVietnameseText(chunk.docTitle || '').includes(term)) score += 0.6;
+    });
+    if (phrase.length >= 8 && textNorm.includes(phrase)) score += 3;
+    return { ...chunk, score: round2(score), matchedTerms: matched, queryTermCount: queryTerms.length };
+  }).filter((chunk) => chunk.score > 0);
+  return scored.sort((a, b) => b.score - a.score).slice(0, 5);
+}
+
+function extractAnswerSentences(chunk, question) {
+  const terms = new Set(tokenizeVietnamese(question));
+  const sentences = String(chunk.text || '')
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const ranked = sentences.map((sentence) => {
+    const norm = normalizeVietnameseText(sentence);
+    let score = 0;
+    terms.forEach((term) => { if (norm.includes(term)) score += 1; });
+    return { sentence, score };
+  }).sort((a, b) => b.score - a.score);
+  const picked = ranked.filter((x) => x.score > 0).slice(0, 2).map((x) => x.sentence);
+  return picked.length ? picked.join(' ') : String(chunk.text || '').slice(0, 500);
+}
+
+async function askKnowledgeBase({ kbId, question, topic = '' } = {}) {
+  return guard(async () => {
+    const q = String(question || '').trim();
+    if (q.length < 3 || q.length > 1000) {
+      throw new EduMaxError('edumax/question-length', 'Câu hỏi cần từ 3 đến 1000 ký tự.');
+    }
+    const kb = await loadKnowledgeBase(String(kbId || ''));
+    const docs = (await loadKnowledgeDocs(kb.id)).filter((d) => d.status === 'approved' && d.noExamAnswers === true);
+    const chunks = docs.flatMap((d) => (d.chunks || []).map((chunk) => ({
+      ...chunk,
+      docId: d.id,
+      docTitle: d.title,
+      docTopic: d.topic || '',
+      topic: d.topic || '',
+      sourceName: d.sourceName || '',
+    })));
+    const hits = searchKnowledgeChunks(chunks, q, { topic });
+    const top = hits[0];
+    const requiredMatches = Math.min(2, Math.max(1, tokenizeVietnamese(q).length));
+    if (!top || top.matchedTerms < requiredMatches || top.score < 2.2) {
+      return {
+        found: false,
+        answer: 'Tài liệu trong kho chưa có đủ căn cứ để trả lời chắc chắn. Bạn có thể gửi câu hỏi này cho giáo viên phụ trách.',
+        sources: hits.slice(0, 3).map((hit) => ({ docId: hit.docId, title: hit.docTitle, excerpt: String(hit.text || '').slice(0, 240), score: hit.score })),
+        kb,
+      };
+    }
+    const answerText = extractAnswerSentences(top, q);
+    const sources = [];
+    hits.forEach((hit) => {
+      if (!sources.some((s) => s.docId === hit.docId)) {
+        sources.push({ docId: hit.docId, title: hit.docTitle, excerpt: String(hit.text || '').slice(0, 240), score: hit.score });
+      }
+    });
+    return {
+      found: true,
+      answer: `Theo tài liệu “${top.docTitle}”: ${answerText}`,
+      sources: sources.slice(0, 3),
+      kb,
+    };
+  });
+}
+
+function assertChatParticipant(thread, { write = false } = {}) {
+  const profile = requireApprovedUser();
+  if (isAdminEmail(currentUser)) return profile;
+  if (profile.role === 'unit' && profile.unitId === thread.unitId) return profile;
+  if (profile.role === 'student' && thread.studentId === profile.id) return profile;
+  if (profile.role === 'teacher' && thread.teacherId === profile.id) return profile;
+  throw new EduMaxError('edumax/chat-scope', write ? 'Bạn không có quyền gửi tin trong cuộc trò chuyện này.' : 'Bạn không có quyền xem cuộc trò chuyện này.');
+}
+
+async function createChatThread({ classId, subjectId, kbId = '', topic = '', question, sourceDocIds = [] } = {}) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const text = String(question || '').trim();
+    if (!text || text.length > MAX_CHAT_TEXT_CHARS) {
+      throw new EduMaxError('edumax/chat-length', `Nội dung hỏi cần từ 1 đến ${MAX_CHAT_TEXT_CHARS} ký tự.`);
+    }
+    const classData = await getClassOrThrow(String(classId || ''));
+    assertKnowledgeClassAccess(classData);
+    const teacherId = (classData.teacherIds || [])[0] || '';
+    if (!teacherId) throw new EduMaxError('edumax/chat-no-teacher', 'Lớp này chưa có giáo viên phụ trách để nhận câu hỏi.');
+    const threadId = randomId('thread');
+    const messageId = `${threadId}_m1`;
+    const now = serverTimestamp();
+    const thread = {
+      studentId: profile.id,
+      studentName: profile.name || 'Học sinh',
+      teacherId,
+      classId: classData.id,
+      subjectId: String(subjectId || ''),
+      programId: classData.programId || '',
+      unitId: classData.unitId,
+      kbId: String(kbId || ''),
+      topic: String(topic || '').slice(0, 160),
+      status: 'open',
+      messageCount: 1,
+      lastMessageAt: now,
+      lastSenderId: profile.id,
+      questionPreview: text.slice(0, 240),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const message = {
+      threadId,
+      studentId: profile.id,
+      teacherId,
+      classId: classData.id,
+      subjectId: thread.subjectId,
+      unitId: classData.unitId,
+      senderId: profile.id,
+      senderRole: 'student',
+      kind: 'student',
+      text,
+      sourceDocIds: Array.isArray(sourceDocIds) ? sourceDocIds.slice(0, 10) : [],
+      createdAt: now,
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'chatThreads', threadId), thread);
+    batch.set(doc(db, 'chatMessages', messageId), message);
+    await batch.commit();
+    return { id: threadId, ...thread, lastMessageAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function loadChatThreads({ classId = '' } = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    let rows = [];
+    if (profile.role === 'student') {
+      rows = await queryData(query(collection(db, 'chatThreads'), where('studentId', '==', profile.id)));
+    } else if (profile.role === 'teacher') {
+      rows = await queryData(query(collection(db, 'chatThreads'), where('teacherId', '==', profile.id)));
+    } else if (profile.role === 'unit') {
+      rows = await queryData(query(collection(db, 'chatThreads'), where('unitId', '==', profile.unitId)));
+    } else if (isAdminEmail(currentUser)) {
+      rows = classId ? await queryData(query(collection(db, 'chatThreads'), where('classId', '==', classId))) : [];
+    }
+    return sortBy(rows.filter((t) => !classId || t.classId === classId), 'lastMessageAt', true);
+  });
+}
+
+async function loadChatThread(threadId) {
+  return guard(async () => {
+    const thread = await getData(doc(db, 'chatThreads', threadId));
+    if (!thread) throw new EduMaxError('edumax/chat-not-found', 'Không tìm thấy cuộc trò chuyện.');
+    assertChatParticipant(thread);
+    return thread;
+  });
+}
+
+async function loadChatMessages(threadId) {
+  return guard(async () => {
+    await loadChatThread(threadId);
+    const rows = await queryData(query(collection(db, 'chatMessages'), where('threadId', '==', threadId)));
+    return sortBy(rows, 'createdAt');
+  });
+}
+
+const lastChatSendAt = new Map();
+async function sendChatMessage(threadId, text) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const clean = String(text || '').trim();
+    if (!clean || clean.length > MAX_CHAT_TEXT_CHARS) {
+      throw new EduMaxError('edumax/chat-length', `Tin nhắn cần từ 1 đến ${MAX_CHAT_TEXT_CHARS} ký tự.`);
+    }
+    const last = lastChatSendAt.get(threadId) || 0;
+    if (Date.now() - last < CHAT_SEND_COOLDOWN_MS) {
+      throw new EduMaxError('edumax/chat-cooldown', 'Bạn gửi quá nhanh. Hãy chờ vài giây rồi gửi tiếp.');
+    }
+    const thread = await loadChatThread(threadId);
+    assertChatParticipant(thread, { write: true });
+    const messageId = randomId('msg');
+    const now = serverTimestamp();
+    const message = {
+      threadId,
+      studentId: thread.studentId,
+      teacherId: thread.teacherId,
+      classId: thread.classId,
+      subjectId: thread.subjectId,
+      unitId: thread.unitId,
+      senderId: profile.id,
+      senderRole: profile.role,
+      kind: profile.role === 'student' ? 'student' : 'teacher',
+      text: clean,
+      sourceDocIds: [],
+      createdAt: now,
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'chatMessages', messageId), message);
+    batch.update(doc(db, 'chatThreads', threadId), {
+      status: profile.role === 'student' ? 'open' : 'answered',
+      messageCount: (Number(thread.messageCount) || 0) + 1,
+      lastMessageAt: now,
+      lastSenderId: profile.id,
+      questionPreview: profile.role === 'student' ? clean.slice(0, 240) : thread.questionPreview,
+      updatedAt: now,
+    });
+    await batch.commit();
+    lastChatSendAt.set(threadId, Date.now());
+    return { id: messageId, ...message, createdAt: Date.now() };
+  });
+}
+
+async function setChatThreadStatus(threadId, status) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!['open', 'answered', 'closed'].includes(status)) {
+      throw new EduMaxError('edumax/chat-status', 'Trạng thái cuộc trò chuyện không hợp lệ.');
+    }
+    const thread = await loadChatThread(threadId);
+    assertChatParticipant(thread, { write: true });
+    if (profile.role === 'student' && status !== 'open') {
+      throw new EduMaxError('edumax/chat-status', 'Học sinh chỉ có thể mở lại cuộc trò chuyện của mình.');
+    }
+    await updateDoc(doc(db, 'chatThreads', threadId), { status, updatedAt: serverTimestamp() });
+    return { id: threadId, status };
+  });
+}
+
+// ============================================================================
+// 13. LỊCH HỌC, LỊCH THI, THỜI KHÓA BIỂU VÀ LỊCH CÔNG TÁC
+// Thời khóa biểu lưu một document cho mỗi lớp. Sự kiện một lần lưu ở
+// scheduleEvents; lịch thi tự lấy từ catalog/examsIndex. Nhắc lịch được suy
+// ra ở client khi mở trang, không ghi thông báo cho từng học sinh.
+// ============================================================================
+
+// __SCHEDULE_PURE_START__
+function scheduleWeekdayVN(ms) {
+  const day = new Date(ms + 7 * 3600000).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
+function vnDayStartMs(ms) {
+  return Math.floor((ms + 7 * 3600000) / 86400000) * 86400000 - 7 * 3600000;
+}
+
+function parseScheduleTimeMs(value) {
+  if (typeof value === 'number') return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  if (value && typeof value.toMillis === 'function') return value.toMillis();
+  if (value && typeof value.seconds === 'number') {
+    return value.seconds * 1000 + Math.floor((value.nanoseconds || 0) / 1000000);
+  }
+  return null;
+}
+
+function parseTimeHHMM(value, label) {
+  const text = String(value || '').trim();
+  const match = text.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  if (!match) throw new EduMaxError('edumax/schedule-time', `${label} phải có dạng HH:MM.`);
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function cleanScheduleText(value, max, label, required = false) {
+  const text = String(value || '').trim();
+  if (required && !text) throw new EduMaxError('edumax/schedule-invalid', `Hãy nhập ${label}.`);
+  if (text.length > max) throw new EduMaxError('edumax/schedule-invalid', `${label} tối đa ${max} ký tự.`);
+  return text;
+}
+
+function cleanScheduleId(value, max, label, required = false) {
+  const text = cleanScheduleText(value, max, label, required);
+  if (text && !/^[A-Za-z0-9_-]+$/.test(text)) {
+    throw new EduMaxError('edumax/schedule-invalid', `${label} chỉ gồm chữ, số, dấu gạch dưới và gạch ngang.`);
+  }
+  return text;
+}
+
+function validateTimetableEntries(entries) {
+  if (!Array.isArray(entries)) throw new EduMaxError('edumax/timetable-invalid', 'Thời khóa biểu chưa hợp lệ.');
+  if (entries.length > MAX_TIMETABLE_ENTRIES) {
+    throw new EduMaxError('edumax/timetable-too-many', `Thời khóa biểu tối đa ${MAX_TIMETABLE_ENTRIES} tiết.`);
+  }
+  const seenIds = new Set();
+  const normalized = entries.map((entry, index) => {
+    const label = `Tiết ${index + 1}`;
+    const id = cleanScheduleId(entry && entry.id ? entry.id : `e${index + 1}`, 64, `${label}: mã tiết`, true);
+    if (seenIds.has(id)) throw new EduMaxError('edumax/timetable-duplicate', `${label}: mã tiết bị trùng.`);
+    seenIds.add(id);
+    const weekday = Number(entry && entry.weekday);
+    if (!Number.isInteger(weekday) || weekday < 1 || weekday > 7) {
+      throw new EduMaxError('edumax/timetable-weekday', `${label}: thứ trong tuần phải từ 1 đến 7.`);
+    }
+    const periodRaw = entry && entry.period != null && entry.period !== '' ? Number(entry.period) : 0;
+    if (!Number.isInteger(periodRaw) || periodRaw < 0 || periodRaw > 20) {
+      throw new EduMaxError('edumax/timetable-period', `${label}: tiết học phải từ 0 đến 20.`);
+    }
+    const startTime = cleanScheduleText(entry && entry.startTime, 5, `${label}: giờ bắt đầu`);
+    const endTime = cleanScheduleText(entry && entry.endTime, 5, `${label}: giờ kết thúc`);
+    let startMin = null;
+    let endMin = null;
+    if (startTime || endTime) {
+      startMin = parseTimeHHMM(startTime, `${label}: giờ bắt đầu`);
+      endMin = parseTimeHHMM(endTime, `${label}: giờ kết thúc`);
+      if (endMin <= startMin) throw new EduMaxError('edumax/timetable-time', `${label}: giờ kết thúc phải sau giờ bắt đầu.`);
+    } else if (!periodRaw) {
+      throw new EduMaxError('edumax/timetable-time', `${label}: hãy nhập giờ học hoặc số tiết.`);
+    }
+    return {
+      id,
+      weekday,
+      startTime,
+      endTime,
+      period: periodRaw,
+      subjectId: cleanScheduleId(entry && entry.subjectId, 64, `${label}: mã môn`),
+      subjectName: cleanScheduleText(entry && entry.subjectName, 120, `${label}: tên môn`, true),
+      teacherId: cleanScheduleId(entry && entry.teacherId, 128, `${label}: mã giáo viên`),
+      teacherName: cleanScheduleText(entry && entry.teacherName, 120, `${label}: tên giáo viên`),
+      room: cleanScheduleText(entry && entry.room, 80, `${label}: phòng học`),
+      note: cleanScheduleText(entry && entry.note, 300, `${label}: ghi chú`),
+      _startMin: startMin == null ? periodRaw * 60 : startMin,
+      _endMin: endMin == null ? periodRaw * 60 + 45 : endMin,
+    };
+  });
+  normalized.sort((a, b) => a.weekday - b.weekday || a._startMin - b._startMin || a.period - b.period);
+  for (let i = 1; i < normalized.length; i += 1) {
+    const prev = normalized[i - 1];
+    const cur = normalized[i];
+    if (prev.weekday === cur.weekday && cur._startMin < prev._endMin) {
+      throw new EduMaxError('edumax/timetable-overlap', 'Thời khóa biểu có hai tiết trùng giờ trong cùng một thứ.');
+    }
+  }
+  return normalized.map(({ _startMin, _endMin, ...entry }) => entry);
+}
+
+function expandTimetableOccurrences(timetable, fromMs, toMs) {
+  const out = [];
+  if (!timetable || !Array.isArray(timetable.entries)) return out;
+  const startDay = vnDayStartMs(fromMs);
+  const endDay = vnDayStartMs(toMs);
+  for (let day = startDay; day <= endDay; day += 86400000) {
+    const weekday = scheduleWeekdayVN(day);
+    timetable.entries.forEach((entry) => {
+      if (entry.weekday !== weekday) return;
+      const startMin = entry.startTime ? parseTimeHHMM(entry.startTime, 'Giờ bắt đầu') : (entry.period || 0) * 60;
+      const endMin = entry.endTime ? parseTimeHHMM(entry.endTime, 'Giờ kết thúc') : startMin + 45;
+      const startAt = day + startMin * 60000;
+      const endAt = day + endMin * 60000;
+      if (endAt < fromMs || startAt > toMs) return;
+      out.push({
+        id: `tt_${timetable.classId}_${entry.id}_${day}`,
+        source: 'timetable',
+        type: 'class',
+        title: entry.subjectName,
+        classId: timetable.classId,
+        className: timetable.className || '',
+        unitId: timetable.unitId || '',
+        programId: timetable.programId || '',
+        subjectId: entry.subjectId || '',
+        subjectName: entry.subjectName || '',
+        teacherId: entry.teacherId || '',
+        teacherName: entry.teacherName || '',
+        room: entry.room || '',
+        note: entry.note || '',
+        startAt,
+        endAt,
+        weekday,
+        period: entry.period || 0,
+      });
+    });
+  }
+  return out.sort((a, b) => a.startAt - b.startAt);
+}
+
+function examIndexToScheduleEvents(examsIndex, classes = []) {
+  const programIds = new Set((classes || []).map((c) => c.programId).filter(Boolean));
+  const assigned = new Map();
+  (classes || []).forEach((c) => {
+    (c.assignments || []).forEach((a) => assigned.set(a.examId, c));
+  });
+  return (examsIndex || [])
+    .filter((item) => item && item.status === 'published' && item.openAt)
+    .filter((item) => !classes.length || assigned.has(item.examId) || programIds.has(item.programId))
+    .map((item) => {
+      const cls = assigned.get(item.examId) || null;
+      return {
+        id: `exam_${item.examId}`,
+        source: 'examIndex',
+        type: 'exam',
+        title: item.title || 'Lịch thi',
+        classId: cls ? cls.id : '',
+        className: cls ? cls.name : '',
+        unitId: cls ? cls.unitId : '',
+        programId: item.programId || '',
+        subjectId: item.subjectId || '',
+        subjectName: '',
+        teacherId: '',
+        teacherName: '',
+        room: '',
+        note: item.code ? `Mã đề: ${item.code}` : '',
+        examId: item.examId,
+        startAt: parseScheduleTimeMs(item.openAt),
+        endAt: parseScheduleTimeMs(item.closeAt) || parseScheduleTimeMs(item.openAt),
+      };
+    })
+    .filter((item) => item.startAt)
+    .sort((a, b) => a.startAt - b.startAt);
+}
+
+function buildScheduleReminders(occurrences, nowMs = Date.now()) {
+  const todayStart = vnDayStartMs(nowMs);
+  const todayEnd = todayStart + 86400000 - 1;
+  const next24End = nowMs + 24 * 3600000;
+  const next7End = nowMs + SCHEDULE_REMINDER_DAYS * 86400000;
+  const items = (occurrences || [])
+    .filter((item) => item && item.endAt >= nowMs && item.startAt <= next7End)
+    .map((item) => {
+      let level = '7d';
+      if (item.startAt <= todayEnd && item.endAt >= todayStart) level = 'today';
+      else if (item.startAt <= next24End) level = '24h';
+      return { ...item, reminderLevel: level, startsInMs: item.startAt - nowMs };
+    })
+    .sort((a, b) => a.startAt - b.startAt);
+  return {
+    today: items.filter((item) => item.reminderLevel === 'today'),
+    next24h: items.filter((item) => item.reminderLevel !== '7d'),
+    next7d: items,
+  };
+}
+// __SCHEDULE_PURE_END__
+
+const SCHEDULE_CLASS_TYPES = ['exam', 'class', 'other'];
+const SCHEDULE_WORK_TYPES = ['work', 'meeting', 'duty', 'supervision'];
+const SCHEDULE_EVENT_TYPES = [...SCHEDULE_CLASS_TYPES, ...SCHEDULE_WORK_TYPES];
+
+function isScheduleWorkType(type) {
+  return SCHEDULE_WORK_TYPES.includes(type);
+}
+
+async function loadScheduleParentLinks() {
+  const profile = requireApprovedUser();
+  if (profile.role !== 'parent') return null;
+  return getData(doc(db, 'links', profile.id));
+}
+
+async function assertScheduleClassAccess(classData, { write = false } = {}) {
+  const profile = requireApprovedUser();
+  if (isAdminEmail(currentUser)) return profile;
+  if (profile.role === 'unit' && profile.unitId === classData.unitId) return profile;
+  if (profile.role === 'teacher' && (classData.teacherIds || []).includes(profile.id)) return profile;
+  if (!write && profile.role === 'student' && (classData.studentIds || []).includes(profile.id)) return profile;
+  throw new EduMaxError('edumax/schedule-scope', write ? 'Bạn không có quyền sửa lịch của lớp này.' : 'Bạn không thuộc phạm vi lịch của lớp này.');
+}
+
+async function loadScheduleClassAccess(classId, { write = false } = {}) {
+  const profile = requireApprovedUser();
+  const cid = cleanScheduleId(classId, 64, 'Mã lớp', true);
+  if (profile.role === 'parent') {
+    if (write) throw new EduMaxError('edumax/schedule-scope', 'Phụ huynh chỉ xem lịch của lớp con đã liên kết.');
+    const links = await loadScheduleParentLinks();
+    if (!links || !(links.classIds || []).includes(cid)) {
+      throw new EduMaxError('edumax/schedule-scope', 'Bạn chỉ xem được lịch của lớp con đã liên kết.');
+    }
+    return { profile, classData: null, links, classId: cid };
+  }
+  const classData = await getClassOrThrow(cid);
+  await assertScheduleClassAccess(classData, { write });
+  return { profile, classData, links: null, classId: cid };
+}
+
+function normalizeTimetableDoc(data, fallback = {}) {
+  const entries = data && Array.isArray(data.entries) ? data.entries : [];
+  return {
+    id: fallback.classId || (data && data.classId) || '',
+    classId: (data && data.classId) || fallback.classId || '',
+    className: (data && data.className) || fallback.className || '',
+    unitId: (data && data.unitId) || fallback.unitId || '',
+    programId: (data && data.programId) || fallback.programId || '',
+    entries,
+    updatedAt: data ? data.updatedAt : null,
+    updatedBy: data ? data.updatedBy : '',
+  };
+}
+
+async function loadTimetable(classId) {
+  return guard(async () => {
+    const access = await loadScheduleClassAccess(classId);
+    const data = await getData(doc(db, 'timetables', access.classId));
+    return normalizeTimetableDoc(data, {
+      classId: access.classId,
+      className: access.classData ? access.classData.name : '',
+      unitId: access.classData ? access.classData.unitId : (access.links ? access.links.unitId : ''),
+      programId: access.classData ? access.classData.programId || '' : '',
+    });
+  });
+}
+
+async function saveTimetable(classId, entries) {
+  return guard(async () => {
+    const access = await loadScheduleClassAccess(classId, { write: true });
+    const classData = access.classData;
+    const cleanEntries = validateTimetableEntries(entries || []);
+    const data = {
+      classId: classData.id,
+      className: classData.name,
+      unitId: classData.unitId,
+      programId: classData.programId || '',
+      entries: cleanEntries,
+      updatedAt: serverTimestamp(),
+      updatedBy: access.profile.id,
+    };
+    await setDoc(doc(db, 'timetables', classData.id), data);
+    return normalizeTimetableDoc({ ...data, updatedAt: Date.now() }, { classId: classData.id });
+  });
+}
+
+function normalizeScheduleEventDoc(data) {
+  if (!data) return null;
+  return {
+    ...data,
+    audience: data.audience || 'class',
+    startAt: parseScheduleTimeMs(data.startAt),
+    endAt: parseScheduleTimeMs(data.endAt),
+  };
+}
+
+function canReadScheduleEventClient(event, profile, classData = null) {
+  if (!event || !profile) return false;
+  if (isAdminEmail(currentUser)) return true;
+  if (profile.role === 'unit') return profile.unitId === event.unitId;
+  if (profile.role === 'parent') return event.audience === 'class' && SCHEDULE_CLASS_TYPES.includes(event.type);
+  if (profile.role === 'student') return event.audience === 'class' && SCHEDULE_CLASS_TYPES.includes(event.type);
+  if (profile.role === 'teacher') {
+    if (event.teacherId && event.teacherId === profile.id) return true;
+    if (event.audience === 'class' && classData && (classData.teacherIds || []).includes(profile.id)) return true;
+    if (event.type === 'meeting' && event.unitId === profile.unitId) return true;
+    return false;
+  }
+  return false;
+}
+
+async function loadScheduleEventsForClass(classId) {
+  return guard(async () => {
+    const access = await loadScheduleClassAccess(classId);
+    const rows = await queryData(query(collection(db, 'scheduleEvents'), where('classId', '==', access.classId)));
+    return rows
+      .map(normalizeScheduleEventDoc)
+      .filter((event) => canReadScheduleEventClient(event, access.profile, access.classData))
+      .sort((a, b) => (a.startAt || 0) - (b.startAt || 0))
+      .slice(-MAX_SCHEDULE_EVENTS_PER_CLASS_VIEW);
+  });
+}
+
+async function loadScheduleEvent(eventId) {
+  return guard(async () => {
+    const data = await getData(doc(db, 'scheduleEvents', cleanScheduleId(eventId, 80, 'Mã sự kiện', true)));
+    if (!data) throw new EduMaxError('edumax/schedule-not-found', 'Không tìm thấy sự kiện lịch.');
+    return normalizeScheduleEventDoc(data);
+  });
+}
+
+function validateScheduleEventInput(input, { classData = null, profile, existing = null } = {}) {
+  const type = cleanScheduleText(input && input.type, 24, 'Loại sự kiện', true);
+  if (!SCHEDULE_EVENT_TYPES.includes(type)) throw new EduMaxError('edumax/schedule-type', 'Loại sự kiện lịch chưa hợp lệ.');
+  const work = isScheduleWorkType(type);
+  const audienceRaw = cleanScheduleText(input && input.audience, 24, 'Phạm vi hiển thị');
+  const audience = work ? (audienceRaw || (type === 'meeting' ? 'staff' : 'teacher')) : 'class';
+  if (!['class', 'staff', 'teacher', 'unit'].includes(audience)) {
+    throw new EduMaxError('edumax/schedule-audience', 'Phạm vi hiển thị của sự kiện chưa hợp lệ.');
+  }
+  if (work && audience === 'class') throw new EduMaxError('edumax/schedule-audience', 'Lịch công tác nội bộ không hiển thị cho học sinh/phụ huynh.');
+  if (!work && audience !== 'class') throw new EduMaxError('edumax/schedule-audience', 'Sự kiện lớp/lịch thi phải thuộc phạm vi lớp.');
+  const startAt = parseScheduleTimeMs(input && input.startAt);
+  const endAt = parseScheduleTimeMs(input && input.endAt);
+  if (!startAt || !endAt || endAt <= startAt) throw new EduMaxError('edumax/schedule-time', 'Thời gian sự kiện chưa hợp lệ.');
+  if (endAt - startAt > 7 * 86400000) throw new EduMaxError('edumax/schedule-time', 'Một sự kiện lịch tối đa 7 ngày.');
+  const classId = classData ? classData.id : cleanScheduleId(input && input.classId, 64, 'Mã lớp');
+  if (!work && !classId) throw new EduMaxError('edumax/schedule-class', 'Sự kiện lớp/lịch thi cần gắn với một lớp.');
+  const unitId = classData ? classData.unitId : cleanScheduleId(input && input.unitId ? input.unitId : profile.unitId, 64, 'Mã đơn vị', true);
+  const programId = cleanScheduleId(input && input.programId ? input.programId : (classData ? classData.programId || '' : ''), 64, 'Mã chương trình');
+  if (classData && classData.programId && programId && programId !== classData.programId) {
+    throw new EduMaxError('edumax/schedule-program', 'Chương trình của sự kiện không khớp chương trình của lớp.');
+  }
+  let teacherId = cleanScheduleId(input && input.teacherId, 128, 'Mã giáo viên');
+  let teacherName = cleanScheduleText(input && input.teacherName, 120, 'Tên giáo viên');
+  if (!teacherId && profile.role === 'teacher' && !work) {
+    teacherId = profile.id;
+    teacherName = teacherName || profile.name || '';
+  }
+  if (work && type !== 'meeting' && !teacherId) {
+    throw new EduMaxError('edumax/schedule-teacher', 'Lịch công tác cần gắn giáo viên phụ trách.');
+  }
+  const examId = cleanScheduleId(input && input.examId, 80, 'Mã đề thi');
+  if (examId && type !== 'exam') throw new EduMaxError('edumax/schedule-exam', 'Chỉ sự kiện lịch thi mới gắn mã đề.');
+  return {
+    title: cleanScheduleText(input && input.title, 200, 'Tiêu đề sự kiện', true),
+    type,
+    audience,
+    classId,
+    unitId,
+    programId,
+    subjectId: cleanScheduleId(input && input.subjectId, 64, 'Mã môn'),
+    subjectName: cleanScheduleText(input && input.subjectName, 120, 'Tên môn'),
+    teacherId,
+    teacherName,
+    room: cleanScheduleText(input && input.room, 80, 'Phòng/địa điểm'),
+    startAt: Timestamp.fromMillis(startAt),
+    endAt: Timestamp.fromMillis(endAt),
+    examId,
+    note: cleanScheduleText(input && input.note, 1000, 'Ghi chú'),
+    createdBy: existing ? existing.createdBy : profile.id,
+    createdAt: existing ? Timestamp.fromMillis(parseScheduleTimeMs(existing.createdAt) || Date.now()) : serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    updatedBy: profile.id,
+  };
+}
+
+async function assertScheduleEventWriteAccess(eventData, profile, classData = null) {
+  if (isAdminEmail(currentUser)) return;
+  if (profile.role === 'unit' && profile.unitId === eventData.unitId) return;
+  if (profile.role === 'teacher' && !isScheduleWorkType(eventData.type) && classData && (classData.teacherIds || []).includes(profile.id)) return;
+  throw new EduMaxError('edumax/schedule-scope', isScheduleWorkType(eventData.type)
+    ? 'Chỉ quản trị hoặc đơn vị mới quản lý lịch công tác.'
+    : 'Bạn không có quyền sửa sự kiện lịch này.');
+}
+
+async function saveScheduleEvent(input = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const eventId = cleanScheduleId(input.id || randomId('evt'), 80, 'Mã sự kiện', true);
+    const existing = input.id ? await loadScheduleEvent(eventId).catch(() => null) : null;
+    const classId = cleanScheduleId(input.classId || (existing ? existing.classId : ''), 64, 'Mã lớp');
+    let classData = null;
+    if (classId) {
+      const access = await loadScheduleClassAccess(classId, { write: true });
+      classData = access.classData;
+    }
+    const data = validateScheduleEventInput({ ...input, classId }, { classData, profile, existing });
+    await assertScheduleEventWriteAccess(data, profile, classData);
+    if (existing && (existing.classId !== data.classId || existing.unitId !== data.unitId)) {
+      throw new EduMaxError('edumax/schedule-scope', 'Không chuyển sự kiện lịch sang lớp hoặc đơn vị khác.');
+    }
+    await setDoc(doc(db, 'scheduleEvents', eventId), data);
+    return normalizeScheduleEventDoc({ id: eventId, ...data, startAt: parseScheduleTimeMs(data.startAt), endAt: parseScheduleTimeMs(data.endAt), createdAt: Date.now(), updatedAt: Date.now() });
+  });
+}
+
+async function deleteScheduleEvent(eventId) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const existing = await loadScheduleEvent(eventId);
+    let classData = null;
+    if (existing.classId) classData = await getClassOrThrow(existing.classId).catch(() => null);
+    await assertScheduleEventWriteAccess(existing, profile, classData);
+    await deleteDoc(doc(db, 'scheduleEvents', existing.id));
+    return { id: existing.id };
+  });
+}
+
+async function loadWorkScheduleForMe({ unitId = '' } = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!['admin', 'unit', 'teacher'].includes(profile.role) && !isAdminEmail(currentUser)) return [];
+    let rows = [];
+    if (isAdminEmail(currentUser)) {
+      rows = unitId
+        ? await queryData(query(collection(db, 'scheduleEvents'), where('unitId', '==', unitId)))
+        : await queryData(collection(db, 'scheduleEvents'));
+    } else if (profile.role === 'unit') {
+      rows = await queryData(query(collection(db, 'scheduleEvents'), where('unitId', '==', profile.unitId)));
+    } else if (profile.role === 'teacher') {
+      const own = await queryData(query(collection(db, 'scheduleEvents'), where('teacherId', '==', profile.id)));
+      const unitRows = profile.unitId
+        ? await queryData(query(collection(db, 'scheduleEvents'), where('unitId', '==', profile.unitId))).catch(() => [])
+        : [];
+      const byId = new Map();
+      [...own, ...unitRows].forEach((row) => byId.set(row.id, row));
+      rows = [...byId.values()];
+    }
+    return rows
+      .map(normalizeScheduleEventDoc)
+      .filter((event) => isScheduleWorkType(event.type) && canReadScheduleEventClient(event, profile, null))
+      .sort((a, b) => (a.startAt || 0) - (b.startAt || 0))
+      .slice(-MAX_SCHEDULE_EVENTS_PER_CLASS_VIEW);
+  });
+}
+
+async function loadScheduleClassesForMe() {
+  const profile = requireApprovedUser();
+  if (profile.role === 'parent') {
+    const links = await loadScheduleParentLinks();
+    return (links && links.classIds ? links.classIds : []).map((id) => ({ id, name: '', unitId: links.unitId || '', programId: '', assignments: [] }));
+  }
+  if (isAdminEmail(currentUser)) return loadAllClasses();
+  if (profile.role === 'unit') return loadUnitClasses(profile.unitId);
+  return loadMyClasses();
+}
+
+async function loadMySchedule({ nowMs = Date.now() } = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const classes = await loadScheduleClassesForMe();
+    const catalog = await loadCatalog().catch(() => ({ examsIndex: [] }));
+    const timetables = [];
+    const events = [];
+    for (const cls of classes) {
+      const timetable = await loadTimetable(cls.id).catch(() => null);
+      if (timetable) {
+        if (!timetable.className && cls.name) timetable.className = cls.name;
+        timetables.push(timetable);
+      }
+      const classEvents = await loadScheduleEventsForClass(cls.id).catch(() => []);
+      events.push(...classEvents);
+    }
+    const workEvents = await loadWorkScheduleForMe({ unitId: classes[0] ? classes[0].unitId : '' }).catch(() => []);
+    const examEvents = examIndexToScheduleEvents(catalog.examsIndex || [], classes);
+    const weekStart = vnDayStartMs(nowMs) - (scheduleWeekdayVN(nowMs) - 1) * 86400000;
+    const weekEnd = weekStart + 7 * 86400000 - 1;
+    const reminderEnd = nowMs + SCHEDULE_REMINDER_DAYS * 86400000;
+    const timetableOccurrences = timetables.flatMap((tt) => expandTimetableOccurrences(tt, weekStart, Math.max(weekEnd, reminderEnd)));
+    const eventOccurrences = [...events, ...workEvents].map((event) => ({ ...event, source: 'scheduleEvent' }));
+    const occurrences = [...timetableOccurrences, ...eventOccurrences, ...examEvents]
+      .filter((item) => item.endAt >= weekStart && item.startAt <= Math.max(weekEnd, reminderEnd))
+      .sort((a, b) => a.startAt - b.startAt);
+    return {
+      classes,
+      timetables,
+      events,
+      workEvents,
+      examEvents,
+      occurrences,
+      reminders: buildScheduleReminders(occurrences, nowMs),
+      emailReminderReady: false,
+      emailReminderNote: 'Email nhắc lịch cần email thật của người dùng cùng Vercel Function/dịch vụ email và lịch chạy nền; bản Spark thuần chỉ nhắc trong ứng dụng.',
+    };
+  });
+}
+
+// ============================================================================
+// 14. TÀI LIỆU MIỄN PHÍ DO GIÁO VIÊN CUNG CẤP
+// Firestore chỉ lưu siêu dữ liệu và liên kết HTTPS tới file ngoài hệ thống;
+// không lưu file nhị phân và không dùng Firebase Storage.
+// ============================================================================
+
+const FREE_MATERIAL_FILE_TYPES = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'zip', 'link', 'other'];
+const FREE_MATERIAL_STATUSES = ['pending', 'approved', 'hidden'];
+
+// __FREE_MATERIAL_PURE_START__
+function validateFreeMaterialFields(input = {}) {
+  const fileUrl = sanitizeUrl(input.fileUrl);
+  if (!fileUrl) throw new EduMaxError('edumax/material-url', 'Liên kết tài liệu phải bắt đầu bằng https://.');
+  if (fileUrl.length > 1000) throw new EduMaxError('edumax/material-url', 'Liên kết tài liệu tối đa 1000 ký tự.');
+  const fileType = cleanScheduleText(input.fileType || 'link', 24, 'Loại file', true).toLowerCase();
+  if (!FREE_MATERIAL_FILE_TYPES.includes(fileType)) throw new EduMaxError('edumax/material-type', 'Loại file tài liệu chưa hợp lệ.');
+  const status = cleanScheduleText(input.status || 'pending', 24, 'Trạng thái tài liệu', true);
+  if (!FREE_MATERIAL_STATUSES.includes(status)) throw new EduMaxError('edumax/material-status', 'Trạng thái tài liệu chưa hợp lệ.');
+  return {
+    title: cleanScheduleText(input.title, 200, 'Tiêu đề tài liệu', true),
+    description: cleanScheduleText(input.description, 1000, 'Mô tả tài liệu'),
+    programId: cleanScheduleId(input.programId, 64, 'Mã chương trình', true),
+    subjectId: cleanScheduleId(input.subjectId, 64, 'Mã môn', true),
+    subjectName: cleanScheduleText(input.subjectName, 120, 'Tên môn', true),
+    classId: cleanScheduleId(input.classId, 64, 'Mã lớp'),
+    topic: cleanScheduleText(input.topic, 160, 'Chủ đề'),
+    fileUrl,
+    fileName: cleanScheduleText(input.fileName, 200, 'Tên file'),
+    fileType,
+    fileSizeText: cleanScheduleText(input.fileSizeText, 40, 'Dung lượng file'),
+    teacherId: cleanScheduleId(input.teacherId, 128, 'Mã giáo viên', true),
+    teacherName: cleanScheduleText(input.teacherName, 120, 'Tên giáo viên', true),
+    unitId: cleanScheduleId(input.unitId, 64, 'Mã đơn vị', true),
+    status,
+  };
+}
+// __FREE_MATERIAL_PURE_END__
+
+function normalizeFreeMaterialDoc(data) {
+  if (!data) return null;
+  return { ...data, fileUrl: sanitizeUrl(data.fileUrl) };
+}
+
+async function loadFreeMaterial(materialId) {
+  return guard(async () => {
+    const data = await getData(doc(db, 'freeMaterials', cleanScheduleId(materialId, 80, 'Mã tài liệu', true)));
+    if (!data) throw new EduMaxError('edumax/material-not-found', 'Không tìm thấy tài liệu miễn phí.');
+    return normalizeFreeMaterialDoc(data);
+  });
+}
+
+async function loadFreeMaterialsForMe(filters = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const byId = new Map();
+    const addRows = (rows) => (rows || []).forEach((row) => byId.set(row.id, normalizeFreeMaterialDoc(row)));
+    const approvedSystem = () => queryData(query(
+      collection(db, 'freeMaterials'),
+      where('classId', '==', ''),
+      where('status', '==', 'approved'),
+    )).catch(() => []);
+    const approvedClass = (classId) => queryData(query(
+      collection(db, 'freeMaterials'),
+      where('classId', '==', classId),
+      where('status', '==', 'approved'),
+    )).catch(() => []);
+    if (isAdminEmail(currentUser)) {
+      addRows(await queryData(collection(db, 'freeMaterials')));
+    } else if (profile.role === 'unit') {
+      addRows(await queryData(query(collection(db, 'freeMaterials'), where('unitId', '==', profile.unitId))));
+    } else if (profile.role === 'teacher') {
+      addRows(await queryData(query(collection(db, 'freeMaterials'), where('teacherId', '==', profile.id))));
+      addRows(await approvedSystem());
+      const classes = await loadMyClasses();
+      for (const cls of classes) addRows(await approvedClass(cls.id));
+    } else if (profile.role === 'student') {
+      addRows(await approvedSystem());
+      const classes = await loadMyClasses();
+      for (const cls of classes) addRows(await approvedClass(cls.id));
+    } else if (profile.role === 'parent') {
+      const links = await loadScheduleParentLinks();
+      for (const classId of (links && links.classIds ? links.classIds : [])) addRows(await approvedClass(classId));
+    }
+    const q = normalizeVietnameseText(filters.query || '');
+    return [...byId.values()]
+      .filter((item) => !filters.programId || item.programId === filters.programId)
+      .filter((item) => !filters.subjectId || item.subjectId === filters.subjectId)
+      .filter((item) => !filters.classId || item.classId === filters.classId)
+      .filter((item) => !filters.teacherId || item.teacherId === filters.teacherId)
+      .filter((item) => !filters.topic || normalizeVietnameseText(item.topic).includes(normalizeVietnameseText(filters.topic)))
+      .filter((item) => !q || normalizeVietnameseText(`${item.title} ${item.description} ${item.subjectName} ${item.topic} ${item.teacherName}`).includes(q))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .slice(0, 300);
+  });
+}
+
+async function saveFreeMaterial(input = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!['admin', 'unit', 'teacher'].includes(profile.role) && !isAdminEmail(currentUser)) {
+      throw new EduMaxError('edumax/material-scope', 'Chỉ giáo viên, đơn vị hoặc quản trị mới cung cấp tài liệu miễn phí.');
+    }
+    const materialId = cleanScheduleId(input.id || randomId('mat'), 80, 'Mã tài liệu', true);
+    const existing = input.id ? await loadFreeMaterial(materialId).catch(() => null) : null;
+    const classId = cleanScheduleId(input.classId || (existing ? existing.classId : ''), 64, 'Mã lớp');
+    let classData = null;
+    if (classId) {
+      const access = await loadScheduleClassAccess(classId, { write: true });
+      classData = access.classData;
+    }
+    const teacherId = profile.role === 'teacher' ? profile.id : cleanScheduleId(input.teacherId || (existing ? existing.teacherId : profile.id), 128, 'Mã giáo viên', true);
+    const teacherName = profile.role === 'teacher' ? (profile.name || '') : cleanScheduleText(input.teacherName || (existing ? existing.teacherName : profile.name || ''), 120, 'Tên giáo viên', true);
+    const unitId = classData ? classData.unitId : cleanScheduleId(input.unitId || (existing ? existing.unitId : profile.unitId), 64, 'Mã đơn vị', true);
+    if (!isAdminEmail(currentUser) && profile.role === 'unit' && unitId !== profile.unitId) {
+      throw new EduMaxError('edumax/material-scope', 'Đơn vị chỉ quản lý tài liệu trong đơn vị của mình.');
+    }
+    if (!isAdminEmail(currentUser) && profile.role === 'teacher' && unitId !== profile.unitId) {
+      throw new EduMaxError('edumax/material-scope', 'Giáo viên chỉ cung cấp tài liệu trong đơn vị của mình.');
+    }
+    if (existing && profile.role === 'teacher' && existing.teacherId !== profile.id) {
+      throw new EduMaxError('edumax/material-scope', 'Giáo viên chỉ sửa tài liệu của mình.');
+    }
+    if (existing && (existing.classId !== classId || existing.unitId !== unitId || existing.teacherId !== teacherId)) {
+      throw new EduMaxError('edumax/material-scope', 'Không chuyển tài liệu sang lớp, đơn vị hoặc giáo viên khác.');
+    }
+    const programId = cleanScheduleId(input.programId || (classData ? classData.programId || '' : ''), 64, 'Mã chương trình', true);
+    if (classData && classData.programId && programId !== classData.programId) {
+      throw new EduMaxError('edumax/material-program', 'Chương trình của tài liệu không khớp chương trình của lớp.');
+    }
+    const fields = validateFreeMaterialFields({
+      ...input,
+      classId,
+      programId,
+      teacherId,
+      teacherName,
+      unitId,
+      status: profile.role === 'teacher' ? 'pending' : (input.status || (existing ? existing.status : 'pending')),
+    });
+    const data = {
+      ...fields,
+      createdBy: existing ? existing.createdBy : profile.id,
+      createdAt: existing ? Timestamp.fromMillis(parseScheduleTimeMs(existing.createdAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    await setDoc(doc(db, 'freeMaterials', materialId), data);
+    return normalizeFreeMaterialDoc({ id: materialId, ...data, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+}
+
+async function setFreeMaterialStatus(materialId, status) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!FREE_MATERIAL_STATUSES.includes(status)) throw new EduMaxError('edumax/material-status', 'Trạng thái tài liệu chưa hợp lệ.');
+    const existing = await loadFreeMaterial(materialId);
+    if (!isAdminEmail(currentUser) && !(profile.role === 'unit' && profile.unitId === existing.unitId)) {
+      throw new EduMaxError('edumax/material-scope', 'Chỉ quản trị hoặc đơn vị mới duyệt/ẩn tài liệu miễn phí.');
+    }
+    await updateDoc(doc(db, 'freeMaterials', existing.id), { status, updatedAt: serverTimestamp(), updatedBy: profile.id });
+    return { id: existing.id, status };
+  });
+}
+
+async function deleteFreeMaterial(materialId) {
+  return guard(async () => {
+    requireAdmin();
+    const existing = await loadFreeMaterial(materialId);
+    await deleteDoc(doc(db, 'freeMaterials', existing.id));
+    return { id: existing.id };
+  });
+}
+
+
+// ============================================================================
+// 15. ĐẤU TRƯỜNG TRI THỨC — chơi bất đồng bộ, đáp án tách riêng
+// arenaSets chỉ chứa câu hỏi công khai. Học sinh nộp bài tạo arenaPlays và
+// arenaResults trong cùng batch; sau mốc chơi mới đọc arenaKeys để chấm
+// điểm trò chơi một lần. Điểm này là scoreClaimed của trò chơi, không thay
+// điểm chính thức của kỳ thi.
+// ============================================================================
+
+// __ARENA_PURE_START__
+function validateArenaQuestions(questions) {
+  const errors = [];
+  const list = questions || [];
+  if (!list.length || list.length > 30) errors.push('Bộ đấu trường cần 1–30 câu.');
+  const seen = new Set();
+  list.forEach((q, index) => {
+    const label = `Câu ${index + 1}`;
+    if (!q.id || seen.has(q.id)) errors.push(`${label}: mã câu trống hoặc trùng.`);
+    seen.add(q.id);
+    if (!q.stem) errors.push(`${label}: chưa có nội dung.`);
+    if (q.type === 'mcq') {
+      if (!Array.isArray(q.options) || q.options.length !== 4) errors.push(`${label}: trắc nghiệm cần đúng 4 phương án.`);
+      if (!['A', 'B', 'C', 'D'].includes(q.answer)) errors.push(`${label}: đáp án phải là A, B, C hoặc D.`);
+    } else if (q.type === 'truefalse') {
+      if (!Array.isArray(q.statements) || q.statements.length !== 4) errors.push(`${label}: câu đúng/sai cần đúng 4 ý.`);
+      if (!Array.isArray(q.answer) || q.answer.length !== 4 || q.answer.some((v) => typeof v !== 'boolean')) errors.push(`${label}: đáp án đúng/sai cần 4 giá trị đúng/sai.`);
+    } else if (q.type === 'short') {
+      const accepted = Array.isArray(q.accepted) ? q.accepted : [q.answer];
+      if (!accepted.length || accepted.some((v) => v == null || String(v).trim() === '')) errors.push(`${label}: chưa có đáp án trả lời ngắn.`);
+    } else {
+      errors.push(`${label}: đấu trường chỉ dùng trắc nghiệm, đúng/sai hoặc trả lời ngắn.`);
+    }
+  });
+  return errors;
+}
+
+function arenaAnswerCorrect(question, entry, answer) {
+  if (!question || !entry) return false;
+  if (question.type === 'mcq') return String(answer || '').trim().toUpperCase() === entry.answer;
+  if (question.type === 'truefalse') return Array.isArray(answer) && Array.isArray(entry.answer) && entry.answer.every((v, i) => answer[i] === v);
+  if (question.type === 'short') return (entry.accepted || []).some((x) => normalizeVietnameseText(x).trim().replace(/\s+/g, ' ') === normalizeVietnameseText(answer).trim().replace(/\s+/g, ' '));
+  return false;
+}
+
+function computeArenaScore(questions, keys, answers, durationSec, totalSeconds) {
+  let correctCount = 0;
+  let streak = 0;
+  let bestCombo = 0;
+  let comboBonus = 0;
+  (questions || []).forEach((q) => {
+    const ok = arenaAnswerCorrect(q, (keys && keys.answers || {})[q.id], (answers || {})[q.id]);
+    if (ok) {
+      correctCount++;
+      streak++;
+      bestCombo = Math.max(bestCombo, streak);
+      comboBonus += Math.min(50, Math.max(0, (streak - 1) * 10));
+    } else {
+      streak = 0;
+    }
+  });
+  const total = Math.max(1, Number(totalSeconds) || 1);
+  const speedRatio = Math.max(0, Math.min(1, 1 - (Number(durationSec) || 0) / total));
+  const speedBonus = Math.round(correctCount * 50 * speedRatio);
+  const scoreClaimed = correctCount * 100 + comboBonus + speedBonus;
+  const xp = correctCount * 10 + bestCombo * 2;
+  return { correctCount, bestCombo, comboBonus, speedBonus, scoreClaimed, xp };
+}
+// __ARENA_PURE_END__
+
+function arenaIndexItem(setDoc, setId) {
+  return {
+    setId,
+    title: setDoc.title,
+    description: setDoc.description,
+    programId: setDoc.programId,
+    subjectId: setDoc.subjectId,
+    subjectName: setDoc.subjectName,
+    topic: setDoc.topic,
+    classId: setDoc.classId,
+    unitId: setDoc.unitId,
+    teacherId: setDoc.teacherId,
+    teacherName: setDoc.teacherName,
+    status: setDoc.status,
+    openAt: parseScheduleTimeMs(setDoc.openAt),
+    closeAt: parseScheduleTimeMs(setDoc.closeAt),
+    secondsPerQuestion: setDoc.secondsPerQuestion,
+    totalSeconds: setDoc.totalSeconds,
+    questionCount: setDoc.questionCount,
+    challengeCode: setDoc.challengeCode,
+  };
+}
+
+async function loadArenaIndex() {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const data = await getData(doc(db, 'catalog', 'arenaIndex')).catch(() => null);
+    const items = data ? data.items || [] : [];
+    if (isAdminEmail(currentUser)) return items;
+    if (profile.role === 'unit') return items.filter((x) => x.unitId === profile.unitId);
+    if (profile.role === 'teacher') {
+      const classes = await loadMyClasses().catch(() => []);
+      const classIds = new Set(classes.map((c) => c.id));
+      return items.filter((x) => x.unitId === profile.unitId && (x.teacherId === profile.id || classIds.has(x.classId)));
+    }
+    if (profile.role === 'student') {
+      const classes = await loadMyClasses().catch(() => []);
+      const classIds = new Set(classes.map((c) => c.id));
+      return items.filter((x) => x.unitId === profile.unitId && (!x.classId || classIds.has(x.classId)));
+    }
+    return [];
+  });
+}
+
+async function loadArenaSet(setId) {
+  return guard(async () => {
+    const data = await getData(doc(db, 'arenaSets', cleanScheduleId(setId, 80, 'Mã bộ đấu trường', true)));
+    if (!data) throw new EduMaxError('edumax/arena-not-found', 'Không tìm thấy bộ đấu trường.');
+    return { ...data, questions: (data.questions || []).map(stripAnswerFields) };
+  });
+}
+
+async function loadArenaKeys(setId) {
+  return guard(() => getData(doc(db, 'arenaKeys', cleanScheduleId(setId, 80, 'Mã bộ đấu trường', true))));
+}
+
+async function loadMyArenaPlay(setId) {
+  return guard(async () => {
+    const user = requireUser();
+    return getData(doc(db, 'arenaPlays', `${user.uid}_${setId}`)).catch(() => null);
+  });
+}
+
+async function saveArenaSet(input = {}) {
+  return guard(async () => {
+    const profile = requireStaff();
+    const errors = validateArenaQuestions(input.questions || []);
+    if (errors.length) throw new EduMaxError('edumax/arena-questions', errors.join(' '));
+    const setId = cleanScheduleId(input.id || randomId('arena'), 80, 'Mã bộ đấu trường', true);
+    const existing = input.id ? await getData(doc(db, 'arenaSets', setId)).catch(() => null) : null;
+    const classId = cleanScheduleId(input.classId || (existing ? existing.classId : ''), 64, 'Mã lớp');
+    let classData = null;
+    if (classId) {
+      const access = await loadScheduleClassAccess(classId, { write: true });
+      classData = access.classData;
+    }
+    if (profile.role === 'teacher' && !classId) {
+      throw new EduMaxError('edumax/arena-scope', 'Giáo viên hãy chọn lớp phụ trách cho bộ đấu trường.');
+    }
+    const unitId = classData ? classData.unitId : cleanScheduleId(input.unitId || (existing ? existing.unitId : profile.unitId), 64, 'Mã đơn vị', true);
+    if (!isAdminEmail(currentUser) && unitId !== profile.unitId) {
+      throw new EduMaxError('edumax/arena-scope', 'Bạn chỉ quản lý bộ đấu trường trong đơn vị của mình.');
+    }
+    if (existing && (existing.classId !== classId || existing.unitId !== unitId)) {
+      throw new EduMaxError('edumax/arena-scope', 'Không chuyển bộ đấu trường sang lớp hoặc đơn vị khác.');
+    }
+    const questions = (input.questions || []).map((q) => ({ ...q, points: Number(q.points) || 1 }));
+    const { examQuestions, answers } = splitExamQuestions(questions);
+    const secondsPerQuestion = Math.max(5, Math.min(300, Number(input.secondsPerQuestion) || 30));
+    const totalSeconds = Math.max(30, Math.min(3600, Number(input.totalSeconds) || secondsPerQuestion * examQuestions.length));
+    const openAtMs = Number(input.openAtMs) || Date.now();
+    const closeAtMs = Number(input.closeAtMs) || (openAtMs + 7 * 86400000);
+    if (closeAtMs <= openAtMs) throw new EduMaxError('edumax/arena-time', 'Giờ đóng đấu trường phải sau giờ mở.');
+    const uid = requireUser().uid;
+    const setDoc = {
+      title: cleanScheduleText(input.title, 160, 'Tên bộ đấu trường', true),
+      description: cleanScheduleText(input.description, 600, 'Mô tả bộ đấu trường'),
+      programId: cleanScheduleId(input.programId || (classData ? classData.programId || '' : ''), 64, 'Mã chương trình', true),
+      subjectId: cleanScheduleId(input.subjectId, 64, 'Mã môn', true),
+      subjectName: cleanScheduleText(input.subjectName, 120, 'Tên môn'),
+      topic: cleanScheduleText(input.topic, 160, 'Chủ đề'),
+      classId,
+      unitId,
+      teacherId: profile.role === 'teacher' ? profile.id : cleanScheduleId(input.teacherId || (existing ? existing.teacherId : profile.id), 128, 'Mã giáo viên', true),
+      teacherName: profile.role === 'teacher' ? (profile.name || '') : cleanScheduleText(input.teacherName || (existing ? existing.teacherName : profile.name || ''), 120, 'Tên giáo viên'),
+      status: ['draft', 'open', 'closed'].includes(input.status) ? input.status : 'draft',
+      openAt: toTimestamp(openAtMs),
+      closeAt: toTimestamp(closeAtMs),
+      secondsPerQuestion,
+      totalSeconds,
+      questions: examQuestions,
+      questionCount: examQuestions.length,
+      challengeCode: cleanScheduleText(input.challengeCode || setId, 24, 'Mã thách đấu'),
+      createdBy: existing ? existing.createdBy : uid,
+      createdAt: existing ? Timestamp.fromMillis(parseScheduleTimeMs(existing.createdAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'arenaSets', setId), setDoc);
+    batch.set(doc(db, 'arenaKeys', setId), {
+      answers,
+      unitId,
+      classId,
+      questionCount: examQuestions.length,
+      createdBy: existing ? existing.createdBy : uid,
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+    const indexRaw = await getRaw(doc(db, 'catalog', 'arenaIndex')).catch(() => null);
+    const items = ((indexRaw && indexRaw.items) || []).filter((item) => item.setId !== setId);
+    items.push(arenaIndexItem({ ...setDoc, openAt: openAtMs, closeAt: closeAtMs }, setId));
+    batch.set(doc(db, 'catalog', 'arenaIndex'), {
+      items: items.slice(0, 200),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+    await batch.commit();
+    return { id: setId, ...arenaIndexItem({ ...setDoc, openAt: openAtMs, closeAt: closeAtMs }, setId) };
+  });
+}
+
+async function submitArenaPlay({ setId, answers = {}, startedAtMs = Date.now() } = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (profile.role !== 'student') throw new EduMaxError('edumax/arena-student-only', 'Chỉ học sinh mới chơi Đấu trường tri thức.');
+    const setDoc = await loadArenaSet(setId);
+    const now = Date.now();
+    if (setDoc.status !== 'open' || now < parseScheduleTimeMs(setDoc.openAt) || now > parseScheduleTimeMs(setDoc.closeAt)) {
+      throw new EduMaxError('edumax/arena-closed', 'Bộ đấu trường chưa mở hoặc đã đóng.');
+    }
+    const resultId = `${profile.id}_${setDoc.id}_1`;
+    const durationSec = Math.max(0, Math.min(3900, Math.round((now - Number(startedAtMs || now)) / 1000)));
+    const cleanAnswers = {};
+    (setDoc.questions || []).forEach((q) => {
+      const a = answers[q.id];
+      if (a == null || String(a).trim() === '') return;
+      cleanAnswers[q.id] = q.type === 'truefalse' ? [0, 1, 2, 3].map((i) => Array.isArray(a) && a[i] === true) : String(a).trim().slice(0, 300);
+    });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'arenaPlays', `${profile.id}_${setDoc.id}`), {
+      uid: profile.id,
+      setId: setDoc.id,
+      unitId: setDoc.unitId,
+      classId: setDoc.classId || '',
+      resultId,
+      playedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'arenaResults', resultId), {
+      uid: profile.id,
+      studentName: profile.name || '',
+      setId: setDoc.id,
+      setTitle: setDoc.title,
+      subjectId: setDoc.subjectId,
+      subjectName: setDoc.subjectName || '',
+      classId: setDoc.classId || '',
+      unitId: setDoc.unitId,
+      answers: cleanAnswers,
+      answeredCount: Object.keys(cleanAnswers).length,
+      totalQuestions: setDoc.questionCount,
+      correctCount: 0,
+      bestCombo: 0,
+      scoreClaimed: 0,
+      xp: 0,
+      durationSec,
+      startedAt: toTimestamp(startedAtMs),
+      submittedAt: serverTimestamp(),
+      scored: false,
+    });
+    await batch.commit();
+    const keys = await loadArenaKeys(setDoc.id);
+    const score = computeArenaScore(setDoc.questions || [], keys, cleanAnswers, durationSec, setDoc.totalSeconds);
+    await updateDoc(doc(db, 'arenaResults', resultId), {
+      correctCount: score.correctCount,
+      bestCombo: score.bestCombo,
+      scoreClaimed: score.scoreClaimed,
+      xp: score.xp,
+      scored: true,
+    });
+    return { resultId, set: setDoc, keys, answers: cleanAnswers, durationSec, ...score };
+  });
+}
+
+async function loadArenaLeaderboard(setId) {
+  return guard(async () => {
+    const rows = await queryData(query(collection(db, 'arenaResults'), where('setId', '==', setId)));
+    return rows
+      .filter((r) => r.scored)
+      .sort((a, b) => (b.scoreClaimed || 0) - (a.scoreClaimed || 0) || (a.durationSec || 0) - (b.durationSec || 0))
+      .slice(0, 50);
+  });
+}
+
+async function loadArenaResultsForStudent(uid) {
+  return guard(async () => {
+    const rows = await queryData(query(collection(db, 'arenaResults'), where('uid', '==', uid)));
+    return sortBy(rows, 'submittedAt', true).slice(0, 50);
+  });
+}
+
 const EduMaxFirebase = {
   initEduMaxFirebase,
   subscribeAuth,
@@ -2491,6 +4105,7 @@ const EduMaxFirebase = {
   loadPendingStudents,
   loadUnitUsers,
   loadExamResults,
+  loadGradingQueue,
   loadBankBundlesBySubject,
   saveDraft,
   loadDraft,
@@ -2551,6 +4166,51 @@ const EduMaxFirebase = {
   loadAudit,
   loadWrongQuestions,
   loadMyLinks,
+  normalizeVietnameseText,
+  tokenizeVietnamese,
+  chunkKnowledgeText,
+  extractKnowledgeFile,
+  loadKnowledgeBase,
+  loadKnowledgeBasesForClass,
+  loadKnowledgeBasesForMe,
+  saveKnowledgeBase,
+  loadKnowledgeDocs,
+  saveKnowledgeDoc,
+  setKnowledgeDocStatus,
+  searchKnowledgeChunks,
+  askKnowledgeBase,
+  createChatThread,
+  loadChatThreads,
+  loadChatThread,
+  loadChatMessages,
+  sendChatMessage,
+  setChatThreadStatus,
+  validateTimetableEntries,
+  expandTimetableOccurrences,
+  examIndexToScheduleEvents,
+  buildScheduleReminders,
+  loadTimetable,
+  saveTimetable,
+  loadScheduleEventsForClass,
+  loadScheduleEvent,
+  saveScheduleEvent,
+  deleteScheduleEvent,
+  loadWorkScheduleForMe,
+  loadMySchedule,
+  validateFreeMaterialFields,
+  loadFreeMaterialsForMe,
+  loadFreeMaterial,
+  saveFreeMaterial,
+  setFreeMaterialStatus,
+  deleteFreeMaterial,
+  loadArenaIndex,
+  loadArenaSet,
+  loadArenaKeys,
+  loadMyArenaPlay,
+  saveArenaSet,
+  submitArenaPlay,
+  loadArenaLeaderboard,
+  loadArenaResultsForStudent,
 };
 
 if (typeof window !== 'undefined') window.EduMaxFirebase = EduMaxFirebase;
@@ -2592,6 +4252,7 @@ export {
   loadPendingStudents,
   loadUnitUsers,
   loadExamResults,
+  loadGradingQueue,
   loadBankBundlesBySubject,
   saveDraft,
   loadDraft,
@@ -2652,6 +4313,51 @@ export {
   loadAudit,
   loadWrongQuestions,
   loadMyLinks,
+  normalizeVietnameseText,
+  tokenizeVietnamese,
+  chunkKnowledgeText,
+  extractKnowledgeFile,
+  loadKnowledgeBase,
+  loadKnowledgeBasesForClass,
+  loadKnowledgeBasesForMe,
+  saveKnowledgeBase,
+  loadKnowledgeDocs,
+  saveKnowledgeDoc,
+  setKnowledgeDocStatus,
+  searchKnowledgeChunks,
+  askKnowledgeBase,
+  createChatThread,
+  loadChatThreads,
+  loadChatThread,
+  loadChatMessages,
+  sendChatMessage,
+  setChatThreadStatus,
+  validateTimetableEntries,
+  expandTimetableOccurrences,
+  examIndexToScheduleEvents,
+  buildScheduleReminders,
+  loadTimetable,
+  saveTimetable,
+  loadScheduleEventsForClass,
+  loadScheduleEvent,
+  saveScheduleEvent,
+  deleteScheduleEvent,
+  loadWorkScheduleForMe,
+  loadMySchedule,
+  validateFreeMaterialFields,
+  loadFreeMaterialsForMe,
+  loadFreeMaterial,
+  saveFreeMaterial,
+  setFreeMaterialStatus,
+  deleteFreeMaterial,
+  loadArenaIndex,
+  loadArenaSet,
+  loadArenaKeys,
+  loadMyArenaPlay,
+  saveArenaSet,
+  submitArenaPlay,
+  loadArenaLeaderboard,
+  loadArenaResultsForStudent,
 };
 
 export default EduMaxFirebase;
