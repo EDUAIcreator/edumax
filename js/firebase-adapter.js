@@ -2165,6 +2165,9 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
           continue;
         }
         const email = row.email || usernameToEmail(row.username);
+        if (row.password && String(row.password).length < 8) {
+          throw new EduMaxError('edumax/weak-temp-password', 'Mật khẩu tạm trong file phải dài ít nhất 8 ký tự.');
+        }
         const tempPassword = row.password || generateTempPassword();
         const cred = await createUserWithEmailAndPassword(secondary, email, tempPassword);
         try {
@@ -2449,6 +2452,69 @@ async function adminUpdateUser(uid, patch = {}) {
     if (patch.status !== undefined) data.status = patch.status;
     if (patch.unitId !== undefined) data.unitId = patch.unitId;
     await updateDoc(doc(db, 'users', uid), data);
+    return { uid };
+  });
+}
+
+async function adminDeleteUser(uid) {
+  return guard(async () => {
+    const profile = requireStaff();
+    const target = await getData(doc(db, 'users', uid));
+    if (!target) throw new EduMaxError('edumax/user-not-found', 'Không tìm thấy tài khoản.');
+    if (target.role === 'admin') throw new EduMaxError('edumax/delete-admin', 'Không thể xóa tài khoản quản trị.');
+    if (profile.role !== 'admin' && target.unitId !== profile.unitId) {
+      throw new EduMaxError('edumax/delete-scope', 'Bạn chỉ xóa được tài khoản trong đơn vị của mình.');
+    }
+    if (profile.role === 'teacher' && target.role !== 'student') {
+      throw new EduMaxError('edumax/delete-scope', 'Giáo viên chỉ xóa được tài khoản học sinh.');
+    }
+    const classes = profile.role === 'admin'
+      ? await loadAllClasses()
+      : profile.role === 'unit'
+        ? await loadUnitClasses(profile.unitId)
+        : await loadMyClasses();
+    const actorUid = requireUser().uid;
+    const batch = writeBatch(db);
+    for (const cls of classes) {
+      const studentIds = cls.studentIds || [];
+      const teacherIds = cls.teacherIds || [];
+      if (!studentIds.includes(uid) && !teacherIds.includes(uid)) continue;
+      const nextTeacherIds = teacherIds.filter((id) => id !== uid);
+      if (teacherIds.includes(uid) && nextTeacherIds.length < 1) {
+        throw new EduMaxError('edumax/delete-sole-teacher', `Không thể xóa giáo viên duy nhất của lớp ${cls.name}. Hãy gán giáo viên khác trước.`);
+      }
+      batch.update(doc(db, 'classes', cls.id), {
+        studentIds: studentIds.filter((id) => id !== uid),
+        teacherIds: nextTeacherIds,
+        updatedAt: serverTimestamp(),
+        updatedBy: actorUid,
+      });
+    }
+    batch.update(doc(db, 'users', uid), { status: 'deleted', updatedAt: serverTimestamp() });
+    await batch.commit();
+    if (profile.role !== 'teacher') {
+      if (target.role === 'parent') {
+        await deleteDoc(doc(db, 'links', uid)).catch(() => {});
+      }
+      if (target.role === 'student') {
+        const links = profile.role === 'admin'
+          ? await queryData(collection(db, 'links')).catch(() => [])
+          : await queryData(query(collection(db, 'links'), where('unitId', '==', profile.unitId))).catch(() => []);
+        for (const link of links) {
+          if (!(link.childIds || []).includes(uid)) continue;
+          const nextChildIds = (link.childIds || []).filter((id) => id !== uid);
+          if (!nextChildIds.length) {
+            await deleteDoc(doc(db, 'links', link.id)).catch(() => {});
+          } else {
+            await updateDoc(doc(db, 'links', link.id), {
+              childIds: nextChildIds,
+              updatedAt: serverTimestamp(),
+              updatedBy: actorUid,
+            }).catch(() => {});
+          }
+        }
+      }
+    }
     return { uid };
   });
 }
@@ -4158,6 +4224,7 @@ const EduMaxFirebase = {
   EduMaxError,
   updateMyName,
   adminUpdateUser,
+  adminDeleteUser,
   loadAllUsers,
   loadAllClasses,
   loadUnitClasses,
@@ -4305,6 +4372,7 @@ export {
   EduMaxError,
   updateMyName,
   adminUpdateUser,
+  adminDeleteUser,
   loadAllUsers,
   loadAllClasses,
   loadUnitClasses,
