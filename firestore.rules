@@ -1,0 +1,1086 @@
+rules_version = '2';
+
+// ============================================================================
+// EduMax — Firestore Security Rules (Firebase Spark, chỉ Auth + Firestore)
+//
+// ★★★ BẮT BUỘC SỬA TRƯỚC KHI DÙNG:
+//   Thay email trong hàm adminEmails() bên dưới bằng email admin thật
+//   (tài khoản Google hoặc email/mật khẩu đã xác minh email).
+//   Danh sách này PHẢI khớp với ADMIN_EMAILS khai báo ở đầu file JS.
+//   Admin chỉ được công nhận khi email nằm trong danh sách VÀ
+//   email_verified == true trong token đăng nhập.
+//
+// Nguyên tắc:
+//   - Mặc định từ chối mọi thứ; chỉ mở đúng đường dẫn cần thiết.
+//   - Quyền thật do Rules quyết định, giao diện chỉ ẩn/hiện nút.
+//   - Mỗi lần gọi get()/exists()/getAfter() đều tốn lượt đọc, nên các
+//     kiểm tra rẻ (đối chiếu uid, email admin) luôn đặt trước kiểm tra
+//     cần đọc document hồ sơ (role/status/unitId).
+//   - Không lưu mật khẩu hay mã băm mật khẩu trong Firestore.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ========================================================================
+    // HÀM CHUNG
+    // ========================================================================
+
+    // ★★★ SỬA TẠI ĐÂY: danh sách email admin (phải khớp ADMIN_EMAILS trong JS)
+    function adminEmails() {
+      return ['binhdo1104.gv@gmail.com'];
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function tokenEmailVerified() {
+      return isSignedIn()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    // Admin xác định bằng email đã xác minh, không cần đọc document hồ sơ.
+    function isAdmin() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && tokenEmailVerified()
+        && request.auth.token.email in adminEmails();
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    // Tốn lượt đọc: exists() + get() trên users/{uid}.
+    // Chỉ gọi khi thật sự cần role/status/unitId.
+    function hasProfile() {
+      return isSignedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function profile() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function role() {
+      return hasProfile() ? profile().role : '';
+    }
+
+    function isTeacher() {
+      return role() == 'teacher';
+    }
+
+    function isUnit() {
+      return role() == 'unit';
+    }
+
+    function isStaff() {
+      return isAdmin() || isTeacher() || isUnit();
+    }
+
+    function isApproved() {
+      return isAdmin() || (hasProfile() && profile().status == 'approved');
+    }
+
+    function isApprovedStudent() {
+      return hasProfile()
+        && profile().role == 'student'
+        && profile().status == 'approved';
+    }
+
+    function myUnitId() {
+      return hasProfile() ? profile().unitId : '';
+    }
+
+    function sameUnit(unitId) {
+      return hasProfile() && profile().unitId != '' && profile().unitId == unitId;
+    }
+
+    // Ngày theo giờ Việt Nam (UTC+7, không có giờ mùa hè):
+    // số nguyên ngày = floor((epochMillis + 7 giờ) / 1 ngày).
+    function todayVN() {
+      return math.floor((request.time.toMillis() + 25200000) / 86400000);
+    }
+
+    function validName(v) {
+      return v is string && v.size() >= 1 && v.size() <= 160;
+    }
+
+    function isStr(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    function isNonEmptyStr(v, max) {
+      return v is string && v.size() >= 1 && v.size() <= max;
+    }
+
+    function isIntNum(v) {
+      return v is number && v == math.floor(v);
+    }
+
+    function validId(v) {
+      return v is string && v.matches('^[A-Za-z0-9_-]{3,64}$');
+    }
+
+    function validUsername(v) {
+      return v is string && v.matches('^[a-z0-9_.]{3,32}$');
+    }
+
+    function validEmail(v) {
+      return v is string && v.size() <= 254 && v.matches('^[^@ ]+@[^@ ]+$');
+    }
+
+    function classPath(classId) {
+      return /databases/$(database)/documents/classes/$(classId);
+    }
+
+    function linkPath(parentUid) {
+      return /databases/$(database)/documents/links/$(parentUid);
+    }
+
+    // Phụ huynh chỉ chạm được dữ liệu của con đã liên kết.
+    // Tốn lượt đọc: get() trên links/{parentUid}.
+    function isLinkedParent(childUid) {
+      return hasProfile()
+        && profile().role == 'parent'
+        && exists(linkPath(request.auth.uid))
+        && childUid in get(linkPath(request.auth.uid)).data.childIds;
+    }
+
+    function canManageClass(classData) {
+      return isAdmin()
+        || (isTeacher() && request.auth.uid in classData.teacherIds)
+        || (isUnit() && sameUnit(classData.unitId));
+    }
+
+    function examOf(examId) {
+      return get(/databases/$(database)/documents/exams/$(examId)).data;
+    }
+
+    function subPath(uid, examId) {
+      return /databases/$(database)/documents/submissions/$(uid + '_' + examId);
+    }
+
+    // Document kết quả sau khi batch ghi xong (dùng để buộc các document
+    // submissions/userStats/streaks phải ghi cùng batch với results).
+    function boundResult(lastResultId) {
+      return getAfter(/databases/$(database)/documents/results/$(lastResultId)).data;
+    }
+
+    function hasBoundResult(lastResultId, uid) {
+      return boundResult(lastResultId).uid == uid
+        && boundResult(lastResultId).submittedAt == request.time;
+    }
+
+    // ========================================================================
+    // config/app và config/meta — cấu hình trang và phiên bản danh mục
+    // Khách đọc được (không chứa thông tin nhạy cảm).
+    // config/app chỉ admin sửa. config/meta: nhân sự được tăng phiên bản
+    // mỗi lần tối đa +1 để client biết cần tải lại danh mục/chỉ mục đề.
+    // ========================================================================
+
+    function validConfigMeta(d) {
+      return d.keys().hasOnly(['catalogVersion', 'examsVersion', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['catalogVersion', 'examsVersion', 'updatedAt', 'updatedBy'])
+        && isIntNum(d.catalogVersion) && d.catalogVersion >= 0
+        && isIntNum(d.examsVersion) && d.examsVersion >= 0
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    function validConfigMetaUpdate(d) {
+      return validConfigMeta(d)
+        && (d.catalogVersion == resource.data.catalogVersion
+            || d.catalogVersion == resource.data.catalogVersion + 1)
+        && (d.examsVersion == resource.data.examsVersion
+            || d.examsVersion == resource.data.examsVersion + 1);
+    }
+
+    function validConfigApp(d) {
+      return d.keys().hasOnly(['siteName', 'slogan', 'maintenance', 'allowSelfRegister', 'features', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['siteName', 'slogan', 'maintenance', 'allowSelfRegister', 'features', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.siteName, 100)
+        && isStr(d.slogan, 200)
+        && d.maintenance is bool
+        && d.allowSelfRegister is bool
+        && d.features is map && d.features.size() <= 20
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /config/{docId} {
+      allow read: if docId == 'app' || docId == 'meta';
+      allow create: if isAdmin()
+        && ((docId == 'app' && validConfigApp(request.resource.data))
+            || (docId == 'meta' && validConfigMeta(request.resource.data)));
+      allow update: if (docId == 'app' && isAdmin() && validConfigApp(request.resource.data))
+        || (docId == 'meta' && isStaff() && validConfigMetaUpdate(request.resource.data));
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // programs/{programId} — chương trình/kỳ thi kèm môn học và chủ đề
+    // Khách đọc được (danh mục giới thiệu công khai). Chỉ admin ghi.
+    // Rules chỉ giới hạn được số môn/chủ đề ở mức danh sách; nội dung
+    // từng môn do adapter kiểm tra trước khi ghi.
+    // ========================================================================
+
+    function validProgram(d) {
+      return d.keys().hasOnly(['name', 'code', 'order', 'active', 'subjects', 'desc', 'icon', 'color', 'scale', 'year', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['name', 'code', 'order', 'active', 'subjects', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.name, 120)
+        && isNonEmptyStr(d.code, 30)
+        && d.order is number && d.order >= 0 && d.order <= 999
+        && d.active is bool
+        && d.subjects is list && d.subjects.size() <= 24
+        && (!('desc' in d) || isStr(d.desc, 300))
+        && (!('icon' in d) || isStr(d.icon, 40))
+        && (!('color' in d) || isStr(d.color, 20))
+        && (!('scale' in d) || isStr(d.scale, 10))
+        && (!('year' in d) || isStr(d.year, 20))
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /programs/{programId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && validProgram(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // units/{unitId} — đơn vị/trường. Khách đọc tên và mã để chọn khi
+    // đăng ký. Chỉ admin ghi.
+    // ========================================================================
+
+    function validUnit(d) {
+      return d.keys().hasOnly(['name', 'code', 'active', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['name', 'code', 'active', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.name, 120)
+        && isNonEmptyStr(d.code, 30)
+        && d.active is bool
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /units/{unitId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && validUnit(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // content/news và content/honors — tin tức và vinh danh công khai
+    // Khách đọc được. Chỉ admin ghi. Giữ tối đa 50 tin / 100 dòng vinh danh.
+    // ========================================================================
+
+    function validContent(docId, d) {
+      return d.keys().hasOnly(['items', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['items', 'updatedAt', 'updatedBy'])
+        && d.items is list
+        && d.items.size() <= (docId == 'news' ? 50 : 100)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /content/{docId} {
+      allow read: if docId == 'news' || docId == 'honors';
+      allow create, update: if isAdmin()
+        && (docId == 'news' || docId == 'honors')
+        && validContent(docId, request.resource.data);
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // catalog/examsIndex — chỉ mục đề thi (siêu dữ liệu, không có câu hỏi)
+    // Người dùng đã được duyệt đọc 1 document này để xem danh sách đề,
+    // tránh phải truy vấn toàn bộ collection exams. Nhân sự cập nhật
+    // chỉ mục trong cùng batch khi tạo/sửa đề.
+    // ========================================================================
+
+    function validExamsIndex(d) {
+      return d.keys().hasOnly(['items', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['items', 'updatedAt', 'updatedBy'])
+        && d.items is list && d.items.size() <= 200
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /catalog/{docId} {
+      allow read: if docId == 'examsIndex' && isApproved();
+      allow create, update: if docId == 'examsIndex' && isStaff()
+        && validExamsIndex(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ========================================================================
+    // libraryBundles/{bundleId} — học liệu, SP Lab, nội dung Gia sư
+    // Phải đăng nhập và được duyệt mới đọc. Nhân sự ghi.
+    // ========================================================================
+
+    function validLibrary(d) {
+      return d.keys().hasOnly(['programId', 'subjectId', 'items', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['programId', 'subjectId', 'items', 'updatedAt', 'updatedBy'])
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && d.items is list && d.items.size() <= 100
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /libraryBundles/{bundleId} {
+      allow read: if isApproved();
+      allow create, update: if isStaff() && validLibrary(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // bankBundles + bankKeys — ngân hàng câu hỏi (gói tối đa 100 câu)
+    // Chỉ nhân sự đọc/ghi. Học sinh không bao giờ đọc được ngân hàng.
+    // Câu hỏi và đáp án tách thành hai document riêng.
+    // ========================================================================
+
+    function validBank(d) {
+      return d.keys().hasOnly(['programId', 'subjectId', 'topic', 'questions', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['programId', 'subjectId', 'topic', 'questions', 'updatedAt', 'updatedBy'])
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && isStr(d.topic, 120)
+        && d.questions is list && d.questions.size() >= 1 && d.questions.size() <= 100
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    function validBankKeys(d) {
+      return d.keys().hasOnly(['programId', 'subjectId', 'answers', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['programId', 'subjectId', 'answers', 'updatedAt', 'updatedBy'])
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && d.answers is map && d.answers.size() >= 1 && d.answers.size() <= 100
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /bankBundles/{bundleId} {
+      allow read: if isStaff();
+      allow create, update: if isStaff() && validBank(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /bankKeys/{bundleId} {
+      allow read: if isStaff();
+      allow create, update: if isStaff() && validBankKeys(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // exams/{examId} — đề thi KHÔNG chứa đáp án (1 đề = 1 document)
+    // Học sinh đã được duyệt chỉ đọc đề đã xuất bản và chỉ từ thời điểm
+    // mở đề, để câu hỏi không lộ trước giờ thi. Nhân sự đọc mọi trạng
+    // thái; giáo viên chỉ sửa đề do mình tạo, admin/đơn vị sửa mọi đề.
+    // Danh sách trường bị khoá bằng hasOnly nên không thể thêm trường
+    // đáp án ở cấp document; nội dung từng câu do adapter lọc sạch.
+    // ========================================================================
+
+    function validExam(d) {
+      return d.keys().hasOnly(['title', 'code', 'programId', 'subjectId', 'mode', 'keysRelease', 'durationMin', 'openAt', 'closeAt', 'status', 'supervision', 'rulesText', 'shuffleQuestions', 'shuffleOptions', 'structureId', 'orient', 'sections', 'questions', 'totalQuestions', 'maxScore', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'code', 'programId', 'subjectId', 'mode', 'keysRelease', 'durationMin', 'openAt', 'closeAt', 'status', 'sections', 'questions', 'totalQuestions', 'maxScore', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 200)
+        && isStr(d.code, 30)
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && d.mode in ['practice', 'mock', 'class']
+        && d.keysRelease in ['after_submit', 'after_close']
+        && d.durationMin is number && d.durationMin >= 1 && d.durationMin <= 600
+        && d.openAt is timestamp
+        && d.closeAt is timestamp
+        && d.closeAt > d.openAt
+        && d.status in ['draft', 'published', 'archived']
+        && (!('supervision' in d) || isStr(d.supervision, 4))
+        && (!('rulesText' in d) || isStr(d.rulesText, 2000))
+        && (!('shuffleQuestions' in d) || d.shuffleQuestions is bool)
+        && (!('shuffleOptions' in d) || d.shuffleOptions is bool)
+        && (!('structureId' in d) || isStr(d.structureId, 40))
+        && (!('orient' in d) || isStr(d.orient, 60))
+        && d.sections is list && d.sections.size() >= 1 && d.sections.size() <= 8
+        && d.questions is list && d.questions.size() >= 1 && d.questions.size() <= 120
+        && d.totalQuestions == d.questions.size()
+        && d.maxScore is number && d.maxScore > 0 && d.maxScore <= 1000
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /exams/{examId} {
+      allow read: if isStaff()
+        || (isApprovedStudent()
+            && resource.data.status == 'published'
+            && request.time >= resource.data.openAt);
+      allow create: if isStaff()
+        && validExam(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if validExam(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && (isAdmin() || isUnit()
+            || (isTeacher() && resource.data.createdBy == request.auth.uid));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // examKeys/{examId} — đáp án và lời giải
+    // Nhân sự đọc mọi lúc. Với thi thử và bài theo lớp, học sinh chỉ đọc
+    // khi đã có document mốc submissions của chính mình cho đề này; với
+    // keysRelease là after_close còn phải qua thời điểm đóng đề.
+    // Riêng đề luyện tập (mode=practice) học sinh đã được duyệt đọc được
+    // đáp án để client chấm điểm ngay khi nộp; giao diện vẫn ẩn đáp án
+    // tới lúc nộp, và việc xem trộm bằng F12 ở chế độ luyện tập được
+    // chấp nhận vì luyện tập không tính điểm chính thức.
+    // Phụ huynh không đọc được đáp án trong mọi trường hợp.
+    // Tốn lượt đọc: exists() trên submissions/{uid}_{examId}.
+    // ========================================================================
+
+    function validExamKeys(d) {
+      return d.keys().hasOnly(['answers', 'closeAt', 'mode', 'keysRelease', 'totalQuestions', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['answers', 'closeAt', 'mode', 'keysRelease', 'totalQuestions', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.answers is map
+        && d.answers.size() >= 1 && d.answers.size() <= 120
+        && d.answers.size() == d.totalQuestions
+        && d.closeAt is timestamp
+        && d.mode in ['practice', 'mock', 'class']
+        && d.keysRelease in ['after_submit', 'after_close']
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /examKeys/{examId} {
+      allow read: if isStaff()
+        || (isApprovedStudent() && resource.data.mode == 'practice')
+        || (isApprovedStudent()
+            && exists(subPath(request.auth.uid, examId))
+            && (resource.data.keysRelease == 'after_submit'
+                || (resource.data.keysRelease == 'after_close'
+                    && request.time > resource.data.closeAt)));
+      allow create: if isStaff()
+        && validExamKeys(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if validExamKeys(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && (isAdmin() || isUnit()
+            || (isTeacher() && resource.data.createdBy == request.auth.uid));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // users/{uid} — hồ sơ và vai trò
+    // Tự đăng ký luôn bị ép role=student, status=pending và chỉ khi
+    // config/app cho phép đăng ký tự do. Học sinh không tự đổi được
+    // role/status/unitId/email/username. Giáo viên/đơn vị chỉ duyệt
+    // học sinh trong đơn vị của mình và chỉ đổi status/name.
+    // ========================================================================
+
+    function validUserShape(d) {
+      return d.keys().hasOnly(['name', 'email', 'username', 'role', 'status', 'unitId', 'mustChange', 'emailVerified', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['name', 'email', 'username', 'role', 'status', 'unitId', 'mustChange', 'emailVerified', 'createdAt', 'updatedAt'])
+        && validName(d.name)
+        && validEmail(d.email)
+        && validUsername(d.username)
+        && d.role in ['admin', 'unit', 'teacher', 'student', 'parent']
+        && d.status in ['pending', 'approved']
+        && ((d.unitId == '' && d.role == 'admin') || validId(d.unitId))
+        && d.mustChange is bool
+        && d.emailVerified is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function validSelfRegister(d) {
+      return validUserShape(d)
+        && d.role == 'student'
+        && d.status == 'pending'
+        && 'email' in request.auth.token
+        && d.email == request.auth.token.email
+        && d.mustChange == false
+        && d.emailVerified == tokenEmailVerified()
+        && d.createdAt == request.time
+        && d.updatedAt == request.time
+        && exists(/databases/$(database)/documents/units/$(d.unitId))
+        && get(/databases/$(database)/documents/units/$(d.unitId)).data.active == true
+        && exists(/databases/$(database)/documents/config/app)
+        && get(/databases/$(database)/documents/config/app).data.allowSelfRegister == true;
+    }
+
+    function validStaffCreateUser(d) {
+      return validUserShape(d)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time
+        && (isAdmin()
+            || ((isTeacher() || isUnit())
+                && d.role in ['student', 'parent']
+                && d.unitId == myUnitId()));
+    }
+
+    match /users/{uid} {
+      allow read: if (isSignedIn() && request.auth.uid == uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId))
+        || isLinkedParent(uid);
+      allow create: if isSignedIn()
+        && ((request.auth.uid == uid && validSelfRegister(request.resource.data))
+            || validStaffCreateUser(request.resource.data));
+      allow update: if validUserShape(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          // Tự sửa hồ sơ: chỉ tên, cờ đổi mật khẩu, cờ xác minh email.
+          (request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['name', 'mustChange', 'emailVerified', 'updatedAt'])
+            && !(resource.data.mustChange == false
+                 && request.resource.data.mustChange == true)
+            && (request.resource.data.emailVerified == resource.data.emailVerified
+                || (request.resource.data.emailVerified == true
+                    && tokenEmailVerified())))
+          // Admin sửa mọi hồ sơ.
+          || isAdmin()
+          // Giáo viên/đơn vị duyệt học sinh trong đơn vị của mình.
+          || ((isTeacher() || isUnit())
+              && request.auth.uid != uid
+              && sameUnit(resource.data.unitId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['status', 'name', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // usernames/{username} — bảo đảm tên đăng nhập không trùng
+    // Chỉ tạo một lần; tạo lần hai sẽ thành update và bị từ chối.
+    // Học sinh tự tạo cho chính mình khi đăng ký; nhân sự tạo khi cấp
+    // tài khoản hàng loạt. Không ai sửa được, chỉ admin xoá.
+    // ========================================================================
+
+    function validUsernameDoc(username, d) {
+      return d.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && d.keys().hasAll(['uid', 'email', 'createdAt'])
+        && validUsername(username)
+        && isNonEmptyStr(d.uid, 128)
+        && validEmail(d.email)
+        && d.createdAt == request.time;
+    }
+
+    match /usernames/{username} {
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || isStaff();
+      allow create: if isSignedIn()
+        && validUsernameDoc(username, request.resource.data)
+        && (request.resource.data.uid == request.auth.uid || isStaff());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // classes/{classId} — lớp học, thành viên, giáo viên, đề được giao
+    // Học sinh/giáo viên đọc lớp mình thuộc về bằng cách đối chiếu uid
+    // trong danh sách thành viên, không cần đọc thêm document hồ sơ.
+    // Phụ huynh không đọc document lớp để tránh lộ danh sách học sinh
+    // khác; phụ huynh xem tên lớp qua document thông báo.
+    // ========================================================================
+
+    function validClass(d) {
+      return d.keys().hasOnly(['name', 'unitId', 'programId', 'teacherIds', 'studentIds', 'assignments', 'active', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['name', 'unitId', 'teacherIds', 'studentIds', 'assignments', 'active', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.name, 120)
+        && validId(d.unitId)
+        && (!('programId' in d) || d.programId == '' || validId(d.programId))
+        && d.teacherIds is list && d.teacherIds.size() >= 1 && d.teacherIds.size() <= 5
+        && d.studentIds is list && d.studentIds.size() <= 60
+        && d.assignments is list && d.assignments.size() <= 50
+        && d.active is bool
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /classes/{classId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && request.auth.uid in resource.data.teacherIds)
+        || (isSignedIn() && request.auth.uid in resource.data.studentIds)
+        || (isUnit() && sameUnit(resource.data.unitId));
+      allow create: if validClass(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && (isAdmin()
+            || (isUnit() && request.resource.data.unitId == myUnitId())
+            || (isTeacher()
+                && request.resource.data.unitId == myUnitId()
+                && request.auth.uid in request.resource.data.teacherIds));
+      allow update: if validClass(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && canManageClass(resource.data)
+        && (isAdmin() || request.resource.data.unitId == resource.data.unitId);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // links/{parentUid} — liên kết phụ huynh với con và lớp của con
+    // Chỉ admin/đơn vị ghi. classIds giúp phụ huynh đọc thông báo lớp
+    // của con mà không phải đọc document lớp chứa học sinh khác.
+    // ========================================================================
+
+    function validLinks(d) {
+      return d.keys().hasOnly(['childIds', 'classIds', 'unitId', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['childIds', 'classIds', 'unitId', 'updatedAt', 'updatedBy'])
+        && d.childIds is list && d.childIds.size() >= 1 && d.childIds.size() <= 6
+        && d.classIds is list && d.classIds.size() <= 6
+        && validId(d.unitId)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /links/{parentUid} {
+      allow read: if (isSignedIn() && request.auth.uid == parentUid)
+        || isAdmin()
+        || (isUnit() && sameUnit(resource.data.unitId));
+      allow create, update: if validLinks(request.resource.data)
+        && (isAdmin() || (isUnit() && request.resource.data.unitId == myUnitId()));
+      allow delete: if isAdmin()
+        || (isUnit() && sameUnit(resource.data.unitId));
+    }
+
+    // ========================================================================
+    // submissions/{uid}_{examId} — mốc lượt làm bài
+    // Đếm lượt, chặn thi thử lần hai và làm mốc mở đáp án. Document này
+    // chỉ ghi được trong cùng batch với một results mới (kiểm tra bằng
+    // getAfter), nên học sinh không thể tự tạo mốc để đọc đáp án.
+    // ========================================================================
+
+    function validSubmissionShape(submissionId, d) {
+      return d.keys().hasOnly(['uid', 'examId', 'unitId', 'attempts', 'mockAttempts', 'lastSubmittedAt', 'lastMode', 'lastResultId'])
+        && d.keys().hasAll(['uid', 'examId', 'unitId', 'attempts', 'mockAttempts', 'lastSubmittedAt', 'lastMode', 'lastResultId'])
+        && d.uid == request.auth.uid
+        && validId(d.examId)
+        && validId(d.unitId)
+        && submissionId == d.uid + '_' + d.examId
+        && isIntNum(d.attempts) && d.attempts >= 1
+        && isIntNum(d.mockAttempts) && d.mockAttempts >= 0 && d.mockAttempts <= 1
+        && d.lastSubmittedAt == request.time
+        && d.lastMode in ['practice', 'mock', 'class']
+        && d.lastResultId.matches('^' + d.uid + '_' + d.examId + '_[0-9]+$')
+        && hasBoundResult(d.lastResultId, d.uid)
+        && boundResult(d.lastResultId).examId == d.examId
+        && boundResult(d.lastResultId).mode == d.lastMode;
+    }
+
+    match /submissions/{submissionId} {
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId));
+      allow create: if isApprovedStudent()
+        && validSubmissionShape(submissionId, request.resource.data)
+        && request.resource.data.unitId == myUnitId()
+        && request.resource.data.attempts == 1
+        && request.resource.data.mockAttempts
+             == (request.resource.data.lastMode == 'mock' ? 1 : 0);
+      allow update: if isApprovedStudent()
+        && validSubmissionShape(submissionId, request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.examId == resource.data.examId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.attempts == resource.data.attempts + 1
+        && request.resource.data.lastResultId != resource.data.lastResultId
+        && (request.resource.data.lastMode == 'mock'
+              ? (resource.data.mockAttempts == 0
+                 && request.resource.data.mockAttempts == 1)
+              : request.resource.data.mockAttempts == resource.data.mockAttempts);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // results/{uid}_{examId}_{n} — kết quả làm bài, tạo một lần, bất biến
+    // Học sinh chỉ tạo kết quả cho chính mình, đúng đề đã xuất bản,
+    // đúng khung giờ, submittedAt bằng giờ máy chủ, và phải ghi cùng
+    // batch với submissions. Học sinh không sửa/xoá được kết quả;
+    // giáo viên/đơn vị trong cùng đơn vị chỉ ghi điểm chính thức.
+    // Tốn lượt đọc: get() trên exams + getAfter() trên submissions.
+    // ========================================================================
+
+    function validResultCreate(resultId, d) {
+      return d.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo'])
+        && d.keys().hasAll(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo'])
+        && d.uid == request.auth.uid
+        && d.unitId == myUnitId()
+        && validId(d.examId)
+        && resultId.matches('^' + d.uid + '_' + d.examId + '_[0-9]+$')
+        && isIntNum(d.attemptNo) && d.attemptNo >= 1
+        && isStr(d.classId, 64)
+        && examOf(d.examId).status == 'published'
+        && d.subjectId == examOf(d.examId).subjectId
+        && d.programId == examOf(d.examId).programId
+        && d.mode == examOf(d.examId).mode
+        && d.maxScore == examOf(d.examId).maxScore
+        && d.totalQuestions == examOf(d.examId).totalQuestions
+        && d.answers is map
+        && d.answers.size() <= examOf(d.examId).totalQuestions
+        && isIntNum(d.answeredCount)
+        && d.answeredCount == d.answers.size()
+        && d.startedAt is timestamp
+        && d.startedAt >= examOf(d.examId).openAt
+        && d.startedAt <= request.time
+        && d.submittedAt == request.time
+        && d.durationSec is number && d.durationSec >= 0
+        && d.durationSec * 1000
+             <= request.time.toMillis() - d.startedAt.toMillis() + 120000
+        && d.scoreClaimed is number
+        && d.scoreClaimed >= 0 && d.scoreClaimed <= d.maxScore
+        && d.sectionScoresClaimed is map
+        && d.sectionScoresClaimed.size() <= 8
+        && (d.mode == 'practice'
+              ? request.time >= examOf(d.examId).openAt
+              : (request.time >= examOf(d.examId).openAt
+                 && d.startedAt < examOf(d.examId).closeAt
+                 && request.time.toMillis()
+                      <= examOf(d.examId).closeAt.toMillis() + 300000))
+        && getAfter(subPath(d.uid, d.examId)).data.lastResultId == resultId
+        && getAfter(subPath(d.uid, d.examId)).data.attempts == d.attemptNo
+        && getAfter(subPath(d.uid, d.examId)).data.lastMode == d.mode
+        && getAfter(subPath(d.uid, d.examId)).data.lastSubmittedAt == request.time;
+    }
+
+    function validResultGradeUpdate() {
+      return request.resource.data.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo', 'officialScore', 'gradedBy', 'gradedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['officialScore', 'gradedBy', 'gradedAt'])
+        && request.resource.data.officialScore is number
+        && request.resource.data.officialScore >= 0
+        && request.resource.data.officialScore <= resource.data.maxScore
+        && request.resource.data.gradedBy == request.auth.uid
+        && request.resource.data.gradedAt == request.time
+        && (isAdmin()
+            || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId)));
+    }
+
+    // Học sinh bổ sung điểm tự tính đúng một lần sau khi đáp án được mở:
+    // lúc nộp thi thử/bài theo lớp, đáp án còn khoá nên scoreClaimed ghi
+    // tạm 0 và sectionScoresClaimed để rỗng làm dấu "chưa chấm". Khi đáp
+    // án mở, học sinh chỉ được điền hai trường điểm này, không sửa được
+    // bài làm, và chỉ trước khi giáo viên ghi điểm chính thức. Điểm tự
+    // tính vẫn là số chưa kiểm chứng; điểm chính thức do giáo viên tính.
+    function validResultScoreUpdate() {
+      return request.resource.data.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['scoreClaimed', 'sectionScoresClaimed'])
+        && resource.data.sectionScoresClaimed.size() == 0
+        && request.resource.data.sectionScoresClaimed is map
+        && request.resource.data.sectionScoresClaimed.size() >= 1
+        && request.resource.data.sectionScoresClaimed.size() <= 8
+        && request.resource.data.scoreClaimed is number
+        && request.resource.data.scoreClaimed >= 0
+        && request.resource.data.scoreClaimed <= resource.data.maxScore
+        && isApprovedStudent()
+        && resource.data.uid == request.auth.uid
+        && !('gradedAt' in resource.data)
+        && exists(subPath(request.auth.uid, resource.data.examId))
+        && (examOf(resource.data.examId).keysRelease == 'after_submit'
+            || request.time > examOf(resource.data.examId).closeAt);
+    }
+
+    match /results/{resultId} {
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId))
+        || isLinkedParent(resource.data.uid);
+      allow create: if isApprovedStudent()
+        && validResultCreate(resultId, request.resource.data);
+      allow update: if validResultGradeUpdate() || validResultScoreUpdate();
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // userStats/{uid} — thống kê học tập, sổ câu sai, trạng thái thông báo
+    // Số liệu lượt làm chỉ tăng trong cùng batch với một results mới.
+    // Khi đáp án của thi thử/bài theo lớp được mở, đường đối soát điểm
+    // cộng điểm của đúng một kết quả chưa chấm vào thống kê, gắn với
+    // việc results đó chuyển từ chưa chấm sang đã chấm trong cùng batch.
+    // Hai đường cập nhật riêng cho đánh dấu đã đọc thông báo và tiến độ
+    // thực hành không được chạm vào số liệu điểm. Giá trị điểm tự khai
+    // không kiểm chứng được bằng Rules; điểm chính thức nằm ở results.
+    // ========================================================================
+
+    function validStatsShape(d) {
+      return d.keys().hasOnly(['unitId', 'totalAttempts', 'avgScore', 'bySubject', 'recent', 'wrongQuestions', 'annRead', 'labProgress', 'lastResultId', 'lastScoredResultId', 'updatedAt'])
+        && d.keys().hasAll(['unitId', 'totalAttempts', 'avgScore', 'bySubject', 'recent', 'wrongQuestions', 'annRead', 'labProgress', 'lastResultId', 'lastScoredResultId', 'updatedAt'])
+        && validId(d.unitId)
+        && isIntNum(d.totalAttempts) && d.totalAttempts >= 1
+        && d.avgScore is number && d.avgScore >= 0 && d.avgScore <= 10000
+        && d.bySubject is map && d.bySubject.size() <= 24
+        && d.recent is list && d.recent.size() <= 20
+        && d.wrongQuestions is list && d.wrongQuestions.size() <= 200
+        && d.annRead is map && d.annRead.size() <= 10
+        && d.labProgress is map && d.labProgress.size() <= 50
+        && d.lastResultId.matches('^[A-Za-z0-9]{10,128}_.+_[0-9]+$')
+        && (d.lastScoredResultId == ''
+            || d.lastScoredResultId.matches('^[A-Za-z0-9]{10,128}_.+_[0-9]+$'))
+        && d.updatedAt == request.time;
+    }
+
+    function validStatsUpdate() {
+      return validStatsShape(request.resource.data)
+        && request.resource.data.unitId == resource.data.unitId
+        && (
+          (request.resource.data.totalAttempts == resource.data.totalAttempts + 1
+            && request.resource.data.lastResultId != resource.data.lastResultId
+            && hasBoundResult(request.resource.data.lastResultId, request.auth.uid)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['totalAttempts', 'avgScore', 'bySubject', 'recent', 'wrongQuestions', 'lastResultId', 'lastScoredResultId', 'updatedAt']))
+          || (request.resource.data.lastScoredResultId != resource.data.lastScoredResultId
+              && request.resource.data.lastScoredResultId != ''
+              && get(/databases/$(database)/documents/results/$(request.resource.data.lastScoredResultId)).data.uid == request.auth.uid
+              && get(/databases/$(database)/documents/results/$(request.resource.data.lastScoredResultId)).data.sectionScoresClaimed.size() == 0
+              && getAfter(/databases/$(database)/documents/results/$(request.resource.data.lastScoredResultId)).data.sectionScoresClaimed.size() >= 1
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['avgScore', 'bySubject', 'recent', 'wrongQuestions', 'lastScoredResultId', 'updatedAt']))
+          || request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['annRead', 'updatedAt'])
+          || request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['labProgress', 'updatedAt'])
+        );
+    }
+
+    match /userStats/{uid} {
+      allow read: if (isSignedIn() && request.auth.uid == uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId))
+        || isLinkedParent(uid);
+      allow create: if isApprovedStudent()
+        && request.auth.uid == uid
+        && validStatsShape(request.resource.data)
+        && request.resource.data.unitId == myUnitId()
+        && request.resource.data.totalAttempts == 1
+        && hasBoundResult(request.resource.data.lastResultId, uid)
+        && (request.resource.data.lastScoredResultId == ''
+            || request.resource.data.lastScoredResultId
+                 == request.resource.data.lastResultId);
+      allow update: if (isAdmin() && validStatsShape(request.resource.data))
+        || (isApprovedStudent() && request.auth.uid == uid && validStatsUpdate());
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // streaks/{uid} — chuỗi học hằng ngày
+    // Chỉ cập nhật tối đa một lần mỗi ngày, trong cùng batch với một
+    // results đạt mục tiêu ngày (trả lời ít nhất 10 câu, hoặc toàn bộ
+    // nếu đề ngắn hơn). Rules tự tính lại current/best/freezes theo
+    // request.time nên không ai sửa chuỗi tuỳ ý được.
+    // ========================================================================
+
+    function validStreakShape(d) {
+      return d.keys().hasOnly(['unitId', 'current', 'best', 'lastDay', 'freezes', 'history', 'lastResultId', 'updatedAt'])
+        && d.keys().hasAll(['unitId', 'current', 'best', 'lastDay', 'freezes', 'history', 'lastResultId', 'updatedAt'])
+        && validId(d.unitId)
+        && isIntNum(d.current) && d.current >= 1
+        && isIntNum(d.best) && d.best >= d.current
+        && isIntNum(d.lastDay)
+        && isIntNum(d.freezes) && d.freezes >= 0 && d.freezes <= 3
+        && d.history is list && d.history.size() >= 1 && d.history.size() <= 35
+        && d.updatedAt == request.time;
+    }
+
+    function streakGoalMet(lastResultId) {
+      return hasBoundResult(lastResultId, request.auth.uid)
+        && boundResult(lastResultId).answeredCount
+             >= (boundResult(lastResultId).totalQuestions < 10
+                   ? boundResult(lastResultId).totalQuestions
+                   : 10);
+    }
+
+    function streakGap() {
+      return todayVN() - resource.data.lastDay;
+    }
+
+    function streakExpectedCurrent() {
+      return (streakGap() == 1
+              || (streakGap() == 2 && resource.data.freezes > 0))
+        ? resource.data.current + 1
+        : 1;
+    }
+
+    function streakBaseFreezes() {
+      return (streakGap() == 2 && resource.data.freezes > 0)
+        ? resource.data.freezes - 1
+        : resource.data.freezes;
+    }
+
+    function streakExpectedFreezes() {
+      return (streakExpectedCurrent() % 7 == 0 && streakBaseFreezes() < 3)
+        ? streakBaseFreezes() + 1
+        : streakBaseFreezes();
+    }
+
+    function streakExpectedBest() {
+      return resource.data.best > streakExpectedCurrent()
+        ? resource.data.best
+        : streakExpectedCurrent();
+    }
+
+    match /streaks/{uid} {
+      allow read: if (isSignedIn() && request.auth.uid == uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId))
+        || isLinkedParent(uid);
+      allow create: if isApprovedStudent()
+        && request.auth.uid == uid
+        && validStreakShape(request.resource.data)
+        && request.resource.data.unitId == myUnitId()
+        && request.resource.data.current == 1
+        && request.resource.data.best == 1
+        && request.resource.data.lastDay == todayVN()
+        && request.resource.data.freezes == 0
+        && request.resource.data.history.size() == 1
+        && request.resource.data.history[0] == todayVN()
+        && streakGoalMet(request.resource.data.lastResultId);
+      allow update: if (isAdmin() && validStreakShape(request.resource.data))
+        || (isApprovedStudent()
+            && request.auth.uid == uid
+            && validStreakShape(request.resource.data)
+            && request.resource.data.unitId == resource.data.unitId
+            && resource.data.lastDay < todayVN()
+            && request.resource.data.lastDay == todayVN()
+            && request.resource.data.current == streakExpectedCurrent()
+            && request.resource.data.best == streakExpectedBest()
+            && request.resource.data.freezes == streakExpectedFreezes()
+            && request.resource.data.history[request.resource.data.history.size() - 1]
+                 == todayVN()
+            && request.resource.data.history.size()
+                 <= resource.data.history.size() + 1
+            && request.resource.data.lastResultId != resource.data.lastResultId
+            && streakGoalMet(request.resource.data.lastResultId));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // announcements/{scopeId} — thông báo toàn trường (global) và theo lớp
+    // Học sinh đọc thông báo lớp mình qua danh sách thành viên của lớp;
+    // phụ huynh đọc qua classIds trong liên kết. Giáo viên phụ trách
+    // lớp hoặc đơn vị/admin ghi thông báo lớp; admin ghi thông báo chung.
+    // Tốn lượt đọc: get() trên classes/{scopeId} khi đọc/ghi theo lớp.
+    // ========================================================================
+
+    function validAnnouncements(d) {
+      return d.keys().hasOnly(['className', 'items', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['className', 'items', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.className, 120)
+        && d.items is list && d.items.size() <= 50
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    function canReadAnnouncements(scopeId) {
+      return scopeId == 'global'
+        ? isApproved()
+        : (isAdmin()
+            || (isSignedIn()
+                && exists(classPath(scopeId))
+                && (request.auth.uid in get(classPath(scopeId)).data.studentIds
+                    || request.auth.uid in get(classPath(scopeId)).data.teacherIds))
+            || (isUnit()
+                && exists(classPath(scopeId))
+                && sameUnit(get(classPath(scopeId)).data.unitId))
+            || (hasProfile()
+                && profile().role == 'parent'
+                && exists(linkPath(request.auth.uid))
+                && scopeId in get(linkPath(request.auth.uid)).data.classIds));
+    }
+
+    match /announcements/{scopeId} {
+      allow read: if canReadAnnouncements(scopeId);
+      allow create, update: if validAnnouncements(request.resource.data)
+        && (scopeId == 'global'
+              ? isAdmin()
+              : (exists(classPath(scopeId))
+                 && canManageClass(get(classPath(scopeId)).data)));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // leaderboard/{scope} — bản chụp xếp hạng do nhân sự bấm cập nhật
+    // Người dùng đã được duyệt đọc. Nhân sự ghi, tối đa 100 dòng.
+    // Phạm vi hợp lệ: global, prog_{programId}, class_{classId}.
+    // ========================================================================
+
+    function validLeaderboard(d) {
+      return d.keys().hasOnly(['title', 'entries', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'entries', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 120)
+        && d.entries is list && d.entries.size() <= 100
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /leaderboard/{scope} {
+      allow read: if isApproved()
+        && (scope == 'global'
+            || scope.matches('^prog_[A-Za-z0-9_-]+$')
+            || scope.matches('^class_[A-Za-z0-9_-]+$'));
+      allow create, update: if isStaff()
+        && validLeaderboard(request.resource.data)
+        && (scope == 'global'
+            || scope.matches('^prog_[A-Za-z0-9_-]+$')
+            || scope.matches('^class_[A-Za-z0-9_-]+$'));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // audit/{yyyyMMdd} — nhật ký thao tác của nhân sự, mỗi ngày một document
+    // Chỉ admin đọc. Nhân sự chỉ thêm đúng một dòng mỗi lần ghi và dòng
+    // mới phải mang actorId của chính mình. Dấu thời gian trong dòng
+    // dùng giờ client (serverTimestamp không dùng được trong mảng) nên
+    // Rules chỉ kiểm tra lệch tối đa 5 phút so với giờ máy chủ; nhật ký
+    // phía client là bản ghi hỗ trợ, không phải bằng chứng tuyệt đối.
+    // ========================================================================
+
+    function validAuditEntry(e) {
+      return e.keys().hasOnly(['ts', 'actorId', 'action', 'target', 'detail'])
+        && e.keys().hasAll(['ts', 'actorId', 'action', 'target', 'detail'])
+        && e.ts is timestamp
+        && e.ts.toMillis() >= request.time.toMillis() - 300000
+        && e.ts.toMillis() <= request.time.toMillis() + 60000
+        && e.actorId == request.auth.uid
+        && isNonEmptyStr(e.action, 80)
+        && isStr(e.target, 200)
+        && isStr(e.detail, 500);
+    }
+
+    match /audit/{dayId} {
+      allow read: if isAdmin();
+      allow create: if isStaff()
+        && dayId.matches('^[0-9]{8}$')
+        && request.resource.data.keys().hasOnly(['entries', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['entries', 'updatedAt'])
+        && request.resource.data.entries is list
+        && request.resource.data.entries.size() == 1
+        && validAuditEntry(request.resource.data.entries[0])
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isStaff()
+        && dayId.matches('^[0-9]{8}$')
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['entries', 'updatedAt'])
+        && request.resource.data.entries is list
+        && request.resource.data.entries.size()
+             == resource.data.entries.size() + 1
+        && request.resource.data.entries.size() <= 500
+        && validAuditEntry(
+             request.resource.data.entries[resource.data.entries.size()])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // MẶC ĐỊNH TỪ CHỐI MỌI ĐƯỜNG DẪN CÒN LẠI
+    // ========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
