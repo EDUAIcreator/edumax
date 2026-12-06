@@ -1753,6 +1753,233 @@ async function saveBankBundle(input) {
   });
 }
 
+// ============================================================================
+// AI TẠO CÂU NHÁP — gọi Vercel Function giữ khóa Gemini; AI chỉ tạo nháp.
+// Giáo viên phải sửa/duyệt trước khi câu vào ngân hàng, bài tập hoặc đề thi.
+// ============================================================================
+
+const AI_QUESTION_TYPES = ['mcq', 'truefalse', 'short', 'essay', 'code'];
+
+function requireAiTeacher() {
+  const user = requireUser();
+  if (isAdminEmail(user)) return currentProfile || { id: user.uid, role: 'admin', status: 'approved' };
+  const profile = requireProfile();
+  if (profile.role !== 'teacher' || profile.status !== 'approved') {
+    throw new EduMaxError('edumax/ai-teacher-only', 'Chỉ giáo viên đã được duyệt hoặc quản trị mới tạo câu bằng AI.');
+  }
+  return profile;
+}
+
+function cleanAiText(value, max, label, required) {
+  const text = String(value == null ? '' : value).trim();
+  if (required && !text) throw new EduMaxError('edumax/ai-invalid', `${label} chưa có nội dung.`);
+  return text.slice(0, max);
+}
+
+function cleanAiId(value, label, required) {
+  const id = cleanAiText(value, 80, label, required);
+  if (id && !/^[A-Za-z0-9_-]+$/.test(id)) throw new EduMaxError('edumax/ai-invalid', `${label} chưa hợp lệ.`);
+  return id;
+}
+
+function normalizeAiQuestion(raw, input, index, requestId) {
+  const typeMap = { tf: 'truefalse', truefalse: 'truefalse', mcq: 'mcq', short: 'short', essay: 'essay', code: 'code' };
+  const type = typeMap[String(raw && raw.type || '').toLowerCase().replace(/[^a-z]/g, '')] || '';
+  if (!AI_QUESTION_TYPES.includes(type)) throw new EduMaxError('edumax/ai-invalid', `Câu AI ${index + 1}: dạng câu chưa hợp lệ.`);
+  if (type === 'code' && input.purpose !== 'homework') throw new EduMaxError('edumax/ai-invalid', `Câu AI ${index + 1}: câu lập trình chỉ dùng cho Bài tập về nhà.`);
+  const q = {
+    id: `aiq_${String(requestId || Date.now()).replace(/[^A-Za-z0-9_-]/g, '').slice(-16)}_${index + 1}`,
+    sectionId: 'sec_ai',
+    type,
+    stem: cleanAiText(raw.stem, 4000, `Câu AI ${index + 1}`, true),
+    points: Math.max(0.25, Math.min(10, Number(raw.points) || 1)),
+    explanation: cleanAiText(raw.explanation, 2000, 'Lời giải'),
+    topic: cleanAiText(raw.topic || input.topic, 120, 'Chuyên đề'),
+    orient: cleanAiText(raw.orient || input.orient, 80, 'Định hướng'),
+    difficulty: cleanAiText(raw.difficulty || input.difficulty, 40, 'Mức độ'),
+    sourceNote: cleanAiText(raw.sourceNote, 300, 'Ghi chú nguồn'),
+  };
+  if (type === 'mcq') {
+    q.options = (Array.isArray(raw.options) ? raw.options : []).slice(0, 4).map((o) => cleanAiText(o, 500, 'Phương án'));
+    while (q.options.length < 4) q.options.push('');
+    q.answer = String(raw.answer || '').trim().toUpperCase().slice(0, 1);
+  }
+  if (type === 'truefalse') {
+    q.statements = (Array.isArray(raw.statements) ? raw.statements : []).slice(0, 4).map((o) => cleanAiText(o, 500, 'Ý đúng/sai'));
+    while (q.statements.length < 4) q.statements.push('');
+    const tf = Array.isArray(raw.answerTf) ? raw.answerTf : (Array.isArray(raw.answer) ? raw.answer : []);
+    q.answer = [0, 1, 2, 3].map((i) => tf[i] === true || tf[i] === 'Đ' || tf[i] === 'true');
+    q.statementPoints = [q.points / 4, q.points / 4, q.points / 4, q.points / 4];
+  }
+  if (type === 'short') {
+    const accepted = (Array.isArray(raw.accepted) ? raw.accepted : [raw.answer]).map((v) => cleanAiText(v, 200, 'Đáp án')).filter(Boolean);
+    q.accepted = accepted.slice(0, 8);
+    q.answer = q.accepted[0] || '';
+    if (raw.tolerance != null && Number.isFinite(Number(raw.tolerance))) q.tolerance = Number(raw.tolerance);
+  }
+  if (type === 'essay') q.rubric = cleanAiText(raw.rubric, 2000, 'Thang chấm');
+  if (type === 'code') {
+    q.language = cleanAiText(raw.language || 'Python', 40, 'Ngôn ngữ lập trình');
+    q.starterCode = cleanAiText(raw.starterCode, 4000, 'Code mẫu');
+    q.rubric = cleanAiText(raw.rubric, 2000, 'Thang chấm');
+    q.code = q.starterCode;
+  }
+  const errors = validateAiQuestion(q, index);
+  if (errors.length) throw new EduMaxError('edumax/ai-invalid', errors.join(' '));
+  return q;
+}
+
+function validateAiQuestion(q, index) {
+  const label = `Câu AI ${index + 1}`;
+  const errors = [];
+  if (!q.stem) errors.push(`${label}: chưa có nội dung.`);
+  if (!(Number(q.points) > 0)) errors.push(`${label}: điểm phải lớn hơn 0.`);
+  if (q.type === 'mcq') {
+    if (!Array.isArray(q.options) || q.options.length !== 4 || q.options.some((o) => !o)) errors.push(`${label}: trắc nghiệm cần đúng 4 phương án có nội dung.`);
+    if (!['A', 'B', 'C', 'D'].includes(q.answer)) errors.push(`${label}: đáp án phải là A, B, C hoặc D.`);
+  }
+  if (q.type === 'truefalse') {
+    if (!Array.isArray(q.statements) || q.statements.length !== 4 || q.statements.some((o) => !o)) errors.push(`${label}: đúng/sai cần đúng 4 ý có nội dung.`);
+    if (!Array.isArray(q.answer) || q.answer.length !== 4 || q.answer.some((v) => typeof v !== 'boolean')) errors.push(`${label}: đáp án đúng/sai cần 4 giá trị.`);
+  }
+  if (q.type === 'short' && (!Array.isArray(q.accepted) || !q.accepted.length)) errors.push(`${label}: chưa có đáp án trả lời ngắn.`);
+  if ((q.type === 'essay' || q.type === 'code') && !q.rubric) errors.push(`${label}: cần thang chấm.`);
+  return errors;
+}
+
+function aiDraftDoc(input, question, requestId, model) {
+  return {
+    programId: input.programId || '',
+    subjectId: input.subjectId,
+    subjectName: input.subjectName || '',
+    topic: input.topic || '',
+    purpose: input.purpose,
+    classId: input.classId || '',
+    question,
+    status: 'draft',
+    createdBy: requireUser().uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    requestId,
+    model: model || '',
+    reviewedBy: '',
+    reviewedAt: null,
+    bankBundleId: '',
+  };
+}
+
+async function generateAiQuestions(input = {}) {
+  return guard(async () => {
+    requireAiTeacher();
+    const purpose = ['homework', 'exam', 'bank'].includes(input.purpose) ? input.purpose : 'exam';
+    const counts = {
+      mcq: Math.max(0, Math.min(20, parseInt(input.counts && input.counts.mcq, 10) || 0)),
+      truefalse: Math.max(0, Math.min(20, parseInt(input.counts && (input.counts.truefalse != null ? input.counts.truefalse : input.counts.tf), 10) || 0)),
+      short: Math.max(0, Math.min(20, parseInt(input.counts && input.counts.short, 10) || 0)),
+      essay: Math.max(0, Math.min(20, parseInt(input.counts && input.counts.essay, 10) || 0)),
+      code: purpose === 'homework' ? Math.max(0, Math.min(20, parseInt(input.counts && input.counts.code, 10) || 0)) : 0,
+    };
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    if (total < 1 || total > 20) throw new EduMaxError('edumax/ai-invalid', 'Mỗi lần AI tạo từ 1 đến 20 câu.');
+    const cleanInput = {
+      purpose,
+      programId: cleanAiId(input.programId, 'Chương trình'),
+      programName: cleanAiText(input.programName, 120, 'Chương trình'),
+      subjectId: cleanAiId(input.subjectId, 'Môn học', true),
+      subjectName: cleanAiText(input.subjectName, 120, 'Môn học', true),
+      classId: cleanAiId(input.classId, 'Lớp'),
+      gradeLevel: cleanAiText(input.gradeLevel, 40, 'Lớp/cấp'),
+      topic: cleanAiText(input.topic, 160, 'Chủ đề'),
+      learningGoal: cleanAiText(input.learningGoal, 500, 'Mục tiêu học tập'),
+      difficulty: cleanAiText(input.difficulty || 'mixed', 40, 'Mức độ'),
+      orient: cleanAiText(input.orient, 80, 'Định hướng'),
+      sourceText: cleanAiText(input.sourceText, 12000, 'Tài liệu nguồn'),
+      counts,
+    };
+    const token = await requireUser().getIdToken();
+    const response = await fetch('/api/ai-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(cleanInput),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) {
+      throw new EduMaxError(data.code || 'edumax/ai-failed', data.message || 'Chưa tạo được câu bằng AI. Hãy kiểm tra cấu hình Gemini trên Vercel.');
+    }
+    const requestId = cleanAiText(data.requestId, 80, 'Mã yêu cầu AI') || randomId('ai');
+    const questions = (data.questions || []).map((raw, i) => normalizeAiQuestion(raw, cleanInput, i, requestId));
+    const batch = writeBatch(db);
+    const drafts = questions.map((question) => {
+      const id = randomId('aidraft');
+      batch.set(doc(db, 'aiQuestionDrafts', id), aiDraftDoc(cleanInput, question, requestId, data.model));
+      return { id, ...aiDraftDoc(cleanInput, question, requestId, data.model), question, status: 'draft' };
+    });
+    await batch.commit();
+    return { requestId, model: data.model || '', usage: data.usage || null, drafts };
+  });
+}
+
+async function loadAiQuestionDrafts(filter = {}) {
+  return guard(async () => {
+    const profile = requireAiTeacher();
+    const uid = requireUser().uid;
+    const q = isAdminEmail(requireUser())
+      ? query(collection(db, 'aiQuestionDrafts'))
+      : query(collection(db, 'aiQuestionDrafts'), where('createdBy', '==', uid));
+    const rows = await queryData(q);
+    return rows
+      .filter((r) => !filter.purpose || r.purpose === filter.purpose)
+      .filter((r) => !filter.subjectId || r.subjectId === filter.subjectId)
+      .filter((r) => !filter.status || r.status === filter.status)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+      .slice(0, 100);
+  });
+}
+
+async function updateAiQuestionDraft(draftId, question) {
+  return guard(async () => {
+    requireAiTeacher();
+    const id = cleanAiId(draftId, 'Mã câu nháp AI', true);
+    const draft = await getData(doc(db, 'aiQuestionDrafts', id));
+    if (!draft) throw new EduMaxError('edumax/ai-not-found', 'Không tìm thấy câu nháp AI.');
+    const normalized = normalizeAiQuestion(question, { purpose: draft.purpose, topic: draft.topic, orient: question.orient || '', difficulty: question.difficulty || '' }, 0, draft.requestId);
+    normalized.id = draft.question && draft.question.id ? draft.question.id : normalized.id;
+    await updateDoc(doc(db, 'aiQuestionDrafts', id), { question: normalized, updatedAt: serverTimestamp() });
+    return { id, question: normalized };
+  });
+}
+
+async function rejectAiQuestionDraft(draftId) {
+  return guard(async () => {
+    requireAiTeacher();
+    const id = cleanAiId(draftId, 'Mã câu nháp AI', true);
+    await updateDoc(doc(db, 'aiQuestionDrafts', id), {
+      status: 'rejected', reviewedBy: requireUser().uid, reviewedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    return { id };
+  });
+}
+
+async function markAiQuestionDraftsUsed(draftIds, usedFor) {
+  return guard(async () => {
+    requireAiTeacher();
+    const ids = [...new Set((draftIds || []).map((id) => cleanAiId(id, 'Mã câu nháp AI', true)))].slice(0, 50);
+    if (!ids.length) return { updated: 0 };
+    const batch = writeBatch(db);
+    ids.forEach((id) => {
+      batch.update(doc(db, 'aiQuestionDrafts', id), {
+        status: 'approved',
+        reviewedBy: requireUser().uid,
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        bankBundleId: cleanAiText(usedFor || 'bank', 80, 'Nơi dùng câu AI', true),
+      });
+    });
+    await batch.commit();
+    return { updated: ids.length };
+  });
+}
+
 function buildExamFromRows(rows, meta) {
   const typeMap = {
     mcq: 'mcq', tracnghiem: 'mcq', multiple: 'mcq',
@@ -4641,6 +4868,11 @@ const EduMaxFirebase = {
   saveLibraryBundle,
   saveExam,
   saveBankBundle,
+  generateAiQuestions,
+  loadAiQuestionDrafts,
+  updateAiQuestionDraft,
+  rejectAiQuestionDraft,
+  markAiQuestionDraftsUsed,
   saveClass,
   setClassStudents,
   addClassAssignment,
@@ -4801,6 +5033,11 @@ export {
   saveLibraryBundle,
   saveExam,
   saveBankBundle,
+  generateAiQuestions,
+  loadAiQuestionDrafts,
+  updateAiQuestionDraft,
+  rejectAiQuestionDraft,
+  markAiQuestionDraftsUsed,
   saveClass,
   setClassStudents,
   addClassAssignment,
