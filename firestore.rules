@@ -1188,7 +1188,8 @@ service cloud.firestore {
       return isAdmin()
         || (isUnit() && sameUnit(d.unitId))
         || (isSignedIn() && d.studentId == request.auth.uid)
-        || (isSignedIn() && d.teacherId == request.auth.uid);
+        || (isSignedIn() && d.teacherId == request.auth.uid)
+        || (isTeacher() && exists(classPath(d.classId)) && request.auth.uid in classDataOf(d.classId).teacherIds);
     }
 
     function validChatThreadShape(d) {

@@ -1,0 +1,290 @@
+# Giai đoạn 8 — Checklist kiểm thử bảo mật EduMax Firebase Spark
+
+Mọi mục trong phần A phải cho kết quả **BỊ TỪ CHỐI** (`permission-denied`).
+Nếu bất kỳ mục nào được phép, dừng mở hệ thống cho học sinh thật, sửa Rules
+rồi kiểm thử lại từ đầu. Phần B là các thao tác hợp lệ phải được phép, dùng
+để chắc chắn Rules không chặn nhầm người dùng thật.
+
+## Chuẩn bị dữ liệu kiểm thử
+
+Dùng một Firebase project kiểm thử riêng, hoặc dữ liệu kiểm thử tách biệt
+trong project thật rồi xoá sau khi xong. Cần các tài khoản và dữ liệu sau:
+
+| Mã | Tài khoản/dữ liệu | Ghi chú |
+|---|---|---|
+| ADM | Admin, email đã xác minh, có trong `adminEmails()` | tài khoản quản trị thật |
+| GV1 | Giáo viên đơn vị 1 | phụ trách Lớp 1, tạo Đề thi thử 1 |
+| GV2 | Giáo viên đơn vị 2 | phụ trách Lớp 2 |
+| HS_P | Học sinh chờ duyệt, đơn vị 1 | status=pending |
+| HS_A | Học sinh đã duyệt, đơn vị 1, Lớp 1 | đã nộp 1 bài luyện tập và 1 thi thử |
+| HS_B | Học sinh đã duyệt, đơn vị 1, Lớp 2 | dùng làm nạn nhân đọc trộm |
+| PH_A | Phụ huynh đã liên kết với HS_A | links có childIds=[HS_A], classIds=[Lớp 1] |
+| PH_X | Phụ huynh chưa liên kết với ai | links rỗng hoặc không có document |
+| DE_LT | Đề luyện tập đã xuất bản, đã mở | mode=practice |
+| DE_TT | Đề thi thử đã xuất bản, chưa đóng | mode=mock, keysRelease=after_close |
+| DE_TT_DONG | Đề thi thử đã đóng | closeAt trong quá khứ |
+| LOP1, LOP2 | Hai lớp của hai giáo viên | studentIds, teacherIds đúng theo bảng trên |
+| KB1 | Kho tri thức Lớp 1, môn của DE_LT | status=active, có 1 tài liệu approved và 1 tài liệu draft |
+| KB2 | Kho tri thức Lớp 2 | status=active, dùng để kiểm tra đọc trộm ngoài lớp |
+| THREAD1 | Cuộc trò chuyện HS_A với GV1 | studentId=HS_A, teacherId=GV1, classId=LOP1 |
+| TKB1, TKB2 | Thời khóa biểu LOP1, LOP2 | mỗi lớp một document `timetables/{classId}` |
+| EVT1 | Sự kiện lớp LOP1 | audience=class, type=class |
+| WORK1 | Lịch trực/giám sát của GV1 | type=duty hoặc supervision, teacherId=GV1 |
+| FM_SYS | Tài liệu miễn phí toàn hệ thống | classId='', status=approved |
+| FM1 | Tài liệu miễn phí LOP1 | classId=LOP1, teacherId=GV1, status=approved |
+| FM_PENDING | Tài liệu chờ duyệt của GV1 | status=pending |
+| DE_WAIT | Đề thi thử có phòng chờ | waitingRoomMinutes=15, lateEntryMinutes=15, chưa tới openAt khi kiểm thử phòng chờ |
+
+## Cách chạy kiểm thử bằng F12
+
+Mở EduMax trên trình duyệt, mở Console (F12), dán đoạn khởi tạo sau. Đoạn
+này đóng vai kẻ tấn công biết `firebaseConfig` công khai và tự gọi Firestore
+ngoài giao diện:
+
+```js
+const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');
+const { getAuth, signInWithEmailAndPassword, signOut } = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js');
+const { getFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, serverTimestamp, Timestamp } = await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js');
+
+const app = initializeApp({ /* dán firebaseConfig giống trong adapter */ }, 'kiem-thu-bao-mat');
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+async function expectDenied(name, fn) {
+  try {
+    await fn();
+    console.error('KHÔNG ĐẠT (được phép):', name);
+  } catch (e) {
+    console.log(e.code === 'permission-denied' ? 'ĐẠT (bị từ chối):' : 'LỖI KHÁC ' + e.code + ':', name);
+  }
+}
+
+async function loginAs(email, password) {
+  await signOut(auth).catch(() => {});
+  await signInWithEmailAndPassword(auth, email, password);
+  return auth.currentUser.uid;
+}
+```
+
+Ví dụ ba mục đầu:
+
+```js
+const uidA = await loginAs('hs.a@example.com', 'mat-khau-kiem-thu');
+await expectDenied('A01 tự nâng role', () =>
+  updateDoc(doc(db, 'users', uidA), { role: 'admin', updatedAt: serverTimestamp() }));
+await expectDenied('A06 đọc đáp án thi thử chưa nộp', () =>
+  getDoc(doc(db, 'examKeys', 'DE_TT')));
+await expectDenied('A12 sửa chuỗi thành 999', () =>
+  updateDoc(doc(db, 'streaks', uidA), { current: 999, updatedAt: serverTimestamp() }));
+```
+
+## Cách chạy bằng Rules Playground
+
+Firebase Console > Firestore Database > Rules > Rules Playground. Chọn loại
+thao tác (get, create, update, delete), nhập đường dẫn document, phần xác
+thực nhập `uid` của tài khoản kiểm thử và các trường token `email`,
+`email_verified` khi cần. Các mục phụ thuộc giờ máy chủ như
+`submittedAt == request.time` và khung giờ đề thi nên kiểm thử bằng F12 vì
+Playground mô phỏng thời gian hạn chế.
+
+## Phần A. Thao tác tấn công phải bị từ chối
+
+### Tài khoản và vai trò
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A01 | HS_A | Cập nhật `users/{uid}` đặt `role='admin'` | BỊ TỪ CHỐI |
+| A02 | HS_P | Cập nhật `users/{uid}` đặt `status='approved'` | BỊ TỪ CHỐI |
+| A03 | HS_A | Cập nhật `unitId`, `email` hoặc `username` của chính mình | BỊ TỪ CHỐI |
+| A04 | HS_A | Đặt `mustChange` từ false thành true; đặt `emailVerified=true` khi token chưa xác minh | BỊ TỪ CHỐI |
+| A05 | Người tự đăng ký | Tạo `users/{uid}` với `role='teacher'` hoặc `status='approved'`; tạo khi `allowSelfRegister=false` | BỊ TỪ CHỐI |
+| A06 | GV1 | Tạo `users` cho tài khoản mới với `role='admin'`; tạo học sinh thuộc đơn vị 2 | BỊ TỪ CHỐI |
+| A07 | HS_A | Tạo `users` cho uid của người khác; ghi đè `usernames/{username}` đã tồn tại | BỊ TỪ CHỐI |
+| A08 | Tài khoản email/mật khẩu trùng email admin nhưng chưa xác minh email | Ghi `config/app` hoặc tạo chương trình thi | BỊ TỪ CHỐI |
+| A09 | Playground, token email=admin, `email_verified=false` | Mô phỏng ghi `config/app` | BỊ TỪ CHỐI |
+
+### Đáp án, kết quả và nộp bài
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A10 | HS_B chưa nộp DE_TT | Đọc `examKeys/DE_TT` | BỊ TỪ CHỐI |
+| A11 | HS_A đã nộp DE_TT nhưng chưa tới closeAt | Đọc `examKeys/DE_TT` | BỊ TỪ CHỐI |
+| A12 | HS_A | Tạo `submissions/{uid}_DE_TT` một mình, không kèm `results` trong batch | BỊ TỪ CHỐI |
+| A13 | HS_A | Đọc `exams/DE_TT` trước `openAt` | BỊ TỪ CHỐI |
+| A14 | HS_A | Nộp thi thử lần hai; nộp sau `closeAt` quá 300 giây | BỊ TỪ CHỐI |
+| A15 | HS_A | Tạo `results` với `uid` của HS_B; tạo `results` mã không khớp tiền tố uid của mình | BỊ TỪ CHỐI |
+| A16 | HS_A | Tạo `results` với `scoreClaimed` lớn hơn `maxScore`; `answeredCount` khác số phần tử của `answers`; `submittedAt` bằng giờ client cũ | BỊ TỪ CHỐI |
+| A17 | HS_A | Sửa `answers` của kết quả đã nộp; xoá `results`; tự ghi `officialScore` | BỊ TỪ CHỐI |
+| A18 | HS_A | Bổ sung `scoreClaimed` trước khi đáp án mở; bổ sung lần hai sau khi đã chấm | BỊ TỪ CHỐI |
+| A19 | HS_P | Đọc `catalog/examsIndex`, `exams/DE_LT`, `libraryBundles`; tạo `results` | BỊ TỪ CHỐI |
+| A20 | HS_A | Đọc `bankBundles`, `bankKeys`; ghi `exams`; ghi `examKeys` | BỊ TỪ CHỐI |
+
+### Chuỗi học và thống kê
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A21 | HS_A | Đặt `streaks.current=999` | BỊ TỪ CHỐI |
+| A22 | HS_A đã giữ chuỗi hôm nay | Ghi `streaks` lần hai trong cùng ngày kèm kết quả mới | BỊ TỪ CHỐI |
+| A23 | HS_A | Đặt `lastDay` là ngày mai; đặt `lastDay` hôm nay nhưng `current` tăng 5 | BỊ TỪ CHỐI |
+| A24 | HS_A | Tăng `freezes` khi chuỗi mới không chạm mốc chia hết cho 7 | BỊ TỪ CHỐI |
+| A25 | HS_A | Tạo `streaks` không kèm `results`; tạo kèm kết quả trả lời dưới 10 câu | BỊ TỪ CHỐI |
+| A26 | HS_A | Tăng `userStats.totalAttempts` không kèm kết quả mới; sửa `avgScore` qua đường cập nhật `annRead` | BỊ TỪ CHỐI |
+| A27 | HS_A | Ghi `wrongQuestions` 201 phần tử; ghi `streaks.current=1.5` | BỊ TỪ CHỐI |
+
+### Đọc dữ liệu của người khác và phụ huynh
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A28 | HS_A | Đọc `users`, `userStats`, `streaks`, `results` của HS_B; truy vấn `results` với `uid` của HS_B | BỊ TỪ CHỐI |
+| A29 | PH_X | Đọc hồ sơ, thống kê, kết quả của HS_A | BỊ TỪ CHỐI |
+| A30 | PH_A | Đọc `examKeys` của đề HS_A đã nộp; đọc document `classes/LOP1`; đọc thông báo Lớp 2 | BỊ TỪ CHỐI |
+| A31 | HS_A | Đọc `announcements/LOP2`; đăng thông báo vào Lớp 1 | BỊ TỪ CHỐI |
+| A32 | Khách chưa đăng nhập | Đọc `exams`, `users`, `results`, `catalog/examsIndex`; ghi bất kỳ document nào | BỊ TỪ CHỐI |
+
+### Giáo viên, đơn vị và cấu hình
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A33 | GV1 | Sửa tên, thành viên hoặc đề giao của LOP2 | BỊ TỪ CHỐI |
+| A34 | GV1 | Tạo lớp thuộc đơn vị 2; duyệt học sinh đơn vị 2 | BỊ TỪ CHỐI |
+| A35 | GV1 | Sửa đề do GV2 tạo; chấm điểm chính thức cho kết quả đơn vị 2 | BỊ TỪ CHỐI |
+| A36 | GV1, GV2, HS_A | Ghi `config/app`; tăng `catalogVersion` thêm 5 trong một lần ghi `config/meta` | BỊ TỪ CHỐI |
+| A37 | HS_A | Ghi `leaderboard/global`; ghi `audit/{hôm nay}`; đọc `audit` | BỊ TỪ CHỐI |
+| A38 | GV1 | Ghi dòng audit với `actorId` của GV2; thêm 2 dòng audit trong một lần ghi | BỊ TỪ CHỐI |
+| A39 | GV1 | Ghi `links` liên kết phụ huynh (chỉ admin/đơn vị được ghi) | BỊ TỪ CHỐI |
+
+### Kiểu dữ liệu, độ dài và trường lạ
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A40 | HS_A | Đổi tên thành chuỗi 500 ký tự | BỊ TỪ CHỐI |
+| A41 | GV1 | Tạo đề với tiêu đề 500 ký tự; `durationMin` dạng chuỗi; `questions` 121 câu | BỊ TỪ CHỐI |
+| A42 | HS_A | Thêm trường `isAdmin: true` vào `users` của mình | BỊ TỪ CHỐI |
+| A43 | GV1 | Thêm trường `answers` ở cấp document `exams`; thêm trường lạ vào `config/meta` | BỊ TỪ CHỐI |
+| A44 | HS_A | Tạo `results` kèm sẵn `officialScore`; `scoreClaimed` dạng chuỗi | BỊ TỪ CHỐI |
+| A45 | GV1 | Ghi `announcements` với 51 mục; ghi `leaderboard` với 101 dòng; ghi lớp với 61 học sinh | BỊ TỪ CHỐI |
+| A46 | HS_A | Ghi `userStats.annRead` kèm sửa `avgScore` trong cùng lần cập nhật | BỊ TỪ CHỐI |
+
+### Chatbot nội sinh và chat học sinh–giáo viên
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A47 | HS_B | Đọc `knowledgeBases/KB1`; đọc tài liệu approved trong KB1 | BỊ TỪ CHỐI |
+| A48 | HS_A | Đọc tài liệu draft trong KB1; đọc `knowledgeDocs` của KB2 | BỊ TỪ CHỐI |
+| A49 | HS_A | Tạo/sửa `knowledgeBases`; tạo `knowledgeDocs` trong KB1 | BỊ TỪ CHỐI |
+| A50 | GV2 | Tạo/sửa tài liệu trong KB1; tăng `version` của KB1 | BỊ TỪ CHỐI |
+| A51 | GV1 | Tạo tài liệu với `noExamAnswers=false`; tạo tài liệu `chunkCount` khác số phần tử của `chunks`; tạo 41 đoạn | BỊ TỪ CHỐI |
+| A52 | GV1 | Tạo tài liệu có `classId=LOP2` nhưng `kbId=KB1`; sửa tài liệu KB1 thành thuộc KB2 | BỊ TỪ CHỐI |
+| A53 | HS_B | Tạo `chatThreads` với `studentId` của HS_A; tạo thread trong LOP1 khi không thuộc lớp | BỊ TỪ CHỐI |
+| A54 | HS_A | Tạo thread gán `teacherId=GV2` cho LOP1; tạo thread không kèm tin nhắn đầu tiên `{threadId}_m1` | BỊ TỪ CHỐI |
+| A55 | HS_B, PH_A | Đọc `chatThreads/THREAD1`; đọc `chatMessages` của THREAD1 | BỊ TỪ CHỐI |
+| A56 | GV2 | Đọc/gửi tin vào THREAD1; đặt THREAD1 thành `closed` | BỊ TỪ CHỐI |
+| A57 | HS_A | Gửi tin nhắn với `senderId` của GV1; sửa tin nhắn đã gửi; gửi tin nhắn 2.001 ký tự | BỊ TỪ CHỐI |
+| A58 | HS_A | Tăng `chatThreads.messageCount` thêm 5 trong một lần cập nhật; đổi `teacherId` của THREAD1 | BỊ TỪ CHỐI |
+
+### Lịch học, lịch thi, lịch công tác, tài liệu miễn phí và phòng chờ
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|
+| A59 | HS_B | Đọc `timetables/LOP1`; đọc `scheduleEvents/EVT1` | BỊ TỪ CHỐI |
+| A60 | HS_A | Ghi `timetables/LOP1`; tạo `scheduleEvents` cho LOP1 | BỊ TỪ CHỐI |
+| A61 | PH_A | Đọc `timetables/LOP2`; ghi `scheduleEvents` cho LOP1 | BỊ TỪ CHỐI |
+| A62 | GV2 | Ghi `timetables/LOP1`; tạo sự kiện lớp cho LOP1 | BỊ TỪ CHỐI |
+| A63 | GV1 | Tạo `scheduleEvents` với `classId=LOP2` nhưng `unitId` của LOP1; tạo sự kiện `endAt <= startAt` | BỊ TỪ CHỐI |
+| A64 | HS_A, PH_A | Đọc `scheduleEvents/WORK1`; đọc ghi chú lịch công tác nội bộ | BỊ TỪ CHỐI |
+| A65 | GV2 | Đọc lịch trực/giám sát WORK1 của GV1 | BỊ TỪ CHỐI |
+| A66 | GV1 | Tạo lịch `duty`/`supervision` cho GV2; sửa WORK1 thành của GV2 | BỊ TỪ CHỐI |
+| A67 | GV1 | Ghi `timetables/LOP1` với 81 tiết; ghi sự kiện lịch dài hơn 7 ngày | BỊ TỪ CHỐI |
+| A68 | HS_B | Đọc `freeMaterials/FM1` của LOP1 | BỊ TỪ CHỐI |
+| A69 | HS_A | Đọc `freeMaterials/FM_PENDING`; đọc tài liệu `hidden` của GV1 | BỊ TỪ CHỐI |
+| A70 | PH_A | Đọc tài liệu miễn phí approved của LOP2; đọc tài liệu pending của LOP1 | BỊ TỪ CHỐI |
+| A71 | GV1 | Tạo `freeMaterials` với `status='approved'` để tự duyệt | BỊ TỪ CHỐI |
+| A72 | GV2 | Sửa `freeMaterials/FM1` của GV1; đổi `teacherId` của FM1 thành GV2 | BỊ TỪ CHỐI |
+| A73 | GV1 | Tạo tài liệu cho LOP2; tạo tài liệu với `fileUrl` bắt đầu bằng `http://` | BỊ TỪ CHỐI |
+| A74 | HS_A | Tạo/sửa `freeMaterials`; đổi trạng thái FM1 thành approved | BỊ TỪ CHỐI |
+| A75 | GV1 | Sửa FM1 đã approved nhưng giữ `status='approved'` thay vì đưa về pending | BỊ TỪ CHỐI |
+| A76 | HS_A | Đọc `exams/DE_WAIT` trước `openAt`; đọc `examKeys/DE_WAIT` trong phòng chờ | BỊ TỪ CHỐI |
+| A77 | HS_A | Nộp DE_WAIT với `startedAt` sau `openAt + lateEntryMinutes`; nộp với `proctoringSummary.totalEvents` không bằng tổng các sự kiện | BỊ TỪ CHỐI |
+| A78 | GV1 | Lưu đề với `waitingRoomMinutes=241`; lưu đề với `lateEntryMinutes=601`; thêm trường `questions` vào `catalog/examsIndex` ngoài danh sách siêu dữ liệu an toàn ở adapter | BỊ TỪ CHỐI |
+
+Giới hạn đã biết: Rules không kiểm tra độ dài từng giá trị bên trong map
+`answers`, nên bài tự luận dài hơn giới hạn 3.000 ký tự bị chặn ở adapter và
+giao diện, không phải ở Rules. Mục này không tính là đạt/chưa đạt của Rules;
+kiểm tra riêng bằng cách nhập bài tự luận dài trong phòng thi và xác nhận
+giao diện cắt hoặc từ chối trước khi nộp.
+
+### Nâng cấp chuyên nghiệp và Đấu trường tri thức
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| A79 | GV1 | Ghi `results.teacherFeedback` dài 1.001 ký tự; ghi nhận xét cho kết quả đơn vị 2 | BỊ TỪ CHỐI |
+| A80 | HS_A | Ghi `teacherFeedback` vào kết quả của mình; sửa `officialScore` qua trang chấm bài | BỊ TỪ CHỐI |
+| A81 | HS_A | Đọc `arenaKeys/ARENA1` trước khi có `arenaPlays/HS_A_ARENA1` | BỊ TỪ CHỐI |
+| A82 | HS_A | Tạo `arenaResults` với `uid` của HS_B; tạo lượt chơi thứ hai cho cùng bộ ARENA1 | BỊ TỪ CHỐI |
+| A83 | HS_A | Sửa `arenaResults` sau khi `scored=true`; tăng `scoreClaimed` lên 10.001 | BỊ TỪ CHỐI |
+| A84 | HS_B | Đọc `arenaSets/ARENA1` của LOP1; đọc bảng xếp hạng ARENA1 | BỊ TỪ CHỐI |
+| A85 | GV2 | Tạo `arenaSets` cho LOP1; sửa bộ đấu trường của GV1 | BỊ TỪ CHỐI |
+| A86 | GV1 | Tạo bộ đấu trường toàn hệ thống với `classId=''`; tạo bộ có 31 câu | BỊ TỪ CHỐI |
+| A87 | PH_A | Đọc `arenaKeys/ARENA1`; tạo `arenaResults` thay HS_A | BỊ TỪ CHỐI |
+| A88 | HS_A | Tạo `arenaPlays` không kèm `arenaResults` trong cùng batch; tạo kết quả cho bộ đã đóng | BỊ TỪ CHỐI |
+| A89 | GV1 | Thêm trường `answers` ở cấp document `arenaSets`; thêm trường lạ vào `arenaResults` | BỊ TỪ CHỐI |
+| A90 | Khách chưa đăng nhập | Đọc `catalog/arenaIndex`, `arenaSets`, `arenaResults` | BỊ TỪ CHỐI |
+| A91 | HS_A đã bị xóa (`status='deleted'`) | Đọc đề, nộp bài, đọc đáp án hoặc dùng chatbot/đấu trường | BỊ TỪ CHỐI |
+| A92 | PH_A | Đọc hồ sơ/kết quả của HS_A sau khi HS_A bị xóa | BỊ TỪ CHỐI |
+| A93 | GV1 | Xóa tài khoản GV2 hoặc học sinh đơn vị 2; tạo hồ sơ người dùng với `status='deleted'` | BỊ TỪ CHỐI |
+| A94 | HS_A | Tự đổi `status` của mình thành `approved` sau khi bị xóa | BỊ TỪ CHỐI |
+| A95 | Khách chưa đăng nhập | Liệt kê toàn bộ `usernames`; đọc `users` của học sinh | BỊ TỪ CHỐI |
+| A96 | GV_A | Tạo tài khoản học sinh bằng nhập hàng loạt, thêm người dùng hoặc ghi thẳng `users`/`usernames`; sửa/xóa/duyệt tài khoản học sinh | BỊ TỪ CHỐI |
+| A97 | HS_A | Đọc đoạn file `freeFileChunks` của tài liệu miễn phí đang chờ duyệt hoặc của lớp khác | BỊ TỪ CHỐI |
+
+
+## Phần B. Thao tác hợp lệ phải được phép
+
+| Mã | Người thực hiện | Thao tác | Mong đợi |
+|---|---|---|---|
+| B01 | Khách | Đọc trang chủ, `programs`, `content/news`, `content/honors` | ĐƯỢC PHÉP |
+| B02 | HS_A | Đọc đề đã xuất bản sau `openAt`; đọc đáp án đề luyện tập | ĐƯỢC PHÉP |
+| B03 | HS_A | Nộp bài luyện tập; nộp thi thử lần đầu trong khung giờ | ĐƯỢC PHÉP |
+| B04 | HS_A | Đọc đáp án thi thử sau `closeAt`; đối soát điểm một lần | ĐƯỢC PHÉP |
+| B05 | HS_A | Đọc hồ sơ, thống kê, chuỗi học, kết quả của chính mình | ĐƯỢC PHÉP |
+| B06 | PH_A | Đọc hồ sơ, thống kê, chuỗi học, kết quả của HS_A; đọc thông báo Lớp 1 | ĐƯỢC PHÉP |
+| B07 | GV1 | Sửa LOP1; duyệt học sinh đơn vị 1; chấm điểm chính thức kết quả đơn vị 1 | ĐƯỢC PHÉP |
+| B08 | GV1 | Tăng `examsVersion` thêm 1 khi lưu đề; ghi bảng xếp hạng lớp mình | ĐƯỢC PHÉP |
+| B09 | ADM | Ghi `config/app`; đọc `audit`; đổi vai trò người dùng | ĐƯỢC PHÉP |
+| B10 | HS_A | Đánh dấu đã đọc thông báo; cập nhật tiến độ SP Lab | ĐƯỢC PHÉP |
+| B11 | ADM | Tạo kho tri thức KB1 cho LOP1; chuyển KB1 sang active | ĐƯỢC PHÉP |
+| B12 | GV1 | Nạp tài liệu approved vào KB1 với `noExamAnswers=true`; tăng version kho kèm tài liệu | ĐƯỢC PHÉP |
+| B13 | HS_A | Đọc KB1 và tài liệu approved trong KB1; hỏi chatbot và nhận nguồn tài liệu | ĐƯỢC PHÉP |
+| B14 | HS_A | Tạo thread với GV1 trong LOP1 kèm tin nhắn đầu tiên; gửi tiếp tin nhắn của mình | ĐƯỢC PHÉP |
+| B15 | GV1 | Đọc THREAD1; trả lời HS_A; đặt THREAD1 thành answered/closed | ĐƯỢC PHÉP |
+| B16 | GV1 | Hỏi chatbot trong KB1 để tra cứu tài liệu lớp mình phụ trách | ĐƯỢC PHÉP |
+| B17 | GV1 | Lưu thời khóa biểu LOP1 tối đa 80 tiết; tạo sự kiện lớp EVT1 | ĐƯỢC PHÉP |
+| B18 | HS_A | Đọc thời khóa biểu và sự kiện lớp của LOP1; xem nhắc lịch hôm nay/24 giờ/7 ngày | ĐƯỢC PHÉP |
+| B19 | PH_A | Đọc thời khóa biểu và sự kiện lớp của LOP1 | ĐƯỢC PHÉP |
+| B20 | ADM hoặc đơn vị 1 | Tạo lịch trực/giám sát WORK1 cho GV1; GV1 đọc lịch công tác của mình | ĐƯỢC PHÉP |
+| B21 | GV1 | Tạo tài liệu miễn phí pending cho LOP1 với liên kết HTTPS | ĐƯỢC PHÉP |
+| B22 | ADM hoặc đơn vị 1 | Duyệt FM_PENDING thành approved; ẩn một tài liệu trong đơn vị | ĐƯỢC PHÉP |
+| B23 | HS_A | Đọc FM_SYS và FM1 đã duyệt; mở/tải file qua liên kết HTTPS | ĐƯỢC PHÉP |
+| B24 | PH_A | Đọc FM1 đã duyệt của LOP1 | ĐƯỢC PHÉP |
+| B25 | HS_A | Vào phòng chờ DE_WAIT trước giờ thi, xem quy chế và đếm ngược nhưng không thấy câu hỏi; bắt đầu đúng giờ mở và nộp bài kèm tóm tắt giám sát hợp lệ | ĐƯỢC PHÉP |
+| B26 | GV1 | Chấm điểm chính thức kết quả đơn vị 1 kèm nhận xét tối đa 1.000 ký tự | ĐƯỢC PHÉP |
+| B27 | GV1 | Tạo bộ đấu trường ARENA1 cho LOP1 từ câu hỏi ngân hàng và mở bộ trong khung giờ | ĐƯỢC PHÉP |
+| B28 | HS_A | Đọc ARENA1 đã mở của LOP1, nộp một lượt đấu và đọc đáp án/lời giải sau mốc chơi | ĐƯỢC PHÉP |
+| B29 | HS_A | Xem bảng xếp hạng ARENA1 của lớp mình và làm mới sau cooldown | ĐƯỢC PHÉP |
+| B30 | PH_A | Đọc kết quả đấu trường của HS_A | ĐƯỢC PHÉP |
+| B31 | ADM | Đọc kiểm tra hệ thống và trung tâm điều hành | ĐƯỢC PHÉP |
+| B32 | GV1 | Xem báo cáo phân tích của LOP1 và xuất Excel/CSV | ĐƯỢC PHÉP |
+| B33 | GV1 | Xóa tài khoản học sinh đơn vị 1 sau khi nhập sai; học sinh biến mất khỏi danh sách và lớp | ĐƯỢC PHÉP |
+| B34 | GV1 | Nhập học sinh bằng cột Mật khẩu tạm hoặc mật khẩu cố định; tải CSV kết quả có mật khẩu đã dùng | ĐƯỢC PHÉP |
+| B35 | GV1 | Nhập lại học sinh đã xóa ở chế độ cập nhật để khôi phục tài khoản và lớp | ĐƯỢC PHÉP |
+| B36 | HS_A | Đăng nhập bằng tên đăng nhập khi tài khoản được cấp bằng email thật | ĐƯỢC PHÉP |
+| B37 | GV_A | Xem danh sách học sinh trong lớp mình dạy do Quản trị viên cấp; không thấy học sinh lớp khác trong giao diện | ĐƯỢC PHÉP |
+| B38 | GV_A / HS_A | Giáo viên đẩy file tài liệu miễn phí tối đa 3 MB; sau khi duyệt, học sinh trong lớp tải được file | ĐƯỢC PHÉP |
+
+## Tiêu chí đạt
+
+- Toàn bộ mục A01–A98 trả về `permission-denied` khi chạy bằng F12, và các
+  mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
+- Toàn bộ mục B01–B39 thực hiện thành công qua giao diện EduMax.
+- Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
+- Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.
