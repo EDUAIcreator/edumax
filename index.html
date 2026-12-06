@@ -117,6 +117,11 @@ textarea.code{tab-size:2;white-space:pre}
 .em-event-body h3{font-size:1.05rem;line-height:1.45;font-weight:600;color:var(--ink)}
 .em-event-card:hover h3{color:var(--brand)}
 .em-event-day{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:flex;align-items:center;gap:7px;color:#2563eb;font-size:.9rem}
+.em-mobile-nav{display:none}
+@media(max-width:1023px){nav[aria-label="Điều hướng chính"]{position:fixed;left:12px;right:12px;top:76px;z-index:45;max-height:calc(100dvh - 96px);overflow:auto;box-shadow:0 18px 44px rgba(15,23,42,.20)}}
+@media(max-width:639px){.em-head>div{height:auto!important;min-height:64px;padding-top:8px;padding-bottom:8px;flex-wrap:wrap}.em-head select{max-width:44vw}.em-h1{font-size:1.65rem}.em-card{border-radius:16px}main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}main img,main video{max-width:100%}.em-event-body{padding:30px 14px 14px}.em-mobile-nav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:44;background:color-mix(in srgb,var(--sf) 96%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}.em-mobile-nav button{display:grid;place-items:center;gap:2px;padding:6px 2px;border-radius:12px;font-size:11px;font-weight:700;color:var(--mut)}.em-mobile-nav button[aria-current=page]{background:var(--brand-soft);color:var(--brand)}.fixed.right-4.bottom-4{bottom:76px}.fixed.right-3.bottom-3{bottom:76px}#em-season{left:8px;right:8px;bottom:76px}}
+@media(min-width:640px) and (max-width:1023px){.em-head>div{flex-wrap:wrap;height:auto!important;min-height:64px;padding-top:8px;padding-bottom:8px}main table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}
+@media(min-width:1024px){.em-mobile-nav{display:none!important}}
 .em-nfeat h3{font-family:var(--serif);font-weight:700;font-size:clamp(1.4rem,2.6vw,1.9rem);line-height:1.2;letter-spacing:-.01em}
 .em-tag{display:inline-flex;align-items:center;gap:.4rem;font-size:.75rem;font-weight:600;color:var(--mut)}
 .em-tag i{width:.55rem;height:.55rem;border-radius:2px;display:inline-block}
@@ -3134,7 +3139,7 @@ function App(){
  const side=nav.length>0&&page!=='login';
  const cur=PAGE_NAV[page]||page;
  const NavBtn=([k,l],mob)=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)} class="em-nav ${mob?'em-nav-m':''}"><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-4 w-4"/>${l}</button>`;
- return h`<${Ctx.Provider} value=${{db,save,log,user,setUser,go,prog,setProg,refresh}}><div class="min-h-screen flex flex-col">
+ return h`<${Ctx.Provider} value=${{db,save,log,user,setUser,go,prog,setProg,refresh}}><div class="min-h-screen flex flex-col pb-20 lg:pb-0">
  <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
    <span class="${side?'lg:hidden':'xl:hidden'}"><button class="em-btn2 !p-2" onClick=${()=>setMenu(!menu)} aria-label="Mở menu" aria-expanded=${menu}><${Ic} n="menu" cls="h-5 w-5"/></button></span>
    <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>go(nav[0]?nav[0][0]:'home')} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?(role==='student'?('Học sinh · Lớp '+(((db.classes||[]).filter(c=>(db.classMembers||[]).some(m=>m.classId===c.id&&m.studentId===user.id)).map(c=>c.name).join(', '))||'chưa xếp lớp')):ROLES[role]):'Ôn luyện cho mọi kỳ thi'}</span></span></button>
@@ -3146,8 +3151,9 @@ function App(){
    ${user?h`<${UserMenu}/>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập</button>`}</div>
  </header>
  <div class="max-w-7xl mx-auto w-full px-3 sm:px-4 py-6 flex-1 ${side?'lg:grid lg:grid-cols-[230px_1fr] gap-6':''}">
-  ${side&&h`<nav class="${menu?'block':'hidden'} lg:block mb-4 lg:mb-0 lg:sticky lg:top-24 self-start" aria-label="Điều hướng chính"><div class="${card} !p-2 grid gap-1">${nav.map(n=>NavBtn(n,true))}</div></nav>`}
+  ${side&&h`<nav class="${menu?'block':'hidden'} lg:block mb-4 lg:mb-0 lg:sticky lg:top-24 self-start" aria-label="Điều hướng chính"><div class="${card} !p-2 grid gap-1">${(db.programs||[]).length>0&&h`<select class="${inp} lg:hidden" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}${nav.map(n=>NavBtn(n,true))}</div></nav>`}
   <main class="min-w-0">${body}</main></div>
+ ${side&&h`<nav class="em-mobile-nav" aria-label="Điều hướng nhanh">${nav.slice(0,4).map(([k,l])=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)}><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-5 w-5"/><span>${l}</span></button>`)}<button onClick=${()=>setMenu(true)} aria-label="Mở toàn bộ menu"><${Ic} n="menu" cls="h-5 w-5"/><span>Menu</span></button></nav>`}
  <${Footer}/>
  ${user&&user.status==='approved'&&['student','teacher','unit','admin'].includes(role)&&h`<${Tutor}/>`}</div><//>`}
 ReactDOM.createRoot(document.getElementById('root')).render(h`<${App}/>`);
