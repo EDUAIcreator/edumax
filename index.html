@@ -2604,6 +2604,7 @@ function HomeworkPage(){
  const [form,setForm]=useState({title:'',classId:'',subjectId:'',type:'mixed',dueAt:'',instructions:''});
  const [qs,setQs]=useState([{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}]);
  const [ans,setAns]=useState({}),[mySub,setMySub]=useState(null),[keys,setKeys]=useState(null),[subs,setSubs]=useState(null),[posts,setPosts]=useState(null),[postText,setPostText]=useState(''),[grades,setGrades]=useState({});
+ const [aiDraftIds,setAiDraftIds]=useState([]);
  const [camOn,setCamOn]=useState(false),[camStartedAt,setCamStartedAt]=useState(0);
  const videoRef=useRef(null),streamRef=useRef(null);
  const stopCamera=()=>{if(streamRef.current){streamRef.current.getTracks().forEach(t=>t.stop());streamRef.current=null}setCamOn(false)};
@@ -2641,8 +2642,9 @@ function HomeworkPage(){
    const built=['qa','forum'].includes(form.type)?[]:buildQuestions();
    const qTypes=[...new Set(built.map(q=>q.type))];
    const hwType=['qa','forum'].includes(form.type)?form.type:(qTypes.length>1?'mixed':(qTypes[0]||'mixed'));
-   await FB.saveHomework({title:form.title,classId:form.classId,subjectId:form.subjectId,subjectName:subj?subj.name:'',type:hwType,instructions:form.instructions,dueAtMs:form.dueAt?new Date(form.dueAt).getTime():Date.now()+7*864e5,questions:built});
-   setMsg('Đã giao bài tập về nhà.');setForm({title:'',classId:'',subjectId:'',type:'mixed',dueAt:'',instructions:''});await load();
+   const out=await FB.saveHomework({title:form.title,classId:form.classId,subjectId:form.subjectId,subjectName:subj?subj.name:'',type:hwType,instructions:form.instructions,dueAtMs:form.dueAt?new Date(form.dueAt).getTime():Date.now()+7*864e5,questions:built});
+   if(aiDraftIds.length){try{await FB.markAiQuestionDraftsUsed(aiDraftIds,out.id||'homework')}catch(e){}setAiDraftIds([])}
+   setMsg('Đã giao bài tập về nhà.');setForm({title:'',classId:'',subjectId:'',type:'mixed',dueAt:'',instructions:''});setQs([{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}]);await load();
   }catch(e){setErr(e.message)}};
  const submit=async hw=>{setErr('');setMsg('');
   if(!camOn){setErr('Hãy bật camera và giữ camera mở trong lúc làm bài.');return}
@@ -2683,6 +2685,7 @@ function HomeworkPage(){
    <label class="grid gap-1 text-sm font-medium">Hạn nộp<input type="datetime-local" class=${inp} value=${form.dueAt} onInput=${e=>setForm({...form,dueAt:e.target.value})}/></label>
    <label class="grid gap-1 text-sm font-medium">Hướng dẫn<input class=${inp} value=${form.instructions} onInput=${e=>setForm({...form,instructions:e.target.value})}/></label>
   </div>
+  ${!['qa','forum'].includes(form.type)&&h`<div class="mt-4"><${AiHomeworkPanel} db=${db} user=${user} form=${form} setForm=${setForm} qs=${qs} setQs=${setQs} setAiDraftIds=${setAiDraftIds} setMsg=${setMsg} setErr=${setErr}/></div>`}
   ${!['qa','forum'].includes(form.type)&&h`<div class="grid gap-3 mt-4">${qs.map(qField)}<button class=${btn2} onClick=${()=>setQs([...qs,{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}])}>Thêm câu hỏi</button></div>`}
   ${form.type==='qa'&&h`<p class="text-sm em-mut mt-3">Hỏi đáp: học sinh gửi câu trả lời dạng văn bản, giáo viên chấm và nhận xét.</p>`}
   ${form.type==='forum'&&h`<p class="text-sm em-mut mt-3">Diễn đàn: học sinh trong lớp trao đổi bằng bài đăng trong chủ đề này.</p>`}
@@ -2772,6 +2775,97 @@ function rowsToObjects(grid,kind){
 
 
 /* ---------- Nhập đề thi ---------- */
+const AI_Q_LABELS={mcq:'Trắc nghiệm nhiều lựa chọn',truefalse:'Đúng / Sai',short:'Trả lời ngắn',essay:'Tự luận',code:'Thực hành lập trình'};
+const aiQLabel=t=>AI_Q_LABELS[t]||t;
+const aiAnswerText=q=>{if(!q)return'';if(q.type==='mcq')return q.answer||'';if(q.type==='truefalse')return (q.answer||[]).map(v=>v?'Đ':'S').join('');if(q.type==='short')return (q.accepted||[])[0]||q.answer||'';return q.rubric||''};
+function aiDraftToHomeworkQuestion(d){const q=d.question||{};const base={type:q.type||'mcq',stem:q.stem||'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''};
+ if(q.type==='mcq')return{...base,options:(q.options||[]).slice(0,4),answer:q.answer||'A'};
+ if(q.type==='truefalse')return{...base,statements:(q.statements||[]).slice(0,4),tf:(q.answer||[]).map(v=>v?'Đ':'S')};
+ if(q.type==='short')return{...base,short:(q.accepted||[])[0]||q.answer||''};
+ if(q.type==='essay')return{...base,rubric:q.rubric||q.explanation||''};
+ if(q.type==='code')return{...base,language:q.language||'Python',starterCode:q.starterCode||q.code||'',rubric:q.rubric||''};
+ return base}
+function aiDraftToLegacyQuestion(d,subjectId,orient,usedIds){const q=d.question||{};let id=String(q.id||('ai_'+d.id));if(usedIds&&usedIds.has(id))id=id+'_'+Date.now().toString(36);if(usedIds)usedIds.add(id);
+ const type=q.type==='truefalse'?'tf':q.type;let options='',answer='',explain=q.explanation||'';
+ if(q.type==='mcq'){options=(q.options||[]).join('\n');answer=q.answer||'A'}
+ else if(q.type==='truefalse'){options=(q.statements||[]).join('\n');answer=(q.answer||[]).map(v=>v?'Đ':'S').join('')}
+ else if(q.type==='short'){answer=(q.accepted||[])[0]||q.answer||''}
+ else if(q.type==='essay'){explain=q.rubric||q.explanation||''}
+ return{id,content:q.stem||'',subject:subjectId,topic:'',type,options,answer,explain,points:String(q.points||1),orient:q.orient||orient||''}}
+function AiCountInputs({counts,setCounts,allowCode}){const fields=[['mcq','Trắc nghiệm'],['truefalse','Đúng/Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],...(allowCode?[['code','Lập trình']]:[])];
+ return h`<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${fields.map(([k,l])=>h`<label key=${k} class="grid gap-1 text-sm font-medium">${l}<input type="number" min="0" max="20" class=${inp} value=${counts[k]||0} onInput=${e=>setCounts({...counts,[k]:Math.max(0,Math.min(20,parseInt(e.target.value,10)||0))})}/></label>`)}</div>`}
+function AiDraftList({drafts,setDrafts,selected,setSelected,setMsg,setErr}){const toggle=id=>setSelected(selected.includes(id)?selected.filter(x=>x!==id):[...selected,id]);
+ const patch=(id,p)=>setDrafts(drafts.map(d=>d.id===id?{...d,question:{...d.question,...p}}:d));
+ const save=async d=>{setErr('');try{const FB=await __fbReady();const out=await FB.updateAiQuestionDraft(d.id,d.question);setDrafts(drafts.map(x=>x.id===d.id?{...x,question:out.question}:x));setMsg('Đã lưu sửa câu nháp AI.')}catch(e){setErr(e.message)}};
+ const reject=async d=>{setErr('');try{const FB=await __fbReady();await FB.rejectAiQuestionDraft(d.id);setDrafts(drafts.filter(x=>x.id!==d.id));setSelected(selected.filter(x=>x!==d.id));setMsg('Đã từ chối câu nháp AI.')}catch(e){setErr(e.message)}};
+ if(!drafts.length)return null;
+ return h`<div class="grid gap-3 mt-4"><b class="text-sm">Câu nháp AI cần duyệt (${selected.length}/${drafts.length} đã chọn)</b>${drafts.map((d,i)=>{const q=d.question||{};return h`<div key=${d.id} class="rounded-xl border border-[var(--line)] p-3 grid gap-2">
+  <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked=${selected.includes(d.id)} onChange=${()=>toggle(d.id)}/>Câu ${i+1} · ${aiQLabel(q.type)} · ${q.points||1} điểm</label>
+  <textarea class=${inp} rows="3" value=${q.stem||''} onInput=${e=>patch(d.id,{stem:e.target.value})}></textarea>
+  ${q.type==='mcq'&&h`<div class="grid sm:grid-cols-2 gap-2">${(q.options||[]).map((o,j)=>h`<label key=${j} class="grid gap-1 text-sm">${'ABCD'[j]}<input class=${inp} value=${o} onInput=${e=>patch(d.id,{options:q.options.map((x,k)=>k===j?e.target.value:x)})}/></label>`)}</div><label class="grid gap-1 text-sm font-medium">Đáp án<select class=${inp} value=${q.answer||'A'} onChange=${e=>patch(d.id,{answer:e.target.value})}>${['A','B','C','D'].map(L=>h`<option key=${L} value=${L}>${L}</option>`)}</select></label>`}
+  ${q.type==='truefalse'&&h`<div class="grid gap-2">${(q.statements||[]).map((o,j)=>h`<div key=${j} class="flex gap-2"><input class="${inp} flex-1" value=${o} onInput=${e=>patch(d.id,{statements:q.statements.map((x,k)=>k===j?e.target.value:x)})}/><select class=${inp} value=${(q.answer||[])[j]?'Đ':'S'} onChange=${e=>patch(d.id,{answer:(q.answer||[]).map((x,k)=>k===j?e.target.value==='Đ':x)})}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`}
+  ${q.type==='short'&&h`<label class="grid gap-1 text-sm font-medium">Đáp án<input class=${inp} value=${aiAnswerText(q)} onInput=${e=>patch(d.id,{accepted:[e.target.value],answer:e.target.value})}/></label>`}
+  ${(q.type==='essay'||q.type==='code')&&h`<label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric||''} onInput=${e=>patch(d.id,{rubric:e.target.value})}></textarea></label>`}
+  ${q.type==='code'&&h`<label class="grid gap-1 text-sm font-medium">Code mẫu<textarea class=${inp} rows="4" value=${q.starterCode||''} onInput=${e=>patch(d.id,{starterCode:e.target.value,code:e.target.value})}></textarea></label>`}
+  <label class="grid gap-1 text-sm font-medium">Lời giải<textarea class=${inp} rows="2" value=${q.explanation||''} onInput=${e=>patch(d.id,{explanation:e.target.value})}></textarea></label>
+  <div class="flex flex-wrap gap-2"><button class=${btn2} onClick=${()=>save(d)}>Lưu sửa</button><button class="${btn2} text-red-600" onClick=${()=>reject(d)}>Từ chối câu này</button></div>
+ </div>`})}</div>`}
+function AiHomeworkPanel({db,user,form,setForm,qs,setQs,setAiDraftIds,setMsg,setErr}){const [topic,setTopic]=useState(''),[goal,setGoal]=useState(''),[difficulty,setDifficulty]=useState('mixed'),[sourceText,setSourceText]=useState(''),[counts,setCounts]=useState({mcq:5,truefalse:0,short:0,essay:0,code:0}),[drafts,setDrafts]=useState([]),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false);
+ if(user.role==='unit')return h`<section class=${card}><b class="text-lg">AI tạo câu cho bài tập</b><p class="text-sm em-mut mt-2">Tính năng AI dành cho giáo viên và quản trị. Đơn vị vẫn tạo bài tập thủ công như hiện tại.</p></section>`;
+ const generate=async()=>{setErr('');setMsg('');setBusy(true);
+  try{if(!form.classId)throw new Error('Hãy chọn lớp giao bài trước khi dùng AI.');if(!form.subjectId)throw new Error('Hãy chọn môn học trước khi dùng AI.');
+   const cls=(db.classes||[]).find(c=>c.id===form.classId)||{};const subj=(db.subjects||[]).find(s=>s.id===form.subjectId)||{};const prog=(db.programs||[]).find(p=>p.id===(cls.program||cls.programId))||{};
+   const grade=(String(cls.name||'').match(/\d+/)||[])[0];const FB=await __fbReady();
+   const out=await FB.generateAiQuestions({purpose:'homework',programId:cls.program||cls.programId||'',programName:prog.name||'',subjectId:form.subjectId,subjectName:subj.name||'',classId:form.classId,gradeLevel:grade?'Lớp '+grade:'',topic,learningGoal:goal,difficulty,sourceText,counts});
+   setDrafts(out.drafts||[]);setSelected((out.drafts||[]).map(d=>d.id));setMsg('AI đã tạo '+(out.drafts||[]).length+' câu nháp. Hãy kiểm tra, sửa rồi đưa vào form bài tập.'+(out.usage?' Lượt AI hôm nay: '+out.usage.count+'/'+out.usage.limit+'.':''));
+  }catch(e){setErr(e.message)}finally{setBusy(false)}};
+ const putIntoForm=()=>{setErr('');const chosen=drafts.filter(d=>selected.includes(d.id));if(!chosen.length){setErr('Hãy chọn ít nhất một câu nháp AI.');return}
+  const current=(qs||[]).filter(q=>q.stem&&q.stem.trim());setQs([...current,...chosen.map(aiDraftToHomeworkQuestion)]);setAiDraftIds(chosen.map(d=>d.id));
+  if(!form.title.trim()){const subj=(db.subjects||[]).find(s=>s.id===form.subjectId)||{};setForm({...form,title:'Bài tập '+(subj.name||'')+(topic?' · '+topic:'')})}
+  setMsg('Đã đưa '+chosen.length+' câu AI vào form. Hãy kiểm tra lại rồi bấm Giao bài tập.')};
+ return h`<section class=${card}><b class="text-lg">AI tạo câu cho bài tập</b><p class="text-sm em-mut mt-1">AI chỉ tạo câu nháp. Giáo viên sửa/duyệt rồi mới giao bài.</p>
+  <div class="grid sm:grid-cols-2 gap-3 mt-3">
+   <label class="grid gap-1 text-sm font-medium">Chủ đề<input class=${inp} value=${topic} onInput=${e=>setTopic(e.target.value)} placeholder="Ví dụ: Hàm số bậc hai"/></label>
+   <label class="grid gap-1 text-sm font-medium">Mức độ<select class=${inp} value=${difficulty} onChange=${e=>setDifficulty(e.target.value)}><option value="mixed">Trộn mức độ</option><option value="easy">Nhận biết</option><option value="medium">Thông hiểu</option><option value="hard">Vận dụng</option></select></label>
+   <label class="grid gap-1 text-sm font-medium sm:col-span-2">Mục tiêu học tập<input class=${inp} value=${goal} onInput=${e=>setGoal(e.target.value)} placeholder="Học sinh cần luyện kỹ năng gì?"/></label>
+  </div>
+  <div class="mt-3"><${AiCountInputs} counts=${counts} setCounts=${setCounts} allowCode=${true}/></div>
+  <label class="grid gap-1 text-sm font-medium mt-3">Tài liệu nguồn (tùy chọn, tối đa 12.000 ký tự)<textarea class=${inp} rows="4" value=${sourceText} onInput=${e=>setSourceText(e.target.value)} placeholder="Dán đoạn bài học không chứa dữ liệu cá nhân của học sinh"></textarea></label>
+  <button class="${btn} mt-3" disabled=${busy} onClick=${generate}>${busy?'Đang tạo...':'AI tạo câu nháp'}</button>
+  <${AiDraftList} drafts=${drafts} setDrafts=${setDrafts} selected=${selected} setSelected=${setSelected} setMsg=${setMsg} setErr=${setErr}/>
+  ${drafts.length>0&&h`<button class="${btn} mt-3" onClick=${putIntoForm}>Đưa câu đã chọn vào form bài tập</button>`}
+ </section>`}
+function AiExamPanel({db,subject,program,structure,supervision,st,refresh,setMsg,setErr}){const [topic,setTopic]=useState(''),[goal,setGoal]=useState(''),[difficulty,setDifficulty]=useState('mixed'),[sourceText,setSourceText]=useState(''),[counts,setCounts]=useState({mcq:5,truefalse:2,short:2,essay:1}),[drafts,setDrafts]=useState([]),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false);
+ const useStructure=()=>{const c=st.counts||{};setCounts({mcq:c.mcq||0,truefalse:c.tf||c.truefalse||0,short:c.short||0,essay:c.essay||0})};
+ const generate=async()=>{setErr('');setMsg('');setBusy(true);
+  try{if(!subject)throw new Error('Hãy chọn môn học ở mục Nhập đề từ hệ thống trước khi dùng AI.');
+   const subj=(db.subjects||[]).find(s=>s.id===subject)||{};const prog=(db.programs||[]).find(p=>p.id===program)||{};const FB=await __fbReady();
+   const out=await FB.generateAiQuestions({purpose:'exam',programId:program||'',programName:prog.name||'',subjectId:subject,subjectName:subj.name||'',topic,learningGoal:goal,difficulty,orient:st.orient||'',sourceText,counts});
+   setDrafts(out.drafts||[]);setSelected((out.drafts||[]).map(d=>d.id));setMsg('AI đã tạo '+(out.drafts||[]).length+' câu nháp. Hãy sửa/duyệt trước khi đưa vào ngân hàng hoặc tạo đề.'+(out.usage?' Lượt AI hôm nay: '+out.usage.count+'/'+out.usage.limit+'.':''));
+  }catch(e){setErr(e.message)}finally{setBusy(false)}};
+ const approve=async createExam=>{setErr('');setMsg('');setBusy(true);
+  try{const chosen=drafts.filter(d=>selected.includes(d.id));if(!chosen.length)throw new Error('Hãy chọn ít nhất một câu nháp AI.');
+   const used=new Set((db.questions||[]).map(q=>String(q.id)));const legacy=chosen.map(d=>aiDraftToLegacyQuestion(d,subject,st.orient||'',used));
+   await api('save',{c:'questions',up:legacy,del:[]});await refresh();
+   let usedFor='bank';let examCode='';
+   if(createExam){const subj=(db.subjects||[]).find(s=>s.id===subject)||{};examCode='DE'+String(Date.now()).slice(-6);const exam={id:uid(),title:'Đề '+(subj.name||'')+' · AI'+(topic?' '+topic:''),code:examCode,subject,program,structure,orient:st.orient||'',minutes:st.minutes,waitingRoomMinutes:15,lateEntryMinutes:15,supervision,shuffleQ:true,shuffleOpt:true,rules:'',qids:legacy.map(q=>q.id)};await api('save',{c:'exams',up:[exam],del:[]});await refresh();usedFor=examCode}
+   try{const FB=await __fbReady();await FB.markAiQuestionDraftsUsed(chosen.map(d=>d.id),usedFor)}catch(e){}
+   setDrafts(drafts.filter(d=>!selected.includes(d.id)));setSelected([]);
+   setMsg(createExam?'Đã tạo đề từ '+legacy.length+' câu AI đã duyệt. Mã đề: '+examCode:'Đã duyệt '+legacy.length+' câu AI vào ngân hàng.');
+  }catch(e){setErr(e.message)}finally{setBusy(false)}};
+ return h`<section class=${card}><b class="text-lg">AI tạo câu cho đề thi</b><p class="text-sm em-mut mt-1">AI chỉ tạo câu nháp theo môn/cấu trúc đang chọn. Giáo viên sửa/duyệt rồi mới vào ngân hàng hoặc tạo đề.</p>
+  <div class="grid sm:grid-cols-2 gap-3 mt-3">
+   <label class="grid gap-1 text-sm font-medium">Chủ đề<input class=${inp} value=${topic} onInput=${e=>setTopic(e.target.value)} placeholder="Ví dụ: Đạo hàm và ứng dụng"/></label>
+   <label class="grid gap-1 text-sm font-medium">Mức độ<select class=${inp} value=${difficulty} onChange=${e=>setDifficulty(e.target.value)}><option value="mixed">Trộn mức độ</option><option value="easy">Nhận biết</option><option value="medium">Thông hiểu</option><option value="hard">Vận dụng</option></select></label>
+   <label class="grid gap-1 text-sm font-medium sm:col-span-2">Mục tiêu học tập<input class=${inp} value=${goal} onInput=${e=>setGoal(e.target.value)} placeholder="Đề cần kiểm tra năng lực nào?"/></label>
+  </div>
+  <div class="mt-3"><${AiCountInputs} counts=${counts} setCounts=${setCounts} allowCode=${false}/></div>
+  <label class="grid gap-1 text-sm font-medium mt-3">Tài liệu nguồn (tùy chọn, tối đa 12.000 ký tự)<textarea class=${inp} rows="4" value=${sourceText} onInput=${e=>setSourceText(e.target.value)} placeholder="Dán đoạn tài liệu không chứa đáp án đang khóa hoặc dữ liệu học sinh"></textarea></label>
+  <div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} onClick=${useStructure}>Số câu theo cấu trúc đang chọn</button><button class=${btn} disabled=${busy} onClick=${generate}>${busy?'Đang tạo...':'AI tạo câu nháp'}</button></div>
+  <${AiDraftList} drafts=${drafts} setDrafts=${setDrafts} selected=${selected} setSelected=${setSelected} setMsg=${setMsg} setErr=${setErr}/>
+  ${drafts.length>0&&h`<div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} disabled=${busy} onClick=${()=>approve(false)}>Duyệt vào ngân hàng</button><button class=${btn} disabled=${busy} onClick=${()=>approve(true)}>Tạo đề từ câu AI đã chọn</button></div>`}
+ </section>`}
+
 function ExamImportPage(){const {db,user,refresh}=useA();
  const [subject,setSubject]=useState(''),[program,setProgram]=useState(''),[structure,setStructure]=useState('thpt2026'),[supervision,setSupervision]=useState('M2'),[msg,setMsg]=useState(''),[err,setErr]=useState('');
  const st=EXAM_STRUCTURES.find(x=>x.id===structure)||EXAM_STRUCTURES[0];
@@ -2831,7 +2925,7 @@ function ExamImportPage(){const {db,user,refresh}=useA();
   <label class="grid gap-1 text-sm font-medium">Mức giám sát<select class=${inp} value=${supervision} onChange=${e=>setSupervision(e.target.value)}>${[['M0','M0 · Không giám sát'],['M1','M1 · Ghi nhận rời trang'],['M2','M2 · Toàn màn hình + ghi nhận'],['M3','M3 · Tự nộp khi rời trang 3 lần'],['M4','M4 · Giám sát chặt']].map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label></div>
   <p class="text-xs text-slate-500 mt-2">${st.desc} · Thời gian gợi ý ${st.minutes} phút</p>
   <button class="${btn} mt-3" onClick=${fromSystem}>Tạo đề từ ngân hàng</button></section>
- <section class=${card}><b class="text-lg">Nhập đề từ file</b><p class="text-sm text-slate-500 mt-1">Giáo viên có thể chọn file Word (.docx) theo mẫu PHẦN I–IV, Câu 1..., phương án A–D và bảng đáp án sau dòng HẾT; hoặc dùng file CSV/XLSX mẫu. Với file Word, hãy chọn môn học ở mục phía trên trước. Công thức viết dạng chữ $...$ để hệ thống đọc được; công thức MathType/ảnh chèn trong Word có thể không trích xuất được.</p>
+ <${AiExamPanel} db=${db} subject=${subject} program=${program} structure=${structure} supervision=${supervision} st=${st} refresh=${refresh} setMsg=${setMsg} setErr=${setErr}/><section class=${card}><b class="text-lg">Nhập đề từ file</b><p class="text-sm text-slate-500 mt-1">Giáo viên có thể chọn file Word (.docx) theo mẫu PHẦN I–IV, Câu 1..., phương án A–D và bảng đáp án sau dòng HẾT; hoặc dùng file CSV/XLSX mẫu. Với file Word, hãy chọn môn học ở mục phía trên trước. Công thức viết dạng chữ $...$ để hệ thống đọc được; công thức MathType/ảnh chèn trong Word có thể không trích xuất được.</p>
   <div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} onClick=${downloadTemplate}>Tải file mẫu</button>
   <label class="${btn} cursor-pointer">Chọn file đề<input type="file" accept=".docx,.csv,.xlsx,.txt" class="hidden" onChange=${importFile}/></label></div></section></div>`}
 

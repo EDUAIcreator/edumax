@@ -236,6 +236,12 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A95 | Khách chưa đăng nhập | Liệt kê toàn bộ `usernames`; đọc `users` của học sinh | BỊ TỪ CHỐI |
 | A96 | GV_A | Tạo tài khoản học sinh bằng nhập hàng loạt, thêm người dùng hoặc ghi thẳng `users`/`usernames`; sửa/xóa/duyệt tài khoản học sinh | BỊ TỪ CHỐI |
 | A97 | HS_A | Đọc đoạn file `freeFileChunks` của tài liệu miễn phí đang chờ duyệt hoặc của lớp khác | BỊ TỪ CHỐI |
+| A98 | HS_A / PH_A / khách | Đọc hoặc liệt kê `aiQuestionDrafts`, `aiUsage`; gọi `/api/ai-generate` bằng token học sinh/phụ huynh | BỊ TỪ CHỐI |
+| A99 | GV2 | Đọc, sửa, duyệt hoặc xóa câu nháp AI của GV1 | BỊ TỪ CHỐI |
+| A100 | GV1 | Tạo câu nháp AI với `createdBy` là người khác, trạng thái `approved` ngay khi tạo, hoặc trường lạ ngoài danh sách | BỊ TỪ CHỐI |
+| A101 | GV1 | Ghi `aiUsage` tăng hơn 1, giảm số đếm, đổi `uid`/`dateKey`, hoặc tạo `aiUsage` với `count` khác 1 | BỊ TỪ CHỐI |
+| A102 | GV1 | Gọi `/api/ai-generate` cho lớp mình không phụ trách; gửi quá 20 câu hoặc tài liệu nguồn quá 12.000 ký tự | BỊ TỪ CHỐI |
+| A103 | GV1 | Đưa câu AI vào ngân hàng/bài tập/đề khi câu thiếu đáp án, sai số phương án hoặc chưa qua màn hình duyệt | BỊ TỪ CHỐI |
 
 
 ## Phần B. Thao tác hợp lệ phải được phép
@@ -280,11 +286,15 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B36 | HS_A | Đăng nhập bằng tên đăng nhập khi tài khoản được cấp bằng email thật | ĐƯỢC PHÉP |
 | B37 | GV_A | Xem danh sách học sinh trong lớp mình dạy do Quản trị viên cấp; không thấy học sinh lớp khác trong giao diện | ĐƯỢC PHÉP |
 | B38 | GV_A / HS_A | Giáo viên đẩy file tài liệu miễn phí tối đa 3 MB; sau khi duyệt, học sinh trong lớp tải được file | ĐƯỢC PHÉP |
+| B39 | GV1 | Tạo câu nháp AI cho LOP1/môn mình dạy; `aiUsage` tăng đúng 1 và câu nháp chỉ GV1/admin đọc được | ĐƯỢC PHÉP |
+| B40 | GV1 | Sửa câu nháp AI của mình, đưa câu đã chọn vào form Bài tập về nhà rồi giao bài sau khi kiểm tra | ĐƯỢC PHÉP |
+| B41 | GV1 | Duyệt câu nháp AI vào ngân hàng và tạo đề từ câu AI đã chọn sau khi sửa/duyệt | ĐƯỢC PHÉP |
+| B42 | GV1 | Từ chối câu nháp AI của mình; câu bị từ chối không vào ngân hàng/bài tập/đề | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A98 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A103 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B39 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B42 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.
