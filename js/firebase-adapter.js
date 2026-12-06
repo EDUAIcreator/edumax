@@ -1454,7 +1454,7 @@ function splitExamQuestions(questions) {
         : [question.answer];
       if (question.tolerance != null) entry.tolerance = Number(question.tolerance);
     }
-    if (question.type === 'essay') entry.rubric = question.rubric || '';
+    if (question.type === 'essay' || question.type === 'code') entry.rubric = question.rubric || '';
     answers[question.id] = entry;
   });
   return { examQuestions, answers };
@@ -4083,7 +4083,7 @@ async function loadMyArenaPlay(setId) {
 // đáp án tách riêng và chỉ mở sau khi học sinh đã nộp bài của chính mình.
 // ============================================================================
 
-const HOMEWORK_TYPES = ['qa', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum'];
+const HOMEWORK_TYPES = ['qa', 'mixed', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum'];
 
 async function saveHomework(input = {}) {
   return guard(async () => {
@@ -4107,7 +4107,7 @@ async function saveHomework(input = {}) {
       rubric: q.rubric,
       explanation: q.explanation || '',
     }));
-    if (['mcq', 'truefalse', 'short', 'essay', 'code'].includes(type) && !questions.length) {
+    if (['mixed', 'mcq', 'truefalse', 'short', 'essay', 'code'].includes(type) && !questions.length) {
       throw new EduMaxError('edumax/homework-questions', 'Bài tập cần ít nhất một câu hỏi.');
     }
     const { examQuestions, answers } = splitExamQuestions(questions);
