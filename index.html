@@ -2526,7 +2526,8 @@ function ArenaPage(){const {db,user,go}=useA();const staff=proIsStaff(user);cons
  <section class=${card}><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-lg">Bảng xếp hạng</h2><div class="flex gap-2"><select class="${inp} !w-auto" value=${boardMode} onChange=${e=>setBoardMode(e.target.value)} aria-label="Phạm vi xếp hạng"><option value="set">Theo bộ câu</option><option value="class">Theo lớp của bộ</option><option value="week">7 ngày gần đây</option></select><button class=${btn2} disabled=${busy} onClick=${()=>loadBoard(false)}>Làm mới</button></div></div>
  ${boardRows.length?boardRows.map((r,i)=>h`<p key=${r.id} class="text-sm flex justify-between gap-2 border-t border-[var(--line)] py-2"><span>${i+1}. ${r.studentName||'Học sinh'}</span><span>${r.scoreClaimed||0} điểm · ${r.durationSec||0} giây · combo x${r.bestCombo||0}</span></p>`):h`<p class="text-sm em-mut mt-2">Chưa có lượt đấu nào được xếp hạng.</p>`}</section></div>`}
 
-const HW_TYPES=[['qa','Hỏi đáp'],['mcq','Trắc nghiệm nhiều lựa chọn'],['truefalse','Đúng / Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],['code','Thực hành lập trình'],['forum','Diễn đàn trao đổi']];
+const HW_TYPES=[['qa','Hỏi đáp'],['mixed','Nhiều dạng trong một bài'],['mcq','Trắc nghiệm nhiều lựa chọn'],['truefalse','Đúng / Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],['code','Thực hành lập trình'],['forum','Diễn đàn trao đổi']];
+const HW_Q_TYPES=[['mcq','Trắc nghiệm nhiều lựa chọn'],['truefalse','Đúng / Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],['code','Thực hành lập trình']];
 const hwTypeLabel=t=>(HW_TYPES.find(x=>x[0]===t)||[])[1]||t;
 function hwAutoScore(hw,keys,answers){
  let score=0,max=0;
@@ -2541,8 +2542,8 @@ function HomeworkPage(){
  const staff=['admin','unit','teacher'].includes(user.role);
  const classIds=(db.classes||[]).map(c=>c.id);
  const [list,setList]=useState(null),[openId,setOpenId]=useState(''),[msg,setMsg]=useState(''),[err,setErr]=useState('');
- const [form,setForm]=useState({title:'',classId:'',subjectId:'',type:'mcq',dueAt:'',instructions:''});
- const [qs,setQs]=useState([{stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}]);
+ const [form,setForm]=useState({title:'',classId:'',subjectId:'',type:'mixed',dueAt:'',instructions:''});
+ const [qs,setQs]=useState([{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}]);
  const [ans,setAns]=useState({}),[mySub,setMySub]=useState(null),[keys,setKeys]=useState(null),[subs,setSubs]=useState(null),[posts,setPosts]=useState(null),[postText,setPostText]=useState(''),[grades,setGrades]=useState({});
  const [camOn,setCamOn]=useState(false),[camStartedAt,setCamStartedAt]=useState(0);
  const videoRef=useRef(null),streamRef=useRef(null);
@@ -2565,20 +2566,24 @@ function HomeworkPage(){
    if(hw.type==='forum')setPosts(await FB.loadHomeworkPosts(hw.id).catch(()=>[]));
   }catch(e){setErr(e.message)}};
  const buildQuestions=()=>qs.filter(q=>q.stem.trim()).map((q,i)=>{
-  const base={id:'q'+(i+1),type:form.type,stem:q.stem.trim(),points:1};
-  if(form.type==='mcq')return{...base,options:q.options,answer:q.answer};
-  if(form.type==='truefalse')return{...base,statements:q.statements,answer:q.tf.map(x=>x==='Đ')};
-  if(form.type==='short')return{...base,answer:q.short.trim(),accepted:[q.short.trim()]};
-  if(form.type==='essay')return{...base,rubric:q.rubric.trim()||'Chấm theo thang điểm của giáo viên.'};
-  if(form.type==='code')return{...base,language:q.language,starterCode:q.starterCode,rubric:q.rubric.trim()||'Chấm theo mức độ đúng và chất lượng code.'};
+  const qt=q.type||'mcq';
+  const base={id:'q'+(i+1),type:qt,stem:q.stem.trim(),points:1};
+  if(qt==='mcq')return{...base,options:q.options,answer:q.answer};
+  if(qt==='truefalse')return{...base,statements:q.statements,answer:q.tf.map(x=>x==='Đ')};
+  if(qt==='short')return{...base,answer:q.short.trim(),accepted:[q.short.trim()]};
+  if(qt==='essay')return{...base,rubric:q.rubric.trim()||'Chấm theo thang điểm của giáo viên.'};
+  if(qt==='code')return{...base,language:q.language,starterCode:q.starterCode,rubric:q.rubric.trim()||'Chấm theo mức độ đúng và chất lượng code.'};
   return base});
  const create=async()=>{setErr('');setMsg('');
   try{if(!form.title.trim())throw new Error('Hãy nhập tên bài tập.');
    if(!form.classId)throw new Error('Hãy chọn lớp giao bài.');
    const subj=(db.subjects||[]).find(s=>s.id===form.subjectId);
    const FB=await __fbReady();
-   await FB.saveHomework({title:form.title,classId:form.classId,subjectId:form.subjectId,subjectName:subj?subj.name:'',type:form.type,instructions:form.instructions,dueAtMs:form.dueAt?new Date(form.dueAt).getTime():Date.now()+7*864e5,questions:['qa','forum'].includes(form.type)?[]:buildQuestions()});
-   setMsg('Đã giao bài tập về nhà.');setForm({title:'',classId:'',subjectId:'',type:'mcq',dueAt:'',instructions:''});await load();
+   const built=['qa','forum'].includes(form.type)?[]:buildQuestions();
+   const qTypes=[...new Set(built.map(q=>q.type))];
+   const hwType=['qa','forum'].includes(form.type)?form.type:(qTypes.length>1?'mixed':(qTypes[0]||'mixed'));
+   await FB.saveHomework({title:form.title,classId:form.classId,subjectId:form.subjectId,subjectName:subj?subj.name:'',type:hwType,instructions:form.instructions,dueAtMs:form.dueAt?new Date(form.dueAt).getTime():Date.now()+7*864e5,questions:built});
+   setMsg('Đã giao bài tập về nhà.');setForm({title:'',classId:'',subjectId:'',type:'mixed',dueAt:'',instructions:''});await load();
   }catch(e){setErr(e.message)}};
  const submit=async hw=>{setErr('');setMsg('');
   if(!camOn){setErr('Hãy bật camera và giữ camera mở trong lúc làm bài.');return}
@@ -2590,13 +2595,15 @@ function HomeworkPage(){
  const hw=(list||[]).find(x=>x.id===openId);
  const qField=(q,i)=>{
   const set=(k,v)=>setQs(qs.map((x,j)=>j===i?{...x,[k]:v}:x));
+  const qt=q.type||'mcq';
   return h`<div key=${i} class="grid gap-2 rounded-xl border border-[var(--line)] p-3">
+   <label class="grid gap-1 text-sm font-medium">Dạng câu ${i+1}<select class=${inp} value=${qt} onChange=${e=>set('type',e.target.value)}>${HW_Q_TYPES.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
    <label class="grid gap-1 text-sm font-medium">Câu ${i+1}<textarea class=${inp} rows="2" value=${q.stem} onInput=${e=>set('stem',e.target.value)} placeholder="Nội dung câu hỏi"></textarea></label>
-   ${form.type==='mcq'&&h`<div class="grid sm:grid-cols-2 gap-2">${q.options.map((o,j)=>h`<label key=${j} class="grid gap-1 text-sm">Phương án ${'ABCD'[j]}<input class=${inp} value=${o} onInput=${e=>set('options',q.options.map((x,k)=>k===j?e.target.value:x))}/></label>`)}</div><label class="grid gap-1 text-sm font-medium">Đáp án đúng<select class=${inp} value=${q.answer} onChange=${e=>set('answer',e.target.value)}>${['A','B','C','D'].map(L=>h`<option key=${L} value=${L}>${L}</option>`)}</select></label>`}
-   ${form.type==='truefalse'&&h`<div class="grid gap-2">${q.statements.map((o,j)=>h`<div key=${j} class="flex gap-2"><input class="${inp} flex-1" value=${o} onInput=${e=>set('statements',q.statements.map((x,k)=>k===j?e.target.value:x))} placeholder="Ý ${'abcd'[j]}"/><select class=${inp} value=${q.tf[j]} onChange=${e=>set('tf',q.tf.map((x,k)=>k===j?e.target.value:x))}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`}
-   ${form.type==='short'&&h`<label class="grid gap-1 text-sm font-medium">Đáp án<input class=${inp} value=${q.short} onInput=${e=>set('short',e.target.value)}/></label>`}
-   ${form.type==='essay'&&h`<label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
-   ${form.type==='code'&&h`<label class="grid gap-1 text-sm font-medium">Ngôn ngữ<input class=${inp} value=${q.language} onInput=${e=>set('language',e.target.value)}/></label><label class="grid gap-1 text-sm font-medium">Code mẫu<textarea class=${inp} rows="4" value=${q.starterCode} onInput=${e=>set('starterCode',e.target.value)}></textarea></label><label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
+   ${qt==='mcq'&&h`<div class="grid sm:grid-cols-2 gap-2">${q.options.map((o,j)=>h`<label key=${j} class="grid gap-1 text-sm">Phương án ${'ABCD'[j]}<input class=${inp} value=${o} onInput=${e=>set('options',q.options.map((x,k)=>k===j?e.target.value:x))}/></label>`)}</div><label class="grid gap-1 text-sm font-medium">Đáp án đúng<select class=${inp} value=${q.answer} onChange=${e=>set('answer',e.target.value)}>${['A','B','C','D'].map(L=>h`<option key=${L} value=${L}>${L}</option>`)}</select></label>`}
+   ${qt==='truefalse'&&h`<div class="grid gap-2">${q.statements.map((o,j)=>h`<div key=${j} class="flex gap-2"><input class="${inp} flex-1" value=${o} onInput=${e=>set('statements',q.statements.map((x,k)=>k===j?e.target.value:x))} placeholder="Ý ${'abcd'[j]}"/><select class=${inp} value=${q.tf[j]} onChange=${e=>set('tf',q.tf.map((x,k)=>k===j?e.target.value:x))}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`}
+   ${qt==='short'&&h`<label class="grid gap-1 text-sm font-medium">Đáp án<input class=${inp} value=${q.short} onInput=${e=>set('short',e.target.value)}/></label>`}
+   ${qt==='essay'&&h`<label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
+   ${qt==='code'&&h`<label class="grid gap-1 text-sm font-medium">Ngôn ngữ<input class=${inp} value=${q.language} onInput=${e=>set('language',e.target.value)}/></label><label class="grid gap-1 text-sm font-medium">Code mẫu<textarea class=${inp} rows="4" value=${q.starterCode} onInput=${e=>set('starterCode',e.target.value)}></textarea></label><label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
   </div>`};
  const answerField=(hw,q)=>{
   const v=ans[q.id]||'';const setA=x=>setAns({...ans,[q.id]:x});const done=!!mySub||!camOn;
@@ -2617,7 +2624,7 @@ function HomeworkPage(){
    <label class="grid gap-1 text-sm font-medium">Hạn nộp<input type="datetime-local" class=${inp} value=${form.dueAt} onInput=${e=>setForm({...form,dueAt:e.target.value})}/></label>
    <label class="grid gap-1 text-sm font-medium">Hướng dẫn<input class=${inp} value=${form.instructions} onInput=${e=>setForm({...form,instructions:e.target.value})}/></label>
   </div>
-  ${!['qa','forum'].includes(form.type)&&h`<div class="grid gap-3 mt-4">${qs.map(qField)}<button class=${btn2} onClick=${()=>setQs([...qs,{stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}])}>Thêm câu hỏi</button></div>`}
+  ${!['qa','forum'].includes(form.type)&&h`<div class="grid gap-3 mt-4">${qs.map(qField)}<button class=${btn2} onClick=${()=>setQs([...qs,{type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''}])}>Thêm câu hỏi</button></div>`}
   ${form.type==='qa'&&h`<p class="text-sm em-mut mt-3">Hỏi đáp: học sinh gửi câu trả lời dạng văn bản, giáo viên chấm và nhận xét.</p>`}
   ${form.type==='forum'&&h`<p class="text-sm em-mut mt-3">Diễn đàn: học sinh trong lớp trao đổi bằng bài đăng trong chủ đề này.</p>`}
   <button class="${btn} mt-4" onClick=${create}>Giao bài tập</button></section>`}
