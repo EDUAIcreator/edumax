@@ -200,6 +200,123 @@ const __fbMs = x => {
 };
 const __fbSlug = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 40);
 const __fbSanitizeId = s => String(s || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+// __DOCX_EXAM_PARSER_START__
+const __fbParseDocxExam = rawText => {
+  const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+  const text = String(rawText || '').replace(/\r/g, '\n').replace(/\t/g, ' ');
+  const het = text.search(/-{3,}\s*HẾT\s*-{3,}/i);
+  const qPart = het >= 0 ? text.slice(0, het) : text;
+  const aPart = het >= 0 ? text.slice(het) : '';
+  const secType = title => {
+    const t = clean(title).toLowerCase();
+    if (t.includes('đúng sai') || t.includes('đúng/sai')) return 'tf';
+    if (t.includes('nhiều đáp án')) return 'multi';
+    if (t.includes('trả lời ngắn')) return 'short';
+    if (t.includes('tự luận')) return 'essay';
+    return 'mcq';
+  };
+  const splitSections = part => {
+    const re = /PHẦN\s+(I{1,3}|IV|V|VI)\b[^\n]*/gi;
+    const out = []; let m; let last = null;
+    while ((m = re.exec(part))) {
+      if (last) { last.body = part.slice(last.end, m.index); out.push(last); }
+      last = { roman: m[1].toUpperCase(), title: clean(m[0]), end: re.lastIndex, body: '' };
+    }
+    if (last) { last.body = part.slice(last.end); out.push(last); }
+    return out;
+  };
+  const parseOptions = rawBody => {
+    const body = String(rawBody || '').replace(/([.!?])([A-D]\.)/g, '$1 $2');
+    const re = /(?:^|\s)([A-D])[.)]\s*/g; const hits = []; let m;
+    while ((m = re.exec(body))) hits.push({ letter: m[1], start: m.index, textStart: re.lastIndex });
+    if (hits.length < 2) return { stem: clean(body), options: [] };
+    const options = hits.map((h, i) => clean(body.slice(h.textStart, i + 1 < hits.length ? hits[i + 1].start : body.length)));
+    return { stem: clean(body.slice(0, hits[0].start)), options };
+  };
+  const parseStatements = body => {
+    const re = /(?:^|\n)\s*([a-d])\)\s*/g; const hits = []; let m;
+    while ((m = re.exec(body))) hits.push({ start: m.index, textStart: re.lastIndex });
+    if (hits.length < 2) return { stem: clean(body), statements: [] };
+    const statements = hits.map((h, i) => clean(body.slice(h.textStart, i + 1 < hits.length ? hits[i + 1].start : body.length)).replace(/^\[[^\]]*\]\s*/, ''));
+    return { stem: clean(body.slice(0, hits[0].start)), statements };
+  };
+  const sections = splitSections(qPart);
+  if (!sections.length) throw new Error('File Word chưa có mục PHẦN I, PHẦN II... theo mẫu đề EduMax.');
+  const questions = [];
+  sections.forEach(sec => {
+    const type = secType(sec.title);
+    const qre = /Câu\s+(\d+)\s*[.:]/g; const hits = []; let m;
+    while ((m = qre.exec(sec.body))) hits.push({ no: Number(m[1]), start: m.index, textStart: qre.lastIndex });
+    hits.forEach((h, i) => {
+      const body = sec.body.slice(h.textStart, i + 1 < hits.length ? hits[i + 1].start : sec.body.length);
+      const inlineAns = body.match(/Đáp án\s*[:：]\s*([^\n]+)/i);
+      const cleanBody = body.replace(/Đáp án\s*[:：]\s*[^\n]+/i, '');
+      let q = { section: sec.roman, sectionTitle: sec.title, no: h.no, type, kind: type, content: '', options: [], answer: '', explain: '', points: type === 'mcq' ? '0.25' : type === 'short' ? '0.5' : '1' };
+      if (type === 'mcq' || type === 'multi') {
+        const parsed = parseOptions(cleanBody);
+        q.content = parsed.stem; q.options = parsed.options;
+        if (type === 'multi') q.type = 'tf';
+      } else if (type === 'tf') {
+        const parsed = parseStatements(cleanBody);
+        q.content = parsed.stem; q.options = parsed.statements;
+      } else {
+        q.content = clean(cleanBody);
+      }
+      if (inlineAns) q.answer = clean(inlineAns[1]);
+      questions.push(q);
+    });
+  });
+  if (!questions.length) throw new Error('Không đọc được câu hỏi nào trong file Word. Hãy dùng mẫu có PHẦN và Câu 1, Câu 2...');
+  const aSections = splitSections(aPart);
+  aSections.forEach(sec => {
+    const qs = questions.filter(q => q.section === sec.roman);
+    if (!qs.length) return;
+    const type = qs[0].kind || secType(sec.title);
+    const body = sec.body;
+    const explains = {};
+    const exre = /Câu\s+(\d+)\s*[:：]\s*([^\n]+)/g; let em;
+    while ((em = exre.exec(body))) explains[Number(em[1])] = clean(em[2]);
+    qs.forEach(q => { if (explains[q.no]) q.explain = explains[q.no]; });
+    if (type === 'multi' || /Câu\s+\d+\s*[.:]\s*[A-D](?:\s*[|,]\s*[A-D])+/i.test(body)) {
+      const mre = /Câu\s+(\d+)\s*[.:]\s*([A-D](?:\s*[|,]\s*[A-D])+)/gi; let mm;
+      while ((mm = mre.exec(body))) {
+        const q = qs.find(x => x.no === Number(mm[1])); if (!q) continue;
+        const letters = mm[2].toUpperCase().replace(/[^A-D]/g, '');
+        q.answer = ['A', 'B', 'C', 'D'].map(L => letters.includes(L) ? 'Đ' : 'S').join('');
+      }
+      return;
+    }
+    if (type === 'tf') {
+      const pairs = [...body.matchAll(/([a-d])\)\s*(Đ|S)(?=\s|$|\|)/gi)].map(x => ({ letter: x[1].toLowerCase(), val: x[2].toUpperCase() }));
+      qs.forEach((q, i) => {
+        const v = ['a', 'b', 'c', 'd'].map(L => (pairs.filter(p => p.letter === L)[i] || {}).val || '');
+        if (v.every(Boolean)) q.answer = v.join('');
+      });
+      return;
+    }
+    const chon = body.search(/Chọn/i);
+    const tail = chon >= 0 ? body.slice(chon + 4) : body;
+    if (type === 'short') {
+      const nums = [...tail.matchAll(/(?:^|\s)(-?\d+(?:[.,]\d+)?)(?=\s|$)/g)].map(x => x[1]);
+      qs.forEach((q, i) => { if (nums[i] != null) q.answer = nums[i]; });
+      return;
+    }
+    if (type === 'mcq') {
+      const letters = [...tail.matchAll(/(?:^|\s)([A-D])(?=\s|$)/g)].map(x => x[1]);
+      qs.forEach((q, i) => { if (letters[i]) q.answer = letters[i]; });
+    }
+  });
+  const missing = [];
+  questions.forEach(q => {
+    if (q.type === 'mcq' && !/^[A-D]$/.test(q.answer)) missing.push(`PHẦN ${q.section} Câu ${q.no}`);
+    if (q.type === 'tf' && !/^[ĐS]{4}$/.test(q.answer)) missing.push(`PHẦN ${q.section} Câu ${q.no}`);
+    if (q.type === 'short' && !q.answer) missing.push(`PHẦN ${q.section} Câu ${q.no}`);
+    if (q.type === 'essay' && !q.explain) q.explain = 'Chấm theo thang điểm của giáo viên.';
+  });
+  if (missing.length) throw new Error('File Word còn thiếu đáp án cho: ' + missing.join(', ') + '. Hãy bổ sung bảng đáp án sau dòng HẾT.');
+  return questions;
+};
+// __DOCX_EXAM_PARSER_END__
 const __fbLegacyUser = (u, classes) => u ? {
   id: u.role === 'unit' ? (u.unitId || u.id) : u.id, uid: u.id,
   name: u.name || '', email: u.email || '', username: u.username || '',
@@ -2043,7 +2160,8 @@ function FreeMaterialsPage(){
  const [topic,setTopic]=useState('');
  const [teacherId,setTeacherId]=useState('');
  const [classId,setClassId]=useState('');
- const [form,setForm]=useState({id:'',title:'',description:'',programId:'',subjectId:'',subjectName:'',classId:'',topic:'',fileUrl:'',fileName:'',fileType:'pdf',fileSizeText:'',teacherId:'',teacherName:'',status:'pending'});
+ const [form,setForm]=useState({id:'',title:'',description:'',programId:'',subjectId:'',subjectName:'',classId:'',topic:'',fileUrl:'',storage:'link',fileId:'',chunkCount:0,mimeType:'',fileName:'',fileType:'pdf',fileSizeText:'',teacherId:'',teacherName:'',status:'pending'});
+ const [selectedFile,setSelectedFile]=useState(null);
  const run=async(fn)=>{setBusy(true);setErr('');try{return await fn()}catch(e){setErr(e.message||'Đã xảy ra lỗi. Hãy thử lại.')}finally{setBusy(false)}};
  const loadAll=async(force=false)=>{
   if(!force&&Date.now()-lastRefresh<10000){setErr('Hãy chờ 10 giây trước khi làm mới tiếp.');return}
@@ -2064,13 +2182,14 @@ function FreeMaterialsPage(){
  const list=materials.filter(m=>(!programId||m.programId===programId)&&(!subjectId||m.subjectId===subjectId)&&(!classId||m.classId===classId)&&(!teacherId||m.teacherId===teacherId)&&(!topic||m.topic===topic)&&(!query||norm(`${m.title} ${m.description} ${m.subjectName} ${m.topic} ${m.teacherName} ${m.fileName}`).includes(norm(query))));
  const statusLabel=s=>s==='approved'?'Đã duyệt':s==='hidden'?'Đã ẩn':'Chờ duyệt';
  const className=id=>id?((classOptions.find(c=>c.id===id)||{}).name||'Lớp học'):'Toàn hệ thống';
- const save=async()=>{await run(async()=>{const FB=await __fbReady();await FB.saveFreeMaterial(form);setForm({id:'',title:'',description:'',programId:'',subjectId:'',subjectName:'',classId:'',topic:'',fileUrl:'',fileName:'',fileType:'pdf',fileSizeText:'',teacherId:'',teacherName:'',status:'pending'});await loadAll(true)})};
+ const save=async()=>{await run(async()=>{const FB=await __fbReady();if(selectedFile)await FB.saveFreeMaterialWithFile(form,selectedFile);else await FB.saveFreeMaterial(form);setSelectedFile(null);setForm({id:'',title:'',description:'',programId:'',subjectId:'',subjectName:'',classId:'',topic:'',fileUrl:'',storage:'link',fileId:'',chunkCount:0,mimeType:'',fileName:'',fileType:'pdf',fileSizeText:'',teacherId:'',teacherName:'',status:'pending'});await loadAll(true)})};
+ const download=async(m)=>{await run(async()=>{const FB=await __fbReady();await FB.downloadFreeMaterial(m)})};
  const setStatus=async(id,status)=>{await run(async()=>{const FB=await __fbReady();await FB.setFreeMaterialStatus(id,status);await loadAll(true)})};
  const remove=async(id)=>{if(!confirm('Xoá tài liệu miễn phí này?'))return;await run(async()=>{const FB=await __fbReady();await FB.deleteFreeMaterial(id);await loadAll(true)})};
- const edit=m=>setForm({id:m.id,title:m.title||'',description:m.description||'',programId:m.programId||'',subjectId:m.subjectId||'',subjectName:m.subjectName||'',classId:m.classId||'',topic:m.topic||'',fileUrl:m.fileUrl||'',fileName:m.fileName||'',fileType:m.fileType||'pdf',fileSizeText:m.fileSizeText||'',teacherId:m.teacherId||'',teacherName:m.teacherName||'',status:m.status||'pending'});
+ const edit=m=>{setSelectedFile(null);setForm({id:m.id,title:m.title||'',description:m.description||'',programId:m.programId||'',subjectId:m.subjectId||'',subjectName:m.subjectName||'',classId:m.classId||'',topic:m.topic||'',fileUrl:m.fileUrl||'',storage:m.storage||'link',fileId:m.fileId||'',chunkCount:m.chunkCount||0,mimeType:m.mimeType||'',fileName:m.fileName||'',fileType:m.fileType||'pdf',fileSizeText:m.fileSizeText||'',teacherId:m.teacherId||'',teacherName:m.teacherName||'',status:m.status||'pending'})};
  if(!user)return h`<${Empty} text="Hãy đăng nhập để xem tài liệu miễn phí."/>`;
  return h`<div class="grid gap-4">
-  <header class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="em-h1">Tài liệu miễn phí</h1><p class="text-sm em-mut mt-1">Tài liệu do giáo viên cung cấp qua liên kết HTTPS ngoài hệ thống; EduMax chỉ lưu thông tin mô tả và trạng thái duyệt.</p></div><button class=${btn2} disabled=${busy} onClick=${()=>loadAll(false)}>Làm mới</button></header>
+  <header class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="em-h1">Tài liệu miễn phí</h1><p class="text-sm em-mut mt-1">Giáo viên có thể đẩy file trực tiếp tối đa 3 MB hoặc dán liên kết HTTPS cho file lớn; tài liệu chờ duyệt trước khi học sinh tải.</p></div><button class=${btn2} disabled=${busy} onClick=${()=>loadAll(false)}>Làm mới</button></header>
   ${err&&h`<div class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-100">${err}</div>`}
   <div class="${card} grid gap-3 md:grid-cols-3">
    <input class=${inp} value=${query} onInput=${e=>setQuery(e.target.value)} placeholder="Tìm tài liệu, chủ đề, giáo viên..."/>
@@ -2085,7 +2204,7 @@ function FreeMaterialsPage(){
     <div class="flex flex-wrap items-center gap-2"><b>${m.title}</b><span class="text-[11px] rounded-full bg-red-700 px-2 py-0.5 text-white">${m.fileType}</span>${(isStaff||m.teacherId===user.id)&&h`<span class="text-[11px] rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 dark:bg-amber-950 dark:text-amber-100">${statusLabel(m.status)}</span>`}</div>
     ${m.description&&h`<p class="text-sm">${m.description}</p>`}
     <p class="text-xs em-mut">${m.subjectName}${m.topic?' · '+m.topic:''} · ${className(m.classId)} · Giáo viên: ${m.teacherName}${m.fileName?' · '+m.fileName:''}${m.fileSizeText?' · '+m.fileSizeText:''}</p>
-    <div class="flex flex-wrap gap-2">${url?h`<a class=${btn} href=${url} target="_blank" rel="noopener noreferrer">Mở / tải file</a>`:h`<span class="text-sm text-red-700 dark:text-red-300">Liên kết file chưa hợp lệ.</span>`}
+    <div class="flex flex-wrap gap-2">${m.storage==='firestore'?h`<button class=${btn} disabled=${busy} onClick=${()=>download(m)}>Tải file</button>`:url?h`<a class=${btn} href=${url} target="_blank" rel="noopener noreferrer">Mở / tải file</a>`:h`<span class="text-sm text-red-700 dark:text-red-300">File chưa hợp lệ.</span>`}
     ${isStaff&&(user.role!=='teacher'||m.teacherId===user.id)&&h`<button class=${btn2} onClick=${()=>edit(m)}>Sửa</button>`}
     ${canReview&&h`<button class=${btn2} onClick=${()=>setStatus(m.id,'approved')}>Duyệt</button>`}
     ${canReview&&h`<button class=${btn2} onClick=${()=>setStatus(m.id,'hidden')}>Ẩn</button>`}
@@ -2098,12 +2217,13 @@ function FreeMaterialsPage(){
     <select class=${inp} value=${form.subjectId} onChange=${e=>{const s=formSubjects.find(x=>x.id===e.target.value);setForm({...form,subjectId:s?s.id:'',subjectName:s?s.name:''})}}><option value="">Chọn môn</option>${formSubjects.map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select>
     <select class=${inp} value=${form.classId} onChange=${e=>setForm({...form,classId:e.target.value})}><option value="">Toàn hệ thống/chương trình</option>${(db.classes||[]).map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select>
     <input class=${inp} value=${form.topic} onInput=${e=>setForm({...form,topic:e.target.value})} placeholder="Chủ đề"/>
-    <input class=${inp} value=${form.fileUrl} onInput=${e=>setForm({...form,fileUrl:e.target.value})} placeholder="Liên kết HTTPS tới file"/>
+    <label class="grid gap-1 text-sm font-semibold">Đẩy file trực tiếp<input class=${inp} type="file" accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.zip,.png,.jpg,.jpeg,.mp3,.mp4" onChange=${e=>{const f=e.target.files&&e.target.files[0];setSelectedFile(f||null);if(f)setForm(x=>({...x,title:x.title||f.name.replace(/\.[^.]+$/,''),fileName:f.name,fileType:(f.name.split('.').pop()||'other').toLowerCase()}))}}/><span class="text-xs font-normal em-mut">${selectedFile?selectedFile.name+' · '+(selectedFile.size/1024/1024).toFixed(2)+' MB':'Tối đa 3 MB. File lớn hơn hãy dùng liên kết HTTPS bên dưới.'}</span></label>
+    <input class=${inp} value=${form.fileUrl} onInput=${e=>setForm({...form,fileUrl:e.target.value,storage:'link',fileId:'',chunkCount:0,mimeType:''})} placeholder="Hoặc liên kết HTTPS tới file lớn"/>
     <div class="grid grid-cols-2 gap-2"><input class=${inp} value=${form.fileName} onInput=${e=>setForm({...form,fileName:e.target.value})} placeholder="Tên file"/><select class=${inp} value=${form.fileType} onChange=${e=>setForm({...form,fileType:e.target.value})}>${['pdf','docx','xlsx','pptx','txt','md','zip','link','other'].map(t=>h`<option key=${t} value=${t}>${t}</option>`)}</select></div>
     <input class=${inp} value=${form.fileSizeText} onInput=${e=>setForm({...form,fileSizeText:e.target.value})} placeholder="Dung lượng, ví dụ 2 MB"/>
     ${canReview&&teachers.length?h`<select class=${inp} value=${form.teacherId} onChange=${e=>{const t=teachers.find(x=>x.id===e.target.value);setForm({...form,teacherId:t?t.id:'',teacherName:t?t.name:''})}}><option value="">Chọn giáo viên cung cấp</option>${teachers.map(t=>h`<option key=${t.id} value=${t.id}>${t.name}</option>`)}</select>`:h`<input class=${inp} value=${user.role==='teacher'?user.name:form.teacherName} onInput=${e=>setForm({...form,teacherName:e.target.value})} placeholder="Tên giáo viên" disabled=${user.role==='teacher'}/>`}
     ${canReview?h`<select class=${inp} value=${form.status} onChange=${e=>setForm({...form,status:e.target.value})}><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="hidden">Đã ẩn</option></select>`:h`<p class="text-xs em-mut">Tài liệu giáo viên gửi sẽ ở trạng thái chờ duyệt trước khi học sinh xem/tải.</p>`}
-    <button class=${btn} disabled=${busy} onClick=${save}>Lưu tài liệu</button></div>`:h`<div class="${card}"><p class="text-sm em-mut">Chỉ tài liệu đã duyệt mới hiển thị tại đây. File được mở từ liên kết HTTPS do giáo viên cung cấp.</p></div>`}
+    <button class=${btn} disabled=${busy} onClick=${save}>Lưu tài liệu</button></div>`:h`<div class="${card}"><p class="text-sm em-mut">Chỉ tài liệu đã duyệt mới hiển thị tại đây. File nhỏ được tải trực tiếp từ EduMax; file lớn mở từ liên kết HTTPS do giáo viên cung cấp.</p></div>`}
   </section>
  </div>`}
 
@@ -2333,7 +2453,7 @@ function ExamImportPage(){const {db,user,refresh}=useA();
   const r2=['Đề Tin mẫu','TIN01','Tin học','','45','tin-khmt','M2','','Cho đoạn code sau:\n```python\ns=0\nfor i in range(1,5):\n    s+=i\nprint(s)\n```\nKết quả in ra là?','mcq','10|15|4|5','A','Tổng 1+2+3+4=10.','0.25','Lập trình','Khoa học máy tính'];
   dlFile('mau_nhap_de.csv','\ufeff'+[head,r1,r2].map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')};
  const importFile=async e=>{setErr('');setMsg('');const file=e.target.files[0];e.target.value='';if(!file)return;
-  try{let grid;if(/\.xlsx$/i.test(file.name)){grid=await readXLSX(file)}else{grid=parseDelimited(await file.text())}
+  try{let grid;if(/\.docx$/i.test(file.name)){if(!subject)throw new Error('Hãy chọn môn học ở mục Nhập đề từ hệ thống trước khi chọn file Word.');const FB=await __fbReady();const out=await FB.extractKnowledgeFile(file);const parsed=__fbParseDocxExam(out.text);const subjName=(db.subjects.find(s=>s.id===subject)||{}).name||'';const title=file.name.replace(/\.docx$/i,'');grid=[['Tên đề','Mã đề','Môn học','Chương trình','Thời gian (phút)','Cấu trúc','Giám sát','Quy định','Câu hỏi','Dạng','Phương án (cách nhau bằng |)','Đáp án','Lời giải','Điểm','Chuyên đề','Định hướng'],...parsed.map(q=>[title,'',subjName,(db.programs.find(p=>p.id===program)||{}).name||'',String(st.minutes||45),structure,supervision,'',q.content,q.type,q.options.join('|'),q.answer,q.explain,q.points,'PHẦN '+q.section,''])]}else if(/\.xlsx$/i.test(file.name)){grid=await readXLSX(file)}else{grid=parseDelimited(await file.text())}
   if(!grid||grid.length<2)throw new Error('File cần dòng tiêu đề và ít nhất một dòng câu hỏi.');
   const head=grid[0].map(h=>String(h||'').trim().toLowerCase());
   const col=(...names)=>{for(const n of names){const k=head.indexOf(n);if(k>=0)return k}return -1};
@@ -2375,9 +2495,9 @@ function ExamImportPage(){const {db,user,refresh}=useA();
   <label class="grid gap-1 text-sm font-medium">Mức giám sát<select class=${inp} value=${supervision} onChange=${e=>setSupervision(e.target.value)}>${[['M0','M0 · Không giám sát'],['M1','M1 · Ghi nhận rời trang'],['M2','M2 · Toàn màn hình + ghi nhận'],['M3','M3 · Tự nộp khi rời trang 3 lần'],['M4','M4 · Giám sát chặt']].map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label></div>
   <p class="text-xs text-slate-500 mt-2">${st.desc} · Thời gian gợi ý ${st.minutes} phút</p>
   <button class="${btn} mt-3" onClick=${fromSystem}>Tạo đề từ ngân hàng</button></section>
- <section class=${card}><b class="text-lg">Nhập đề từ file</b><p class="text-sm text-slate-500 mt-1">Dùng file mẫu CSV (mở bằng Excel) hoặc file XLSX cùng cấu trúc cột. Mỗi dòng là một câu hỏi; các dòng cùng tên đề và mã đề sẽ gộp thành một đề. Công thức viết $...$, đoạn code đặt giữa ba dấu huyền.</p>
+ <section class=${card}><b class="text-lg">Nhập đề từ file</b><p class="text-sm text-slate-500 mt-1">Giáo viên có thể chọn file Word (.docx) theo mẫu PHẦN I–IV, Câu 1..., phương án A–D và bảng đáp án sau dòng HẾT; hoặc dùng file CSV/XLSX mẫu. Với file Word, hãy chọn môn học ở mục phía trên trước. Công thức viết dạng chữ $...$ để hệ thống đọc được; công thức MathType/ảnh chèn trong Word có thể không trích xuất được.</p>
   <div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} onClick=${downloadTemplate}>Tải file mẫu</button>
-  <label class="${btn} cursor-pointer">Chọn file đề<input type="file" accept=".csv,.xlsx,.txt" class="hidden" onChange=${importFile}/></label></div></section></div>`}
+  <label class="${btn} cursor-pointer">Chọn file đề<input type="file" accept=".docx,.csv,.xlsx,.txt" class="hidden" onChange=${importFile}/></label></div></section></div>`}
 
 /* ---------- Nhập tài khoản hàng loạt ---------- */
 function BulkPage(){

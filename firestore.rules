@@ -1426,16 +1426,17 @@ service cloud.firestore {
 
     // ========================================================================
     // freeMaterials/{materialId} — tài liệu miễn phí do giáo viên cung cấp
-    // Chỉ lưu siêu dữ liệu và liên kết HTTPS ngoài hệ thống; không lưu
-    // file nhị phân trong Firestore và không dùng Firebase Storage.
+    // Tài liệu có thể dùng liên kết HTTPS ngoài hệ thống hoặc file nhỏ
+    // đẩy trực tiếp, lưu theo đoạn trong freeFileChunks vì Spark không
+    // dùng Firebase Storage.
     // Giáo viên tạo/sửa tài liệu của mình ở trạng thái pending; admin/đơn
     // vị duyệt hoặc ẩn. Học sinh chỉ đọc tài liệu approved toàn hệ thống
     // hoặc của lớp mình; phụ huynh chỉ đọc tài liệu approved của lớp con.
     // ========================================================================
 
     function validFreeMaterial(d) {
-      return d.keys().hasOnly(['title', 'description', 'programId', 'subjectId', 'subjectName', 'classId', 'topic', 'fileUrl', 'fileName', 'fileType', 'fileSizeText', 'teacherId', 'teacherName', 'unitId', 'status', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
-        && d.keys().hasAll(['title', 'description', 'programId', 'subjectId', 'subjectName', 'classId', 'topic', 'fileUrl', 'fileName', 'fileType', 'fileSizeText', 'teacherId', 'teacherName', 'unitId', 'status', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+      return d.keys().hasOnly(['title', 'description', 'programId', 'subjectId', 'subjectName', 'classId', 'topic', 'fileUrl', 'storage', 'fileId', 'chunkCount', 'mimeType', 'fileName', 'fileType', 'fileSizeText', 'teacherId', 'teacherName', 'unitId', 'status', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'description', 'programId', 'subjectId', 'subjectName', 'classId', 'topic', 'fileUrl', 'storage', 'fileId', 'chunkCount', 'mimeType', 'fileName', 'fileType', 'fileSizeText', 'teacherId', 'teacherName', 'unitId', 'status', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && isNonEmptyStr(d.title, 200)
         && isStr(d.description, 1000)
         && validId(d.programId)
@@ -1443,9 +1444,17 @@ service cloud.firestore {
         && isNonEmptyStr(d.subjectName, 120)
         && (d.classId == '' || validId(d.classId))
         && isStr(d.topic, 160)
-        && d.fileUrl is string && d.fileUrl.size() <= 1000 && d.fileUrl.matches('^https://.+')
+        && d.storage in ['link', 'firestore']
+        && ((d.storage == 'link'
+                && d.fileUrl is string && d.fileUrl.size() <= 1000 && d.fileUrl.matches('^https://.+')
+                && d.fileId == '' && d.chunkCount == 0 && d.mimeType == '')
+            || (d.storage == 'firestore'
+                && d.fileUrl == ''
+                && validId(d.fileId)
+                && d.chunkCount is int && d.chunkCount >= 1 && d.chunkCount <= 12
+                && isNonEmptyStr(d.mimeType, 120)))
         && isStr(d.fileName, 200)
-        && d.fileType in ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'zip', 'link', 'other']
+        && d.fileType in ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'zip', 'png', 'jpg', 'jpeg', 'mp3', 'mp4', 'link', 'other']
         && isStr(d.fileSizeText, 40)
         && isNonEmptyStr(d.teacherId, 128)
         && isNonEmptyStr(d.teacherName, 120)
@@ -1506,6 +1515,33 @@ service cloud.firestore {
                 && (request.resource.data.classId == ''
                     || (exists(classPath(request.resource.data.classId))
                         && request.auth.uid in classDataOf(request.resource.data.classId).teacherIds))));
+      allow delete: if isAdmin();
+    }
+
+    function freeMaterialPath(materialId) {
+      return /databases/$(database)/documents/freeMaterials/$(materialId);
+    }
+
+    function validFreeFileChunk(d) {
+      return d.keys().hasOnly(['materialId', 'index', 'data', 'ownerId', 'createdAt'])
+        && d.keys().hasAll(['materialId', 'index', 'data', 'ownerId', 'createdAt'])
+        && validId(d.materialId)
+        && d.index is int && d.index >= 0 && d.index <= 11
+        && d.data is string && d.data.size() > 0 && d.data.size() <= 750000
+        && isNonEmptyStr(d.ownerId, 128)
+        && d.createdAt == request.time;
+    }
+
+    match /freeFileChunks/{chunkId} {
+      allow read: if exists(freeMaterialPath(resource.data.materialId))
+        && canReadFreeMaterial(get(freeMaterialPath(resource.data.materialId)).data);
+      allow create, update: if validFreeFileChunk(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && exists(freeMaterialPath(request.resource.data.materialId))
+        && get(freeMaterialPath(request.resource.data.materialId)).data.storage == 'firestore'
+        && (isAdmin()
+            || (isUnit() && sameUnit(get(freeMaterialPath(request.resource.data.materialId)).data.unitId))
+            || (isTeacher() && get(freeMaterialPath(request.resource.data.materialId)).data.teacherId == request.auth.uid));
       allow delete: if isAdmin();
     }
 
