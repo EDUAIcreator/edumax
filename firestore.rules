@@ -308,9 +308,10 @@ service cloud.firestore {
     }
 
     match /catalog/{docId} {
-      allow read: if docId == 'examsIndex' && isApproved();
-      allow create, update: if docId == 'examsIndex' && isStaff()
-        && validExamsIndex(request.resource.data);
+      allow read: if (docId == 'examsIndex' && isApproved())
+        || (docId == 'arenaIndex' && (isStaff() || isApprovedStudent()));
+      allow create, update: if ((docId == 'examsIndex' || docId == 'arenaIndex')
+          && isStaff() && validExamsIndex(request.resource.data));
       allow delete: if false;
     }
 
@@ -384,7 +385,7 @@ service cloud.firestore {
     // ========================================================================
 
     function validExam(d) {
-      return d.keys().hasOnly(['title', 'code', 'programId', 'subjectId', 'mode', 'keysRelease', 'durationMin', 'openAt', 'closeAt', 'status', 'supervision', 'rulesText', 'shuffleQuestions', 'shuffleOptions', 'structureId', 'orient', 'sections', 'questions', 'totalQuestions', 'maxScore', 'createdBy', 'updatedAt', 'updatedBy'])
+      return d.keys().hasOnly(['title', 'code', 'programId', 'subjectId', 'mode', 'keysRelease', 'durationMin', 'openAt', 'closeAt', 'waitingRoomMinutes', 'lateEntryMinutes', 'status', 'supervision', 'rulesText', 'shuffleQuestions', 'shuffleOptions', 'structureId', 'orient', 'sections', 'questions', 'totalQuestions', 'maxScore', 'createdBy', 'updatedAt', 'updatedBy'])
         && d.keys().hasAll(['title', 'code', 'programId', 'subjectId', 'mode', 'keysRelease', 'durationMin', 'openAt', 'closeAt', 'status', 'sections', 'questions', 'totalQuestions', 'maxScore', 'createdBy', 'updatedAt', 'updatedBy'])
         && isNonEmptyStr(d.title, 200)
         && isStr(d.code, 30)
@@ -396,6 +397,8 @@ service cloud.firestore {
         && d.openAt is timestamp
         && d.closeAt is timestamp
         && d.closeAt > d.openAt
+        && (!('waitingRoomMinutes' in d) || (isIntNum(d.waitingRoomMinutes) && d.waitingRoomMinutes >= 0 && d.waitingRoomMinutes <= 240))
+        && (!('lateEntryMinutes' in d) || (isIntNum(d.lateEntryMinutes) && d.lateEntryMinutes >= 0 && d.lateEntryMinutes <= 600))
         && d.status in ['draft', 'published', 'archived']
         && (!('supervision' in d) || isStr(d.supervision, 4))
         && (!('rulesText' in d) || isStr(d.rulesText, 2000))
@@ -705,9 +708,21 @@ service cloud.firestore {
     // Tốn lượt đọc: get() trên exams + getAfter() trên submissions.
     // ========================================================================
 
+    function validProctoringSummary(s) {
+      return s is map
+        && s.keys().hasOnly(['tabHidden', 'blur', 'fullscreenExit', 'copyBlocked', 'contextMenuBlocked', 'totalEvents'])
+        && s.keys().hasAll(['tabHidden', 'blur', 'fullscreenExit', 'copyBlocked', 'contextMenuBlocked', 'totalEvents'])
+        && isIntNum(s.tabHidden) && s.tabHidden >= 0 && s.tabHidden <= 999
+        && isIntNum(s.blur) && s.blur >= 0 && s.blur <= 999
+        && isIntNum(s.fullscreenExit) && s.fullscreenExit >= 0 && s.fullscreenExit <= 999
+        && isIntNum(s.copyBlocked) && s.copyBlocked >= 0 && s.copyBlocked <= 999
+        && isIntNum(s.contextMenuBlocked) && s.contextMenuBlocked >= 0 && s.contextMenuBlocked <= 999
+        && s.totalEvents == s.tabHidden + s.blur + s.fullscreenExit + s.copyBlocked + s.contextMenuBlocked;
+    }
+
     function validResultCreate(resultId, d) {
-      return d.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo'])
-        && d.keys().hasAll(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo'])
+      return d.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'proctoringSummary', 'maxScore', 'attemptNo'])
+        && d.keys().hasAll(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'proctoringSummary', 'maxScore', 'attemptNo'])
         && d.uid == request.auth.uid
         && d.unitId == myUnitId()
         && validId(d.examId)
@@ -735,10 +750,14 @@ service cloud.firestore {
         && d.scoreClaimed >= 0 && d.scoreClaimed <= d.maxScore
         && d.sectionScoresClaimed is map
         && d.sectionScoresClaimed.size() <= 8
+        && validProctoringSummary(d.proctoringSummary)
         && (d.mode == 'practice'
               ? request.time >= examOf(d.examId).openAt
               : (request.time >= examOf(d.examId).openAt
                  && d.startedAt < examOf(d.examId).closeAt
+                 && (!('lateEntryMinutes' in examOf(d.examId))
+                     || examOf(d.examId).lateEntryMinutes == 0
+                     || d.startedAt.toMillis() <= examOf(d.examId).openAt.toMillis() + examOf(d.examId).lateEntryMinutes * 60000)
                  && request.time.toMillis()
                       <= examOf(d.examId).closeAt.toMillis() + 300000))
         && getAfter(subPath(d.uid, d.examId)).data.lastResultId == resultId
@@ -748,14 +767,17 @@ service cloud.firestore {
     }
 
     function validResultGradeUpdate() {
-      return request.resource.data.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo', 'officialScore', 'gradedBy', 'gradedAt'])
+      return request.resource.data.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'proctoringSummary', 'maxScore', 'attemptNo', 'officialScore', 'gradedBy', 'gradedAt', 'teacherFeedback'])
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['officialScore', 'gradedBy', 'gradedAt'])
+             .hasOnly(['officialScore', 'gradedBy', 'gradedAt', 'teacherFeedback'])
         && request.resource.data.officialScore is number
         && request.resource.data.officialScore >= 0
         && request.resource.data.officialScore <= resource.data.maxScore
         && request.resource.data.gradedBy == request.auth.uid
         && request.resource.data.gradedAt == request.time
+        && (!('teacherFeedback' in request.resource.data)
+            || (request.resource.data.teacherFeedback is string
+                && request.resource.data.teacherFeedback.size() <= 1000))
         && (isAdmin()
             || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId)));
     }
@@ -767,7 +789,7 @@ service cloud.firestore {
     // bài làm, và chỉ trước khi giáo viên ghi điểm chính thức. Điểm tự
     // tính vẫn là số chưa kiểm chứng; điểm chính thức do giáo viên tính.
     function validResultScoreUpdate() {
-      return request.resource.data.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'maxScore', 'attemptNo'])
+      return request.resource.data.keys().hasOnly(['uid', 'examId', 'subjectId', 'programId', 'classId', 'unitId', 'mode', 'answers', 'answeredCount', 'totalQuestions', 'startedAt', 'submittedAt', 'durationSec', 'scoreClaimed', 'sectionScoresClaimed', 'proctoringSummary', 'maxScore', 'attemptNo'])
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['scoreClaimed', 'sectionScoresClaimed'])
         && resource.data.sectionScoresClaimed.size() == 0
@@ -1027,6 +1049,670 @@ service cloud.firestore {
         && (scope == 'global'
             || scope.matches('^prog_[A-Za-z0-9_-]+$')
             || scope.matches('^class_[A-Za-z0-9_-]+$'));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // knowledgeBases + knowledgeDocs — kho tri thức chatbot nội sinh
+    // Kho gắn với một lớp và một môn. Admin tạo/quản trị kho; giáo viên
+    // phụ trách lớp nạp tài liệu; học sinh trong lớp chỉ đọc tài liệu đã
+    // duyệt của kho đang hoạt động. Tài liệu phải khai noExamAnswers=true;
+    // chatbot không có đường đọc examKeys/bankKeys qua các collection này.
+    // Tốn lượt đọc: get() trên classes/{classId} và knowledgeBases/{kbId}.
+    // ========================================================================
+
+    function kbPath(kbId) {
+      return /databases/$(database)/documents/knowledgeBases/$(kbId);
+    }
+
+    function classDataOf(classId) {
+      return get(classPath(classId)).data;
+    }
+
+    function canReadKnowledgeClass(classData) {
+      return isAdmin()
+        || (isUnit() && sameUnit(classData.unitId))
+        || (isSignedIn() && request.auth.uid in classData.teacherIds)
+        || (isApprovedStudent() && request.auth.uid in classData.studentIds);
+    }
+
+    function canWriteKnowledgeClass(classData) {
+      return isAdmin()
+        || (isUnit() && sameUnit(classData.unitId))
+        || (isTeacher() && request.auth.uid in classData.teacherIds);
+    }
+
+    function validKnowledgeBase(d) {
+      return d.keys().hasOnly(['name', 'unitId', 'programId', 'subjectId', 'classId', 'topic', 'status', 'version', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['name', 'unitId', 'programId', 'subjectId', 'classId', 'topic', 'status', 'version', 'createdBy', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.name, 160)
+        && validId(d.unitId)
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && validId(d.classId)
+        && isStr(d.topic, 160)
+        && d.status in ['draft', 'active', 'archived']
+        && isIntNum(d.version) && d.version >= 1
+        && isNonEmptyStr(d.createdBy, 128)
+        && exists(classPath(d.classId))
+        && classDataOf(d.classId).unitId == d.unitId
+        && (classDataOf(d.classId).programId == '' || classDataOf(d.classId).programId == d.programId)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /knowledgeBases/{kbId} {
+      allow read: if exists(classPath(resource.data.classId))
+        && canReadKnowledgeClass(classDataOf(resource.data.classId))
+        && (!isApprovedStudent() || resource.data.status == 'active');
+      allow create: if isAdmin() && validKnowledgeBase(request.resource.data);
+      allow update: if (isAdmin() && validKnowledgeBase(request.resource.data)
+          && request.resource.data.createdBy == resource.data.createdBy)
+        || (exists(classPath(resource.data.classId))
+          && canWriteKnowledgeClass(classDataOf(resource.data.classId))
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['version', 'updatedAt', 'updatedBy'])
+          && request.resource.data.version == resource.data.version + 1
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    function validKnowledgeDoc(d) {
+      return d.keys().hasOnly(['kbId', 'unitId', 'programId', 'subjectId', 'classId', 'topic', 'title', 'sourceName', 'sourceType', 'status', 'noExamAnswers', 'chunkCount', 'chunks', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['kbId', 'unitId', 'programId', 'subjectId', 'classId', 'topic', 'title', 'sourceName', 'sourceType', 'status', 'noExamAnswers', 'chunkCount', 'chunks', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && validId(d.kbId)
+        && exists(kbPath(d.kbId))
+        && d.unitId == get(kbPath(d.kbId)).data.unitId
+        && d.programId == get(kbPath(d.kbId)).data.programId
+        && d.subjectId == get(kbPath(d.kbId)).data.subjectId
+        && d.classId == get(kbPath(d.kbId)).data.classId
+        && isStr(d.topic, 160)
+        && isNonEmptyStr(d.title, 200)
+        && isStr(d.sourceName, 200)
+        && d.sourceType in ['paste', 'txt', 'md', 'csv', 'json', 'pdf', 'docx', 'link']
+        && d.status in ['draft', 'approved', 'archived']
+        && d.noExamAnswers == true
+        && d.chunks is list && d.chunks.size() >= 1 && d.chunks.size() <= 40
+        && d.chunkCount == d.chunks.size()
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /knowledgeDocs/{docId} {
+      allow read: if exists(classPath(resource.data.classId))
+        && exists(kbPath(resource.data.kbId))
+        && resource.data.noExamAnswers == true
+        && (canWriteKnowledgeClass(classDataOf(resource.data.classId))
+            || (isApprovedStudent()
+                && request.auth.uid in classDataOf(resource.data.classId).studentIds
+                && resource.data.status == 'approved'
+                && get(kbPath(resource.data.kbId)).data.status == 'active'));
+      allow create: if validKnowledgeDoc(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && canWriteKnowledgeClass(classDataOf(request.resource.data.classId));
+      allow update: if validKnowledgeDoc(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.kbId == resource.data.kbId
+        && canWriteKnowledgeClass(classDataOf(resource.data.classId));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // chatThreads + chatMessages — chat học sinh với giáo viên phụ trách
+    // Học sinh chỉ tạo/xem cuộc trò chuyện của mình trong lớp mình thuộc
+    // về; giáo viên chỉ xem cuộc trò chuyện được gán cho mình; đơn vị xem
+    // trong đơn vị của mình; phụ huynh không có đường đọc chat.
+    // Tin nhắn đầu tiên có id {threadId}_m1 và phải ghi cùng batch với
+    // thread. Tin nhắn sau phải kèm cập nhật thread tăng messageCount +1.
+    // ========================================================================
+
+    function chatThreadPath(threadId) {
+      return /databases/$(database)/documents/chatThreads/$(threadId);
+    }
+
+    function chatThreadAfter(threadId) {
+      return getAfter(chatThreadPath(threadId)).data;
+    }
+
+    function canReadChatThread(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (isSignedIn() && d.studentId == request.auth.uid)
+        || (isSignedIn() && d.teacherId == request.auth.uid);
+    }
+
+    function validChatThreadShape(d) {
+      return d.keys().hasOnly(['studentId', 'studentName', 'teacherId', 'classId', 'subjectId', 'programId', 'unitId', 'kbId', 'topic', 'status', 'messageCount', 'lastMessageAt', 'lastSenderId', 'questionPreview', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['studentId', 'studentName', 'teacherId', 'classId', 'subjectId', 'programId', 'unitId', 'kbId', 'topic', 'status', 'messageCount', 'lastMessageAt', 'lastSenderId', 'questionPreview', 'createdAt', 'updatedAt'])
+        && isNonEmptyStr(d.studentId, 128)
+        && validName(d.studentName)
+        && isNonEmptyStr(d.teacherId, 128)
+        && validId(d.classId)
+        && validId(d.subjectId)
+        && (d.programId == '' || validId(d.programId))
+        && validId(d.unitId)
+        && (d.kbId == '' || validId(d.kbId))
+        && isStr(d.topic, 160)
+        && d.status in ['open', 'answered', 'closed']
+        && isIntNum(d.messageCount) && d.messageCount >= 1
+        && d.lastMessageAt is timestamp
+        && isNonEmptyStr(d.lastSenderId, 128)
+        && isStr(d.questionPreview, 240)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && exists(classPath(d.classId))
+        && classDataOf(d.classId).unitId == d.unitId
+        && d.studentId in classDataOf(d.classId).studentIds
+        && d.teacherId in classDataOf(d.classId).teacherIds
+        && (d.kbId == ''
+            || (exists(kbPath(d.kbId))
+                && get(kbPath(d.kbId)).data.classId == d.classId
+                && get(kbPath(d.kbId)).data.subjectId == d.subjectId));
+    }
+
+    match /chatThreads/{threadId} {
+      allow read: if canReadChatThread(resource.data);
+      allow create: if isApprovedStudent()
+        && validChatThreadShape(request.resource.data)
+        && request.resource.data.studentId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.messageCount == 1
+        && request.resource.data.lastSenderId == request.auth.uid
+        && request.resource.data.lastMessageAt == request.time
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/chatMessages/$(threadId + '_m1')).data.senderId == request.auth.uid;
+      allow update: if validChatThreadShape(request.resource.data)
+        && canReadChatThread(resource.data)
+        && request.resource.data.studentId == resource.data.studentId
+        && request.resource.data.teacherId == resource.data.teacherId
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.subjectId == resource.data.subjectId
+        && request.resource.data.programId == resource.data.programId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.kbId == resource.data.kbId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'messageCount', 'lastMessageAt', 'lastSenderId', 'questionPreview', 'updatedAt'])
+        && (
+          (request.resource.data.messageCount == resource.data.messageCount
+            && request.resource.data.lastMessageAt == resource.data.lastMessageAt
+            && request.resource.data.lastSenderId == resource.data.lastSenderId
+            && request.resource.data.questionPreview == resource.data.questionPreview
+            && (resource.data.studentId != request.auth.uid
+                || request.resource.data.status == 'open'))
+          || (request.resource.data.messageCount == resource.data.messageCount + 1
+            && request.resource.data.lastMessageAt == request.time
+            && request.resource.data.lastSenderId == request.auth.uid
+            && request.resource.data.status
+                 == (resource.data.studentId == request.auth.uid ? 'open' : 'answered'))
+        );
+      allow delete: if isAdmin();
+    }
+
+    function validChatMessage(d) {
+      return d.keys().hasOnly(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt'])
+        && d.keys().hasAll(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt'])
+        && validId(d.threadId)
+        && d.studentId == chatThreadAfter(d.threadId).studentId
+        && d.teacherId == chatThreadAfter(d.threadId).teacherId
+        && d.classId == chatThreadAfter(d.threadId).classId
+        && d.subjectId == chatThreadAfter(d.threadId).subjectId
+        && d.unitId == chatThreadAfter(d.threadId).unitId
+        && d.senderId == request.auth.uid
+        && d.senderRole == role()
+        && d.senderRole in ['student', 'teacher', 'unit', 'admin']
+        && d.kind == (d.senderRole == 'student' ? 'student' : 'teacher')
+        && isNonEmptyStr(d.text, 2000)
+        && d.sourceDocIds is list && d.sourceDocIds.size() <= 10
+        && d.createdAt == request.time
+        && canReadChatThread(chatThreadAfter(d.threadId));
+    }
+
+    match /chatMessages/{messageId} {
+      allow read: if exists(chatThreadPath(resource.data.threadId))
+        && canReadChatThread(get(chatThreadPath(resource.data.threadId)).data);
+      allow create: if isApproved()
+        && validChatMessage(request.resource.data)
+        && chatThreadAfter(request.resource.data.threadId).lastMessageAt == request.time
+        && chatThreadAfter(request.resource.data.threadId).lastSenderId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    // timetables + scheduleEvents — lịch học, lịch thi và lịch công tác
+    // Thời khóa biểu: một document cho mỗi lớp. Sự kiện lớp/lịch thi có
+    // audience=class; lịch công tác nội bộ có type work/meeting/duty/
+    // supervision và audience staff/teacher/unit nên học sinh/phụ huynh
+    // không đọc được ghi chú nội bộ. Tốn lượt đọc: get() trên classes và
+    // links/{parentUid} khi kiểm tra phạm vi lớp của phụ huynh.
+    // ========================================================================
+
+    function parentClassIds() {
+      return exists(linkPath(request.auth.uid))
+        ? get(linkPath(request.auth.uid)).data.classIds
+        : [];
+    }
+
+    function canReadScheduleClassId(classId, classData) {
+      return isAdmin()
+        || (isUnit() && sameUnit(classData.unitId))
+        || (isSignedIn() && request.auth.uid in classData.teacherIds)
+        || (isApprovedStudent() && request.auth.uid in classData.studentIds)
+        || (hasProfile() && profile().role == 'parent' && classId in parentClassIds());
+    }
+
+    function canWriteScheduleClass(classData) {
+      return isAdmin()
+        || (isUnit() && sameUnit(classData.unitId))
+        || (isTeacher() && request.auth.uid in classData.teacherIds);
+    }
+
+    function validTimetable(classId, d) {
+      return d.keys().hasOnly(['classId', 'className', 'unitId', 'programId', 'entries', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['classId', 'className', 'unitId', 'programId', 'entries', 'updatedAt', 'updatedBy'])
+        && d.classId == classId
+        && validId(d.classId)
+        && isNonEmptyStr(d.className, 120)
+        && validId(d.unitId)
+        && (d.programId == '' || validId(d.programId))
+        && d.entries is list && d.entries.size() <= 80
+        && exists(classPath(classId))
+        && classDataOf(classId).unitId == d.unitId
+        && classDataOf(classId).name == d.className
+        && (classDataOf(classId).programId == '' || classDataOf(classId).programId == d.programId)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /timetables/{classId} {
+      allow get: if exists(classPath(classId))
+        && canReadScheduleClassId(classId, classDataOf(classId));
+      allow list: if false;
+      allow create, update: if validTimetable(classId, request.resource.data)
+        && canWriteScheduleClass(classDataOf(classId));
+      allow delete: if isAdmin();
+    }
+
+    function scheduleWorkType(t) {
+      return t in ['work', 'meeting', 'duty', 'supervision'];
+    }
+
+    function validScheduleEvent(d) {
+      return d.keys().hasOnly(['title', 'type', 'audience', 'classId', 'unitId', 'programId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'room', 'startAt', 'endAt', 'examId', 'note', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'type', 'audience', 'classId', 'unitId', 'programId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'room', 'startAt', 'endAt', 'examId', 'note', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 200)
+        && d.type in ['exam', 'class', 'other', 'work', 'meeting', 'duty', 'supervision']
+        && d.audience in ['class', 'staff', 'teacher', 'unit']
+        && (d.classId == '' || validId(d.classId))
+        && validId(d.unitId)
+        && (d.programId == '' || validId(d.programId))
+        && (d.subjectId == '' || validId(d.subjectId))
+        && isStr(d.subjectName, 120)
+        && isStr(d.teacherId, 128)
+        && isStr(d.teacherName, 120)
+        && isStr(d.room, 80)
+        && d.startAt is timestamp
+        && d.endAt is timestamp
+        && d.endAt > d.startAt
+        && d.endAt.toMillis() - d.startAt.toMillis() <= 604800000
+        && isStr(d.examId, 80)
+        && (d.examId == '' || d.type == 'exam')
+        && isStr(d.note, 1000)
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid
+        && (scheduleWorkType(d.type)
+              ? d.audience in ['staff', 'teacher', 'unit']
+              : d.audience == 'class')
+        && (d.audience == 'class'
+              ? (validId(d.classId)
+                 && exists(classPath(d.classId))
+                 && classDataOf(d.classId).unitId == d.unitId
+                 && (classDataOf(d.classId).programId == '' || classDataOf(d.classId).programId == d.programId))
+              : (d.classId == ''
+                 || (exists(classPath(d.classId)) && classDataOf(d.classId).unitId == d.unitId)))
+        && (d.type == 'meeting' || !scheduleWorkType(d.type) || isNonEmptyStr(d.teacherId, 128));
+    }
+
+    function canReadScheduleEvent(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (d.audience == 'class'
+            && d.type in ['exam', 'class', 'other']
+            && exists(classPath(d.classId))
+            && canReadScheduleClassId(d.classId, classDataOf(d.classId)))
+        || (isTeacher() && d.teacherId == request.auth.uid)
+        || (isTeacher() && d.type == 'meeting' && sameUnit(d.unitId));
+    }
+
+    function canWriteScheduleEvent(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (isTeacher()
+            && !scheduleWorkType(d.type)
+            && d.audience == 'class'
+            && exists(classPath(d.classId))
+            && request.auth.uid in classDataOf(d.classId).teacherIds);
+    }
+
+    match /scheduleEvents/{eventId} {
+      allow read: if canReadScheduleEvent(resource.data);
+      allow create: if validScheduleEvent(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && canWriteScheduleEvent(request.resource.data);
+      allow update: if validScheduleEvent(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && canWriteScheduleEvent(resource.data)
+        && canWriteScheduleEvent(request.resource.data);
+      allow delete: if canWriteScheduleEvent(resource.data);
+    }
+
+    // ========================================================================
+    // freeMaterials/{materialId} — tài liệu miễn phí do giáo viên cung cấp
+    // Chỉ lưu siêu dữ liệu và liên kết HTTPS ngoài hệ thống; không lưu
+    // file nhị phân trong Firestore và không dùng Firebase Storage.
+    // Giáo viên tạo/sửa tài liệu của mình ở trạng thái pending; admin/đơn
+    // vị duyệt hoặc ẩn. Học sinh chỉ đọc tài liệu approved toàn hệ thống
+    // hoặc của lớp mình; phụ huynh chỉ đọc tài liệu approved của lớp con.
+    // ========================================================================
+
+    function validFreeMaterial(d) {
+      return d.keys().hasOnly(['title', 'description', 'programId', 'subjectId', 'subjectName', 'classId', 'topic', 'fileUrl', 'fileName', 'fileType', 'fileSizeText', 'teacherId', 'teacherName', 'unitId', 'status', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'description', 'programId', 'subjectId', 'subjectName', 'classId', 'topic', 'fileUrl', 'fileName', 'fileType', 'fileSizeText', 'teacherId', 'teacherName', 'unitId', 'status', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 200)
+        && isStr(d.description, 1000)
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && isNonEmptyStr(d.subjectName, 120)
+        && (d.classId == '' || validId(d.classId))
+        && isStr(d.topic, 160)
+        && d.fileUrl is string && d.fileUrl.size() <= 1000 && d.fileUrl.matches('^https://.+')
+        && isStr(d.fileName, 200)
+        && d.fileType in ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'zip', 'link', 'other']
+        && isStr(d.fileSizeText, 40)
+        && isNonEmptyStr(d.teacherId, 128)
+        && isNonEmptyStr(d.teacherName, 120)
+        && validId(d.unitId)
+        && d.status in ['pending', 'approved', 'hidden']
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid
+        && (d.classId == ''
+            || (exists(classPath(d.classId))
+                && classDataOf(d.classId).unitId == d.unitId
+                && (classDataOf(d.classId).programId == '' || classDataOf(d.classId).programId == d.programId)));
+    }
+
+    function canReadFreeMaterial(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (isTeacher() && d.teacherId == request.auth.uid)
+        || (d.status == 'approved'
+            && ((isApprovedStudent()
+                 && (d.classId == ''
+                     || (exists(classPath(d.classId)) && request.auth.uid in classDataOf(d.classId).studentIds)))
+                || (isTeacher()
+                    && (d.classId == ''
+                        || (exists(classPath(d.classId)) && request.auth.uid in classDataOf(d.classId).teacherIds)))
+                || (hasProfile()
+                    && profile().role == 'parent'
+                    && d.classId != ''
+                    && d.classId in parentClassIds())));
+    }
+
+    match /freeMaterials/{materialId} {
+      allow read: if canReadFreeMaterial(resource.data);
+      allow create: if validFreeMaterial(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && (isAdmin()
+            || (isUnit() && request.resource.data.unitId == myUnitId())
+            || (isTeacher()
+                && request.resource.data.teacherId == request.auth.uid
+                && request.resource.data.unitId == myUnitId()
+                && request.resource.data.status == 'pending'
+                && (request.resource.data.classId == ''
+                    || (exists(classPath(request.resource.data.classId))
+                        && request.auth.uid in classDataOf(request.resource.data.classId).teacherIds))));
+      allow update: if validFreeMaterial(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.teacherId == resource.data.teacherId
+        && (isAdmin()
+            || (isUnit() && sameUnit(resource.data.unitId))
+            || (isTeacher()
+                && resource.data.teacherId == request.auth.uid
+                && request.resource.data.status == 'pending'
+                && (request.resource.data.classId == ''
+                    || (exists(classPath(request.resource.data.classId))
+                        && request.auth.uid in classDataOf(request.resource.data.classId).teacherIds))));
+      allow delete: if isAdmin();
+    }
+
+
+    // ========================================================================
+    // Đấu trường tri thức — bộ câu bất đồng bộ, đáp án tách riêng.
+    // arenaSets chỉ chứa câu hỏi công khai; arenaKeys chỉ mở cho học sinh
+    // sau khi đã có arenaPlays của chính mình. Điểm đấu trường là điểm trò
+    // chơi do client tính sau mốc chơi, không thay điểm chính thức kỳ thi.
+    // ========================================================================
+
+    function arenaSetPath(setId) {
+      return /databases/$(database)/documents/arenaSets/$(setId);
+    }
+
+    function arenaPlayPath(uid, setId) {
+      return /databases/$(database)/documents/arenaPlays/$(uid + '_' + setId);
+    }
+
+    function arenaSetOf(setId) {
+      return get(arenaSetPath(setId)).data;
+    }
+
+    function arenaClassOk(d, student) {
+      return d.classId == ''
+        || (exists(classPath(d.classId))
+            && (student
+                ? request.auth.uid in classDataOf(d.classId).studentIds
+                : request.auth.uid in classDataOf(d.classId).teacherIds));
+    }
+
+    function canReadArenaSet(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (isTeacher() && sameUnit(d.unitId)
+            && (d.createdBy == request.auth.uid || arenaClassOk(d, false)))
+        || (isApprovedStudent()
+            && d.status == 'open'
+            && d.unitId == myUnitId()
+            && request.time >= d.openAt
+            && request.time <= d.closeAt
+            && arenaClassOk(d, true));
+    }
+
+    function canManageArenaSet(d) {
+      return isAdmin()
+        || (isUnit() && sameUnit(d.unitId))
+        || (isTeacher()
+            && d.teacherId == request.auth.uid
+            && d.unitId == myUnitId()
+            && d.classId != ''
+            && arenaClassOk(d, false));
+    }
+
+    function validArenaSet(d) {
+      return d.keys().hasOnly(['title', 'description', 'programId', 'subjectId', 'subjectName', 'topic', 'classId', 'unitId', 'teacherId', 'teacherName', 'status', 'openAt', 'closeAt', 'secondsPerQuestion', 'totalSeconds', 'questions', 'questionCount', 'challengeCode', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'description', 'programId', 'subjectId', 'subjectName', 'topic', 'classId', 'unitId', 'teacherId', 'teacherName', 'status', 'openAt', 'closeAt', 'secondsPerQuestion', 'totalSeconds', 'questions', 'questionCount', 'challengeCode', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 160)
+        && isStr(d.description, 600)
+        && validId(d.programId)
+        && validId(d.subjectId)
+        && isStr(d.subjectName, 120)
+        && isStr(d.topic, 160)
+        && (d.classId == '' || validId(d.classId))
+        && validId(d.unitId)
+        && isNonEmptyStr(d.teacherId, 128)
+        && isStr(d.teacherName, 120)
+        && d.status in ['draft', 'open', 'closed']
+        && d.openAt is timestamp
+        && d.closeAt is timestamp
+        && d.closeAt > d.openAt
+        && isIntNum(d.secondsPerQuestion) && d.secondsPerQuestion >= 5 && d.secondsPerQuestion <= 300
+        && isIntNum(d.totalSeconds) && d.totalSeconds >= 30 && d.totalSeconds <= 3600
+        && d.questions is list && d.questions.size() >= 1 && d.questions.size() <= 30
+        && d.questionCount == d.questions.size()
+        && isStr(d.challengeCode, 24)
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    function validArenaKeys(d) {
+      return d.keys().hasOnly(['answers', 'unitId', 'classId', 'questionCount', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['answers', 'unitId', 'classId', 'questionCount', 'createdBy', 'updatedAt', 'updatedBy'])
+        && d.answers is map
+        && d.answers.size() >= 1 && d.answers.size() <= 30
+        && d.answers.size() == d.questionCount
+        && validId(d.unitId)
+        && (d.classId == '' || validId(d.classId))
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    match /arenaSets/{setId} {
+      allow read: if canReadArenaSet(resource.data);
+      allow create: if validArenaSet(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && canManageArenaSet(request.resource.data);
+      allow update: if validArenaSet(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.teacherId == resource.data.teacherId
+        && canManageArenaSet(resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /arenaKeys/{setId} {
+      allow read: if (exists(arenaSetPath(setId)) && canManageArenaSet(arenaSetOf(setId)))
+        || (isApprovedStudent() && exists(arenaPlayPath(request.auth.uid, setId)));
+      allow create: if validArenaKeys(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && canManageArenaSet(getAfter(arenaSetPath(setId)).data);
+      allow update: if validArenaKeys(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && canManageArenaSet(getAfter(arenaSetPath(setId)).data);
+      allow delete: if isAdmin();
+    }
+
+    function validArenaPlay(playId, d) {
+      return d.keys().hasOnly(['uid', 'setId', 'unitId', 'classId', 'resultId', 'playedAt'])
+        && d.keys().hasAll(['uid', 'setId', 'unitId', 'classId', 'resultId', 'playedAt'])
+        && d.uid == request.auth.uid
+        && isStr(d.studentName, 120)
+        && validId(d.setId)
+        && validId(d.unitId)
+        && (d.classId == '' || validId(d.classId))
+        && playId == d.uid + '_' + d.setId
+        && d.resultId == d.uid + '_' + d.setId + '_1'
+        && d.playedAt == request.time
+        && exists(arenaSetPath(d.setId))
+        && canReadArenaSet(arenaSetOf(d.setId))
+        && d.unitId == arenaSetOf(d.setId).unitId
+        && d.classId == arenaSetOf(d.setId).classId
+        && getAfter(/databases/$(database)/documents/arenaResults/$(d.resultId)).data.uid == d.uid
+        && getAfter(/databases/$(database)/documents/arenaResults/$(d.resultId)).data.setId == d.setId
+        && getAfter(/databases/$(database)/documents/arenaResults/$(d.resultId)).data.submittedAt == request.time;
+    }
+
+    match /arenaPlays/{playId} {
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId));
+      allow create: if isApprovedStudent() && validArenaPlay(playId, request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    function validArenaResult(resultId, d) {
+      return d.keys().hasOnly(['uid', 'studentName', 'setId', 'setTitle', 'subjectId', 'subjectName', 'classId', 'unitId', 'answers', 'answeredCount', 'totalQuestions', 'correctCount', 'bestCombo', 'scoreClaimed', 'xp', 'durationSec', 'startedAt', 'submittedAt', 'scored'])
+        && d.keys().hasAll(['uid', 'studentName', 'setId', 'setTitle', 'subjectId', 'subjectName', 'classId', 'unitId', 'answers', 'answeredCount', 'totalQuestions', 'correctCount', 'bestCombo', 'scoreClaimed', 'xp', 'durationSec', 'startedAt', 'submittedAt', 'scored'])
+        && d.uid == request.auth.uid
+        && isStr(d.studentName, 120)
+        && validId(d.setId)
+        && resultId == d.uid + '_' + d.setId + '_1'
+        && isStr(d.setTitle, 160)
+        && validId(d.subjectId)
+        && isStr(d.subjectName, 120)
+        && (d.classId == '' || validId(d.classId))
+        && validId(d.unitId)
+        && d.answers is map && d.answers.size() <= 30
+        && isIntNum(d.answeredCount) && d.answeredCount >= 0 && d.answeredCount <= 30
+        && isIntNum(d.totalQuestions) && d.totalQuestions >= 1 && d.totalQuestions <= 30
+        && isIntNum(d.correctCount) && d.correctCount >= 0 && d.correctCount <= d.totalQuestions
+        && isIntNum(d.bestCombo) && d.bestCombo >= 0 && d.bestCombo <= d.totalQuestions
+        && d.scoreClaimed is number && d.scoreClaimed >= 0 && d.scoreClaimed <= 10000
+        && isIntNum(d.xp) && d.xp >= 0 && d.xp <= 1000
+        && isIntNum(d.durationSec) && d.durationSec >= 0 && d.durationSec <= 3900
+        && d.startedAt is timestamp
+        && d.submittedAt == request.time
+        && d.startedAt <= d.submittedAt
+        && d.scored is bool
+        && exists(arenaSetPath(d.setId))
+        && canReadArenaSet(arenaSetOf(d.setId))
+        && d.unitId == arenaSetOf(d.setId).unitId
+        && d.classId == arenaSetOf(d.setId).classId
+        && d.totalQuestions == arenaSetOf(d.setId).questionCount
+        && getAfter(arenaPlayPath(d.uid, d.setId)).data.resultId == resultId;
+    }
+
+    match /arenaResults/{resultId} {
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId))
+        || isLinkedParent(resource.data.uid);
+      allow create: if isApprovedStudent()
+        && validArenaResult(resultId, request.resource.data)
+        && request.resource.data.scored == false
+        && request.resource.data.scoreClaimed == 0
+        && request.resource.data.xp == 0
+        && request.resource.data.correctCount == 0
+        && request.resource.data.bestCombo == 0;
+      allow update: if isApprovedStudent()
+        && resource.data.uid == request.auth.uid
+        && resource.data.scored == false
+        && request.resource.data.scored == true
+        && exists(arenaPlayPath(request.auth.uid, resource.data.setId))
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['correctCount', 'bestCombo', 'scoreClaimed', 'xp', 'scored'])
+        && isIntNum(request.resource.data.correctCount)
+        && request.resource.data.correctCount >= 0
+        && request.resource.data.correctCount <= resource.data.totalQuestions
+        && isIntNum(request.resource.data.bestCombo)
+        && request.resource.data.bestCombo >= 0
+        && request.resource.data.bestCombo <= resource.data.totalQuestions
+        && request.resource.data.scoreClaimed is number
+        && request.resource.data.scoreClaimed >= 0
+        && request.resource.data.scoreClaimed <= 10000
+        && isIntNum(request.resource.data.xp)
+        && request.resource.data.xp >= 0
+        && request.resource.data.xp <= 1000;
       allow delete: if isAdmin();
     }
 

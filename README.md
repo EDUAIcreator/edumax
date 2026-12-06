@@ -4,6 +4,8 @@ EduMax chạy hoàn toàn miễn phí trên GitHub (lưu mã nguồn), Vercel (c
 web) và Firebase gói Spark (đăng nhập và lưu dữ liệu). Không dùng Cloud
 Functions, Admin SDK hay Firebase Storage nên không cần gói Blaze.
 
+Bản quyền thuộc về Thầy giáo Đỗ Duy Bình, 0387463252, Địa chỉ: Trường Đại học Sư phạm Hà Nội 2
+
 ## Cấu trúc thư mục
 
 ```text
@@ -152,6 +154,84 @@ miền vào `Content-Security-Policy` trong `vercel.json`.
 
 Kiểm thử bảo mật đầy đủ nằm ở Giai đoạn 8.
 
+## Chatbot nội sinh và chat học sinh–giáo viên
+
+EduMax có Trợ lý EduMax nội sinh, không gọi API AI bên ngoài và không chứa
+khóa API trong trình duyệt:
+
+1. **Quản trị viên** vào **Trợ lý EduMax > Quản trị kho**, chọn lớp và môn,
+   tạo kho tri thức theo lớp/môn/chủ đề rồi để trạng thái **Đang hoạt động**.
+2. **Giáo viên phụ trách lớp** vào **Trợ lý EduMax > Tài liệu**, dán văn bản
+   hoặc chọn file TXT, MD, CSV, JSON, DOCX hay PDF có chữ. Hệ thống trích
+   xuất chữ ngay trên trình duyệt, chia thành tối đa 40 đoạn và lưu vào
+   Firestore. PDF quét ảnh không có lớp chữ sẽ bị từ chối; hãy dùng PDF có
+   chữ hoặc dán nội dung văn bản.
+3. Giáo viên phải xác nhận tài liệu **không chứa đáp án đề thi đang khóa**
+   trước khi nạp. Chỉ tài liệu trạng thái **Đã duyệt** mới được chatbot dùng.
+   Chatbot không đọc `examKeys`, `bankKeys` hay đáp án thi thử đang khóa.
+4. **Học sinh** chỉ thấy kho của lớp mình. Khi hỏi, chatbot chuẩn hóa tiếng
+   Việt, tìm đoạn liên quan trong kho đã chọn và trả lời trích xuất kèm nguồn
+   tài liệu. Nếu tài liệu chưa đủ căn cứ, chatbot nói rõ thay vì bịa câu trả
+   lời; học sinh bấm **Chưa hiểu — gửi giáo viên** để tạo cuộc trò chuyện với
+   giáo viên phụ trách lớp.
+5. **Giáo viên** cũng hỏi chatbot để tra cứu tài liệu và dùng hộp thư học
+   sinh để trả lời các phiếu hỏi. Chat tải theo từng cuộc trò chuyện khi mở,
+   không dùng `onSnapshot` trên dữ liệu lớn. Kho tri thức dùng số phiên bản
+   để client biết khi cần tải lại tài liệu; nút Làm mới có cooldown 10 giây.
+
+Sau khi cập nhật tính năng này, phải dán lại `firestore.rules` mới vào
+Firebase Console và Publish, rồi chạy lại checklist bảo mật phần chatbot
+trước khi mở cho học sinh thật.
+
+## Lịch học, lịch thi, thời khóa biểu và lịch công tác
+
+Trang **Lịch học & lịch thi** yêu cầu đăng nhập. Thời khóa biểu lưu ở
+`timetables/{classId}`, mỗi lớp một document; sự kiện một lần lưu ở
+`scheduleEvents/{eventId}`. Lịch thi tự lấy từ `catalog/examsIndex`
+(`openAt`/`closeAt`) nên không sao chép câu hỏi hay đáp án vào lịch.
+
+- Học sinh chỉ xem lịch của lớp mình; phụ huynh chỉ xem lịch của lớp con đã
+  liên kết; giáo viên chỉ sửa lịch của lớp mình phụ trách; đơn vị và quản
+  trị quản lý trong phạm vi của mình.
+- Tab **Lịch công tác** chỉ dành cho quản trị, đơn vị và giáo viên. Sự kiện
+  `work`, `meeting`, `duty`, `supervision` là lịch nội bộ; học sinh và phụ
+  huynh không đọc được ghi chú công tác nội bộ.
+- Nhắc lịch hôm nay, trong 24 giờ và trong 7 ngày được suy ra ngay trên
+  trình duyệt khi người dùng mở ứng dụng hoặc trang lịch. Bản Spark thuần
+  không gửi email nhắc lịch; email nhắc cần email thật của người dùng cùng
+  Vercel Function/dịch vụ email và lịch chạy nền.
+
+## Tài liệu miễn phí
+
+Trang **Tài liệu miễn phí** lưu siêu dữ liệu ở `freeMaterials`: tiêu đề, mô
+tả, chương trình, môn, lớp tùy chọn, chủ đề, liên kết HTTPS tới file, tên
+file, loại file, dung lượng hiển thị, giáo viên cung cấp và trạng thái
+`pending`/`approved`/`hidden`. Firestore không lưu file nhị phân và EduMax
+không dùng Firebase Storage.
+
+Giáo viên tạo/sửa tài liệu của mình trong lớp/môn được giao; tài liệu mới ở
+trạng thái chờ duyệt. Quản trị viên hoặc đơn vị duyệt/ẩn tài liệu. Học sinh
+đã đăng nhập chỉ xem/tải tài liệu đã duyệt thuộc phạm vi của mình hoặc tài
+liệu miễn phí toàn hệ thống đã duyệt; phụ huynh chỉ xem tài liệu đã duyệt
+liên quan lớp của con. Nút mở/tải file chỉ dùng liên kết `https://` đã qua
+kiểm tra định dạng.
+
+## Phòng chờ kỳ thi và giám sát mức trình duyệt
+
+Mỗi kỳ thi có `openAt`, `closeAt`, thời lượng, `waitingRoomMinutes` (mở
+phòng chờ trước giờ thi), `lateEntryMinutes` (hạn vào muộn sau giờ mở; `0`
+nghĩa là đến giờ đóng đề), quy định/quy chế thi, mức giám sát, trộn câu/đáp
+án, mã đề và thời điểm mở đáp án. `catalog/examsIndex` chỉ chứa siêu dữ
+liệu an toàn cho phòng chờ, không chứa câu hỏi hay đáp án.
+
+Học sinh đủ điều kiện vào phòng chờ để xem thông tin kỳ thi, đếm ngược, quy
+định/quy chế, checklist thiết bị/mạng và xác nhận đã đọc quy chế. Trước
+`openAt`, giao diện không nạp và không hiển thị câu hỏi/đáp án; nút bắt đầu
+chỉ bật từ `openAt` và bị chặn khi quá hạn vào muộn. Trong lúc thi, EduMax
+ghi nhận ở mức trình duyệt các sự kiện chuyển tab, mất tiêu điểm, thoát
+toàn màn hình và sao chép bị chặn; tóm tắt giám sát lưu cùng kết quả chỉ là
+dữ liệu tham khảo do client ghi, không phải giám sát tuyệt đối.
+
 ## Vận hành hằng ngày
 
 - Xem hạn mức tại Firebase Console: **Firestore Database > Usage** và
@@ -174,6 +254,50 @@ Kiểm thử bảo mật đầy đủ nằm ở Giai đoạn 8.
 | Học sinh đăng nhập được nhưng không thấy đề | Kiểm tra trạng thái `approved`, đề đã `published`, đã qua `openAt`, và chỉ mục đề đã cập nhật |
 | `resource-exhausted` | Đã chạm hạn mức ngày; xem Usage để tìm thao tác đọc/ghi bất thường, chờ sang ngày mới theo giờ Thái Bình Dương của Firebase |
 | Trang trắng sau khi sửa `vercel.json` | Kiểm tra Console trình duyệt; thường do CSP chặn một CDN mới chưa khai báo |
+
+
+## Nâng cấp chuyên nghiệp: điều hành, phân tích và chấm bài
+
+- **Trung tâm điều hành** dành cho quản trị, đơn vị và giáo viên tổng hợp tài
+  liệu chờ duyệt, câu hỏi chưa trả lời, bài chờ chấm chính thức, kỳ thi sắp
+  diễn ra, lớp chưa có thời khóa biểu, tài khoản chờ duyệt và câu hỏi cần
+  kiểm tra. Hàng đợi chỉ nạp khi mở trang: tối đa 8 đề liên quan cho chấm
+  bài, tối đa 8 lớp đầu cho chat của quản trị và tối đa 20 lớp đầu cho kiểm
+  tra thời khóa biểu.
+- **Báo cáo học tập** lọc theo lớp/đề, hiển thị phân phối điểm, tỉ lệ hoàn
+  thành, chủ đề hay sai từ dữ liệu câu sai đã nạp, học sinh cần hỗ trợ và
+  xuất Excel/CSV. Báo cáo nạp kết quả của tối đa 8 đề liên quan trong một
+  lần mở lớp.
+- **Chấm bài & phản hồi** liệt kê bài nộp theo đề/trạng thái/lớp, xem bài
+  làm an toàn, nhập điểm tự luận và nhận xét tối đa 1.000 ký tự. Điểm chính
+  thức vẫn do giáo viên tính lại từ `answers` + `examKeys`; nhận xét lưu ở
+  `results.teacherFeedback` và chỉ nhân sự cùng đơn vị ghi được qua Rules.
+- **Tìm kiếm nhanh** dùng Ctrl/Cmd+K, chỉ tìm trong dữ liệu đã nạp. **Trung
+  tâm thông báo** suy ra nhắc lịch thi và việc chờ xử lý ở client, không tạo
+  collection thông báo mới.
+- **Kiểm tra chất lượng câu hỏi** cảnh báo thiếu chủ đề, lời giải/thang
+  chấm hoặc mức điểm và phát hiện trùng gần đúng bằng chuẩn hóa tiếng Việt.
+- **Kiểm tra hệ thống** chỉ dành cho quản trị, hiển thị số lượng dữ liệu và
+  `catalogVersion`/`examsVersion`, không hiển thị khóa API.
+
+## Đấu trường tri thức
+
+Đấu trường tri thức là trò chơi bất đồng bộ cho học sinh đã đăng nhập, không
+dùng phòng live hay `onSnapshot`. Giáo viên, đơn vị hoặc quản trị tạo bộ đấu
+trường từ câu hỏi trắc nghiệm, đúng/sai hoặc trả lời ngắn trong ngân hàng;
+không dùng câu hỏi/đáp án của kỳ thi thật đang khóa.
+
+- `arenaSets/{setId}` chứa câu hỏi công khai không đáp án.
+- `arenaKeys/{setId}` chứa đáp án tách riêng; học sinh chỉ đọc được sau khi
+  đã có `arenaPlays/{uid}_{setId}` của chính mình.
+- `arenaResults/{uid}_{setId}_1` bất biến với học sinh sau khi chấm điểm trò
+  chơi một lần. Điểm gồm điểm đúng, thưởng tốc độ, thưởng combo và XP; đây
+  là điểm trò chơi, không thay điểm chính thức của kỳ thi.
+- `catalog/arenaIndex` chứa siêu dữ liệu bộ đấu trường để tránh đọc toàn bộ
+  câu hỏi khi liệt kê. Mã thách đấu giúp bạn cùng lớp chơi cùng một bộ và
+  so điểm/thời gian trên bảng xếp hạng.
+- Phụ huynh chỉ xem kết quả đấu trường của con đã liên kết, không chơi thay
+  học sinh và không đọc đáp án.
 
 
 ## Gói tích hợp EduMax Firebase
