@@ -1544,6 +1544,75 @@ function VietnamClock(){
   <span class="grid leading-tight"><span class="text-[11px] font-bold uppercase tracking-wide em-mut">Giờ Việt Nam</span><span class="em-vn-time">${digital}</span><span class="em-vn-date">${dateLabel}</span></span>
  </div>`}
 
+function HomeV2(){
+ const {db,go,user,prog,setProg}=useA();
+ const b0=db.banners[0],meta=db.meta||{};
+ const [now,setNow]=useState(()=>Date.now());
+ useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[]);
+ const examCount=db.exams.filter(e=>inProg(e,prog)).length;
+ const stats=[['Đề thi',examCount],['Câu hỏi',db.questions.length],['Học sinh',meta.students||0],['Học liệu',db.docs.filter(d=>inProg(d,prog)).length]].filter(s=>s[1]>0);
+ const nxt=db.mocks.filter(m=>mstat(m)!=='done'&&inProg(m,prog)).sort((a,b)=>new Date(a.start)-new Date(b.start))[0];
+ const news=sortNews(db).filter(n=>inProg(n,prog)),feat=news.find(n=>n.featured)||news[0],next=news.filter(n=>n!==feat).slice(0,4);
+ const hon=sortHon(db).slice(0,4),fb=pubFb(db).slice(0,3);
+ const b=board(db,'month',prog);
+ const nm=id=>{const e=b.list.find(x=>x.id===id);return (e&&e.name)||(db.users.find(u=>u.id===id)||{}).name||'Học sinh'};
+ const cd=nxt?Math.max(0,new Date(nxt.start).getTime()-now):0;
+ const cdParts=[[Math.floor(cd/864e5),'NGÀY'],[Math.floor(cd/36e5)%24,'GIỜ'],[Math.floor(cd/6e4)%60,'PHÚT'],[Math.floor(cd/1e3)%60,'GIÂY']];
+ const EXPLORE=[['book','Luyện đề','Theo cấu trúc mới','practice'],['cal','Thi thử','Có giám sát','mocks'],['trophy','Đấu trường tri thức','Trò chơi học tập','arena'],['lib','Tài liệu miễn phí','Giáo viên cung cấp','freematerials']];
+ const podium=b.list.slice(0,3);
+ return h`<div class="grid gap-14">
+  <section class="grid lg:grid-cols-[1fr_460px] gap-8 items-center">
+   <div>
+    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight leading-tight text-red-950 dark:text-white">Chinh phục <span class="text-[var(--brand)]">mọi kỳ thi</span><br/>với EduMax</h1>
+    <p class="mt-4 max-w-lg em-mut leading-6">${b0?b0.title+(b0.text?'. '+b0.text:''):'Luyện đề theo cấu trúc mới, thi thử có giám sát và theo dõi tiến bộ của bạn từng ngày.'}</p>
+    <div class="mt-5 flex flex-wrap gap-3">${user?h`<button class=${btn} onClick=${()=>go('dash')}>Vào trang học tập</button>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập / Đăng ký</button>`}<button class=${btn2} onClick=${()=>go('practice')}>Làm thử đề</button></div>
+    ${stats.length>0&&h`<dl class="mt-10 flex flex-wrap gap-x-10 gap-y-4">${stats.map(([l,v])=>h`<div key=${l} class="em-stat"><b>${v}${v>=100?'+':''}</b><span>${l}</span></div>`)}</dl>`}
+    <div class="mt-6"><${VietnamClock}/></div>
+   </div>
+   <div class="relative">
+    <div class="em-card !p-0 overflow-hidden">
+     <div class="px-5 py-3 flex items-center gap-2 border-b border-[var(--line)]"><span class="h-2.5 w-2.5 rounded-full bg-red-500"></span><span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span><span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span><span class="ml-2 text-sm font-bold">EduMax · Thi thử</span></div>
+     <div class="grid sm:grid-cols-2">
+      <pre class="em-code-demo m-0 !rounded-none text-xs" aria-label="Ví dụ mã Python">${hl(DEMO_PY,'Python')}</pre>
+      <div class="p-4 grid gap-2 content-start"><span class="text-xs font-bold em-mut">Xét các mệnh đề · Đúng / Sai</span>
+       ${[['Mảng a có 4 phần tử.','Đúng'],['Kiểm tra số lẻ.',''],['Kết quả in ra là 18.',''],['Chỉ số đầu tiên là 1.','']].map(([t,v],i)=>h`<div key=${i} class="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-xs"><span>${'abcd'[i]}) ${t}</span>${v&&h`<span class="rounded-full bg-emerald-100 text-emerald-700 px-2 py-0.5 font-bold">${v}</span>`}</div>`)}
+       <button class=${btn} onClick=${()=>go('mocks')}>Vào thi thử</button></div>
+     </div>
+    </div>
+    ${nxt&&h`<div class="em-card mt-4 !py-3"><span class="text-xs font-bold em-mut">Đếm ngược kỳ thi thử tiếp theo</span>
+     <div class="mt-2 flex gap-2">${cdParts.map(([v,l])=>h`<span key=${l} class="grid place-items-center rounded-xl border border-[var(--line)] px-3 py-1.5"><b class="tabular-nums">${String(v).padStart(2,'0')}</b><span class="text-[10px] em-mut">${l}</span></span>`)}</div>
+     <span class="block mt-2 text-sm font-semibold">${nxt.title}</span></div>`}
+    ${b.list.length>0&&h`<div class="em-card mt-4 !py-3"><span class="inline-flex items-center gap-2 text-sm font-extrabold"><${Ic} n="trophy" cls="h-4 w-4 em-gold"/>Bảng xếp hạng tháng · Top 3</span>
+     <ol class="mt-2 grid gap-1.5">${b.list.slice(0,3).map((x,i)=>h`<li key=${x.id} class="flex items-center gap-2 text-sm"><span class="em-rk ${i<3?'em-rk-top':''}">${i+1}</span><span class="flex-1 truncate font-semibold">${nm(x.id)}</span><span class="font-extrabold tabular-nums">${x.score}</span></li>`)}</ol></div>`}
+   </div>
+  </section>
+  <section><${SecHead} t="Khám phá EduMax" sub="Bốn lối vào nhanh cho học sinh, giáo viên và phụ huynh."/>
+   <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${EXPLORE.map(([i,t,d,to])=>h`<button key=${t} class="em-card text-left hover:border-[var(--brand)]" onClick=${()=>go(to)}>
+    <span class="flex items-center justify-between"><span class="grid h-11 w-11 place-items-center rounded-2xl bg-[var(--brand)] text-white"><${Ic} n=${i}/></span><span class="rounded-full border border-[var(--line)] px-2 py-0.5 text-[11px] font-bold em-mut">${d}</span></span>
+    <span class="mt-4 flex items-center justify-between font-extrabold">${t}<span aria-hidden="true">→</span></span></button>`)}</div></section>
+  ${(db.programs||[]).length>0&&h`<section><${SecHead} t="Chọn kỳ thi của bạn" sub="Chọn chương trình để xem đề thi, học liệu và bảng xếp hạng đúng mục tiêu."/>
+   <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">${db.programs.map(pr=>h`<button key=${pr.id} class="em-card text-left hover:border-[var(--brand)] ${prog===pr.id?'ring-2 ring-[var(--brand)]':''}" onClick=${()=>{setProg(pr.id);go('practice')}}>
+    <span class="inline-flex items-center gap-2 font-extrabold"><span class="grid h-9 w-9 place-items-center rounded-xl text-white" style=${{background:pr.color||'#b5121b'}}><${Ic} n=${pr.icon||'book'}/></span>${pr.name}</span>
+    ${pr.desc&&h`<span class="block text-sm em-mut mt-2 leading-relaxed">${pr.desc}</span>`}
+    <span class="block text-xs em-mut mt-2">${pr.year?'Năm '+pr.year+' · ':''}Thang ${pr.scale||10}${pr.minutes?' · '+pr.minutes+' phút':''}</span></button>`)}</div>
+   ${prog&&h`<div class="mt-3"><button class=${btn2} onClick=${()=>setProg('')}>Xem tất cả kỳ thi</button></div>`}</section>`}
+  <section><${SecHead} t="Bảng xếp hạng" sub="Bảng vàng học viên EduMax trong tháng này." to="rank"/>
+   ${podium.length?h`<div class="grid gap-4">
+    <div class="grid sm:grid-cols-3 gap-4 items-end">${[podium[1],podium[0],podium[2]].map((x,i)=>x?h`<div key=${x.id} class="em-card text-center ${i===1?'ring-2 ring-amber-400 sm:-translate-y-2':''}">
+     <span class="text-xs font-extrabold ${i===1?'em-gold':'em-mut'}">${i===1?'QUÁN QUÂN':'Hạng '+(i===0?2:3)}</span>
+     <div class="mt-3 flex justify-center"><${Avatar} name=${nm(x.id)} cls="h-16 w-16 text-lg"/></div>
+     <b class="block mt-2">${nm(x.id)}</b><span class="mt-2 inline-block rounded-full bg-[var(--brand)] text-white px-3 py-1 text-sm font-extrabold tabular-nums">${x.score} điểm</span></div>`:h`<span key=${i}></span>`)}</div>
+    ${b.list.slice(3,5).map((x,i)=>h`<div key=${x.id} class="em-card !py-3 flex items-center gap-3"><span class="em-rk">${i+4}</span><${Avatar} name=${nm(x.id)} cls="h-9 w-9 text-xs"/><span class="flex-1 font-semibold">${nm(x.id)}</span><span class="font-extrabold tabular-nums">${x.score} điểm</span></div>`)}
+   </div>`:h`<${LbPanel}/>`}</section>
+  ${(hon.length>0||(user&&user.role==='admin'))&&h`<section><${SecHead} t="Vinh danh học sinh" sub="Những gương mặt nỗ lực và tiến bộ của EduMax." to="honors"/>${hon.length?h`<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${hon.map(x=>h`<${HonorCard} key=${x.id} x=${x}/>`)}</div>`:h`<${Empty} to="adm:honors" label="Thêm học sinh vinh danh"/>`}</section>`}
+  ${(fb.length>0||(user&&user.role==='admin'))&&h`<section><${SecHead} t="Cảm nhận học viên" to="feedback" label="Xem tất cả và gửi feedback"/>${fb.length?h`<div class="grid md:grid-cols-3 gap-4">${fb.map(f=>h`<${Quote} key=${f.id} f=${f}/>`)}</div>`:h`<${Empty} to="adm:feedbacks" label="Thêm feedback"/>`}</section>`}
+  <section><${SecHead} t="Tin tức và sự kiện" sub="Thông báo, sự kiện và kinh nghiệm học tập mới nhất." to="news"/>
+   ${feat?h`<div class="grid lg:grid-cols-[1fr_320px] gap-8 items-start"><div class="grid gap-8"><${FeatNews} n=${feat}/>${next.length>0&&h`<div class="grid sm:grid-cols-2 gap-x-6 gap-y-8">${next.map(n=>h`<${NewsCard} key=${n.id} n=${n}/>`)}</div>`}</div><${NewsAside}/></div>`:h`<${Empty} to="adm:news" label="Viết bài đầu tiên" text="Tin tức đang được cập nhật."/>`}</section>
+  <section class="grid lg:grid-cols-2 gap-8 items-center rounded-3xl bg-[#14171d] text-[#e6e8ee] p-6 sm:p-10">
+   <div><h2 class="text-2xl font-extrabold tracking-tight">Phòng SP Lab: viết mã, chạy ngay</h2><p class="mt-3 text-[#aab1c0] leading-relaxed max-w-md">Thực hành Python, SQL, HTML & CSS và C++ trên trình duyệt. Có ô nhập dữ liệu, bảng kết quả và tự động lưu bài làm.</p>
+    <div class="mt-5 flex flex-wrap gap-3"><button class="em-btn !bg-white !text-[#14171d] hover:!bg-[#e6e8ee]" onClick=${()=>go('splab')}>Vào Phòng SP Lab</button></div></div>
+   <pre class="em-code-demo m-0" aria-label="Ví dụ mã Python">${hl(DEMO_PY,'Python')}</pre></section></div>`}
+
 function Home(){const {db,go,user,prog,setProg}=useA();const b0=db.banners[0],meta=db.meta||{};
  const stats=[['Đề thi',db.exams.filter(e=>inProg(e,prog)).length],['Câu hỏi',db.questions.length],['Học liệu',db.docs.filter(d=>inProg(d,prog)).length],['Học sinh',meta.students||0]].filter(s=>s[1]>0);
  const nxt=db.mocks.filter(m=>mstat(m)!=='done'&&inProg(m,prog)).sort((a,b)=>new Date(a.start)-new Date(b.start))[0];
@@ -2824,7 +2893,7 @@ function App(){
  if(!ready)return h`<div class="min-h-screen grid place-items-center em-mut">Đang tải…</div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${Home}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`}[page]||h`<${Home}/>`;
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
