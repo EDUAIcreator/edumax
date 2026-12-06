@@ -407,7 +407,20 @@ async function loginWithEmail(email, password) {
 }
 
 async function loginWithUsername(username, password) {
-  return loginWithEmail(usernameToEmail(username), password);
+  const cleanUsername = String(username || '').trim().toLowerCase();
+  const slugUsername = cleanUsername.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '');
+  let email = usernameToEmail(cleanUsername);
+  try {
+    await authReady;
+    for (const candidate of [...new Set([cleanUsername, slugUsername])]) {
+      if (!candidate) continue;
+      const alias = await getData(doc(db, 'usernames', candidate));
+      if (alias && alias.email) { email = alias.email; break; }
+    }
+  } catch (_) {
+    // Rules cũ chưa cho tra cứu tên đăng nhập: giữ cách đăng nhập nội bộ.
+  }
+  return loginWithEmail(email, password);
 }
 
 async function loginWithGoogle() {
