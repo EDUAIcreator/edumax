@@ -148,7 +148,9 @@ miền vào `Content-Security-Policy` trong `vercel.json`.
    có nút **Thêm mới**, **Sửa** và **Xóa** cho từng tài khoản: thêm mới
    hiển thị mật khẩu tạm một lần sau khi tạo; sửa tài khoản cũ đổi được họ
    tên, vai trò/trạng thái theo quyền quản trị, nhưng không đổi tên đăng
-   nhập/email và không đổi mật khẩu hộ trên Firebase Spark.
+   nhập/email và không đổi mật khẩu hộ trên Firebase Spark. Học sinh có
+   thể đăng nhập bằng tên đăng nhập hoặc email đã cấp kèm mật khẩu tạm;
+   lần đầu đăng nhập hệ thống yêu cầu đổi mật khẩu.
 5. Tạo lớp, gán học sinh và giáo viên, liên kết phụ huynh với học sinh.
 
 ## Bước 9. Kiểm tra nhanh sau cài đặt
