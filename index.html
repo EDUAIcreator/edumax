@@ -106,6 +106,17 @@ textarea.code{tab-size:2;white-space:pre}
 .em-ncard{display:block}
 .em-ncard h3{font-family:var(--serif);font-weight:700;font-size:1.125rem;line-height:1.3;letter-spacing:-.005em}
 .em-ncard:hover h3,.em-nfeat:hover h3{color:var(--brand)}
+.em-event-card{display:flex;flex-direction:column;background:var(--sf);border:1px solid var(--line);box-shadow:0 10px 28px rgba(15,23,42,.08);overflow:hidden;transition:transform .18s ease,box-shadow .18s ease}
+.em-event-card:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(15,23,42,.12)}
+.em-event-media{position:relative}
+.em-event-cover{aspect-ratio:4/3;border-radius:0}
+.em-event-date{position:absolute;left:18px;bottom:-18px;background:#b5121b;color:#fff;width:52px;padding:7px 0 6px;text-align:center;line-height:1.05;box-shadow:0 8px 18px rgba(181,18,27,.25)}
+.em-event-date b{display:block;font-size:1.15rem}
+.em-event-date i{display:block;font-style:normal;font-weight:800;border-top:1px solid rgba(255,255,255,.45);margin:3px 8px 0;padding-top:3px}
+.em-event-body{display:flex;flex-direction:column;gap:14px;padding:34px 18px 16px;flex:1}
+.em-event-body h3{font-size:1.05rem;line-height:1.45;font-weight:600;color:var(--ink)}
+.em-event-card:hover h3{color:var(--brand)}
+.em-event-day{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;display:flex;align-items:center;gap:7px;color:#2563eb;font-size:.9rem}
 .em-nfeat h3{font-family:var(--serif);font-weight:700;font-size:clamp(1.4rem,2.6vw,1.9rem);line-height:1.2;letter-spacing:-.01em}
 .em-tag{display:inline-flex;align-items:center;gap:.4rem;font-size:.75rem;font-weight:600;color:var(--mut)}
 .em-tag i{width:.55rem;height:.55rem;border-radius:2px;display:inline-block}
@@ -1417,9 +1428,7 @@ function CatTag({c}){const col=(CATC[c]||CATC['Tin tức'])[0];return h`<span cl
 function NewsCover({n,cls=''}){const [col,ic]=CATC[n.category]||CATC['Tin tức'];const u=safeUrl(n.cover);
  return u?h`<div class="em-cover ${cls}"><img src=${u} alt="" loading="lazy" class="h-full w-full object-cover"/></div>`
  :h`<div class="em-cover ${cls}" style=${{background:'color-mix(in srgb,'+col+' 14%,var(--sf2))'}}><svg viewBox="0 0 24 24" fill="none" stroke=${col} stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" class="absolute -right-3 -bottom-5 h-4/5 opacity-30" aria-hidden="true"><path d=${IC[ic]}/></svg><span class="relative px-3.5 pt-3 text-xs font-bold" style=${{color:'var(--ink)'}}>${n.category||'Tin tức'}</span></div>`}
-function NewsCard({n}){return h`<${Lk} to=${'tin:'+n.id} cls="em-ncard group"><${NewsCover} n=${n}/>
- <div class="mt-3 flex items-center gap-2 flex-wrap"><${CatTag} c=${n.category}/><span class="text-xs em-mut">${dfmt(n.date)}</span></div>
- <h3 class="mt-1.5 line-clamp-3">${n.title}</h3>${n.summary&&h`<p class="mt-1.5 text-sm em-mut line-clamp-2">${n.summary}</p>`}<//>`}
+function NewsCard({n}){const d=new Date(n.date);const day=isNaN(d)?'--':String(d.getDate()).padStart(2,'0');const mon=isNaN(d)?'--':String(d.getMonth()+1).padStart(2,'0');return h`<${Lk} to=${'tin:'+n.id} cls="em-event-card group"><div class="em-event-media"><${NewsCover} n=${n} cls="em-event-cover"/><span class="em-event-date"><b>${day}</b><i>${mon}</i></span></div><div class="em-event-body"><h3>${n.title}</h3><p class="em-event-day"><${Ic} n="cal" cls="h-4 w-4"/>Ngày ${dfmt(n.date)}</p></div><//>`}
 function FeatNews({n}){return h`<${Lk} to=${'tin:'+n.id} cls="em-nfeat grid md:grid-cols-[1.15fr_1fr] gap-5 items-center"><${NewsCover} n=${n}/>
  <div><div class="flex items-center gap-2 flex-wrap"><${CatTag} c=${n.category}/><span class="text-xs em-mut">${dfmt(n.date)}</span></div>
  <h3 class="mt-2">${n.title}</h3>${n.summary&&h`<p class="mt-3 em-mut line-clamp-4">${n.summary}</p>`}
@@ -1455,15 +1464,15 @@ function News(){const {db,prog}=useA();const [cat,setCat]=useState(''),[q,setQ]=
  const feat=!cat&&!qq&&list.length?(list.find(n=>n.featured)||list[0]):null,rest=list.filter(n=>n!==feat);
  const cnt=c=>all.filter(n=>n.category===c).length;
  return h`<div class="grid gap-6">
-  <header class="flex flex-wrap items-end justify-between gap-4"><div><h1 class="em-h1">Tin tức và sự kiện</h1><p class="em-mut mt-1.5 max-w-xl">Thông báo, sự kiện, kinh nghiệm học tập và tin thi cử từ EduMax.</p></div>
+  <header class="flex flex-wrap items-end justify-between gap-4"><div><h1 class="flex items-center gap-3 text-3xl font-extrabold uppercase tracking-tight text-red-700"><span class="grid h-10 w-10 place-items-center bg-red-700 text-white"><${Ic} n="paper" cls="h-6 w-6"/></span>Sự kiện</h1><p class="em-mut mt-1.5 max-w-xl">Thông báo, sự kiện, kinh nghiệm học tập và tin thi cử từ EduMax.</p></div>
    <label class="relative w-full sm:w-72"><span class="sr-only">Tìm bài viết</span><span class="absolute left-3 top-1/2 -translate-y-1/2 em-mut"><${Ic} n="search"/></span><input type="search" class="em-inp !pl-9" placeholder="Tìm bài viết" value=${q} onInput=${e=>{setQ(e.target.value);setLim(9)}}/></label></header>
   <div class="flex flex-wrap gap-2" role="group" aria-label="Chuyên mục"><button class="em-chip" aria-pressed=${cat===''} onClick=${()=>{setCat('');setLim(9)}}>Tất cả (${all.length})</button>
    ${NEWS_CATS.map(c=>h`<button key=${c} class="em-chip" aria-pressed=${cat===c} onClick=${()=>{setCat(c);setLim(9)}}>${c} (${cnt(c)})</button>`)}</div>
   <div class="grid lg:grid-cols-[1fr_320px] gap-8 items-start"><div class="grid gap-8">
    ${!all.length?h`<${Empty} to="adm:news" label="Viết bài đầu tiên" text="Chưa có bài viết nào. Quản trị viên đang cập nhật."/>`:!list.length?h`<${Empty} text="Không có bài viết phù hợp. Thử đổi chuyên mục hoặc từ khóa."/>`:null}
-   ${feat&&h`<${FeatNews} n=${feat}/>`}
-   ${rest.length>0&&h`<div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-8">${rest.slice(0,lim).map(n=>h`<${NewsCard} key=${n.id} n=${n}/>`)}</div>`}
-   ${rest.length>lim&&h`<div class="text-center"><button class=${btn2} onClick=${()=>setLim(lim+9)}>Xem thêm bài viết</button></div>`}</div>
+   
+   ${list.length>0&&h`<div class="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">${list.slice(0,lim).map(n=>h`<${NewsCard} key=${n.id} n=${n}/>`)}</div>`}
+   ${list.length>lim&&h`<div class="text-center"><button class=${btn2} onClick=${()=>setLim(lim+9)}>Xem thêm bài viết</button></div>`}</div>
   <${NewsAside}/></div></div>`}
 
 function Article({id}){const {db,go}=useA();const n=db.news.find(x=>x.id===id);const [cp,setCp]=useState(false);
@@ -1646,8 +1655,8 @@ function HomeV2(){
    </div>`:h`<${LbPanel}/>`}</section>
   <section><${SecHead} t="Vinh danh học sinh" sub="Những gương mặt nỗ lực và tiến bộ của EduMax." to="honors"/>${hon.length?h`<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${hon.map(x=>h`<${HonorCard} key=${x.id} x=${x}/>`)}</div>`:h`<${Empty} to="adm:honors" label="Thêm học sinh vinh danh" text="Vinh danh học sinh đang được cập nhật."/>`}</section>
   <section><${SecHead} t="Cảm nhận học viên" to="feedback" label="Xem tất cả và gửi feedback"/>${fb.length?h`<div class="grid md:grid-cols-3 gap-4">${fb.map(f=>h`<${Quote} key=${f.id} f=${f}/>`)}</div>`:h`<${Empty} to="adm:feedbacks" label="Thêm feedback" text="Cảm nhận học viên đang được cập nhật."/>`}</section>
-  <section><${SecHead} t="Tin tức và sự kiện" sub="Thông báo, sự kiện và kinh nghiệm học tập mới nhất." to="news"/>
-   ${feat?h`<div class="grid lg:grid-cols-[1fr_320px] gap-8 items-start"><div class="grid gap-8"><${FeatNews} n=${feat}/>${next.length>0&&h`<div class="grid sm:grid-cols-2 gap-x-6 gap-y-8">${next.map(n=>h`<${NewsCard} key=${n.id} n=${n}/>`)}</div>`}</div><${NewsAside}/></div>`:h`<${Empty} to="adm:news" label="Viết bài đầu tiên" text="Tin tức đang được cập nhật."/>`}</section>
+  <section><div class="flex flex-wrap items-center justify-between gap-3 mb-5"><h2 class="flex items-center gap-3 text-3xl font-extrabold uppercase tracking-tight text-red-700"><span class="grid h-10 w-10 place-items-center bg-red-700 text-white"><${Ic} n="paper" cls="h-6 w-6"/></span>Sự kiện</h2><button class=${btn2} onClick=${()=>go('news')}>Xem tất cả</button></div>
+   ${news.length?h`<div class="grid sm:grid-cols-2 xl:grid-cols-4 gap-5">${news.slice(0,4).map(n=>h`<${NewsCard} key=${n.id} n=${n}/>`)}</div>`:h`<${Empty} to="adm:news" label="Viết bài đầu tiên" text="Tin tức đang được cập nhật."/>`}</section>
   <section class="grid lg:grid-cols-2 gap-8 items-center rounded-3xl bg-[#14171d] text-[#e6e8ee] p-6 sm:p-10">
    <div><h2 class="text-2xl font-extrabold tracking-tight">Phòng SP Lab: viết mã, chạy ngay</h2><p class="mt-3 text-[#aab1c0] leading-relaxed max-w-md">Thực hành Python, SQL, HTML & CSS và C++ trên trình duyệt. Có ô nhập dữ liệu, bảng kết quả và tự động lưu bài làm.</p>
     <div class="mt-5 flex flex-wrap gap-3"><button class="em-btn !bg-white !text-[#14171d] hover:!bg-[#e6e8ee]" onClick=${()=>go('splab')}>Vào Phòng SP Lab</button></div></div>
