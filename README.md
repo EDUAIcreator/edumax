@@ -135,9 +135,16 @@ miền vào `Content-Security-Policy` trong `vercel.json`.
    toàn trường ở trạng thái rỗng.
 3. Tạo đơn vị/trường đầu tiên, chương trình thi và môn học.
 4. Tạo tài khoản giáo viên và học sinh bằng chức năng nhập hàng loạt; tải
-   file mật khẩu tạm ngay khi tạo xong. Tài khoản email nội bộ
+   file mật khẩu tạm ngay khi tạo xong. File mẫu có cột **Mật khẩu tạm**;
+   nếu để trống cột này, có thể đặt **Mật khẩu cố định** cho lần nhập đó
+   hoặc để hệ thống tự tạo mật khẩu riêng. Mật khẩu cố định/mật khẩu trong
+   file chỉ dùng lúc tạo tài khoản, không lưu vào Firestore và tài khoản
+   vẫn phải đổi mật khẩu ở lần đăng nhập đầu. Tài khoản email nội bộ
    `{username}@edumax.local` không nhận được thư đặt lại mật khẩu, nên ưu
-   tiên email thật khi có thể.
+   tiên email thật khi có thể. Nút **Xóa tài khoản** trong Nhập tài khoản
+   sẽ chuyển tài khoản sang trạng thái đã xóa, gỡ khỏi lớp và chặn truy
+   cập EduMax; nhập lại cùng tên đăng nhập ở chế độ cập nhật sẽ khôi phục
+   tài khoản nhưng không đổi mật khẩu đăng nhập cũ.
 5. Tạo lớp, gán học sinh và giáo viên, liên kết phụ huynh với học sinh.
 
 ## Bước 9. Kiểm tra nhanh sau cài đặt

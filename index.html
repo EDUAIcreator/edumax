@@ -204,7 +204,7 @@ const __fbLegacyUser = (u, classes) => u ? {
   id: u.role === 'unit' ? (u.unitId || u.id) : u.id, uid: u.id,
   name: u.name || '', email: u.email || '', username: u.username || '',
   role: u.role, status: u.status || 'approved', mustChange: !!u.mustChange,
-  locked: false, deleted: false, subject: '', unit: u.unitId || '',
+  locked: (u.status || 'approved') !== 'approved', deleted: u.status === 'deleted', subject: '', unit: u.unitId || '',
   birth: '', phone: '', parentPhone: '', notifyPrefs: '', classes: classes || []
 } : null;
 const __fbLegacyQuestion = (q, subjectId) => {
@@ -434,7 +434,7 @@ const __fbBuildState = async () => {
       usersRaw = profile.role === 'admin' ? await FB.loadAllUsers() : await FB.loadUnitUsers(profile.unitId);
     } catch (e) { usersRaw = []; }
     __fbUsersRaw = usersRaw;
-    db.users = usersRaw.map(u => __fbLegacyUser(u, classesRaw.filter(c => (c.studentIds || []).includes(u.id) || (c.teacherIds || []).includes(u.id)).map(c => c.id)));
+    db.users = usersRaw.filter(u => u.status !== 'deleted').map(u => __fbLegacyUser(u, classesRaw.filter(c => (c.studentIds || []).includes(u.id) || (c.teacherIds || []).includes(u.id)).map(c => c.id)));
     db.meta.students = usersRaw.filter(u => u.role === 'student' && u.status === 'approved').length;
     for (const s of db.subjects) {
       const bundles = await FB.loadBankBundlesBySubject(s.id).catch(() => []);
@@ -697,7 +697,7 @@ const __fbSave = async (c, up, del) => {
         if (res.status === 'exists') throw new Error('Tên đăng nhập đã tồn tại.');
       }
     }
-    for (const id of del) await FB.approveStudent(String(id), false);
+    for (const id of del) await FB.adminDeleteUser(String(id));
     return { ok: true };
   }
   throw new Error('Thao tác chưa hỗ trợ trên bản Firebase.');
@@ -713,6 +713,8 @@ const __fbBulkCreate = async body => {
   const profile = __fbProfile;
   const kind = String(body.kind || '');
   const mode = body.mode || 'skip';
+  const defaultPassword = String(body.defaultPassword || '').trim();
+  if (defaultPassword && defaultPassword.length < 8) throw new Error('Mật khẩu cố định phải dài ít nhất 8 ký tự.');
   const rows = Array.isArray(body.rows) ? body.rows : [];
   const catalog = __fbCatalog || await FB.loadCatalog();
   const firstUnit = catalog.units[0] ? catalog.units[0].id : '';
@@ -725,6 +727,8 @@ const __fbBulkCreate = async body => {
     const res = { row: i + 1, status: 'error', message: '', username: '', password: '', name: String(row.name || '').trim(), parentUsername: '', parentPassword: '' };
     try {
       if (!res.name) throw new Error('Thiếu họ tên.');
+      const rowPassword = String(row.password || defaultPassword || '').trim();
+      if (rowPassword && rowPassword.length < 8) throw new Error('Mật khẩu tạm phải dài ít nhất 8 ký tự.');
       if (kind === 'student') {
         let progId = '';
         if (row.program) {
@@ -751,7 +755,7 @@ const __fbBulkCreate = async body => {
         if (idv.includes('@')) { email = idv.toLowerCase(); username = __fbSlug(email.split('@')[0]); }
         else if (idv) username = idv.toLowerCase();
         if (!username) username = __fbSlug(res.name) + String(row.birth || '').replace(/\D/g, '').slice(0, 4) || ('hs' + (i + 1));
-        const out = (await FB.bulkCreateAccounts([{ name: res.name, username, email, role: 'student', unitId, classId: cls ? cls.id : '' }]))[0];
+        const out = (await FB.bulkCreateAccounts([{ name: res.name, username, email, password: rowPassword, role: 'student', unitId, classId: cls ? cls.id : '' }]))[0];
         res.username = username;
         if (out.status === 'created') {
           res.status = 'created';
@@ -761,20 +765,30 @@ const __fbBulkCreate = async body => {
           if (pc.includes('@')) parentJobs.push({ email: pc.toLowerCase(), studentUid: out.uid, classId: cls ? cls.id : '', unitId, index: results.length });
         } else if (out.status === 'exists') {
           if (mode === 'error') { res.status = 'error'; res.message = 'Tài khoản đã tồn tại.'; }
-          else if (mode === 'update' && cls) {
+          else {
             const users = await FB.loadUnitUsers(unitId).catch(() => []);
             const ex = users.find(u => u.username === username);
-            if (ex && !(cls.studentIds || []).includes(ex.id)) await FB.setClassStudents(cls.id, [...(cls.studentIds || []), ex.id]);
-            res.status = 'updated';
-            res.message = 'Đã cập nhật lớp.';
-          } else { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
+            if (ex && ex.status === 'deleted') {
+              await FB.adminUpdateUser(ex.id, { name: res.name, status: 'approved' });
+              if (cls && !(cls.studentIds || []).includes(ex.id)) {
+                await FB.setClassStudents(cls.id, [...(cls.studentIds || []), ex.id]);
+                cls.studentIds = [...(cls.studentIds || []), ex.id];
+              }
+              res.status = 'updated';
+              res.message = 'Đã khôi phục tài khoản đã xóa; mật khẩu đăng nhập không đổi.';
+            } else if (mode === 'update' && cls) {
+              if (ex && !(cls.studentIds || []).includes(ex.id)) await FB.setClassStudents(cls.id, [...(cls.studentIds || []), ex.id]);
+              res.status = 'updated';
+              res.message = 'Đã cập nhật lớp.';
+            } else { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
+          }
         } else { res.status = 'error'; res.message = out.error || 'Không tạo được tài khoản.'; }
       } else {
         const email = String(row.email || '').trim().toLowerCase();
         if (!email.includes('@')) throw new Error('Email giáo viên không hợp lệ.');
         const username = __fbSlug(email.split('@')[0]);
         const unitId = profile.unitId || firstUnit;
-        const out = (await FB.bulkCreateAccounts([{ name: res.name, username, email, role: 'teacher', unitId }]))[0];
+        const out = (await FB.bulkCreateAccounts([{ name: res.name, username, email, password: rowPassword, role: 'teacher', unitId }]))[0];
         res.username = username;
         if (out.status === 'created') {
           res.status = 'created';
@@ -786,7 +800,15 @@ const __fbBulkCreate = async body => {
               await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: [...(cls.teacherIds || []), out.uid].slice(0, 5), studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
             }
           }
-        } else if (out.status === 'exists') { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
+        } else if (out.status === 'exists') {
+          const users = await FB.loadUnitUsers(unitId).catch(() => []);
+          const ex = users.find(u => u.username === username);
+          if (ex && ex.status === 'deleted' && mode !== 'error') {
+            await FB.adminUpdateUser(ex.id, { name: res.name, status: 'approved' });
+            res.status = 'updated';
+            res.message = 'Đã khôi phục tài khoản đã xóa; mật khẩu đăng nhập không đổi.';
+          } else { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
+        }
         else { res.status = 'error'; res.message = out.error || 'Không tạo được tài khoản.'; }
       }
     } catch (e) {
@@ -908,7 +930,9 @@ const api = async (r, body = {}) => {
         }
         done++;
       }
-    } else if (action === 'lock' || action === 'delete') {
+    } else if (action === 'delete') {
+      for (const id of ids) { await FB.adminDeleteUser(id); done++; }
+    } else if (action === 'lock') {
       for (const id of ids) { await FB.approveStudent(id, false); done++; }
     } else if (action === 'unlock' || action === 'restore') {
       for (const id of ids) { await FB.approveStudent(id, true); done++; }
@@ -2197,14 +2221,14 @@ function parseDelimited(text){
  rows.push(cur);
  return rows.filter(r=>r.some(x=>String(x).trim()!==''));
 }
-const HDRMAP=[['name',['họ tên','ho ten','name']],['birth',['ngày sinh','ngay sinh']],['className',['lớp','lop']],['emailOrUser',['email hoặc tên','email hoac ten','email / tên','tên đăng nhập','ten dang nhap']],['parentContact',['phụ huynh','phu huynh']],['program',['chương trình','chuong trinh']],['email',['email']],['subject',['môn','mon day','môn dạy']],['classes',['lớp phụ trách','lop phu trach']],['phone',['sđt','sdt','điện thoại','dien thoai']]];
+const HDRMAP=[['name',['họ tên','ho ten','name']],['birth',['ngày sinh','ngay sinh']],['classes',['lớp phụ trách','lop phu trach']],['className',['lớp','lop']],['emailOrUser',['email hoặc tên','email hoac ten','email / tên','tên đăng nhập','ten dang nhap']],['parentContact',['phụ huynh','phu huynh']],['program',['chương trình','chuong trinh']],['email',['email']],['subject',['môn','mon day','môn dạy']],['phone',['sđt','sdt','điện thoại','dien thoai']],['password',['mật khẩu','mat khau','password','pass']]];
 function rowsToObjects(grid,kind){
  if(!grid.length)return[];
  const head=grid[0].map(x=>String(x||'').trim().toLowerCase());
  const cols={};
  head.forEach((h,i)=>{for(const[k,keys]of HDRMAP){if(cols[k]===undefined&&keys.some(x=>h.includes(x))){cols[k]=i;break}}});
  const hasHead=cols.name!==undefined;
- const order=kind==='student'?['name','birth','className','emailOrUser','parentContact','program']:['name','email','subject','classes','phone'];
+ const order=kind==='student'?['name','birth','className','emailOrUser','parentContact','program','password']:['name','email','subject','classes','phone','password'];
  if(!hasHead)order.forEach((k,i)=>cols[k]=i);
  const fmtV=v=>{if(v instanceof Date)return p2(v.getDate())+'/'+p2(v.getMonth()+1)+'/'+v.getFullYear();return v==null?'':String(v).trim()};
  return grid.slice(hasHead?1:0).map(r=>{const o={};order.forEach(k=>o[k]=fmtV(r[cols[k]]));return o}).filter(o=>o.name||o.email||o.emailOrUser);
@@ -2280,11 +2304,12 @@ function BulkPage(){
  const {db,user,refresh}=useA();
  const [kind,setKind]=useState('student'),[rows,setRows]=useState([]),[paste,setPaste]=useState(''),[mode,setMode]=useState('skip');
  const [busy,setBusy]=useState(false),[prog2,setProg2]=useState(0),[results,setResults]=useState(null),[err,setErr]=useState('');
- const [sel,setSel]=useState({}),[moveClass,setMoveClass]=useState(''),[creds,setCreds]=useState(null),[q,setQ]=useState('');
- const F=kind==='student'?[['name','Họ tên'],['birth','Ngày sinh'],['className','Lớp'],['emailOrUser','Email / tên đăng nhập'],['parentContact','SĐT hoặc Email phụ huynh'],['program','Chương trình thi']]
-  :[['name','Họ tên'],['email','Email'],['subject','Môn dạy'],['classes','Lớp phụ trách'],['phone','SĐT']];
+ const [sel,setSel]=useState({}),[moveClass,setMoveClass]=useState(''),[creds,setCreds]=useState(null),[q,setQ]=useState(''),[fixedPassword,setFixedPassword]=useState('');
+ const F=kind==='student'?[['name','Họ tên'],['birth','Ngày sinh'],['className','Lớp'],['emailOrUser','Email / tên đăng nhập'],['parentContact','SĐT hoặc Email phụ huynh'],['program','Chương trình thi'],['password','Mật khẩu tạm']]
+  :[['name','Họ tên'],['email','Email'],['subject','Môn dạy'],['classes','Lớp phụ trách'],['phone','SĐT'],['password','Mật khẩu tạm']];
  const dupSet=useMemo(()=>{const s=new Set();db.users.forEach(u=>{if(u.email)s.add(u.email.toLowerCase());if(u.username)s.add(u.username.toLowerCase())});return s},[db.users]);
  const rowStat=(r,i)=>{if(!r.name.trim())return['err','Thiếu họ tên'];
+  if(r.password&&r.password.trim().length<8)return['err','Mật khẩu tạm phải ≥ 8 ký tự'];
   if(kind==='student'){if(r.birth&&!/^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}-\d{1,2}-\d{4})$/.test(r.birth.trim()))return['err','Ngày sinh sai định dạng'];
    const idv=(r.emailOrUser||'').trim().toLowerCase();if(idv&&dupSet.has(idv))return['dup','Đã tồn tại'];
    if(idv&&rows.slice(0,i).some(x=>(x.emailOrUser||'').trim().toLowerCase()===idv))return['dup','Trùng trong file'];
@@ -2298,10 +2323,11 @@ function BulkPage(){
  const onFile=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;setErr('');setResults(null);
   try{if(/\.xlsx?$/i.test(f.name)){const X=await loadXLSX();const wb=X.read(await f.arrayBuffer(),{cellDates:true});const ws=wb.Sheets[wb.SheetNames[0]];const grid=X.utils.sheet_to_json(ws,{header:1,defval:''});setRows(rowsToObjects(grid,kind))}
   else setRows(rowsToObjects(parseDelimited(await f.text()),kind))}catch(x){setErr(x.message)}};
- const tpl=()=>{const head=F.map(x=>x[1]).join(',');const ex=kind==='student'?'Nguyễn Văn An,15/03/2010,10A1,,phuhuynh@example.com,Tuyển sinh lớp 10':'Phạm Thu Hà,ha.pham@example.com,Toán,"10A1, 12A2",0912345678';dlFile(kind==='student'?'mau_hoc_sinh.csv':'mau_giao_vien.csv','\uFEFF'+head+'\n'+ex+'\n')};
+ const tpl=()=>{const head=F.map(x=>x[1]).join(',');const ex=kind==='student'?'Nguyễn Văn An,15/03/2010,10A1,,phuhuynh@example.com,Tuyển sinh lớp 10,EduMax@2026':'Phạm Thu Hà,ha.pham@example.com,Toán,"10A1, 12A2",0912345678,EduMax@2026';dlFile(kind==='student'?'mau_hoc_sinh.csv':'mau_giao_vien.csv','\uFEFF'+head+'\n'+ex+'\n')};
  const submit=async()=>{setBusy(true);setErr('');setResults(null);setProg2(0);const all=[];
-  try{const valid=rows.filter((r,i)=>stats[i][0]!=='err');
-   for(let i=0;i<valid.length;i+=100){const chunk=valid.slice(i,i+100);const j=await api('bulk_create',{kind,mode,rows:chunk});all.push(...j.results);setProg2(Math.min(100,Math.round((i+chunk.length)/Math.max(1,valid.length)*100)))}
+  try{if(fixedPassword.trim()&&fixedPassword.trim().length<8)throw new Error('Mật khẩu cố định phải dài ít nhất 8 ký tự.');
+   const valid=rows.filter((r,i)=>stats[i][0]!=='err');
+   for(let i=0;i<valid.length;i+=100){const chunk=valid.slice(i,i+100);const j=await api('bulk_create',{kind,mode,defaultPassword:fixedPassword.trim(),rows:chunk});all.push(...j.results);setProg2(Math.min(100,Math.round((i+chunk.length)/Math.max(1,valid.length)*100)))}
    setResults(all);await refresh()}catch(x){setErr(x.message)}setBusy(false)};
  const credRows=(results||[]).filter(r=>r.status==='created');
  const dlCreds=()=>{const lines=[['Họ tên','Tên đăng nhập','Mật khẩu tạm','Tên đăng nhập phụ huynh','Mật khẩu phụ huynh'].map(csvCell).join(',')];
@@ -2312,21 +2338,24 @@ function BulkPage(){
   w.document.write('<html><head><title>Thẻ tài khoản EduMax</title></head><body style="font-family:sans-serif"><h2>Thẻ tài khoản EduMax</h2><div style="display:flex;flex-wrap:wrap;gap:12px">'+cards+'</div><script>window.print()<\/script></body></html>');w.document.close()};
  const opsUsers=db.users.filter(u=>(kind==='student'?u.role==='student':u.role==='teacher')&&(!q||u.name.toLowerCase().includes(q.toLowerCase())||(u.username||'').includes(q.toLowerCase())));
  const doOps=async action=>{const ids=Object.keys(sel).filter(k=>sel[k]);if(!ids.length)return alert('Hãy chọn ít nhất một tài khoản.');
-  if(action==='delete'&&!confirm('Khóa và ẩn '+ids.length+' tài khoản đã chọn?'))return;
+  if(action==='delete'&&!confirm('Xóa '+ids.length+' tài khoản đã chọn? Tài khoản sẽ mất quyền truy cập EduMax và bị gỡ khỏi lớp.'))return;
   try{const j=await api('bulk_ops',{action,ids,classId:moveClass});setCreds(j.credentials&&j.credentials.length?j.credentials:null);setSel({});await refresh();alert('Đã xử lý '+j.done+' tài khoản.')}catch(x){alert(x.message)}};
  const exportList=()=>{const lines=[['Họ tên','Tên đăng nhập','Email','Vai trò','Lớp'].map(csvCell).join(',')];
   opsUsers.forEach(u=>lines.push([u.name,u.username||'',u.email||'',ROLES[u.role]||u.role,(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join('; ')].map(csvCell).join(',')));
   dlFile('danh_sach_tai_khoan.csv','\uFEFF'+lines.join('\n'))};
  const credCsv=list=>{const byId={};opsUsers.forEach(u=>byId[u.id]=u);const lines=[['Họ tên','Tên đăng nhập','Email','Mật khẩu tạm','Lớp','Chương trình thi','Trạng thái'].map(csvCell).join(',')];
-  list.forEach(c=>{const u=byId[c.id]||{};const cls=(u.classes||[]).map(id=>db.classes.find(x=>x.id===id)).filter(Boolean);lines.push([c.name||u.name||'',c.username||u.username||u.email||'',u.email||'',c.password||'',cls.map(x=>x.name).join('; '),[...new Set(cls.map(x=>(db.programs.find(pr=>pr.id===x.program)||{}).name).filter(Boolean))].join('; '),u.locked?'Đã khóa':'Hoạt động'].map(csvCell).join(','))});
+  list.forEach(c=>{const u=byId[c.id]||{};const cls=(u.classes||[]).map(id=>db.classes.find(x=>x.id===id)).filter(Boolean);lines.push([c.name||u.name||'',c.username||u.username||u.email||'',u.email||'',c.password||'',cls.map(x=>x.name).join('; '),[...new Set(cls.map(x=>(db.programs.find(pr=>pr.id===x.program)||{}).name).filter(Boolean))].join('; '),u.status==='pending'?'Chờ duyệt':u.locked?'Đã khóa':'Hoạt động'].map(csvCell).join(','))});
   dlFile('tai_khoan_hoc_sinh_kem_mat_khau.csv','\uFEFF'+lines.join('\n'))};
- const exportWithPasswords=async()=>{const selected=opsUsers.filter(u=>sel[u.id]);const targets=selected.length?selected:opsUsers;if(!targets.length)return alert('Chưa có tài khoản học sinh để xuất.');alert('Trên Firebase, mật khẩu tạm chỉ xuất được ngay khi tạo tài khoản. File dưới đây gồm họ tên, tên đăng nhập, email, lớp và trạng thái. Học sinh quên mật khẩu hãy dùng email thật để đặt lại, hoặc quản trị cấp tên đăng nhập mới.');credCsv(targets.map(u=>({id:u.id,name:u.name,username:u.username||u.email||'',password:''})))};
-  return h`<div class="grid gap-5"><header><h1 class="em-h1">Nhập tài khoản hàng loạt</h1><p class="em-mut mt-1.5 max-w-2xl">Tạo nhiều tài khoản học sinh hoặc giáo viên từ file CSV/Excel hoặc dán bảng. Kiểm tra kỹ ở bước xem trước; mật khẩu tạm chỉ hiển thị một lần sau khi tạo.</p></header>
+ const exportWithPasswords=async()=>{const selected=opsUsers.filter(u=>sel[u.id]);const targets=selected.length?selected:opsUsers;if(!targets.length)return alert('Chưa có tài khoản học sinh để xuất.');const passwordByUsername={};credRows.forEach(r=>{if(r.username&&r.password)passwordByUsername[r.username.toLowerCase()]=r.password});const withPasswords=targets.map(u=>({id:u.id,name:u.name,username:u.username||u.email||'',password:passwordByUsername[(u.username||'').toLowerCase()]||''}));if(!withPasswords.some(x=>x.password))return alert('Chưa có mật khẩu để xuất trong phiên nhập này. Hãy tải CSV ở mục Kết quả ngay sau khi nhập, hoặc nhập bằng cột Mật khẩu tạm/mật khẩu cố định. Firebase không lưu mật khẩu để xuất lại sau.');if(withPasswords.some(x=>!x.password))alert('Một số tài khoản cũ không có mật khẩu trong phiên nhập này nên cột mật khẩu sẽ trống.');credCsv(withPasswords)};
+  return h`<div class="grid gap-5"><header><h1 class="em-h1">Nhập tài khoản hàng loạt</h1><p class="em-mut mt-1.5 max-w-2xl">Tạo nhiều tài khoản học sinh hoặc giáo viên từ file CSV/Excel hoặc dán bảng. File mẫu có cột Mật khẩu tạm; bạn cũng có thể đặt một mật khẩu cố định cho lần nhập này. Mật khẩu chỉ xuất được ngay sau khi tạo.</p></header>
  <div class="flex gap-2" role="tablist"><button role="tab" aria-selected=${kind==='student'} class=${kind==='student'?btn:btn2} onClick=${()=>{setKind('student');setRows([]);setResults(null)}}>Học sinh</button>
  ${user.role!=='teacher'&&h`<button role="tab" aria-selected=${kind==='teacher'} class=${kind==='teacher'?btn:btn2} onClick=${()=>{setKind('teacher');setRows([]);setResults(null)}}>Giáo viên</button>`}</div>
  <section class=${card}><h2 class="font-bold text-lg mb-3">1. Nạp dữ liệu</h2>
   <div class="flex flex-wrap gap-2 items-center"><label class="${btn2} cursor-pointer">Tải lên CSV/XLSX<input type="file" accept=".csv,.xlsx,.xls" class="hidden" onChange=${onFile}/></label>
   <button class=${btn2} onClick=${tpl}>Tải file mẫu</button><span class="text-xs em-mut">Tối đa 500 dòng mỗi lần gửi; file lớn hơn sẽ tự chia lô 100 dòng.</span></div>
+  <label class="grid gap-1 text-sm mt-4 max-w-md"><span class="font-medium">Mật khẩu cố định cho lần nhập này (tùy chọn)</span>
+  <input type="password" class=${inp} placeholder="Ví dụ: EduMax@2026" value=${fixedPassword} onInput=${e=>setFixedPassword(e.target.value)}/>
+  <span class="text-xs em-mut">Để trống thì dùng cột Mật khẩu tạm trong file; nếu file cũng trống, hệ thống tự tạo mật khẩu riêng. Mật khẩu cố định không lưu vào Firestore và học sinh vẫn phải đổi ở lần đăng nhập đầu.</span></label>
   <label class="grid gap-1 text-sm mt-4"><span class="font-medium">Hoặc dán bảng từ Excel</span>
   <textarea rows="5" class=${inp} placeholder="Dán các dòng đã sao chép từ Excel (kèm dòng tiêu đề)" value=${paste} onInput=${e=>setPaste(e.target.value)}/></label>
   <button class="${btn2} mt-2" onClick=${()=>{setRows(rowsToObjects(parseDelimited(paste),kind));setResults(null)}}>Đọc bảng đã dán</button><button class="${btn2} mt-2 ml-2" onClick=${()=>{const o={};F.forEach(f=>o[f[0]]='');setRows([...rows,o]);setResults(null)}}>Thêm dòng trống</button>
@@ -2334,7 +2363,7 @@ function BulkPage(){
  ${rows.length>0&&h`<section class=${card}><h2 class="font-bold text-lg">2. Xem trước và kiểm tra</h2>
   <p class="text-sm em-mut mt-1">${nOk} hợp lệ · ${nErr} lỗi · ${nDup} trùng. Bạn có thể sửa trực tiếp trên bảng.</p>
   <div class="overflow-auto max-h-[420px] mt-3"><table class="w-full text-sm"><thead class="text-left bg-slate-100 dark:bg-slate-800"><tr><th class="p-2">#</th>${F.map(f=>h`<th key=${f[0]} class="p-2">${f[1]}</th>`)}<th class="p-2">Trạng thái</th></tr></thead>
-  <tbody>${rows.map((r,i)=>h`<tr key=${i} class="border-t border-slate-200 dark:border-slate-800"><td class="p-1">${i+1}</td>${F.map(f=>h`<td key=${f[0]} class="p-1"><input class="${inp} !py-1 !px-2" value=${r[f[0]]||''} onInput=${e=>{const n=[...rows];n[i]={...n[i],[f[0]]:e.target.value};setRows(n)}}/></td>`)}
+  <tbody>${rows.map((r,i)=>h`<tr key=${i} class="border-t border-slate-200 dark:border-slate-800"><td class="p-1">${i+1}</td>${F.map(f=>h`<td key=${f[0]} class="p-1"><input type=${f[0]==='password'?'password':'text'} class="${inp} !py-1 !px-2" value=${r[f[0]]||''} onInput=${e=>{const n=[...rows];n[i]={...n[i],[f[0]]:e.target.value};setRows(n)}}/></td>`)}
   <td class="p-1"><span class="text-xs font-semibold ${stats[i][0]==='ok'?'text-emerald-600':stats[i][0]==='dup'?'text-amber-600':'text-red-600'}">${stats[i][1]}</span></td></tr>`)}</tbody></table></div>
   <div class="flex flex-wrap gap-3 items-center mt-4"><label class="text-sm">Khi trùng: <select class="${inp} !w-auto" value=${mode} onChange=${e=>setMode(e.target.value)}><option value="skip">Bỏ qua</option><option value="update">Cập nhật</option><option value="error">Báo lỗi</option></select></label>
   <button class=${btn} disabled=${busy||nOk+nDup===0} onClick=${submit}>${busy?'Đang tạo…':'Xác nhận tạo tài khoản'}</button>
@@ -2348,11 +2377,11 @@ function BulkPage(){
   <div class="flex flex-wrap gap-2 mt-3 items-center"><input class="${inp} !w-56" placeholder="Tìm theo tên / tên đăng nhập" value=${q} onInput=${e=>setQ(e.target.value)}/>
   <button class=${btn2} onClick=${()=>doOps('reset')}>Đặt lại mật khẩu</button><button class=${btn2} onClick=${()=>doOps('lock')}>Khóa</button><button class=${btn2} onClick=${()=>doOps('unlock')}>Mở khóa</button>
   ${kind==='student'&&user.role!=='teacher'&&h`<span class="inline-flex gap-2 items-center"><select class="${inp} !w-auto" value=${moveClass} onChange=${e=>setMoveClass(e.target.value)}><option value="">– Lớp đích –</option>${db.classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><button class=${btn2} onClick=${()=>doOps('move')}>Chuyển lớp</button></span>`}
-  ${user.role!=='teacher'&&h`<button class="${btn2} text-red-600" onClick=${()=>doOps('delete')}>Xóa (ẩn)</button>`}
+  <button class="${btn2} text-red-600" onClick=${()=>doOps('delete')}>Xóa tài khoản</button>
   <button class=${btn2} onClick=${exportList}>Xuất danh sách CSV</button>${kind==='student'&&h`<button class=${btn} onClick=${exportWithPasswords}>Xuất CSV kèm mật khẩu</button>`}</div>
   ${creds&&h`<div class="mt-3 overflow-auto max-h-52"><p class="text-sm font-semibold">Mật khẩu tạm mới (hiển thị một lần):</p><button class="${btn2} mt-2" onClick=${()=>credCsv(creds)}>Tải CSV kèm mật khẩu</button><table class="w-full text-sm mt-1"><tbody>${creds.map(c=>h`<tr key=${c.id} class="border-t border-slate-200 dark:border-slate-800"><td class="p-1.5">${c.name}</td><td class="p-1.5 font-mono">${c.username}</td><td class="p-1.5 font-mono">${c.password}</td></tr>`)}</tbody></table></div>`}
   <div class="overflow-auto max-h-[300px] mt-3"><table class="w-full text-sm"><thead class="text-left bg-slate-100 dark:bg-slate-800"><tr><th class="p-2"><input type="checkbox" checked=${opsUsers.length>0&&opsUsers.every(u=>sel[u.id])} onChange=${e=>{const n={...sel};opsUsers.forEach(u=>n[u.id]=e.target.checked);setSel(n)}} aria-label="Chọn tất cả"/></th><th class="p-2">Họ tên</th><th class="p-2">Tên đăng nhập</th><th class="p-2">Lớp</th><th class="p-2">Trạng thái</th></tr></thead>
-  <tbody>${opsUsers.slice(0,200).map(u=>h`<tr key=${u.id} class="border-t border-slate-200 dark:border-slate-800"><td class="p-2"><input type="checkbox" checked=${!!sel[u.id]} onChange=${e=>setSel({...sel,[u.id]:e.target.checked})} aria-label=${'Chọn '+u.name}/></td><td class="p-2">${u.name}</td><td class="p-2 font-mono">${u.username||u.email||''}</td><td class="p-2">${(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join(', ')}</td><td class="p-2">${u.locked?'Đã khóa':'Hoạt động'}</td></tr>`)}</tbody></table></div></section></div>`}
+  <tbody>${opsUsers.slice(0,200).map(u=>h`<tr key=${u.id} class="border-t border-slate-200 dark:border-slate-800"><td class="p-2"><input type="checkbox" checked=${!!sel[u.id]} onChange=${e=>setSel({...sel,[u.id]:e.target.checked})} aria-label=${'Chọn '+u.name}/></td><td class="p-2">${u.name}</td><td class="p-2 font-mono">${u.username||u.email||''}</td><td class="p-2">${(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join(', ')}</td><td class="p-2">${u.status==='pending'?'Chờ duyệt':u.locked?'Đã khóa':'Hoạt động'}</td></tr>`)}</tbody></table></div></section></div>`}
 
 /* ---------- Quản lý lớp học ---------- */
 function ClassesPage(){
@@ -2591,13 +2620,14 @@ function App(){
  useEffect(()=>{if(first.current){first.current=false;return}if(location.hash)history.replaceState(null,'',location.pathname+location.search);setPage(user?'dash':'home')},[role]);
  useEffect(()=>{window.scrollTo(0,0)},[page,art]);
  useEffect(()=>{const f=()=>{const m=location.hash.match(/^#tin-(\d+)$/);if(m){setArt(m[1]);setPage('article')}};window.addEventListener('hashchange',f);return()=>window.removeEventListener('hashchange',f)},[]);
- const nav=user&&user.status==='pending'?[]:(NAV[role]||NAV.guest);
+ const nav=user&&['pending','deleted'].includes(user.status)?[]:(NAV[role]||NAV.guest);
  if(!ready)return h`<div class="min-h-screen grid place-items-center em-mut">Đang tải…</div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
  else body={home:h`<${Home}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:h`<${BulkPage}/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
+ if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
  const side=!!user&&['admin','unit','teacher'].includes(role);
  const cur=PAGE_NAV[page]||page;
  const NavBtn=([k,l],mob)=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)} class="em-nav ${mob?'em-nav-m':''}"><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-4 w-4"/>${l}</button>`;
