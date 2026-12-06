@@ -1770,10 +1770,43 @@ function requireAiTeacher() {
   return profile;
 }
 
+function cleanAiString(value) {
+  const s = String(value == null ? '' : value);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xD800 && c <= 0xDBFF) {
+      const n = s.charCodeAt(i + 1);
+      if (n >= 0xDC00 && n <= 0xDFFF) { out += s[i] + s[i + 1]; i++; }
+      continue;
+    }
+    if (c >= 0xDC00 && c <= 0xDFFF) continue;
+    if ((c < 32 && c !== 9 && c !== 10 && c !== 13) || c === 127) continue;
+    out += s[i];
+  }
+  return out;
+}
+
 function cleanAiText(value, max, label, required) {
-  const text = String(value == null ? '' : value).trim();
+  const text = cleanAiString(value).trim();
   if (required && !text) throw new EduMaxError('edumax/ai-invalid', `${label} chưa có nội dung.`);
-  return text.slice(0, max);
+  return cleanAiString(text.slice(0, max));
+}
+
+function sanitizeAiFirestoreValue(value) {
+  if (typeof value === 'string') return cleanAiString(value);
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value === 'boolean' || value == null) return value == null ? null : value;
+  if (Array.isArray(value)) return value.map((v) => sanitizeAiFirestoreValue(v)).filter((v) => v !== undefined);
+  if (typeof value === 'object') {
+    const out = {};
+    Object.entries(value).forEach(([k, v]) => {
+      if (v === undefined || typeof v === 'function' || typeof v === 'symbol') return;
+      out[k] = sanitizeAiFirestoreValue(v);
+    });
+    return out;
+  }
+  return cleanAiString(value);
 }
 
 function cleanAiId(value, label, required) {
@@ -1792,7 +1825,7 @@ function normalizeAiQuestion(raw, input, index, requestId) {
     sectionId: 'sec_ai',
     type,
     stem: cleanAiText(raw.stem, 4000, `Câu AI ${index + 1}`, true),
-    points: Math.max(0.25, Math.min(10, Number(raw.points) || 1)),
+    points: (() => { const p = Number(raw.points); return Number.isFinite(p) && p > 0 ? Math.max(0.25, Math.min(10, p)) : 1; })(),
     explanation: cleanAiText(raw.explanation, 2000, 'Lời giải'),
     topic: cleanAiText(raw.topic || input.topic, 120, 'Chuyên đề'),
     orient: cleanAiText(raw.orient || input.orient, 80, 'Định hướng'),
@@ -1855,7 +1888,7 @@ function aiDraftDoc(input, question, requestId, model) {
     topic: input.topic || '',
     purpose: input.purpose,
     classId: input.classId || '',
-    question,
+    question: sanitizeAiFirestoreValue(question),
     status: 'draft',
     createdBy: requireUser().uid,
     createdAt: serverTimestamp(),
@@ -1908,14 +1941,34 @@ async function generateAiQuestions(input = {}) {
     }
     const requestId = cleanAiText(data.requestId, 80, 'Mã yêu cầu AI') || randomId('ai');
     const questions = (data.questions || []).map((raw, i) => normalizeAiQuestion(raw, cleanInput, i, requestId));
-    const batch = writeBatch(db);
-    const drafts = questions.map((question) => {
+    const draftRows = questions.map((question) => {
       const id = randomId('aidraft');
-      batch.set(doc(db, 'aiQuestionDrafts', id), aiDraftDoc(cleanInput, question, requestId, data.model));
-      return { id, ...aiDraftDoc(cleanInput, question, requestId, data.model), question, status: 'draft' };
+      const dataDoc = aiDraftDoc(cleanInput, question, requestId, data.model);
+      return { id, dataDoc, draft: { id, ...dataDoc, question: dataDoc.question, status: 'draft' } };
     });
-    await batch.commit();
-    return { requestId, model: data.model || '', usage: data.usage || null, drafts };
+    try {
+      const batch = writeBatch(db);
+      draftRows.forEach((row) => batch.set(doc(db, 'aiQuestionDrafts', row.id), row.dataDoc));
+      await batch.commit();
+    } catch (e) {
+      if (!e || e.code !== 'invalid-argument') throw e;
+      const saved = [];
+      let lastError = e;
+      for (const row of draftRows) {
+        try {
+          await setDoc(doc(db, 'aiQuestionDrafts', row.id), row.dataDoc);
+          saved.push(row.draft);
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      if (!saved.length) {
+        const detail = cleanAiString(lastError && lastError.message || '').replace(/\s+/g, ' ').slice(0, 220);
+        throw new EduMaxError('edumax/ai-save', `AI đã tạo câu nhưng chưa lưu được câu nháp${detail ? `: ${detail}` : '.'}`);
+      }
+      return { requestId, model: data.model || '', usage: data.usage || null, drafts: saved };
+    }
+    return { requestId, model: data.model || '', usage: data.usage || null, drafts: draftRows.map((row) => row.draft) };
   });
 }
 
@@ -1944,8 +1997,9 @@ async function updateAiQuestionDraft(draftId, question) {
     if (!draft) throw new EduMaxError('edumax/ai-not-found', 'Không tìm thấy câu nháp AI.');
     const normalized = normalizeAiQuestion(question, { purpose: draft.purpose, topic: draft.topic, orient: question.orient || '', difficulty: question.difficulty || '' }, 0, draft.requestId);
     normalized.id = draft.question && draft.question.id ? draft.question.id : normalized.id;
-    await updateDoc(doc(db, 'aiQuestionDrafts', id), { question: normalized, updatedAt: serverTimestamp() });
-    return { id, question: normalized };
+    const safeQuestion = sanitizeAiFirestoreValue(normalized);
+    await updateDoc(doc(db, 'aiQuestionDrafts', id), { question: safeQuestion, updatedAt: serverTimestamp() });
+    return { id, question: safeQuestion };
   });
 }
 
