@@ -2840,6 +2840,13 @@ async function saveKnowledgeBase(input = {}) {
     if (!data.name || !data.programId || !data.subjectId) {
       throw new EduMaxError('edumax/kb-invalid', 'Hãy nhập tên kho, chương trình và môn học.');
     }
+    if (classData.programId && data.programId !== classData.programId) {
+      await updateDoc(doc(db, 'classes', classData.id), {
+        programId: data.programId,
+        updatedAt: serverTimestamp(),
+        updatedBy: requireUser().uid,
+      });
+    }
     await setDoc(doc(db, 'knowledgeBases', kbId), data);
     memoryCache.delete(`knowledgeDocs_${kbId}`);
     return { id: kbId, ...data, updatedAt: Date.now() };
