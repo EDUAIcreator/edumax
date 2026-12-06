@@ -136,7 +136,7 @@ Environment Variables** và thêm cho môi trường Production:
 ```text
 AI_PROVIDER=gemini
 AI_API_KEY=<khóa Gemini của quản trị viên>
-AI_MODEL=gemini-2.5-flash
+AI_MODEL=gemini-2.5-flash-lite
 FIREBASE_PROJECT_ID=edumax-44cf9
 AI_DAILY_LIMIT=20
 AI_MAX_QUESTIONS=20
