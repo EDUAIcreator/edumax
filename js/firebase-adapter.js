@@ -3189,12 +3189,16 @@ async function askKnowledgeBase({ kbId, question, topic = '' } = {}) {
   });
 }
 
-function assertChatParticipant(thread, { write = false } = {}) {
+async function assertChatParticipant(thread, { write = false } = {}) {
   const profile = requireApprovedUser();
   if (isAdminEmail(currentUser)) return profile;
   if (profile.role === 'unit' && profile.unitId === thread.unitId) return profile;
   if (profile.role === 'student' && thread.studentId === profile.id) return profile;
   if (profile.role === 'teacher' && thread.teacherId === profile.id) return profile;
+  if (profile.role === 'teacher') {
+    const classData = await getClassOrThrow(thread.classId).catch(() => null);
+    if (classData && (classData.teacherIds || []).includes(profile.id)) return profile;
+  }
   throw new EduMaxError('edumax/chat-scope', write ? 'Bạn không có quyền gửi tin trong cuộc trò chuyện này.' : 'Bạn không có quyền xem cuộc trò chuyện này.');
 }
 
@@ -3259,11 +3263,16 @@ async function loadChatThreads({ classId = '' } = {}) {
     if (profile.role === 'student') {
       rows = await queryData(query(collection(db, 'chatThreads'), where('studentId', '==', profile.id)));
     } else if (profile.role === 'teacher') {
-      rows = await queryData(query(collection(db, 'chatThreads'), where('teacherId', '==', profile.id)));
+      const classes = await loadMyClasses().catch(() => []);
+      const groups = await Promise.all([
+        queryData(query(collection(db, 'chatThreads'), where('teacherId', '==', profile.id))).catch(() => []),
+        ...classes.map((c) => queryData(query(collection(db, 'chatThreads'), where('classId', '==', c.id))).catch(() => [])),
+      ]);
+      rows = [...new Map(groups.flat().map((t) => [t.id, t])).values()];
     } else if (profile.role === 'unit') {
       rows = await queryData(query(collection(db, 'chatThreads'), where('unitId', '==', profile.unitId)));
     } else if (isAdminEmail(currentUser)) {
-      rows = classId ? await queryData(query(collection(db, 'chatThreads'), where('classId', '==', classId))) : [];
+      rows = classId ? await queryData(query(collection(db, 'chatThreads'), where('classId', '==', classId))) : await queryData(collection(db, 'chatThreads'));
     }
     return sortBy(rows.filter((t) => !classId || t.classId === classId), 'lastMessageAt', true);
   });
@@ -3273,7 +3282,7 @@ async function loadChatThread(threadId) {
   return guard(async () => {
     const thread = await getData(doc(db, 'chatThreads', threadId));
     if (!thread) throw new EduMaxError('edumax/chat-not-found', 'Không tìm thấy cuộc trò chuyện.');
-    assertChatParticipant(thread);
+    await assertChatParticipant(thread);
     return thread;
   });
 }
@@ -3299,7 +3308,7 @@ async function sendChatMessage(threadId, text) {
       throw new EduMaxError('edumax/chat-cooldown', 'Bạn gửi quá nhanh. Hãy chờ vài giây rồi gửi tiếp.');
     }
     const thread = await loadChatThread(threadId);
-    assertChatParticipant(thread, { write: true });
+    await assertChatParticipant(thread, { write: true });
     const messageId = randomId('msg');
     const now = serverTimestamp();
     const message = {
@@ -3339,7 +3348,7 @@ async function setChatThreadStatus(threadId, status) {
       throw new EduMaxError('edumax/chat-status', 'Trạng thái cuộc trò chuyện không hợp lệ.');
     }
     const thread = await loadChatThread(threadId);
-    assertChatParticipant(thread, { write: true });
+    await assertChatParticipant(thread, { write: true });
     if (profile.role === 'student' && status !== 'open') {
       throw new EduMaxError('edumax/chat-status', 'Học sinh chỉ có thể mở lại cuộc trò chuyện của mình.');
     }
