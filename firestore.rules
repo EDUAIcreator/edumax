@@ -287,9 +287,9 @@ service cloud.firestore {
     }
 
     match /content/{docId} {
-      allow read: if docId == 'news' || docId == 'honors';
+      allow read: if docId == 'news' || docId == 'honors' || docId == 'footer' || docId == 'feedbacks';
       allow create, update: if isAdmin()
-        && (docId == 'news' || docId == 'honors')
+        && (docId == 'news' || docId == 'honors' || docId == 'footer' || docId == 'feedbacks')
         && validContent(docId, request.resource.data);
       allow delete: if false;
     }
@@ -1046,10 +1046,9 @@ service cloud.firestore {
     }
 
     match /leaderboard/{scope} {
-      allow read: if isApproved()
-        && (scope == 'global'
-            || scope.matches('^prog_[A-Za-z0-9_-]+$')
-            || scope.matches('^class_[A-Za-z0-9_-]+$'));
+      allow read: if scope == 'global'
+        || scope.matches('^prog_[A-Za-z0-9_-]+$')
+        || (isApproved() && scope.matches('^class_[A-Za-z0-9_-]+$'));
       allow create, update: if isStaff()
         && validLeaderboard(request.resource.data)
         && (scope == 'global'

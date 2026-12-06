@@ -665,17 +665,21 @@ async function loadAppConfig() {
 }
 
 async function fetchCatalogParts() {
-  const [programs, units, news, honors] = await Promise.all([
+  const [programs, units, news, honors, footer, feedbacks] = await Promise.all([
     queryData(collection(db, 'programs')),
     queryData(collection(db, 'units')),
     getData(doc(db, 'content', 'news')),
     getData(doc(db, 'content', 'honors')),
+    getData(doc(db, 'content', 'footer')),
+    getData(doc(db, 'content', 'feedbacks')),
   ]);
   return {
     programs: sortBy(programs.filter((p) => p.active !== false), 'order'),
     units: sortBy(units.filter((u) => u.active !== false), 'name'),
     news: news ? news.items || [] : [],
     honors: honors ? honors.items || [] : [],
+    footer: footer && footer.items && footer.items[0] ? footer.items[0] : null,
+    feedbacks: feedbacks ? feedbacks.items || [] : [],
   };
 }
 
@@ -697,6 +701,8 @@ async function loadCatalog({ force = false } = {}) {
       units: catalogFresh ? cached.data.units : [],
       news: catalogFresh ? cached.data.news : [],
       honors: catalogFresh ? cached.data.honors : [],
+      footer: catalogFresh ? (cached.data.footer || null) : null,
+      feedbacks: catalogFresh ? (cached.data.feedbacks || []) : [],
       examsIndex: examsFresh ? cached.data.examsIndex : [],
     };
     if (!catalogFresh || force) Object.assign(data, await fetchCatalogParts());
