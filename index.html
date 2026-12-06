@@ -986,8 +986,9 @@ const __fbBulkCreate = async body => {
               cls = { id: classId, name: cn, unitId, teacherIds: [uid], studentIds: [] };
               classes.push(cls);
             } else if (!(cls.teacherIds || []).includes(uid)) {
-              await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: [...(cls.teacherIds || []), uid].slice(0, 5), studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
-              cls.teacherIds = [...(cls.teacherIds || []), uid].slice(0, 5);
+              const nextTeacherIds = [...(cls.teacherIds || []), uid].filter(id => !(profile.role === 'admin' && id === profile.id && uid !== profile.id)).slice(0, 5);
+              await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: nextTeacherIds, studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
+              cls.teacherIds = nextTeacherIds;
             }
           }
         };
@@ -1148,7 +1149,9 @@ const api = async (r, body = {}) => {
       const next = op === 'add' ? [...new Set([...(cls.studentIds || []), targetId])] : (cls.studentIds || []).filter(x => x !== targetId);
       await FB.setClassStudents(classId, next);
     } else if (kind === 'teacher') {
-      const next = op === 'add' ? [...new Set([...(cls.teacherIds || []), targetId])] : (cls.teacherIds || []).filter(x => x !== targetId);
+      const profile = __fbProfile;
+      let next = op === 'add' ? [...new Set([...(cls.teacherIds || []), targetId])] : (cls.teacherIds || []).filter(x => x !== targetId);
+      if (op === 'add' && profile && profile.role === 'admin' && targetId !== profile.id) next = next.filter(x => x !== profile.id);
       if (!next.length) throw new Error('Lớp cần ít nhất một giáo viên phụ trách.');
       await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: next, studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
     } else if (kind === 'exam') {
