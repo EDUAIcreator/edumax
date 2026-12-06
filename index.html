@@ -8,7 +8,7 @@
 <meta property="og:type" content="website"/><meta property="og:locale" content="vi_VN"/><meta name="theme-color" content="#b5121b"/><meta name="twitter:card" content="summary"/><meta name="twitter:title" content="EduMax – Nền tảng ôn luyện cho mọi kỳ thi"/><meta name="twitter:description" content="Mọi kỳ thi, một nền tảng ôn luyện."/>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23B5121B'/%3E%3Ccircle cx='34' cy='56' r='17' fill='white'/%3E%3Ccircle cx='66' cy='56' r='17' fill='white'/%3E%3Ccircle cx='34' cy='56' r='8' fill='%23B5121B'/%3E%3Ccircle cx='66' cy='56' r='8' fill='%23B5121B'/%3E%3Cpath d='M8 30 50 12 92 30 50 44Z' fill='%23F59E0B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{sans:['"Be Vietnam Pro"','system-ui','sans-serif'],serif:['"Source Serif 4"','Georgia','serif']}}}}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
@@ -147,6 +147,39 @@ textarea.code{tab-size:2;white-space:pre}
 .em-mini-stat{border:1px solid var(--line);border-radius:16px;background:var(--sf2);padding:14px}
 .em-queue-item{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;border-top:1px solid var(--line);padding:11px 2px;font-size:.9rem}
 .em-queue-item:hover{color:var(--brand)}
+:root{--font-display:"Baloo 2","Be Vietnam Pro",system-ui,sans-serif;--c1:#ef4444;--c2:#f59e0b;--c3:#10b981;--c4:#06b6d4;--c5:#8b5cf6;--c6:#ec4899}
+body{font-size:16px;line-height:1.55}
+h1,h2,h3,.em-h1,.em-btn,.em-btn2,.em-nav,.em-sticker,.em-age-chip,.em-side-head b{font-family:var(--font-display)}
+.em-h1{font-weight:800}
+.em-head{backdrop-filter:blur(14px);background:color-mix(in srgb,var(--sf) 88%,transparent)}
+.em-color-strip{height:8px;border-radius:999px;background:linear-gradient(90deg,var(--c1),var(--c2),var(--c3),var(--c4),var(--c5),var(--c6));box-shadow:0 8px 20px rgba(15,23,42,.12)}
+.em-age-chip{display:inline-flex;align-items:center;border-radius:999px;padding:.35rem .75rem;background:var(--sf);border:1.5px solid var(--line);font-size:.82rem;font-weight:800;box-shadow:0 6px 14px rgba(15,23,42,.06)}
+.em-icon-bubble{display:grid;place-items:center;width:46px;height:46px;border-radius:16px;color:#fff;background:var(--brand);box-shadow:0 10px 20px rgba(15,23,42,.16);flex:none}
+.em-tone-1{--tone:var(--c1)}.em-tone-2{--tone:var(--c2)}.em-tone-3{--tone:var(--c3)}.em-tone-4{--tone:var(--c4)}.em-tone-5{--tone:var(--c5)}.em-tone-6{--tone:var(--c6)}
+.em-tone-1,.em-tone-2,.em-tone-3,.em-tone-4,.em-tone-5,.em-tone-6{background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 13%,var(--sf)),var(--sf) 62%);border-color:color-mix(in srgb,var(--tone) 35%,var(--line))}
+.em-tone-1 .em-icon-bubble,.em-tone-2 .em-icon-bubble,.em-tone-3 .em-icon-bubble,.em-tone-4 .em-icon-bubble,.em-tone-5 .em-icon-bubble,.em-tone-6 .em-icon-bubble{background:var(--tone)}
+.em-action-card:nth-child(4n+1) .em-action-ic{background:color-mix(in srgb,var(--c1) 16%,var(--sf));color:var(--c1)}
+.em-action-card:nth-child(4n+2) .em-action-ic{background:color-mix(in srgb,var(--c2) 18%,var(--sf));color:#b45309}
+.em-action-card:nth-child(4n+3) .em-action-ic{background:color-mix(in srgb,var(--c3) 16%,var(--sf));color:#047857}
+.em-action-card:nth-child(4n+4) .em-action-ic{background:color-mix(in srgb,var(--c5) 16%,var(--sf));color:var(--c5)}
+.em-kpi:nth-child(4n+1) .em-action-ic{background:color-mix(in srgb,var(--c1) 16%,var(--sf));color:var(--c1)}
+.em-kpi:nth-child(4n+2) .em-action-ic{background:color-mix(in srgb,var(--c4) 16%,var(--sf));color:#0369a1}
+.em-kpi:nth-child(4n+3) .em-action-ic{background:color-mix(in srgb,var(--c3) 16%,var(--sf));color:#047857}
+.em-kpi:nth-child(4n+4) .em-action-ic{background:color-mix(in srgb,var(--c6) 16%,var(--sf));color:#be185d}
+.em-side-panel{background:linear-gradient(180deg,color-mix(in srgb,var(--c1) 7%,var(--sf)),var(--sf) 42%)}
+.em-side-avatar{background:linear-gradient(135deg,var(--c1),var(--c2));color:#fff}
+.em-nav-m[aria-current=page]{background:linear-gradient(90deg,var(--brand-soft),color-mix(in srgb,var(--c2) 14%,var(--sf)))}
+.em-inp{border-radius:14px}
+.em-inp:focus{box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 16%,transparent)}
+main table tbody tr{transition:background .14s ease}
+main table tbody tr:hover{background:color-mix(in srgb,var(--c4) 7%,var(--sf))}
+.em-sticker{background:var(--sf);box-shadow:0 8px 18px rgba(15,23,42,.08)}
+.em-sticker:nth-child(1){border-color:color-mix(in srgb,var(--c1) 45%,var(--line))}
+.em-sticker:nth-child(2){border-color:color-mix(in srgb,var(--c2) 55%,var(--line))}
+.em-sticker:nth-child(3){border-color:color-mix(in srgb,var(--c3) 45%,var(--line))}
+:root.dark .em-tone-1,:root.dark .em-tone-2,:root.dark .em-tone-3,:root.dark .em-tone-4,:root.dark .em-tone-5,:root.dark .em-tone-6{background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 18%,var(--sf)),var(--sf) 66%)}
+@media(max-width:639px){body{font-size:15.5px}.em-icon-bubble{width:42px;height:42px;border-radius:14px}.em-age-chip{font-size:.78rem}}
+@media(prefers-reduced-motion:reduce){.em-color-strip{box-shadow:none}}
 @media(max-width:639px){.em-role-hero{padding:18px}.em-action-card{padding:14px}.em-side-panel{border-radius:16px}}
 @media(hover:none){.em-action-card:hover,.em-kpi:hover{transform:none}}
 .em-nfeat h3{font-family:var(--serif);font-weight:700;font-size:clamp(1.4rem,2.6vw,1.9rem);line-height:1.2;letter-spacing:-.01em}
@@ -1633,7 +1666,9 @@ function HomeV2(){
  const nm=id=>{const e=b.list.find(x=>x.id===id);return (e&&e.name)||(db.users.find(u=>u.id===id)||{}).name||'Học sinh'};
  const cd=nxt?Math.max(0,new Date(nxt.start).getTime()-now):0;
  const cdParts=[[Math.floor(cd/864e5),'NGÀY'],[Math.floor(cd/36e5)%24,'GIỜ'],[Math.floor(cd/6e4)%60,'PHÚT'],[Math.floor(cd/1e3)%60,'GIÂY']];
- const EXPLORE=[['book','Luyện đề','Theo cấu trúc mới','practice'],['cal','Thi thử','Có giám sát','mocks'],['trophy','Đấu trường tri thức','Trò chơi học tập','arena'],['lib','Tài liệu miễn phí','Giáo viên cung cấp','freematerials']];
+ const EXPLORE=[['book','Luyện đề','Theo cấu trúc mới','practice','em-tone-1'],['cal','Thi thử','Có giám sát','mocks','em-tone-2'],['trophy','Đấu trường tri thức','Trò chơi học tập','arena','em-tone-3'],['lib','Tài liệu miễn phí','Giáo viên cung cấp','freematerials','em-tone-4']];
+ const AGES=[['star','Học sinh nhỏ','Chữ rõ, nút lớn, icon vui và mục tiêu ngắn để bắt đầu nhẹ nhàng.','practice','em-tone-2'],['book','Học sinh THCS & THPT','Luyện đề, thi thử, sổ câu sai và chuỗi học tập theo từng kỳ thi.','mocks','em-tone-1'],['users','Giáo viên','Tạo đề, giao bài, chấm bài, xem báo cáo lớp và trả lời học sinh.','ops','em-tone-5'],['check','Phụ huynh','Xem kết quả, lịch học và tiến bộ của con đã liên kết.','report','em-tone-3']];
+ const PRO_FEATURES=[['trend','Trung tâm điều hành','Tổng hợp việc chờ duyệt, bài chờ chấm, câu hỏi chưa trả lời và lớp thiếu lịch.','ops','em-tone-5'],['check','Chấm bài & phản hồi','Chấm chính thức từ bài làm, nhập điểm tự luận và gửi nhận xét cho học sinh.','grading','em-tone-3'],['search','Kiểm tra câu hỏi','Phát hiện câu thiếu chủ đề, thiếu lời giải và trùng gần đúng trong ngân hàng.','qquality','em-tone-4'],['book','AI tạo câu nháp','Giáo viên tạo câu bằng Gemini trong Bài tập về nhà và Nhập đề, sửa rồi mới duyệt.','examimport','em-tone-6'],['cal','Lịch học & lịch thi','Thời khóa biểu, lịch thi, lịch công tác và nhắc việc trong ứng dụng.','schedule','em-tone-2'],['trophy','Đấu trường tri thức','Trò chơi học tập bất đồng bộ, điểm trò chơi tách khỏi điểm chính thức.','arena','em-tone-1']];
  const podium=b.list.slice(0,3);
  return h`<div class="grid gap-14">
   <section class="grid lg:grid-cols-[1fr_460px] gap-8 items-center">
@@ -1641,6 +1676,8 @@ function HomeV2(){
     <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight leading-tight text-red-950 dark:text-white">Chinh phục <span class="em-cute">mọi kỳ thi</span><br/>với EduMax</h1>
     <p class="mt-4 max-w-lg em-mut leading-6">${b0?b0.title+(b0.text?'. '+b0.text:''):'Luyện đề theo cấu trúc mới, thi thử có giám sát và theo dõi tiến bộ của bạn từng ngày.'}</p>
     <div class="mt-4 flex flex-wrap gap-2"><span class="em-sticker"><${Ic} n="flame" s=${14}/> Học vui mỗi ngày</span><span class="em-sticker"><${Ic} n="trophy" s=${14}/> Leo rank cùng bạn bè</span><span class="em-sticker"><${Ic} n="star" s=${14}/> Nhận huy hiệu</span></div>
+    <div class="em-color-strip mt-5" aria-hidden="true"></div>
+    <div class="mt-4 flex flex-wrap gap-2"><span class="em-age-chip">Học sinh</span><span class="em-age-chip">Giáo viên</span><span class="em-age-chip">Phụ huynh</span><span class="em-age-chip">Nhà trường</span></div>
     <div class="mt-5 flex flex-wrap gap-3">${user?h`<button class=${btn} onClick=${()=>go('dash')}>Vào trang học tập</button>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập / Đăng ký</button>`}<button class=${btn2} onClick=${()=>go('practice')}>Làm thử đề</button></div>
     ${stats.length>0&&h`<dl class="mt-10 flex flex-wrap gap-x-10 gap-y-4">${stats.map(([l,v])=>h`<div key=${l} class="em-stat"><b>${v}${v>=100?'+':''}</b><span>${l}</span></div>`)}</dl>`}
     <div class="mt-6 em-wiggle inline-block"><${VietnamClock}/></div>
@@ -1663,9 +1700,16 @@ function HomeV2(){
    </div>
   </section>
   <section><${SecHead} t="Khám phá EduMax" sub="Bốn lối vào nhanh cho học sinh, giáo viên và phụ huynh."/>
-   <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${EXPLORE.map(([i,t,d,to])=>h`<button key=${t} class="em-card text-left hover:border-[var(--brand)]" onClick=${()=>go(to)}>
-    <span class="flex items-center justify-between"><span class="grid h-11 w-11 place-items-center rounded-2xl bg-[var(--brand)] text-white"><${Ic} n=${i}/></span><span class="rounded-full border border-[var(--line)] px-2 py-0.5 text-[11px] font-bold em-mut">${d}</span></span>
+   <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${EXPLORE.map(([i,t,d,to,tone])=>h`<button key=${t} class="em-card ${tone} text-left" onClick=${()=>go(to)}>
+    <span class="flex items-center justify-between"><span class="em-icon-bubble"><${Ic} n=${i}/></span><span class="rounded-full border border-[var(--line)] bg-[var(--sf)] px-2 py-0.5 text-[11px] font-bold em-mut">${d}</span></span>
     <span class="mt-4 flex items-center justify-between font-extrabold">${t}<span aria-hidden="true">→</span></span></button>`)}</div></section>
+  <section><${SecHead} t="Phù hợp mọi lứa tuổi" sub="Cùng một EduMax, mỗi người nhìn thấy đúng việc của mình: học sinh học vui, giáo viên điều hành lớp, phụ huynh theo dõi tiến bộ."/>
+   <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">${AGES.map(([i,t,d,to,tone])=>h`<button key=${t} class="em-card ${tone} text-left" onClick=${()=>go(to)}>
+    <span class="em-icon-bubble"><${Ic} n=${i}/></span><b class="block mt-3 text-lg">${t}</b><span class="block text-sm em-mut mt-1 leading-relaxed">${d}</span></button>`)}</div></section>
+  <section><${SecHead} t="Tính năng chuyên nghiệp" sub="Không chỉ luyện đề: EduMax hỗ trợ điều hành lớp học, chấm bài, kiểm tra chất lượng câu hỏi và tạo câu nháp bằng AI có giáo viên duyệt."/>
+   <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">${PRO_FEATURES.map(([i,t,d,to,tone])=>h`<button key=${t} class="em-card ${tone} text-left" onClick=${()=>go(to)}>
+    <span class="flex items-center justify-between"><span class="em-icon-bubble"><${Ic} n=${i}/></span><span class="text-xs font-extrabold em-mut">MỞ NHANH</span></span>
+    <b class="block mt-3 text-lg">${t}</b><span class="block text-sm em-mut mt-1 leading-relaxed">${d}</span></button>`)}</div></section>
   <section><${SecHead} t="Hành trình học cùng EduMax" sub="Mỗi lần học, một bước tiến: làm bài, nhìn lại, rồi luyện đúng phần còn yếu."/>
    <div class="grid md:grid-cols-3 gap-4">${[['01','play','Làm bài hôm nay','Chọn đề vừa sức, vào phòng thi thử hoặc luyện tập và hoàn thành trong nhịp của bạn.','practice'],['02','search','Nhìn lại lỗi sai','Xem lại từng câu, đọc lời giải và ghi nhớ chỗ còn vướng để không lặp lại.','dash'],['03','trophy','Luyện thêm, leo rank','Ôn đúng chủ đề yếu, giữ chuỗi học tập và thử sức ở Đấu trường tri thức.','arena']].map(([n,i,t,d,to])=>h`<button key=${n} class="em-card text-left hover:border-[var(--brand)]" onClick=${()=>go(to)}>
     <span class="flex items-center justify-between"><span class="text-3xl font-black em-cute">${n}</span><span class="grid h-11 w-11 place-items-center rounded-2xl bg-[var(--brand)] text-white"><${Ic} n=${i}/></span></span>
