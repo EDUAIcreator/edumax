@@ -352,7 +352,8 @@ async function recordLoginActivity() {
 
 async function loadLoginActivity(uids) {
   const out = {};
-  await Promise.all((uids || []).map(async (uid) => { try { out[uid] = await getData(doc(db, 'loginActivity', uid)); } catch (e) { out[uid] = null; } }));
+  const toMs = x => { if (!x) return 0; if (typeof x === 'number') return x; if (x.toDate) return x.toDate().getTime(); if (x.seconds) return x.seconds * 1000; const t = Date.parse(x); return isNaN(t) ? 0 : t; };
+  await Promise.all((uids || []).map(async (uid) => { try { const d = await getData(doc(db, 'loginActivity', uid)); out[uid] = d ? { ...d, lastLoginAtMs: toMs(d.lastLoginAt) } : null; } catch (e) { out[uid] = null; } }));
   return out;
 }
 
