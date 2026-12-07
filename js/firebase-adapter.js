@@ -3566,6 +3566,7 @@ async function createChatThread({ classId, subjectId, kbId = '', topic = '', que
       senderRole: 'student',
       kind: 'student',
       text,
+      image: '',
       sourceDocIds: Array.isArray(sourceDocIds) ? sourceDocIds.slice(0, 10) : [],
       reactions: {},
       recalled: false,
@@ -3624,7 +3625,10 @@ async function sendChatMessage(threadId, text, opts = {}) {
   return guard(async () => {
     const profile = requireApprovedUser();
     const clean = String(text || '').trim();
-    if (!clean || clean.length > MAX_CHAT_TEXT_CHARS) {
+    const image = String((opts && opts.image) || '');
+    if (image && !/^data:image\/(jpeg|png|webp|gif);base64,/.test(image)) throw new EduMaxError('edumax/chat-image', 'Ảnh không đúng định dạng.');
+    if (image.length > 350000) throw new EduMaxError('edumax/chat-image', 'Ảnh quá lớn, hãy chọn ảnh nhỏ hơn.');
+    if ((!clean && !image) || clean.length > MAX_CHAT_TEXT_CHARS) {
       throw new EduMaxError('edumax/chat-length', `Tin nhắn cần từ 1 đến ${MAX_CHAT_TEXT_CHARS} ký tự.`);
     }
     const last = lastChatSendAt.get(threadId) || 0;
@@ -3646,6 +3650,7 @@ async function sendChatMessage(threadId, text, opts = {}) {
       senderRole: profile.role,
       kind: profile.role === 'student' ? 'student' : 'teacher',
       text: clean,
+      image,
       sourceDocIds: [],
       reactions: {},
       recalled: false,
@@ -3702,7 +3707,7 @@ async function recallChatMessage(threadId, messageId) {
     if (msg.recalled) return msg;
     const createdMs = msg.createdAt && msg.createdAt.toDate ? msg.createdAt.toDate().getTime()
       : (typeof msg.createdAt === 'number' ? msg.createdAt : Date.parse(msg.createdAt) || 0);
-    if (Date.now() - createdMs > 15 * 60 * 1000) throw new EduMaxError('edumax/chat-recall', 'Chỉ thu hồi được trong 15 phút sau khi gửi.');
+    if (Date.now() - createdMs > 24 * 60 * 60 * 1000) throw new EduMaxError('edumax/chat-recall', 'Chỉ thu hồi được trong 24 giờ sau khi gửi.');
     await updateDoc(ref, { text: 'Tin nhắn đã được thu hồi', recalled: true });
     return { ...msg, text: 'Tin nhắn đã được thu hồi', recalled: true };
   });
