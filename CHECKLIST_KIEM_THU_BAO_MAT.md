@@ -295,11 +295,13 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B42 | GV1 | Từ chối câu nháp AI của mình; câu bị từ chối không vào ngân hàng/bài tập/đề | ĐƯỢC PHÉP |
 | B43 | HS_A | Đăng nhập: `loginActivity` của mình được ghi đúng ngày Việt Nam, tối đa 1 lượt ghi/ngày, `days` giữ tối đa 30 ngày | ĐƯỢC PHÉP |
 | B44 | GV1 | Xem trang Mức độ đăng nhập của LOP1: thấy lần đăng nhập gần nhất, số ngày vào 7/30 ngày và xuất Excel; không thấy học sinh lớp khác | ĐƯỢC PHÉP |
+| B45 | GV1 | Mở Hộp chat điện tử: thấy mọi học sinh nhắn tin trong các lớp mình dạy, kèm tên, lớp và giờ tin nhắn cuối; trả lời được từng học sinh | ĐƯỢC PHÉP |
+| B46 | ADM | Bấm Nghe thử một bài YouTube trong trang Nhạc & hiệu ứng: nhạc phát sau lần bấm; video bị tắt nhúng thì EduMax tự chuyển sang nhạc có sẵn | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
 - Toàn bộ mục A01–A106 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B44 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B46 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.
