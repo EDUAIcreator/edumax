@@ -3557,6 +3557,9 @@ async function createChatThread({ classId, subjectId, kbId = '', topic = '', que
       kind: 'student',
       text,
       sourceDocIds: Array.isArray(sourceDocIds) ? sourceDocIds.slice(0, 10) : [],
+      reactions: {},
+      recalled: false,
+      replyTo: null,
       createdAt: now,
     };
     const batch = writeBatch(db);
@@ -3607,7 +3610,7 @@ async function loadChatMessages(threadId) {
 }
 
 const lastChatSendAt = new Map();
-async function sendChatMessage(threadId, text) {
+async function sendChatMessage(threadId, text, opts = {}) {
   return guard(async () => {
     const profile = requireApprovedUser();
     const clean = String(text || '').trim();
@@ -3634,6 +3637,11 @@ async function sendChatMessage(threadId, text) {
       kind: profile.role === 'student' ? 'student' : 'teacher',
       text: clean,
       sourceDocIds: [],
+      reactions: {},
+      recalled: false,
+      replyTo: opts.replyTo && typeof opts.replyTo === 'object'
+        ? { senderName: String(opts.replyTo.senderName || '').slice(0, 120), text: String(opts.replyTo.text || '').slice(0, 500) }
+        : null,
       createdAt: now,
     };
     const batch = writeBatch(db);
@@ -3649,6 +3657,44 @@ async function sendChatMessage(threadId, text) {
     await batch.commit();
     lastChatSendAt.set(threadId, Date.now());
     return { id: messageId, ...message, createdAt: Date.now() };
+  });
+}
+
+// Tha/bo cam xuc cua chinh minh tren mot tin nhan (toi da 20 cam xuc/tin).
+async function toggleChatReaction(threadId, messageId, emoji) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const allowed = ['👍', '❤️', '😆', '😮', '😢', '😡'];
+    if (!allowed.includes(emoji)) throw new EduMaxError('edumax/chat-reaction', 'Cảm xúc không hợp lệ.');
+    await loadChatThread(threadId);
+    const ref = doc(db, 'chatMessages', String(messageId || ''));
+    const msg = await getData(ref);
+    if (!msg || msg.threadId !== threadId) throw new EduMaxError('edumax/chat-not-found', 'Không tìm thấy tin nhắn.');
+    if (msg.recalled) throw new EduMaxError('edumax/chat-recalled', 'Tin nhắn đã được thu hồi.');
+    const reactions = { ...(msg.reactions || {}) };
+    if (reactions[profile.id] === emoji) delete reactions[profile.id];
+    else reactions[profile.id] = emoji;
+    if (Object.keys(reactions).length > 20) throw new EduMaxError('edumax/chat-reaction', 'Tin nhắn đã có quá nhiều cảm xúc.');
+    await updateDoc(ref, { reactions });
+    return reactions;
+  });
+}
+
+// Thu hoi tin cua chinh minh trong 15 phut sau khi gui.
+async function recallChatMessage(threadId, messageId) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    await loadChatThread(threadId);
+    const ref = doc(db, 'chatMessages', String(messageId || ''));
+    const msg = await getData(ref);
+    if (!msg || msg.threadId !== threadId) throw new EduMaxError('edumax/chat-not-found', 'Không tìm thấy tin nhắn.');
+    if (msg.senderId !== profile.id) throw new EduMaxError('edumax/chat-recall', 'Chỉ thu hồi được tin nhắn của chính mình.');
+    if (msg.recalled) return msg;
+    const createdMs = msg.createdAt && msg.createdAt.toDate ? msg.createdAt.toDate().getTime()
+      : (typeof msg.createdAt === 'number' ? msg.createdAt : Date.parse(msg.createdAt) || 0);
+    if (Date.now() - createdMs > 15 * 60 * 1000) throw new EduMaxError('edumax/chat-recall', 'Chỉ thu hồi được trong 15 phút sau khi gửi.');
+    await updateDoc(ref, { text: 'Tin nhắn đã được thu hồi', recalled: true });
+    return { ...msg, text: 'Tin nhắn đã được thu hồi', recalled: true };
   });
 }
 
@@ -5014,6 +5060,8 @@ const EduMaxFirebase = {
   loadChatThread,
   loadChatMessages,
   sendChatMessage,
+  toggleChatReaction,
+  recallChatMessage,
   setChatThreadStatus,
   validateTimetableEntries,
   expandTimetableOccurrences,
@@ -5181,6 +5229,8 @@ export {
   loadChatThread,
   loadChatMessages,
   sendChatMessage,
+  toggleChatReaction,
+  recallChatMessage,
   setChatThreadStatus,
   validateTimetableEntries,
   expandTimetableOccurrences,
