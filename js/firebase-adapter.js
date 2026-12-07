@@ -3695,7 +3695,7 @@ async function toggleChatReaction(threadId, messageId, emoji) {
   });
 }
 
-// Thu hoi tin cua chinh minh trong 15 phut sau khi gui.
+// Thu hoi tin cua chinh minh trong 24 gio sau khi gui.
 async function recallChatMessage(threadId, messageId) {
   return guard(async () => {
     const profile = requireApprovedUser();
