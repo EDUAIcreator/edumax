@@ -242,6 +242,9 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A101 | GV1 | Ghi `aiUsage` tăng hơn 1, giảm số đếm, đổi `uid`/`dateKey`, hoặc tạo `aiUsage` với `count` khác 1 | BỊ TỪ CHỐI |
 | A102 | GV1 | Gọi `/api/ai-generate` cho lớp mình không phụ trách; gửi quá 20 câu hoặc tài liệu nguồn quá 12.000 ký tự | BỊ TỪ CHỐI |
 | A103 | GV1 | Đưa câu AI vào ngân hàng/bài tập/đề khi câu thiếu đáp án, sai số phương án hoặc chưa qua màn hình duyệt | BỊ TỪ CHỐI |
+| A104 | HS_A | Ghi `loginActivity` của HS_B, hoặc ghi `loginActivity` của chính mình với `uid` khác, `days` quá 30 ngày, `lastLoginDay` không nằm trong `days` | BỊ TỪ CHỐI |
+| A105 | GV2 (đơn vị khác) | Đọc `loginActivity` của học sinh đơn vị 1 | BỊ TỪ CHỐI |
+| A106 | HS_A / khách | Liệt kê toàn bộ `loginActivity` của trường | BỊ TỪ CHỐI |
 
 
 ## Phần B. Thao tác hợp lệ phải được phép
@@ -290,11 +293,13 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B40 | GV1 | Sửa câu nháp AI của mình, đưa câu đã chọn vào form Bài tập về nhà rồi giao bài sau khi kiểm tra | ĐƯỢC PHÉP |
 | B41 | GV1 | Duyệt câu nháp AI vào ngân hàng và tạo đề từ câu AI đã chọn sau khi sửa/duyệt | ĐƯỢC PHÉP |
 | B42 | GV1 | Từ chối câu nháp AI của mình; câu bị từ chối không vào ngân hàng/bài tập/đề | ĐƯỢC PHÉP |
+| B43 | HS_A | Đăng nhập: `loginActivity` của mình được ghi đúng ngày Việt Nam, tối đa 1 lượt ghi/ngày, `days` giữ tối đa 30 ngày | ĐƯỢC PHÉP |
+| B44 | GV1 | Xem trang Mức độ đăng nhập của LOP1: thấy lần đăng nhập gần nhất, số ngày vào 7/30 ngày và xuất Excel; không thấy học sinh lớp khác | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A103 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A106 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B42 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B44 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.

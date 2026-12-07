@@ -638,6 +638,39 @@ service cloud.firestore {
     }
 
     // ========================================================================
+    // loginActivity/{uid} — theo dõi đăng nhập của từng tài khoản
+    // Mỗi tài khoản chỉ ghi ngày đăng nhập của chính mình, tối đa 1 lượt
+    // ghi/ngày (ghi lại trong ngày được bỏ qua ở adapter). Giáo viên/đơn
+    // vị chỉ đọc học sinh trong đơn vị mình; phụ huynh đã liên kết đọc
+    // được con mình; admin đọc tất cả. Dữ liệu này do client ghi nên chỉ
+    // dùng để theo dõi mức độ đăng nhập, không dùng làm căn cứ kỷ luật.
+    // ========================================================================
+
+    function validLoginActivity(d) {
+      return d.keys().hasOnly(['uid', 'unitId', 'lastLoginAt', 'lastLoginDay', 'days'])
+        && d.keys().hasAll(['uid', 'unitId', 'lastLoginAt', 'lastLoginDay', 'days'])
+        && d.uid == request.auth.uid
+        && (d.unitId == '' || validId(d.unitId))
+        && d.lastLoginAt == request.time
+        && d.lastLoginDay is string && d.lastLoginDay.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && d.days is list && d.days.size() <= 30
+        && d.lastLoginDay in d.days;
+    }
+
+    match /loginActivity/{uid} {
+      allow read: if (isSignedIn() && request.auth.uid == uid)
+        || isAdmin()
+        || ((isTeacher() || isUnit()) && sameUnit(resource.data.unitId))
+        || isLinkedParent(uid);
+      allow create: if isSignedIn() && uid == request.auth.uid && validLoginActivity(request.resource.data);
+      allow update: if isSignedIn() && uid == request.auth.uid
+        && validLoginActivity(request.resource.data)
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt', 'lastLoginDay', 'days', 'unitId']);
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
     // usernames/{username} — bảo đảm tên đăng nhập không trùng
     // Chỉ tạo một lần; tạo lần hai sẽ thành update và bị từ chối.
     // Học sinh tự tạo cho chính mình khi đăng ký; nhân sự tạo khi cấp
