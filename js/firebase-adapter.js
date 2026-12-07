@@ -664,10 +664,10 @@ async function loadAppConfig() {
   return guard(() => getData(doc(db, 'config', 'app')));
 }
 
-async function fetchCatalogParts() {
+async function fetchCatalogParts(light = false) {
   const [programs, units, news, honors, footer, feedbacks, appearance] = await Promise.all([
     queryData(collection(db, 'programs')),
-    queryData(collection(db, 'units')),
+    light ? [] : queryData(collection(db, 'units')),
     getData(doc(db, 'content', 'news')),
     getData(doc(db, 'content', 'honors')),
     getData(doc(db, 'content', 'footer')),
@@ -690,12 +690,12 @@ async function fetchExamsIndex() {
   return data ? data.items || [] : [];
 }
 
-async function loadCatalog({ force = false } = {}) {
+async function loadCatalog({ force = false, light = false } = {}) {
   return guard(async () => {
     const meta = await loadMeta();
     if (!meta) throw new EduMaxError('edumax/not-bootstrapped', 'Hệ thống chưa được khởi tạo cấu hình.');
     const cached = readCatalogCache();
-    const catalogFresh = cached && cached.catalogVersion === meta.catalogVersion;
+    const catalogFresh = cached && cached.catalogVersion === meta.catalogVersion && !(cached.light && !light);
     const examsFresh = cached && cached.examsVersion === meta.examsVersion;
     if (!force && catalogFresh && examsFresh) return { meta, ...cached.data };
     const data = {
@@ -708,9 +708,10 @@ async function loadCatalog({ force = false } = {}) {
       appearance: catalogFresh ? (cached.data.appearance || null) : null,
       examsIndex: examsFresh ? cached.data.examsIndex : [],
     };
-    if (!catalogFresh || force) Object.assign(data, await fetchCatalogParts());
+    if (!catalogFresh || force) Object.assign(data, await fetchCatalogParts(light));
     if ((!examsFresh || force) && currentUser) data.examsIndex = await fetchExamsIndex();
     writeCatalogCache({
+      light,
       catalogVersion: meta.catalogVersion,
       examsVersion: meta.examsVersion,
       savedAt: Date.now(),
