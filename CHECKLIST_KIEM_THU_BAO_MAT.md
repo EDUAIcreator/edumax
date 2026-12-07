@@ -299,7 +299,7 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B44 | GV1 | Xem trang Mức độ đăng nhập của LOP1: thấy lần đăng nhập gần nhất, số ngày vào 7/30 ngày và xuất Excel; không thấy học sinh lớp khác | ĐƯỢC PHÉP |
 | B45 | GV1 | Mở Hộp chat điện tử: thấy mọi học sinh nhắn tin trong các lớp mình dạy, kèm tên, lớp và giờ tin nhắn cuối; trả lời được từng học sinh | ĐƯỢC PHÉP |
 | B46 | ADM | Bấm Nghe thử một bài YouTube trong trang Nhạc & hiệu ứng: nhạc phát sau lần bấm; video bị tắt nhúng thì EduMax tự chuyển sang nhạc có sẵn | ĐƯỢC PHÉP |
-| B47 | GV1 / HS_A | Mở Hộp chat điện tử kiểu Zalo: danh sách hiện tên, lớp, giờ tin cuối và dấu chưa đọc; bong bóng tin nhận trắng bên trái, tin gửi xanh nhạt bên phải, avatar chỉ ở tin cuối cụm | ĐƯỢC PHÉP |
+| B47 | GV1 / HS_A | Mở Hộp chat điện tử giao diện mới: danh sách hiện tên, lớp, giờ tin cuối và dấu chưa đọc; bong bóng tin gửi gradient đỏ-cam bên phải, tin nhận trắng bên trái, avatar chỉ ở tin cuối cụm | ĐƯỢC PHÉP |
 | B48 | GV1 / HS_A | Trả lời kèm trích dẫn; thả/bỏ cảm xúc 👍❤️😆😮😢😡 trên tin nhắn; chuyển tiếp tin sang hội thoại khác | ĐƯỢC PHÉP |
 | B49 | HS_A | Thu hồi tin của mình trong 15 phút: tin hiện "Tin nhắn đã được thu hồi" | ĐƯỢC PHÉP |
 
