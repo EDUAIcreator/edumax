@@ -245,6 +245,8 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A104 | HS_A | Ghi `loginActivity` của HS_B, hoặc ghi `loginActivity` của chính mình với `uid` khác, `days` quá 30 ngày, `lastLoginDay` không nằm trong `days` | BỊ TỪ CHỐI |
 | A105 | GV2 (đơn vị khác) | Đọc `loginActivity` của học sinh đơn vị 1 | BỊ TỪ CHỐI |
 | A106 | HS_A / khách | Liệt kê toàn bộ `loginActivity` của trường | BỊ TỪ CHỐI |
+| A107 | HS_A | Thu hồi hoặc sửa tin nhắn của GV1; sửa nội dung tin thành chữ khác ngoài "Tin nhắn đã được thu hồi"; thu hồi sau 15 phút | BỊ TỪ CHỐI |
+| A108 | HS_A | Thả cảm xúc thay cho tài khoản khác; ghi trường lạ vào `chatMessages` | BỊ TỪ CHỐI |
 
 
 ## Phần B. Thao tác hợp lệ phải được phép
@@ -297,11 +299,14 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B44 | GV1 | Xem trang Mức độ đăng nhập của LOP1: thấy lần đăng nhập gần nhất, số ngày vào 7/30 ngày và xuất Excel; không thấy học sinh lớp khác | ĐƯỢC PHÉP |
 | B45 | GV1 | Mở Hộp chat điện tử: thấy mọi học sinh nhắn tin trong các lớp mình dạy, kèm tên, lớp và giờ tin nhắn cuối; trả lời được từng học sinh | ĐƯỢC PHÉP |
 | B46 | ADM | Bấm Nghe thử một bài YouTube trong trang Nhạc & hiệu ứng: nhạc phát sau lần bấm; video bị tắt nhúng thì EduMax tự chuyển sang nhạc có sẵn | ĐƯỢC PHÉP |
+| B47 | GV1 / HS_A | Mở Hộp chat điện tử kiểu Zalo: danh sách hiện tên, lớp, giờ tin cuối và dấu chưa đọc; bong bóng tin nhận trắng bên trái, tin gửi xanh nhạt bên phải, avatar chỉ ở tin cuối cụm | ĐƯỢC PHÉP |
+| B48 | GV1 / HS_A | Trả lời kèm trích dẫn; thả/bỏ cảm xúc 👍❤️😆😮😢😡 trên tin nhắn; chuyển tiếp tin sang hội thoại khác | ĐƯỢC PHÉP |
+| B49 | HS_A | Thu hồi tin của mình trong 15 phút: tin hiện "Tin nhắn đã được thu hồi" | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A106 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A108 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B46 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B49 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.

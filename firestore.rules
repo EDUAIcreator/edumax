@@ -1371,8 +1371,8 @@ service cloud.firestore {
     }
 
     function validChatMessage(d) {
-      return d.keys().hasOnly(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt'])
-        && d.keys().hasAll(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt'])
+      return d.keys().hasOnly(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt', 'reactions', 'recalled', 'replyTo'])
+        && d.keys().hasAll(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt', 'reactions', 'recalled', 'replyTo'])
         && validId(d.threadId)
         && d.studentId == chatThreadAfter(d.threadId).studentId
         && d.teacherId == chatThreadAfter(d.threadId).teacherId
@@ -1385,6 +1385,12 @@ service cloud.firestore {
         && d.kind == (d.senderRole == 'student' ? 'student' : 'teacher')
         && isNonEmptyStr(d.text, 2000)
         && d.sourceDocIds is list && d.sourceDocIds.size() <= 10
+        && d.reactions is map && d.reactions.size() <= 20
+        && d.recalled is bool
+        && (d.replyTo == null || (d.replyTo is map
+             && d.replyTo.keys().hasOnly(['senderName', 'text'])
+             && isNonEmptyStr(d.replyTo.senderName, 120)
+             && isNonEmptyStr(d.replyTo.text, 500)))
         && d.createdAt == request.time
         && canReadChatThread(chatThreadAfter(d.threadId));
     }
@@ -1395,8 +1401,23 @@ service cloud.firestore {
       allow create: if isApproved()
         && validChatMessage(request.resource.data)
         && chatThreadAfter(request.resource.data.threadId).lastMessageAt == request.time
-        && chatThreadAfter(request.resource.data.threadId).lastSenderId == request.auth.uid;
-      allow update: if false;
+        && chatThreadAfter(request.resource.data.threadId).lastSenderId == request.auth.uid
+        && request.resource.data.reactions.size() == 0
+        && request.resource.data.recalled == false;
+      allow update: if exists(chatThreadPath(resource.data.threadId))
+        && canReadChatThread(get(chatThreadPath(resource.data.threadId)).data)
+        && (
+          // Thu hoi tin cua chinh minh trong 15 phut: chi doi text + recalled
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'recalled'])
+            && resource.data.senderId == request.auth.uid
+            && resource.data.recalled == false
+            && request.resource.data.recalled == true
+            && request.resource.data.text == 'Tin nhắn đã được thu hồi'
+            && request.time < resource.data.createdAt + duration.value(15, 'm'))
+          // Tha/bo cam xuc: chi doi reactions, chi doi dung cam xuc cua chinh minh
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+            && request.resource.data.reactions.diff(resource.data.reactions).affectedKeys().hasOnly([request.auth.uid]))
+        );
       allow delete: if isAdmin();
     }
 
