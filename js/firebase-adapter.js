@@ -328,7 +328,32 @@ async function loadProfile(uid) {
 
 async function refreshSessionProfile() {
   currentProfile = currentUser ? await loadProfile(currentUser.uid) : null;
+  if (currentProfile) recordLoginActivity().catch(() => {});
   return currentProfile;
+}
+
+let loginActivityDayKey = '';
+async function recordLoginActivity() {
+  const user = currentUser, profile = currentProfile;
+  if (!user || !profile) return null;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+  const key = user.uid + '_' + today;
+  if (loginActivityDayKey === key) return null;
+  loginActivityDayKey = key;
+  try {
+    const ref = doc(db, 'loginActivity', user.uid);
+    const old = await getData(ref);
+    if (old && old.lastLoginDay === today) return old;
+    const days = [...((old && old.days) || []), today].filter((d, i, a) => a.indexOf(d) === i).slice(-30);
+    await setDoc(ref, { uid: user.uid, unitId: profile.unitId || '', lastLoginAt: serverTimestamp(), lastLoginDay: today, days }, { merge: true });
+    return { lastLoginDay: today, days };
+  } catch (e) { loginActivityDayKey = ''; return null; }
+}
+
+async function loadLoginActivity(uids) {
+  const out = {};
+  await Promise.all((uids || []).map(async (uid) => { try { out[uid] = await getData(doc(db, 'loginActivity', uid)); } catch (e) { out[uid] = null; } }));
+  return out;
 }
 
 function notifyAuthListeners(extra) {
@@ -4901,6 +4926,8 @@ const EduMaxFirebase = {
   loadUnitUsers,
   loadExamResults,
   loadGradingQueue,
+  recordLoginActivity,
+  loadLoginActivity,
   loadBankBundlesBySubject,
   saveDraft,
   loadDraft,
@@ -5066,6 +5093,8 @@ export {
   loadUnitUsers,
   loadExamResults,
   loadGradingQueue,
+  recordLoginActivity,
+  loadLoginActivity,
   loadBankBundlesBySubject,
   saveDraft,
   loadDraft,
