@@ -245,8 +245,10 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A104 | HS_A | Ghi `loginActivity` của HS_B, hoặc ghi `loginActivity` của chính mình với `uid` khác, `days` quá 30 ngày, `lastLoginDay` không nằm trong `days` | BỊ TỪ CHỐI |
 | A105 | GV2 (đơn vị khác) | Đọc `loginActivity` của học sinh đơn vị 1 | BỊ TỪ CHỐI |
 | A106 | HS_A / khách | Liệt kê toàn bộ `loginActivity` của trường | BỊ TỪ CHỐI |
-| A107 | HS_A | Thu hồi hoặc sửa tin nhắn của GV1; sửa nội dung tin thành chữ khác ngoài "Tin nhắn đã được thu hồi"; thu hồi sau 15 phút | BỊ TỪ CHỐI |
-| A108 | HS_A | Thả cảm xúc thay cho tài khoản khác; ghi trường lạ vào `chatMessages` | BỊ TỪ CHỐI |
+| A107 | HS_A | Thu hồi hoặc sửa tin nhắn của GV1; sửa nội dung tin thành chữ khác ngoài "Tin nhắn đã được thu hồi"; thu hồi sau 24 giờ | BỊ TỪ CHỐI |
+| A108 | HS_A | Thả cảm xúc thay cho tài khoản khác; ghi trường lạ vào `chatMessages` | BỊ TỪ CHỐI | 
+| A109 | HS_A | Gửi tin nhắn chat có trường `image` không phải data URL ảnh, hoặc dài quá 350.000 ký tự, hoặc tin không có chữ cũng không có ảnh | BỊ TỪ CHỐI |
+| A110 | HS_A | Thu hồi tin nhắn của mình sau 24 giờ (Rules chỉ cho trong 24 giờ) | BỊ TỪ CHỐI |
 
 
 ## Phần B. Thao tác hợp lệ phải được phép
@@ -301,12 +303,14 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B46 | ADM | Bấm Nghe thử một bài YouTube trong trang Nhạc & hiệu ứng: nhạc phát sau lần bấm; video bị tắt nhúng thì EduMax tự chuyển sang nhạc có sẵn | ĐƯỢC PHÉP |
 | B47 | GV1 / HS_A | Mở Hộp chat điện tử giao diện mới: danh sách hiện tên, lớp, giờ tin cuối và dấu chưa đọc; bong bóng tin gửi gradient đỏ-cam bên phải, tin nhận trắng bên trái, avatar chỉ ở tin cuối cụm | ĐƯỢC PHÉP |
 | B48 | GV1 / HS_A | Trả lời kèm trích dẫn; thả/bỏ cảm xúc 👍❤️😆😮😢😡 trên tin nhắn; chuyển tiếp tin sang hội thoại khác | ĐƯỢC PHÉP |
-| B49 | HS_A | Thu hồi tin của mình trong 15 phút: tin hiện "Tin nhắn đã được thu hồi" | ĐƯỢC PHÉP |
+| B49 | HS_A | Thu hồi tin của mình trong 24 giờ: tin hiện "Tin nhắn đã được thu hồi" | ĐƯỢC PHÉP |
+| B50 | HS_A / GV1 | Gửi ảnh trong Hộp chat điện tử (nút 📷, ảnh được nén nhỏ trước khi gửi): ảnh hiện trong bong bóng, bấm vào xem ảnh lớn | ĐƯỢC PHÉP |
+| B51 | HS_A | Gửi tin chỉ có ảnh không có chữ trong Hộp chat điện tử; trả lời và chuyển tiếp tin có ảnh (trích dẫn hiện "[Hình ảnh]") | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A108 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A110 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B49 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B51 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.
