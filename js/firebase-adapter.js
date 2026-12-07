@@ -479,13 +479,23 @@ async function logout() {
 }
 
 async function createProfileBatch(user, profileFields) {
+  // Tên đăng nhập đã có người khác giữ thì Rules từ chối cả batch (usernames
+  // không cho ghi đè). Đổi sang tên dự phòng gắn hậu tố uid để hồ sơ vẫn tạo được.
+  let username = profileFields.username;
+  try {
+    const alias = await getData(doc(db, 'usernames', username));
+    if (alias && alias.uid !== user.uid) {
+      username = sanitizeUsername(username + '_' + String(user.uid).slice(0, 6));
+    }
+  } catch (_) {}
   const batch = writeBatch(db);
   batch.set(doc(db, 'users', user.uid), {
     ...profileFields,
+    username,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  batch.set(doc(db, 'usernames', profileFields.username), {
+  batch.set(doc(db, 'usernames', username), {
     uid: user.uid,
     email: profileFields.email,
     createdAt: serverTimestamp(),
