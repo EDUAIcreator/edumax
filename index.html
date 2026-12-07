@@ -2230,7 +2230,7 @@ function ChatbotPage(){
  const selectedKb=kbs.find(k=>k.id===kbId)||null;
  const classSubjects=(db.subjects||[]).filter(s=>!selectedClass||!selectedClass.programId||s.program===selectedClass.programId);const subjects=classSubjects.length?classSubjects:(db.subjects||[]);
  const run=async(fn)=>{setBusy(true);setErr('');try{return await fn()}catch(e){setErr(e.message||'Đã xảy ra lỗi. Hãy thử lại.')}finally{setBusy(false)}};
- const loadThreads=async(FB)=>{const rows=await FB.loadChatThreads({classId:user.role==='teacher'?'':classId});setThreads(rows);if(!rows.some(t=>t.id===threadId))setThreadId(rows.length?rows[0].id:'')};
+ const loadThreads=async(FB,cid)=>{const c=cid!==undefined?cid:classId;const rows=await FB.loadChatThreads({classId:user.role==='teacher'?'':c});setThreads(rows);if(!rows.some(t=>t.id===threadId))setThreadId(rows.length?rows[0].id:'')};
  const loadAll=async(force=false)=>{
   if(!force&&Date.now()-lastRefresh<10000){setErr('Hãy chờ 10 giây trước khi làm mới tiếp.');return}
   await run(async()=>{
@@ -2248,13 +2248,13 @@ function ChatbotPage(){
     const kid=kbId||((kbRows||[])[0]&&kbRows[0].id)||'';
     setKbId(kid);
     if(kid)setDocs(await FB.loadKnowledgeDocs(kid,{force}));
-    await loadThreads(FB);
+    await loadThreads(FB,cid);
    }
    setLastRefresh(Date.now());
   });
  };
  useEffect(()=>{loadAll(true)},[]);
- useEffect(()=>{if(!classId)return;(async()=>{await run(async()=>{const FB=await __fbReady();const kbRows=await FB.loadKnowledgeBasesForClass(classId);setKbs(kbRows||[]);const kid=(kbRows||[])[0]?kbRows[0].id:'';setKbId(kid);setDocs(kid?await FB.loadKnowledgeDocs(kid):[]);await loadThreads(FB)})})()},[classId]);
+ useEffect(()=>{if(!classId)return;setThreads([]);setThreadId('');(async()=>{await run(async()=>{const FB=await __fbReady();const kbRows=await FB.loadKnowledgeBasesForClass(classId);setKbs(kbRows||[]);const kid=(kbRows||[])[0]?kbRows[0].id:'';setKbId(kid);setDocs(kid?await FB.loadKnowledgeDocs(kid):[]);await loadThreads(FB,classId)})})()},[classId]);
  useEffect(()=>{if(!kbId)return;(async()=>{await run(async()=>{const FB=await __fbReady();setDocs(await FB.loadKnowledgeDocs(kbId))})})()},[kbId]);
  useEffect(()=>{if(!threadId){setMessages([]);return}(async()=>{await run(async()=>{const FB=await __fbReady();setMessages(await FB.loadChatMessages(threadId))})})()},[threadId]);
  useEffect(()=>{if(!classId)return;const t=setInterval(async()=>{if(document.visibilityState!=='visible')return;try{const FB=await __fbReady();const rows=await FB.loadChatThreads({classId:user.role==='teacher'?'':classId});setThreads(rows);if(threadId)setMessages(await FB.loadChatMessages(threadId))}catch(e){}},30000);return()=>clearInterval(t)},[classId,threadId]);
