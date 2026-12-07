@@ -11,8 +11,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{sans:['"Be Vietnam Pro"','system-ui','sans-serif'],serif:['"Source Serif 4"','Georgia','serif']}}}}</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.development.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.js"></script>
 <style>:root{--bg:#f4f5f7;--sf:#fff;--sf2:#eff1f4;--ink:#14171d;--mut:#586071;--line:#e0e3e9;--brand:#b5121b;--brand2:#8f0e15;--btn:#b5121b;--btn2:#8f0e15;--brand-soft:#fdeceb;--gold:#a86f00;--gold-soft:#fff3d1;--gold-line:#e3be63;--ok:#13804d;--serif:"Source Serif 4",Georgia,"Times New Roman",serif;--code-bg:#fff;--tk-c:#8a6a3b;--tk-s:#b4501a;--tk-n:#0f7c80;--tk-k:#7b3fb0;--tk-t:#b5121b;--m:20px;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 :root.dark{--bg:#0d1015;--sf:#151921;--sf2:#1c212b;--ink:#eceef3;--mut:#9aa3b2;--line:#272d38;--brand:#f0666b;--brand2:#ff9094;--btn:#c42a33;--btn2:#a8202a;--brand-soft:#2b1618;--gold:#f0b43c;--gold-soft:#2a2210;--gold-line:#6a5420;--ok:#4cc58b;--code-bg:#11151b;--tk-c:#8d9a7a;--tk-s:#f0a36b;--tk-n:#62d0d4;--tk-k:#c49bf0;--tk-t:#ff8a8f}
@@ -2324,7 +2324,7 @@ function ChatbotPage(){
      </div>
      <p class="text-[11px] text-center mt-2" style=${{color:'#8A94A3'}}>Rê chuột vào tin nhắn để trả lời, chuyển tiếp, thả cảm xúc, thu hồi (trong 15 phút) hoặc xóa phía tôi · Enter để gửi</p>
     </div>
-   </div>`})()}
+   </div>`})()}</div>}
   </section>`}</${ChatErrorBoundary}>`}
   ${forwardMsg&&h`<div class="fixed inset-0 z-50 flex items-center justify-center" style=${{background:'rgba(0,0,0,.45)'}} onClick=${()=>setForwardMsg(null)}><div class="rounded-2xl w-[340px] max-w-[92vw] max-h-[80vh] flex flex-col shadow-2xl" style=${{background:'var(--bg)'}} onClick=${e=>e.stopPropagation()}><h3 class="p-4 pb-2 font-extrabold">Chuyển tiếp tin nhắn</h3><p class="px-4 text-xs em-mut truncate">“${forwardMsg.text}”</p><div class="overflow-auto py-2">${threads.filter(t=>t.id!==threadId).map(t=>h`<button key=${t.id} class="w-full text-left px-4 py-2.5 flex gap-3 items-center hover:bg-[var(--hover)]" onClick=${()=>doForward(t)}><span class="w-9 h-9 rounded-full bg-red-700 text-white flex items-center justify-center font-bold">${(t.studentName||'H').slice(0,1)}</span><span class="min-w-0"><b class="block text-sm truncate">${t.studentName}</b><span class="block text-xs em-mut truncate">${(classes.find(c=>c.id===t.classId)||{}).name||''}</span></span></button>`)}</div><button class="${btn2} m-3 mt-1" onClick=${()=>setForwardMsg(null)}>Đóng</button></div></div>`}
   ${tab==='docs'&&isStaff&&h`<section class="grid gap-3 lg:grid-cols-[1fr_380px]">
