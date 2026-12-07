@@ -1408,7 +1408,7 @@ service cloud.firestore {
       allow update: if exists(chatThreadPath(resource.data.threadId))
         && canReadChatThread(get(chatThreadPath(resource.data.threadId)).data)
         && (
-          // Thu hoi tin cua chinh minh trong 15 phut: chi doi text + recalled
+          // Thu hoi tin cua chinh minh trong 24 gio: chi doi text + recalled
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'recalled'])
             && resource.data.senderId == request.auth.uid
             && resource.data.recalled == false

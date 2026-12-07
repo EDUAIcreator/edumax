@@ -604,22 +604,25 @@ const __fbBuildState = async () => {
   }
   if (approved) {
     try {
-      for (const p of catalog.programs) {
-        for (const s of (p.subjects || [])) {
-          const items = await FB.loadLibraryBundle(p.id, s.id).catch(() => []);
+      const pairs = [];
+      catalog.programs.forEach(p => (p.subjects || []).forEach(s => pairs.push([p.id, s.id])));
+      const firstPid = catalog.programs[0] ? catalog.programs[0].id : '';
+      const jobs = pairs.map(([pid, sid]) => FB.loadLibraryBundle(pid, sid).catch(() => []));
+      if (firstPid) jobs.push(FB.loadLibraryBundle(firstPid, 'splab').catch(() => []));
+      const all = await Promise.all(jobs);
+      all.forEach((items, idx) => {
+        if (idx < pairs.length) {
+          const [pid, sid] = pairs[idx];
           (items || []).forEach(it => {
             if (it.type === 'lab') db.labs.push({ id: it.id, title: it.title, env: it.env || '', code: it.code || it.body || '' });
-            else db.docs.push({ id: it.id, title: it.title, kind: it.kind || 'Tài liệu', subject: s.id, url: it.url || '', source: it.source || '', license: it.license || '', free: it.free !== false, program: p.id });
+            else db.docs.push({ id: it.id, title: it.title, kind: it.kind || 'Tài liệu', subject: sid, url: it.url || '', source: it.source || '', license: it.license || '', free: it.free !== false, program: pid });
+          });
+        } else {
+          (items || []).forEach(it => {
+            if (it.type === 'lab') db.labs.push({ id: it.id, title: it.title, env: it.env || '', code: it.code || it.body || '' });
           });
         }
-      }
-      const firstPid = catalog.programs[0] ? catalog.programs[0].id : '';
-      if (firstPid) {
-        const labItems = await FB.loadLibraryBundle(firstPid, 'splab').catch(() => []);
-        (labItems || []).forEach(it => {
-          if (it.type === 'lab') db.labs.push({ id: it.id, title: it.title, env: it.env || '', code: it.code || it.body || '' });
-        });
-      }
+      });
     } catch (e) { /* học liệu không tải được: để trống */ }
   }
   let classesRaw = [];
