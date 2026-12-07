@@ -1371,8 +1371,8 @@ service cloud.firestore {
     }
 
     function validChatMessage(d) {
-      return d.keys().hasOnly(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt', 'reactions', 'recalled', 'replyTo'])
-        && d.keys().hasAll(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'sourceDocIds', 'createdAt', 'reactions', 'recalled', 'replyTo'])
+      return d.keys().hasOnly(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'image', 'sourceDocIds', 'createdAt', 'reactions', 'recalled', 'replyTo'])
+        && d.keys().hasAll(['threadId', 'studentId', 'teacherId', 'classId', 'subjectId', 'unitId', 'senderId', 'senderRole', 'kind', 'text', 'image', 'sourceDocIds', 'createdAt', 'reactions', 'recalled', 'replyTo'])
         && validId(d.threadId)
         && d.studentId == chatThreadAfter(d.threadId).studentId
         && d.teacherId == chatThreadAfter(d.threadId).teacherId
@@ -1383,7 +1383,8 @@ service cloud.firestore {
         && d.senderRole == role()
         && d.senderRole in ['student', 'teacher', 'unit', 'admin']
         && d.kind == (d.senderRole == 'student' ? 'student' : 'teacher')
-        && isNonEmptyStr(d.text, 2000)
+        && d.text is string && d.text.size() <= 2000 && (d.text.size() > 0 || d.image.size() > 0)
+        && d.image is string && d.image.size() <= 350000
         && d.sourceDocIds is list && d.sourceDocIds.size() <= 10
         && d.reactions is map && d.reactions.size() <= 20
         && d.recalled is bool
@@ -1413,7 +1414,7 @@ service cloud.firestore {
             && resource.data.recalled == false
             && request.resource.data.recalled == true
             && request.resource.data.text == 'Tin nhắn đã được thu hồi'
-            && request.time < resource.data.createdAt + duration.value(15, 'm'))
+            && request.time < resource.data.createdAt + duration.value(24, 'h'))
           // Tha/bo cam xuc: chi doi reactions, chi doi dung cam xuc cua chinh minh
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
             && request.resource.data.reactions.diff(resource.data.reactions).affectedKeys().hasOnly([request.auth.uid]))
