@@ -5814,6 +5814,511 @@ function watchMyLivePresence(sessionId, onData, onError) {
   }, (error) => { if (onError) onError(error); });
 }
 
+
+// ============================================================================
+// KHO LUYỆN ĐỀ — metadata đọc từ Firestore, câu hỏi/đáp án/attempt chỉ qua
+// Vercel Function /api/practice-exam (server Admin). Client không đọc trực
+// tiếp practiceQuestions, practiceQuestionKeys hoặc practiceAttempts.
+// Tất cả đề trong bản này miễn phí; chưa triển khai PRO/thanh toán.
+// ============================================================================
+
+const PRACTICE_STATUSES = ['draft', 'approved', 'published', 'hidden'];
+const PRACTICE_EXAM_TYPES = ['official', 'illustrative', 'province_mock', 'school_mock', 'sample', 'other'];
+
+function practiceStaffProfile() {
+  const profile = requireApprovedUser();
+  if (!isAdminEmail(currentUser) && !['admin', 'unit', 'teacher'].includes(profile.role)) {
+    throw new EduMaxError('edumax/practice-staff-only', 'Chỉ giáo viên, đơn vị hoặc quản trị mới quản lý kho luyện đề.');
+  }
+  return profile;
+}
+
+function practiceCleanTags(tags) {
+  const list = Array.isArray(tags) ? tags : String(tags || '').split(',');
+  return [...new Set(list.map((tag) => cleanScheduleText(tag, 60, 'Thẻ tài liệu')).filter(Boolean))].slice(0, 12);
+}
+
+function practiceStatus(value, fallback = 'draft') {
+  const status = cleanScheduleText(value || fallback, 24, 'Trạng thái', true);
+  if (!PRACTICE_STATUSES.includes(status)) throw new EduMaxError('edumax/practice-status', 'Trạng thái kho luyện đề chưa hợp lệ.');
+  return status;
+}
+
+function practiceExamType(value) {
+  const type = cleanScheduleText(value || 'other', 32, 'Loại đề', true);
+  if (!PRACTICE_EXAM_TYPES.includes(type)) throw new EduMaxError('edumax/practice-exam-type', 'Loại đề chưa hợp lệ.');
+  return type;
+}
+
+function practiceYear(value) {
+  const year = Number(value || new Date().getFullYear());
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new EduMaxError('edumax/practice-year', 'Năm đề chưa hợp lệ.');
+  return year;
+}
+
+function practiceUnitId(input, existing, profile) {
+  const unitId = cleanScheduleId(
+    input.unitId != null ? input.unitId : (existing ? existing.unitId : (isAdminEmail(currentUser) ? '' : profile.unitId)),
+    64,
+    'Mã đơn vị',
+  );
+  if (!isAdminEmail(currentUser) && unitId !== profile.unitId) {
+    throw new EduMaxError('edumax/practice-scope', 'Bạn chỉ quản lý kho luyện đề trong đơn vị của mình.');
+  }
+  if (existing && unitId !== existing.unitId) {
+    throw new EduMaxError('edumax/practice-scope', 'Không chuyển bộ tài liệu/cấu trúc đề sang đơn vị khác.');
+  }
+  return unitId;
+}
+
+function assertPracticeMetadataWrite(existing, profile) {
+  if (!existing || isAdminEmail(currentUser) || profile.role === 'admin') return;
+  if (profile.role === 'unit' && existing.unitId === profile.unitId) return;
+  if (profile.role === 'teacher' && existing.createdBy === profile.id && existing.unitId === profile.unitId) return;
+  throw new EduMaxError('edumax/practice-scope', 'Bạn không có quyền sửa nội dung kho luyện đề này.');
+}
+
+async function loadPracticeCatalog() {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const collections = ['practiceSets', 'practiceExams', 'examBlueprints'];
+    const loadCollection = async (name) => {
+      const byId = new Map();
+      const add = (rows) => (rows || []).forEach((row) => byId.set(row.id, row));
+      if (isAdminEmail(currentUser) || profile.role === 'admin') {
+        add(await queryData(collection(db, name)));
+      } else {
+        for (const status of ['approved', 'published']) {
+          add(await queryData(query(collection(db, name), where('status', '==', status))).catch(() => []));
+        }
+        if (profile.role === 'unit') {
+          add(await queryData(query(collection(db, name), where('unitId', '==', profile.unitId))).catch(() => []));
+        } else if (profile.role === 'teacher') {
+          add(await queryData(query(collection(db, name), where('createdBy', '==', profile.id))).catch(() => []));
+        }
+      }
+      return [...byId.values()]
+        .filter((row) => ['approved', 'published'].includes(row.status)
+          || isAdminEmail(currentUser)
+          || profile.role === 'admin'
+          || (profile.role === 'unit' && row.unitId === profile.unitId)
+          || (profile.role === 'teacher' && row.createdBy === profile.id))
+        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)
+          || String(a.title || a.name || '').localeCompare(String(b.title || b.name || ''), 'vi'));
+    };
+    const [sets, exams, blueprints] = await Promise.all(collections.map(loadCollection));
+    return { sets, exams, blueprints, practiceSets: sets, practiceExams: exams, examBlueprints: blueprints };
+  });
+}
+
+async function savePracticeSet(input = {}) {
+  return guard(async () => {
+    const profile = practiceStaffProfile();
+    const id = cleanScheduleId(input.id || randomId('pset'), 64, 'Mã bộ tài liệu', true);
+    const existing = input.id ? await getData(doc(db, 'practiceSets', id)).catch(() => null) : null;
+    assertPracticeMetadataWrite(existing, profile);
+    const data = {
+      title: cleanScheduleText(input.title, 200, 'Tên bộ tài liệu', true),
+      description: cleanScheduleText(input.description, 1000, 'Mô tả bộ tài liệu'),
+      subjectId: cleanScheduleId(input.subjectId, 64, 'Mã môn', true),
+      subjectName: cleanScheduleText(input.subjectName, 120, 'Tên môn', true),
+      gradeLevel: cleanScheduleText(input.gradeLevel || 'Lớp 12', 40, 'Khối lớp', true),
+      examType: practiceExamType(input.examType),
+      year: practiceYear(input.year),
+      tags: practiceCleanTags(input.tags),
+      status: practiceStatus(input.status, existing ? existing.status : 'draft'),
+      isFree: true,
+      isPro: false,
+      examCount: Math.max(0, Math.min(1000, Number(input.examCount != null ? input.examCount : (existing ? existing.examCount : 0)) || 0)),
+      freeCount: Math.max(0, Math.min(1000, Number(input.freeCount != null ? input.freeCount : (existing ? existing.freeCount : 0)) || 0)),
+      proCount: 0,
+      order: Math.max(0, Math.min(9999, Number(input.order != null ? input.order : (existing ? existing.order : 0)) || 0)),
+      unitId: practiceUnitId(input, existing, profile),
+      ownerId: existing ? existing.ownerId : profile.id,
+      createdBy: existing ? existing.createdBy : profile.id,
+      createdAt: existing ? Timestamp.fromMillis(toMillis(existing.createdAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    await setDoc(doc(db, 'practiceSets', id), data);
+    return { id, ...data, createdAt: toMillis(existing && existing.createdAt) || Date.now(), updatedAt: Date.now() };
+  });
+}
+
+function cleanBlueprintSections(sections) {
+  if (!Array.isArray(sections) || !sections.length || sections.length > 12) {
+    throw new EduMaxError('edumax/practice-blueprint', 'Cấu trúc đề cần từ 1 đến 12 phần.');
+  }
+  const seen = new Set();
+  return sections.map((section, index) => {
+    const key = cleanScheduleId(section && section.key, 64, `Mã phần ${index + 1}`, true);
+    if (seen.has(key)) throw new EduMaxError('edumax/practice-blueprint', 'Mã phần trong cấu trúc đề bị trùng.');
+    seen.add(key);
+    const type = cleanScheduleText(section && section.type, 24, `Dạng câu phần ${index + 1}`, true);
+    if (!['D1', 'D2', 'D3', 'essay'].includes(type)) {
+      throw new EduMaxError('edumax/practice-blueprint', 'Dạng câu chỉ gồm D1, D2, D3 hoặc essay.');
+    }
+    const count = Number(section && section.count);
+    const pointsEach = Number(section && section.pointsEach);
+    if (!Number.isInteger(count) || count < 1 || count > 100 || !(pointsEach > 0) || pointsEach > 10) {
+      throw new EduMaxError('edumax/practice-blueprint', 'Số câu hoặc điểm mỗi câu trong cấu trúc đề chưa hợp lệ.');
+    }
+    return {
+      key,
+      label: cleanScheduleText(section && section.label, 120, `Tên phần ${index + 1}`, true),
+      type,
+      count,
+      pointsEach,
+      orientation: cleanScheduleId(section && section.orientation, 64, `Định hướng phần ${index + 1}`),
+    };
+  });
+}
+
+function cleanBlueprintOrientations(orientations) {
+  const list = Array.isArray(orientations) ? orientations : [];
+  if (list.length > 4) throw new EduMaxError('edumax/practice-blueprint', 'Cấu trúc đề tối đa 4 định hướng.');
+  const seen = new Set();
+  return list.map((item, index) => {
+    const key = cleanScheduleId(item && item.key, 64, `Mã định hướng ${index + 1}`, true);
+    if (seen.has(key)) throw new EduMaxError('edumax/practice-blueprint', 'Mã định hướng bị trùng.');
+    seen.add(key);
+    return { key, label: cleanScheduleText(item && item.label, 120, `Tên định hướng ${index + 1}`, true) };
+  });
+}
+
+function blueprintTotalScore(sections, orientations) {
+  if (!orientations.length) return sections.reduce((sum, section) => sum + section.count * section.pointsEach, 0);
+  return Math.max(...orientations.map((orientation) => sections
+    .filter((section) => !section.orientation || section.orientation === orientation.key)
+    .reduce((sum, section) => sum + section.count * section.pointsEach, 0)));
+}
+
+async function saveExamBlueprint(input = {}) {
+  return guard(async () => {
+    const profile = practiceStaffProfile();
+    const id = cleanScheduleId(input.id || randomId('bp'), 64, 'Mã cấu trúc đề', true);
+    const existing = input.id ? await getData(doc(db, 'examBlueprints', id)).catch(() => null) : null;
+    assertPracticeMetadataWrite(existing, profile);
+    const sections = cleanBlueprintSections(input.sections);
+    const orientations = cleanBlueprintOrientations(input.orientations);
+    const orientationKeys = new Set(orientations.map((item) => item.key));
+    if (sections.some((section) => section.orientation && !orientationKeys.has(section.orientation))) {
+      throw new EduMaxError('edumax/practice-blueprint', 'Phần định hướng chưa có trong danh sách định hướng.');
+    }
+    const totalScore = Math.round(blueprintTotalScore(sections, orientations) * 100) / 100;
+    if (Math.abs(totalScore - 10) > 0.001) {
+      throw new EduMaxError('edumax/practice-blueprint', `Tổng điểm cấu trúc đề phải bằng 10, hiện là ${totalScore}.`);
+    }
+    const durationMin = Number(input.durationMin);
+    if (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 600) {
+      throw new EduMaxError('edumax/practice-blueprint', 'Thời gian làm bài phải từ 1 đến 600 phút.');
+    }
+    const data = {
+      name: cleanScheduleText(input.name || input.title, 200, 'Tên cấu trúc đề', true),
+      subjectId: cleanScheduleId(input.subjectId, 64, 'Mã môn', true),
+      subjectName: cleanScheduleText(input.subjectName, 120, 'Tên môn', true),
+      year: practiceYear(input.year),
+      durationMin,
+      totalScore,
+      sections,
+      orientations,
+      scoringText: cleanScheduleText(input.scoringText, 500, 'Mô tả thang điểm'),
+      status: practiceStatus(input.status, existing ? existing.status : 'draft'),
+      isFree: true,
+      isPro: false,
+      order: Math.max(0, Math.min(9999, Number(input.order != null ? input.order : (existing ? existing.order : 0)) || 0)),
+      unitId: practiceUnitId(input, existing, profile),
+      ownerId: existing ? existing.ownerId : profile.id,
+      createdBy: existing ? existing.createdBy : profile.id,
+      createdAt: existing ? Timestamp.fromMillis(toMillis(existing.createdAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    await setDoc(doc(db, 'examBlueprints', id), data);
+    return { id, ...data, createdAt: toMillis(existing && existing.createdAt) || Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function callPracticeApi(action, payload = {}) {
+  return guard(async () => {
+    requireApprovedUser();
+    const cleanAction = cleanScheduleText(action, 64, 'Thao tác luyện đề', true);
+    const token = await requireUser().getIdToken();
+    let response;
+    try {
+      response = await fetch('/api/practice-exam', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: cleanAction, ...(payload || {}) }),
+      });
+    } catch (error) {
+      throw new EduMaxError('edumax/practice-network', 'Không kết nối được máy chủ luyện đề. Hãy kiểm tra mạng rồi thử lại.', error);
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) {
+      throw new EduMaxError(
+        data.code || 'edumax/practice-api',
+        data.message || 'Máy chủ luyện đề chưa xử lý được yêu cầu. Hãy thử lại sau.',
+      );
+    }
+    return data.result != null ? data.result : data;
+  });
+}
+
+function practiceArgObject(first, second, key) {
+  if (first && typeof first === 'object' && !Array.isArray(first)) return first;
+  return { [key]: first, ...(second && typeof second === 'object' ? second : {}) };
+}
+
+async function startPracticeAttempt(examId, orientation = '') {
+  const payload = practiceArgObject(examId, typeof orientation === 'object' ? orientation : { orientation }, 'examId');
+  return callPracticeApi('start', payload);
+}
+
+async function resumePracticeAttempt(attemptId) {
+  return callPracticeApi('resume', practiceArgObject(attemptId, null, 'attemptId'));
+}
+
+async function savePracticeAnswers(attemptId, answers = {}, options = {}) {
+  const payload = attemptId && typeof attemptId === 'object'
+    ? attemptId
+    : { attemptId, answers, ...(options || {}) };
+  return callPracticeApi('save', payload);
+}
+
+async function submitPracticeAttempt(attemptId, answers, options = {}) {
+  const payload = attemptId && typeof attemptId === 'object'
+    ? attemptId
+    : { attemptId, ...(answers != null ? { answers } : {}), ...(options || {}) };
+  return callPracticeApi('submit', payload);
+}
+
+async function importPracticeExam(payload = {}) {
+  practiceStaffProfile();
+  return callPracticeApi('importExam', payload);
+}
+
+async function deletePracticeExam(examId) {
+  practiceStaffProfile();
+  return callPracticeApi('deleteExam', practiceArgObject(examId, null, 'examId'));
+}
+
+function practiceQuestionDocId(uid, questionId) {
+  return `${uid}_${questionId}`;
+}
+
+async function toggleSavedQuestion(questionId, examId = '') {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const cleanQuestionId = cleanScheduleId(questionId, 128, 'Mã câu hỏi', true);
+    const cleanExamId = cleanScheduleId(examId, 64, 'Mã đề');
+    const id = practiceQuestionDocId(profile.id, cleanQuestionId);
+    const ref = doc(db, 'savedQuestions', id);
+    const existing = await getData(ref).catch(() => null);
+    if (existing) {
+      await deleteDoc(ref);
+      return { id, questionId: cleanQuestionId, examId: cleanExamId, saved: false };
+    }
+    const data = {
+      uid: profile.id,
+      questionId: cleanQuestionId,
+      examId: cleanExamId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, data);
+    return { id, ...data, createdAt: Date.now(), updatedAt: Date.now(), saved: true };
+  });
+}
+
+async function loadSavedQuestionIds() {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const rows = await queryData(query(collection(db, 'savedQuestions'), where('uid', '==', profile.id)));
+    return rows.map((row) => row.questionId).filter(Boolean);
+  });
+}
+
+async function reportPracticeQuestion(questionId, examId, reason) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const payload = questionId && typeof questionId === 'object'
+      ? questionId
+      : { questionId, examId, reason };
+    const cleanQuestionId = cleanScheduleId(payload.questionId, 128, 'Mã câu hỏi', true);
+    const cleanExamId = cleanScheduleId(payload.examId, 64, 'Mã đề');
+    const cleanReason = cleanScheduleText(payload.reason, 1000, 'Nội dung báo lỗi', true);
+    const id = randomId('qreport');
+    const data = {
+      uid: profile.id,
+      questionId: cleanQuestionId,
+      examId: cleanExamId,
+      reason: cleanReason,
+      status: 'open',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'questionReports', id), data);
+    return { id, ...data, createdAt: Date.now(), updatedAt: Date.now() };
+  });
+}
+
+function practiceSection(key, label, type, count, pointsEach, orientation = '') {
+  return { key, label, type, count, pointsEach, orientation };
+}
+
+function practiceDefaultBlueprints() {
+  const year = new Date().getFullYear();
+  const common = { year, status: 'published', unitId: '' };
+  return [
+    { ...common, id: 'bp-ngu-van', subjectId: 'ngu-van', subjectName: 'Ngữ văn', name: 'Cấu trúc Ngữ văn tốt nghiệp THPT', durationMin: 120, orientations: [], scoringText: 'Đọc hiểu 4 điểm · Viết 6 điểm · Tổng 10 điểm', sections: [practiceSection('doc-hieu', 'Đọc hiểu', 'essay', 1, 4), practiceSection('viet', 'Viết', 'essay', 1, 6)] },
+    { ...common, id: 'bp-toan', subjectId: 'toan', subjectName: 'Toán', name: 'Cấu trúc Toán tốt nghiệp THPT', durationMin: 90, orientations: [], scoringText: '12 câu × 0,25 · 4 câu đúng/sai × tối đa 1 · 6 câu × 0,5 · Tổng 10 điểm', sections: [practiceSection('phan-1', 'Phần I', 'D1', 12, 0.25), practiceSection('phan-2', 'Phần II', 'D2', 4, 1), practiceSection('phan-3', 'Phần III', 'D3', 6, 0.5)] },
+    ...[
+      ['bp-vat-li', 'vat-li', 'Vật lí'],
+      ['bp-hoa-hoc', 'hoa-hoc', 'Hóa học'],
+      ['bp-sinh-hoc', 'sinh-hoc', 'Sinh học'],
+    ].map(([id, subjectId, subjectName]) => ({ ...common, id, subjectId, subjectName, name: `Cấu trúc ${subjectName} tốt nghiệp THPT`, durationMin: 50, orientations: [], scoringText: '18 câu × 0,25 · 4 câu đúng/sai × tối đa 1 · 6 câu × 0,25 · Tổng 10 điểm', sections: [practiceSection('phan-1', 'Phần I', 'D1', 18, 0.25), practiceSection('phan-2', 'Phần II', 'D2', 4, 1), practiceSection('phan-3', 'Phần III', 'D3', 6, 0.25)] })),
+    ...[
+      ['bp-lich-su', 'lich-su', 'Lịch sử'],
+      ['bp-dia-li', 'dia-li', 'Địa lí'],
+      ['bp-gdktpl', 'gdktpl', 'Giáo dục kinh tế và pháp luật'],
+    ].map(([id, subjectId, subjectName]) => ({ ...common, id, subjectId, subjectName, name: `Cấu trúc ${subjectName} tốt nghiệp THPT`, durationMin: 50, orientations: [], scoringText: '24 câu × 0,25 · 4 câu đúng/sai × tối đa 1 · Tổng 10 điểm', sections: [practiceSection('phan-1', 'Phần I', 'D1', 24, 0.25), practiceSection('phan-2', 'Phần II', 'D2', 4, 1)] })),
+    { ...common, id: 'bp-tin-hoc', subjectId: 'tin-hoc', subjectName: 'Tin học', name: 'Cấu trúc Tin học tốt nghiệp THPT', durationMin: 50, orientations: [{ key: 'cs', label: 'KHMT' }, { key: 'ud', label: 'THUD' }], scoringText: '24 câu × 0,25 · 4 câu đúng/sai × tối đa 1 · Tổng 10 điểm', sections: [practiceSection('phan-1', 'Phần I', 'D1', 24, 0.25), practiceSection('phan-2-chung', 'P2 – Chung', 'D2', 2, 1), practiceSection('phan-2-khmt', 'KHMT', 'D2', 2, 1, 'cs'), practiceSection('phan-2-thud', 'THUD', 'D2', 2, 1, 'ud')] },
+    { ...common, id: 'bp-cong-nghe', subjectId: 'cong-nghe', subjectName: 'Công nghệ', name: 'Cấu trúc Công nghệ tốt nghiệp THPT', durationMin: 50, orientations: [{ key: 'industry', label: 'Công nghiệp' }, { key: 'agriculture', label: 'Nông nghiệp' }], scoringText: '24 câu × 0,25 · 4 câu đúng/sai × tối đa 1 · Tổng 10 điểm', sections: [practiceSection('phan-1', 'Phần I', 'D1', 24, 0.25), practiceSection('phan-2-chung', 'P2 – Chung', 'D2', 2, 1), practiceSection('phan-2-cong-nghiep', 'Công nghiệp', 'D2', 2, 1, 'industry'), practiceSection('phan-2-nong-nghiep', 'Nông nghiệp', 'D2', 2, 1, 'agriculture')] },
+    { ...common, id: 'bp-ngoai-ngu', subjectId: 'ngoai-ngu', subjectName: 'Ngoại ngữ', name: 'Cấu trúc Ngoại ngữ tốt nghiệp THPT', durationMin: 50, orientations: [], scoringText: '40 câu × 0,25 · Tổng 10 điểm (admin chỉnh theo cấu trúc Bộ công bố từng năm)', sections: [practiceSection('phan-1', 'Phần I', 'D1', 40, 0.25)] },
+  ];
+}
+
+function sampleD1(subjectName, topic, index, sectionKey, points) {
+  const correct = ['A', 'B', 'C', 'D'][index % 4];
+  const options = ['Phương án mẫu 1', 'Phương án mẫu 2', 'Phương án mẫu 3', 'Phương án mẫu 4'];
+  options[index % 4] = `Đáp án mẫu đúng ${index + 1}`;
+  return {
+    id: `${sectionKey}-d1-${index + 1}`,
+    type: 'D1',
+    section: sectionKey,
+    sectionKey,
+    orientation: '',
+    stem: `[Đề mẫu EduMax] ${subjectName} – ${topic}, câu ${index + 1}: Chọn phương án đúng theo dữ kiện mẫu ${index + 1}.`,
+    options,
+    answer: correct,
+    explanation: `Lời giải mẫu: phương án ${correct} đúng theo dữ kiện của câu mẫu ${index + 1}.`,
+    points,
+    cognitiveLevel: 'know',
+    sourceLabel: 'Đề mẫu EduMax',
+  };
+}
+
+function sampleD2(subjectName, topic, index, sectionKey, orientation = '') {
+  const answer = [index % 2 === 0, true, index % 3 !== 0, false];
+  return {
+    id: `${sectionKey}-d2-${index + 1}`,
+    type: 'D2',
+    section: sectionKey,
+    sectionKey,
+    orientation,
+    stem: `[Đề mẫu EduMax] ${subjectName} – ${topic}, câu đúng/sai ${index + 1}: Xét tính đúng/sai của các ý sau.`,
+    statements: [
+      `Ý a mẫu ${index + 1} về ${topic}.`,
+      `Ý b mẫu ${index + 1} về ${topic}.`,
+      `Ý c mẫu ${index + 1} về ${topic}.`,
+      `Ý d mẫu ${index + 1} về ${topic}.`,
+    ],
+    answer,
+    explanation: 'Lời giải mẫu: đối chiếu từng ý với dữ kiện đã cho trong câu mẫu.',
+    points: 1,
+    cognitiveLevel: 'understand',
+    sourceLabel: 'Đề mẫu EduMax',
+  };
+}
+
+function sampleD3(subjectName, topic, index, sectionKey, points) {
+  const value = index + 2;
+  return {
+    id: `${sectionKey}-d3-${index + 1}`,
+    type: 'D3',
+    section: sectionKey,
+    sectionKey,
+    orientation: '',
+    stem: `[Đề mẫu EduMax] ${subjectName} – ${topic}, câu trả lời ngắn ${index + 1}: Tính ${value} + ${index + 1}.`,
+    answer: String(value + index + 1),
+    accepted: [String(value + index + 1)],
+    explanation: `Lời giải mẫu: ${value} + ${index + 1} = ${value + index + 1}.`,
+    points,
+    cognitiveLevel: 'apply',
+    sourceLabel: 'Đề mẫu EduMax',
+  };
+}
+
+function practiceSampleExams() {
+  const year = new Date().getFullYear();
+  const tinTopics = ['máy tính và xã hội tri thức', 'mạng máy tính', 'cơ sở dữ liệu', 'lập trình', 'an toàn thông tin', 'trí tuệ nhân tạo'];
+  const toanTopics = ['hàm số', 'mũ và lôgarit', 'nguyên hàm', 'hình học không gian', 'xác suất', 'tọa độ trong không gian'];
+  const vatLiTopics = ['dao động', 'sóng', 'điện xoay chiều', 'từ trường', 'vật lí nhiệt', 'vật lí hạt nhân'];
+  return [
+    {
+      set: { id: 'set-mau-tin-hoc', title: 'Bộ đề mẫu Tin học', description: 'Đề mẫu EduMax để kiểm tra luồng luyện đề và định hướng KHMT/THUD.', subjectId: 'tin-hoc', subjectName: 'Tin học', gradeLevel: 'Lớp 12', examType: 'sample', year, tags: ['Lớp 12', 'Đề mẫu'], status: 'published', examCount: 1, freeCount: 1, unitId: '' },
+      exam: { id: 'exam-mau-tin-hoc', setId: 'set-mau-tin-hoc', blueprintId: 'bp-tin-hoc', title: 'Đề mẫu EduMax – Tin học', description: 'Đề mẫu tự soạn, không phải đề chính thức.', subjectId: 'tin-hoc', subjectName: 'Tin học', gradeLevel: 'Lớp 12', examType: 'sample', year, examCode: 'MAU-TIN', durationMin: 50, status: 'published', isFree: true, isPro: false, sourceLabel: 'Đề mẫu EduMax', unitId: '' },
+      questions: [
+        ...Array.from({ length: 24 }, (_, i) => sampleD1('Tin học', tinTopics[i % tinTopics.length], i, 'phan-1', 0.25)),
+        ...Array.from({ length: 2 }, (_, i) => sampleD2('Tin học', 'phần chung', i, 'phan-2-chung')),
+        ...Array.from({ length: 2 }, (_, i) => sampleD2('Tin học', 'Khoa học máy tính', i, 'phan-2-khmt', 'cs')),
+        ...Array.from({ length: 2 }, (_, i) => sampleD2('Tin học', 'Tin học ứng dụng', i, 'phan-2-thud', 'ud')),
+      ],
+    },
+    {
+      set: { id: 'set-mau-toan', title: 'Bộ đề mẫu Toán', description: 'Đề mẫu EduMax để kiểm tra D1, D2 và D3.', subjectId: 'toan', subjectName: 'Toán', gradeLevel: 'Lớp 12', examType: 'sample', year, tags: ['Lớp 12', 'Đề mẫu'], status: 'published', examCount: 1, freeCount: 1, unitId: '' },
+      exam: { id: 'exam-mau-toan', setId: 'set-mau-toan', blueprintId: 'bp-toan', title: 'Đề mẫu EduMax – Toán', description: 'Đề mẫu tự soạn, không phải đề chính thức.', subjectId: 'toan', subjectName: 'Toán', gradeLevel: 'Lớp 12', examType: 'sample', year, examCode: 'MAU-TOAN', durationMin: 90, status: 'published', isFree: true, isPro: false, sourceLabel: 'Đề mẫu EduMax', unitId: '' },
+      questions: [
+        ...Array.from({ length: 12 }, (_, i) => sampleD1('Toán', toanTopics[i % toanTopics.length], i, 'phan-1', 0.25)),
+        ...Array.from({ length: 4 }, (_, i) => sampleD2('Toán', toanTopics[i % toanTopics.length], i, 'phan-2')),
+        ...Array.from({ length: 6 }, (_, i) => sampleD3('Toán', toanTopics[i % toanTopics.length], i, 'phan-3', 0.5)),
+      ],
+    },
+    {
+      set: { id: 'set-mau-vat-li', title: 'Bộ đề mẫu Vật lí', description: 'Đề mẫu EduMax để kiểm tra D1, D2 và D3.', subjectId: 'vat-li', subjectName: 'Vật lí', gradeLevel: 'Lớp 12', examType: 'sample', year, tags: ['Lớp 12', 'Đề mẫu'], status: 'published', examCount: 1, freeCount: 1, unitId: '' },
+      exam: { id: 'exam-mau-vat-li', setId: 'set-mau-vat-li', blueprintId: 'bp-vat-li', title: 'Đề mẫu EduMax – Vật lí', description: 'Đề mẫu tự soạn, không phải đề chính thức.', subjectId: 'vat-li', subjectName: 'Vật lí', gradeLevel: 'Lớp 12', examType: 'sample', year, examCode: 'MAU-LI', durationMin: 50, status: 'published', isFree: true, isPro: false, sourceLabel: 'Đề mẫu EduMax', unitId: '' },
+      questions: [
+        ...Array.from({ length: 18 }, (_, i) => sampleD1('Vật lí', vatLiTopics[i % vatLiTopics.length], i, 'phan-1', 0.25)),
+        ...Array.from({ length: 4 }, (_, i) => sampleD2('Vật lí', vatLiTopics[i % vatLiTopics.length], i, 'phan-2')),
+        ...Array.from({ length: 6 }, (_, i) => sampleD3('Vật lí', vatLiTopics[i % vatLiTopics.length], i, 'phan-3', 0.25)),
+      ],
+    },
+  ];
+}
+
+async function seedPracticeDefaults() {
+  return guard(async () => {
+    const profile = practiceStaffProfile();
+    const seedUnitId = isAdminEmail(currentUser) || profile.role === 'admin' ? '' : profile.unitId;
+    const result = { blueprintsCreated: 0, blueprintsSkipped: 0, setsCreated: 0, setsSkipped: 0, examsImported: 0, examsSkipped: 0 };
+    for (const blueprint of practiceDefaultBlueprints()) {
+      const existing = await getData(doc(db, 'examBlueprints', blueprint.id)).catch(() => null);
+      if (existing) result.blueprintsSkipped += 1;
+      else {
+        await saveExamBlueprint({ ...blueprint, unitId: seedUnitId });
+        result.blueprintsCreated += 1;
+      }
+    }
+    for (const sample of practiceSampleExams()) {
+      const existingSet = await getData(doc(db, 'practiceSets', sample.set.id)).catch(() => null);
+      if (existingSet) result.setsSkipped += 1;
+      else {
+        await savePracticeSet({ ...sample.set, unitId: seedUnitId });
+        result.setsCreated += 1;
+      }
+      const existingExam = await getData(doc(db, 'practiceExams', sample.exam.id)).catch(() => null);
+      if (existingExam) result.examsSkipped += 1;
+      else {
+        await importPracticeExam({ exam: { ...sample.exam, unitId: seedUnitId, questionCount: sample.questions.length, totalScore: 10, order: 0 }, questions: sample.questions.map((question) => ({ ...question, id: `${sample.exam.id}-${question.id}` })) });
+        result.examsImported += 1;
+      }
+    }
+    return result;
+  });
+}
+
+
 const EduMaxFirebase = {
   initEduMaxFirebase,
   subscribeAuth,
@@ -6009,6 +6514,20 @@ const EduMaxFirebase = {
   createLiveSession,
   loadLiveSessionsForMe,
   loadLiveSession,
+  loadPracticeCatalog,
+  savePracticeSet,
+  saveExamBlueprint,
+  callPracticeApi,
+  startPracticeAttempt,
+  resumePracticeAttempt,
+  savePracticeAnswers,
+  submitPracticeAttempt,
+  importPracticeExam,
+  deletePracticeExam,
+  toggleSavedQuestion,
+  loadSavedQuestionIds,
+  reportPracticeQuestion,
+  seedPracticeDefaults,
 };
 
 if (typeof window !== 'undefined') window.EduMaxFirebase = EduMaxFirebase;
@@ -6208,6 +6727,20 @@ export {
   createLiveSession,
   loadLiveSessionsForMe,
   loadLiveSession,
+  loadPracticeCatalog,
+  savePracticeSet,
+  saveExamBlueprint,
+  callPracticeApi,
+  startPracticeAttempt,
+  resumePracticeAttempt,
+  savePracticeAnswers,
+  submitPracticeAttempt,
+  importPracticeExam,
+  deletePracticeExam,
+  toggleSavedQuestion,
+  loadSavedQuestionIds,
+  reportPracticeQuestion,
+  seedPracticeDefaults,
 };
 
 export default EduMaxFirebase;
