@@ -1190,7 +1190,27 @@ const api = async (r, body = {}) => {
   if (r === 'bulk_ops') {
     const action = String(body.action || '');
     const ids = (Array.isArray(body.ids) ? body.ids : []).map(String);
-    if (action === 'reset') throw new Error('Firebase không đặt lại mật khẩu hộ được. Học sinh dùng email thật để đặt lại mật khẩu, hoặc quản trị cấp tên đăng nhập mới.');
+    if (action === 'reset') {
+      // Gửi thư đặt lại mật khẩu cho tài khoản có email thật; tài khoản dùng
+      // tên đăng nhập nội bộ (@edumax.local) không nhận được thư nên trả về
+      // danh sách để quản trị cấp lại tài khoản bằng nút "Xuất CSV kèm mật khẩu".
+      const users = __fbUsersRaw.length ? __fbUsersRaw : await FB.loadAllUsers().catch(() => []);
+      let emailed = 0; const noEmail = [];
+      for (const id of ids) {
+        const u = users.find(x => String(x.id) === id);
+        if (!u) continue;
+        const em = String(u.email || '').trim();
+        if (!em || /@edumax\.local$/i.test(em)) { noEmail.push(u.name || u.username || id); continue; }
+        try { await FB.requestPasswordReset(em); emailed++; } catch (e) { noEmail.push((u.name || u.username || id) + ' (gửi thư lỗi)'); }
+      }
+      return { ok: true, done: emailed, credentials: [], message: 'Đã gửi thư đặt lại mật khẩu cho ' + emailed + ' tài khoản có email thật.' + (noEmail.length ? ' Chưa gửi được cho ' + noEmail.length + ' tài khoản (không có email thật): ' + noEmail.slice(0, 5).join(', ') + (noEmail.length > 5 ? '…' : '') + '. Hãy dùng nút "Xuất CSV kèm mật khẩu" để cấp lại tài khoản cho các em này.' : '') };
+    }
+    if (action === 'reissue') {
+      const out = await FB.reissueStudentAccounts(ids);
+      const creds = out.filter(x => x.status === 'created').map(x => ({ id: x.uid, name: x.name, username: x.username, password: x.tempPassword }));
+      const errs = out.filter(x => x.status === 'error');
+      return { ok: true, done: creds.length, credentials: creds, message: 'Đã cấp lại ' + creds.length + ' tài khoản (tên đăng nhập mới + mật khẩu tạm mới).' + (errs.length ? ' Lỗi ' + errs.length + ': ' + errs.slice(0, 3).map(x => x.error).join('; ') : '') };
+    }
     let done = 0;
     if (action === 'move') {
       const targetId = String(body.classId || '');
@@ -1314,7 +1334,7 @@ function Empty({text,to,label}){const {user,go}=useA();
 /* ---------- Generic CRUD ---------- */
 function Crud({col,title,fields,canEdit=true}){
  const {db,save,log,user}=useA();const [ed,setEd]=useState(null);const [uq,setUq]=useState('');const [uClass,setUClass]=useState('');const [uRole,setURole]=useState('');const lock=i=>col==='users'&&(i.role==='admin'||(user.role!=='admin'&&RANK[i.role]>=RANK[user.role]));
- const userClassIds=i=>(db.classes||[]).filter(c=>(c.studentIds||[]).includes(i.id)||(c.teacherIds||[]).includes(i.id)).map(c=>c.id);
+ const userClassIds=i=>(i.classes||[]).slice();
  const userClassNames=i=>userClassIds(i).map(id=>((db.classes||[]).find(c=>c.id===id)||{}).name).filter(Boolean).join(', ')||'–';
  const allItems=db[col];
  const items=col==='users'?allItems.filter(i=>{const q=uq.trim().toLowerCase();const hay=((i.name||'')+' '+(i.username||'')+' '+(i.email||'')+' '+userClassNames(i)).toLowerCase();return(!q||hay.includes(q))&&(!uClass||userClassIds(i).includes(uClass))&&(!uRole||i.role===uRole)}):allItems;
@@ -3207,14 +3227,18 @@ function BulkPage(){
  const opsUsers=db.users.filter(u=>{if(kind==='student'?u.role!=='student':u.role!=='teacher')return false;if(filterClass&&!(u.classes||[]).includes(filterClass))return false;if(!q)return true;const qq=q.toLowerCase();const classNames=(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join(' ').toLowerCase();return u.name.toLowerCase().includes(qq)||(u.username||'').toLowerCase().includes(qq)||(u.email||'').toLowerCase().includes(qq)||classNames.includes(qq)});
  const doOps=async action=>{const ids=Object.keys(sel).filter(k=>sel[k]);if(!ids.length)return alert('Hãy chọn ít nhất một tài khoản.');if(action==='move'&&!moveClass)return alert('Hãy chọn lớp đích chuyển đến.');
   if(action==='delete'&&!confirm('Xóa '+ids.length+' tài khoản đã chọn? Tài khoản sẽ mất quyền truy cập EduMax và bị gỡ khỏi lớp.'))return;
-  try{const j=await api('bulk_ops',{action,ids,classId:moveClass});setCreds(j.credentials&&j.credentials.length?j.credentials:null);setSel({});await refresh();alert('Đã xử lý '+j.done+' tài khoản.')}catch(x){alert(x.message)}};
+  try{const j=await api('bulk_ops',{action,ids,classId:moveClass});setCreds(j.credentials&&j.credentials.length?j.credentials:null);setSel({});await refresh();alert(j.message||('Đã xử lý '+j.done+' tài khoản.'))}catch(x){alert(x.message)}};
  const exportList=()=>{const lines=[['Họ tên','Tên đăng nhập','Email','Vai trò','Lớp'].map(csvCell).join(',')];
   opsUsers.forEach(u=>lines.push([u.name,u.username||'',u.email||'',ROLES[u.role]||u.role,(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join('; ')].map(csvCell).join(',')));
   dlFile('danh_sach_tai_khoan.csv','\uFEFF'+lines.join('\n'))};
  const credCsv=list=>{const byId={};db.users.forEach(u=>byId[u.id]=u);const lines=[['Họ tên','Tên đăng nhập','Email','Mật khẩu tạm','Lớp','Chương trình thi','Trạng thái'].map(csvCell).join(',')];
   list.forEach(c=>{const u=byId[c.id]||{};const cls=(u.classes||[]).map(id=>db.classes.find(x=>x.id===id)).filter(Boolean);lines.push([c.name||u.name||'',c.username||u.username||u.email||'',u.email||'',c.password||'',cls.map(x=>x.name).join('; '),[...new Set(cls.map(x=>(db.programs.find(pr=>pr.id===x.program)||{}).name).filter(Boolean))].join('; '),u.status==='pending'?'Chờ duyệt':u.locked?'Đã khóa':'Hoạt động'].map(csvCell).join(','))});
   dlFile('tai_khoan_hoc_sinh_kem_mat_khau.csv','\uFEFF'+lines.join('\n'))};
- const exportWithPasswords=async()=>{const selected=opsUsers.filter(u=>sel[u.id]);const targets=selected.length?selected:opsUsers;if(!targets.length)return alert('Chưa có tài khoản học sinh để xuất.');const passwordByUsername={};credRows.forEach(r=>{if(r.username&&r.password)passwordByUsername[r.username.toLowerCase()]=r.password});(creds||[]).forEach(r=>{if(r.username&&r.password)passwordByUsername[r.username.toLowerCase()]=r.password});const withPasswords=targets.map(u=>({id:u.id,name:u.name,username:u.username||u.email||'',password:passwordByUsername[(u.username||'').toLowerCase()]||''}));const available=withPasswords.filter(x=>x.password);if(!available.length)return alert('Chưa có mật khẩu để xuất trong phiên nhập này. Firebase không lưu mật khẩu để xuất lại sau; hãy tải CSV ở mục Kết quả ngay sau khi nhập. Nếu học sinh mất mật khẩu tạm trước lần đăng nhập đầu, quản trị cần cấp tên đăng nhập mới.');if(available.length<withPasswords.length)alert('File chỉ gồm '+available.length+' tài khoản vừa tạo trong phiên nhập này; '+(withPasswords.length-available.length)+' tài khoản cũ không có mật khẩu để xuất lại.');credCsv(available)};
+ const exportWithPasswords=async()=>{const selected=opsUsers.filter(u=>sel[u.id]);const targets=selected.length?selected:opsUsers;if(!targets.length)return alert('Chưa có tài khoản học sinh để xuất.');
+  if(!confirm('Hệ thống không lưu mật khẩu cũ nên không thể xuất mật khẩu hiện tại.\n\nThao tác này sẽ cấp tên đăng nhập MỚI + mật khẩu tạm mới cho '+targets.length+' học sinh (tên đăng nhập cũ bị ẩn; lớp học và liên kết phụ huynh được chuyển sang tài khoản mới) rồi tải file CSV kèm mật khẩu mới. Học sinh dùng tên đăng nhập mới để vào và phải đổi mật khẩu khi đăng nhập lần đầu. Tiếp tục?'))return;
+  try{const all=[];for(let i=0;i<targets.length;i+=500){const j=await api('bulk_ops',{action:'reissue',ids:targets.slice(i,i+500).map(u=>u.id)});all.push(...(j.credentials||[]))}
+   if(!all.length)return alert('Không cấp lại được tài khoản nào. Hãy kiểm tra quyền của bạn.');
+   setCreds(all);credCsv(all);setSel({});await refresh();alert('Đã xuất '+all.length+' tài khoản học sinh kèm mật khẩu tạm mới (tên đăng nhập mới).')}catch(x){alert(x.message)}};
   return h`<div class="grid gap-5"><header><h1 class="em-h1">Nhập tài khoản hàng loạt</h1><p class="em-mut mt-1.5 max-w-2xl">Tạo nhiều tài khoản học sinh hoặc giáo viên từ file CSV/Excel hoặc dán bảng. File mẫu có cột Mật khẩu tạm; bạn cũng có thể đặt một mật khẩu cố định cho lần nhập này. Mật khẩu chỉ xuất được ngay sau khi tạo.</p></header>
  <div class="flex gap-2" role="tablist"><button role="tab" aria-selected=${kind==='student'} class=${kind==='student'?btn:btn2} onClick=${()=>{setKind('student');setRows([]);setResults(null);setSel({});setFilterClass('')}}>Học sinh</button>
  ${user.role!=='teacher'&&h`<button role="tab" aria-selected=${kind==='teacher'} class=${kind==='teacher'?btn:btn2} onClick=${()=>{setKind('teacher');setRows([]);setResults(null);setSel({});setFilterClass('')}}>Giáo viên</button>`}</div>
@@ -3247,7 +3271,7 @@ function BulkPage(){
   ${kind==='student'&&user.role!=='teacher'&&h`<span class="inline-flex gap-2 items-center"><select class="${inp} !w-auto" value=${moveClass} onChange=${e=>setMoveClass(e.target.value)}><option value="">– Lớp đích chuyển đến –</option>${db.classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><button class=${btn2} onClick=${()=>doOps('move')}>Chuyển lớp</button></span>`}
   <button class="${btn2} text-red-600" onClick=${()=>doOps('delete')}>Xóa tài khoản</button>
   <button class=${btn2} onClick=${exportList}>Xuất danh sách CSV</button>${kind==='student'&&h`<button class=${btn} onClick=${exportWithPasswords}>Xuất CSV kèm mật khẩu</button>`}</div>
-  <p class="text-xs em-mut mt-2">Ô lọc theo lớp chỉ lọc danh sách đang hiển thị. Ô lớp đích chỉ dùng khi bấm Chuyển lớp. CSV kèm mật khẩu chỉ xuất tài khoản vừa tạo trong phiên nhập này vì Firebase không lưu mật khẩu để xuất lại.</p>
+  <p class="text-xs em-mut mt-2">Ô lọc theo lớp chỉ lọc danh sách đang hiển thị. Ô lớp đích chỉ dùng khi bấm Chuyển lớp. Nút "Xuất CSV kèm mật khẩu" cấp tên đăng nhập mới + mật khẩu tạm mới cho học sinh đã chọn (tên cũ bị ẩn, lớp học được chuyển sang tài khoản mới).</p>
   ${creds&&h`<div class="mt-3 overflow-auto max-h-52"><p class="text-sm font-semibold">Mật khẩu tạm mới (hiển thị một lần):</p><button class="${btn2} mt-2" onClick=${()=>credCsv(creds)}>Tải CSV kèm mật khẩu</button><table class="w-full text-sm mt-1"><tbody>${creds.map(c=>h`<tr key=${c.id} class="border-t border-slate-200 dark:border-slate-800"><td class="p-1.5">${c.name}</td><td class="p-1.5 font-mono">${c.username}</td><td class="p-1.5 font-mono">${c.password}</td></tr>`)}</tbody></table></div>`}
   <div class="overflow-auto max-h-[300px] mt-3"><table class="w-full text-sm"><thead class="text-left bg-slate-100 dark:bg-slate-800"><tr><th class="p-2"><input type="checkbox" checked=${opsUsers.length>0&&opsUsers.every(u=>sel[u.id])} onChange=${e=>{const n={...sel};opsUsers.forEach(u=>n[u.id]=e.target.checked);setSel(n)}} aria-label="Chọn tất cả"/></th><th class="p-2">Họ tên</th><th class="p-2">Tên đăng nhập</th><th class="p-2">Lớp</th><th class="p-2">Trạng thái</th></tr></thead>
   <tbody>${opsUsers.slice(0,200).map(u=>h`<tr key=${u.id} class="border-t border-slate-200 dark:border-slate-800"><td class="p-2"><input type="checkbox" checked=${!!sel[u.id]} onChange=${e=>setSel({...sel,[u.id]:e.target.checked})} aria-label=${'Chọn '+u.name}/></td><td class="p-2">${u.name}</td><td class="p-2 font-mono">${u.username||u.email||''}</td><td class="p-2">${(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join(', ')}</td><td class="p-2">${u.status==='pending'?'Chờ duyệt':u.locked?'Đã khóa':'Hoạt động'}</td></tr>`)}</tbody></table></div></section></div>`}
