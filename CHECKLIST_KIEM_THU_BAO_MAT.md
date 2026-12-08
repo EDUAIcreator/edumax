@@ -330,7 +330,7 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B55 | ADM | Mở trang Người dùng: cột Lớp hiện tên lớp của từng học sinh/giáo viên; tìm kiếm và lọc theo lớp hoạt động | ĐƯỢC PHÉP |
 
 | B56 | GV1 | Tạo buổi học Google Meet cho LOP1, mở sảnh chờ; HS_A thấy lịch/sảnh chờ nhưng không thấy link Meet | ĐƯỢC PHÉP |
-| B57 | HS_A | Vào sảnh chờ, mở camera và chụp ảnh điểm danh; trạng thái chuyển chờ giáo viên xác nhận | ĐƯỢC PHÉP |
+| B57 | HS_A | Vào sảnh chờ, tải lại trang rồi mở camera và chụp ảnh điểm danh; trạng thái chuyển chờ giáo viên xác nhận, không bị `permission-denied` do ghi lại `joinedAt` | ĐƯỢC PHÉP |
 | B58 | GV1 | Bắt đầu buổi học; toàn bộ HS_A trong lớp đã chụp ảnh điểm danh tự lấy được link Meet và vào lớp, không cần duyệt từng em | ĐƯỢC PHÉP |
 | B59 | GV1 | Đối chiếu ảnh điểm danh, xác nhận có mặt/vắng và xuất CSV điểm danh | ĐƯỢC PHÉP |
 | B60 | GV1 | Tải PowerPoint/Word/Excel tối đa 50MB; worker LibreOffice chuyển sang PDF, EduMax lưu PDF và đồng bộ trang trình chiếu cho HS_A | ĐƯỢC PHÉP |
