@@ -1591,7 +1591,7 @@ service cloud.firestore {
     }
 
     function validLiveSession(d) {
-      return d.keys().hasOnly(['title', 'classId', 'className', 'unitId', 'programId', 'subjectName', 'teacherId', 'teacherName', 'provider', 'status', 'startAt', 'endAt', 'lobbyOpenMinutes', 'admissionMode', 'lockAfterMinutes', 'lockedAt', 'startedAt', 'endedAt', 'presentTitle', 'presentUrl', 'presentPage', 'presentRevision', 'allowFreeView', 'allowDownload', 'recordingRequired', 'recordingUrl', 'recordingStatus', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+      return d.keys().hasOnly(['title', 'classId', 'className', 'unitId', 'programId', 'subjectName', 'teacherId', 'teacherName', 'provider', 'status', 'startAt', 'endAt', 'lobbyOpenMinutes', 'admissionMode', 'lockAfterMinutes', 'lockedAt', 'startedAt', 'endedAt', 'presentTitle', 'presentUrl', 'presentPage', 'presentRevision', 'allowFreeView', 'allowDownload', 'activePresentationLinkId', 'activePresentationTitle', 'activePresentationProvider', 'activePresentationRevision', 'activePresentationBy', 'activePresentationByName', 'activePresentationAt', 'presentationLayoutDefault', 'recordingRequired', 'recordingUrl', 'recordingStatus', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && d.keys().hasAll(['title', 'classId', 'className', 'unitId', 'programId', 'subjectName', 'teacherId', 'teacherName', 'provider', 'status', 'startAt', 'endAt', 'lobbyOpenMinutes', 'admissionMode', 'lockAfterMinutes', 'lockedAt', 'startedAt', 'endedAt', 'presentTitle', 'presentUrl', 'presentPage', 'presentRevision', 'allowFreeView', 'allowDownload', 'recordingRequired', 'recordingUrl', 'recordingStatus', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && isNonEmptyStr(d.title, 200)
         && validId(d.classId)
@@ -1620,6 +1620,14 @@ service cloud.firestore {
         && isIntNum(d.presentRevision) && d.presentRevision >= 0
         && d.allowFreeView is bool
         && d.allowDownload is bool
+        && (!('activePresentationLinkId' in d) || isStr(d.activePresentationLinkId, 80))
+        && (!('activePresentationTitle' in d) || isStr(d.activePresentationTitle, 200))
+        && (!('activePresentationProvider' in d) || d.activePresentationProvider in ['', 'microsoft_onedrive', 'microsoft_sharepoint', 'google_slides', 'canva'])
+        && (!('activePresentationRevision' in d) || (isIntNum(d.activePresentationRevision) && d.activePresentationRevision >= 0))
+        && (!('activePresentationBy' in d) || isStr(d.activePresentationBy, 128))
+        && (!('activePresentationByName' in d) || isStr(d.activePresentationByName, 120))
+        && (!('activePresentationAt' in d) || d.activePresentationAt == null || d.activePresentationAt is timestamp)
+        && (!('presentationLayoutDefault' in d) || d.presentationLayoutDefault in ['large', 'split'])
         && d.recordingRequired is bool
         && isStr(d.recordingUrl, 1000)
         && (d.recordingUrl == '' || d.recordingUrl.matches('^https://[^ ]+$'))
@@ -1659,6 +1667,77 @@ service cloud.firestore {
         && validLiveTransition(resource.data.status, request.resource.data.status)
         && canManageLiveClass(classDataOf(resource.data.classId));
       allow delete: if isAdmin();
+    }
+
+
+    function validPresentationUrl(v) {
+      return v is string
+        && v.size() <= 2000
+        && (v.matches('^https://onedrive\\.live\\.com/embed\\?.+$')
+          || v.matches('^https://view\\.officeapps\\.live\\.com/op/embed\\.aspx\\?.+$')
+          || v.matches('^https://[a-zA-Z0-9-]+\\.sharepoint\\.com/.+$')
+          || v.matches('^https://sharepoint\\.com/.+$')
+          || v.matches('^https://docs\\.google\\.com/presentation/.+$')
+          || v.matches('^https://www\\.canva\\.com/design/.+/view(\\?.*)?$'));
+    }
+
+    function validPresentationLink(d) {
+      return d.keys().hasOnly(['sessionId', 'classId', 'unitId', 'title', 'provider', 'originalUrl', 'embedUrl', 'openUrl', 'order', 'allowReplay', 'checkStatus', 'checkMessage', 'checkedAt', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['sessionId', 'classId', 'unitId', 'title', 'provider', 'originalUrl', 'embedUrl', 'openUrl', 'order', 'allowReplay', 'checkStatus', 'checkMessage', 'checkedAt', 'createdBy', 'createdByName', 'createdAt', 'updatedAt', 'updatedBy'])
+        && validId(d.sessionId)
+        && validId(d.classId)
+        && validId(d.unitId)
+        && isNonEmptyStr(d.title, 200)
+        && d.provider in ['microsoft_onedrive', 'microsoft_sharepoint', 'google_slides', 'canva']
+        && validPresentationUrl(d.originalUrl)
+        && validPresentationUrl(d.embedUrl)
+        && validPresentationUrl(d.openUrl)
+        && isIntNum(d.order) && d.order >= 0 && d.order <= 200
+        && d.allowReplay is bool
+        && d.checkStatus in ['unchecked', 'ok', 'warning', 'blocked', 'unreachable']
+        && isStr(d.checkMessage, 500)
+        && (d.checkedAt == null || d.checkedAt is timestamp)
+        && isNonEmptyStr(d.createdBy, 128)
+        && isStr(d.createdByName, 120)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid
+        && exists(liveSessionPath(d.sessionId))
+        && get(liveSessionPath(d.sessionId)).data.classId == d.classId
+        && get(liveSessionPath(d.sessionId)).data.unitId == d.unitId
+        && exists(classPath(d.classId))
+        && classDataOf(d.classId).unitId == d.unitId;
+    }
+
+    function canStudentReadActivePresentationLink(linkId, d) {
+      return isApprovedStudent()
+        && exists(liveSessionPath(d.sessionId))
+        && exists(classPath(d.classId))
+        && request.auth.uid in classDataOf(d.classId).studentIds
+        && get(liveSessionPath(d.sessionId)).data.classId == d.classId
+        && 'activePresentationLinkId' in get(liveSessionPath(d.sessionId)).data
+        && get(liveSessionPath(d.sessionId)).data.activePresentationLinkId == linkId
+        && (get(liveSessionPath(d.sessionId)).data.status == 'live'
+          || (get(liveSessionPath(d.sessionId)).data.status == 'ended' && d.allowReplay == true));
+    }
+
+    match /liveSessionPresentationLinks/{linkId} {
+      allow read: if (exists(classPath(resource.data.classId))
+          && canManageLiveClass(classDataOf(resource.data.classId)))
+        || canStudentReadActivePresentationLink(linkId, resource.data);
+      allow create: if validPresentationLink(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && canManageLiveClass(classDataOf(request.resource.data.classId));
+      allow update: if validPresentationLink(request.resource.data)
+        && request.resource.data.sessionId == resource.data.sessionId
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && canManageLiveClass(classDataOf(resource.data.classId));
+      allow delete: if exists(classPath(resource.data.classId))
+        && canManageLiveClass(classDataOf(resource.data.classId));
     }
 
     function validMeetUrl(v) {

@@ -109,6 +109,7 @@ import {
   query,
   where,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   Timestamp,
   arrayUnion,
@@ -5086,6 +5087,7 @@ function normalizeLiveSession(data) {
     startedAt: parseScheduleTimeMs(data.startedAt),
     endedAt: parseScheduleTimeMs(data.endedAt),
     lockedAt: parseScheduleTimeMs(data.lockedAt),
+    activePresentationAt: parseScheduleTimeMs(data.activePresentationAt),
   };
 }
 
@@ -5163,6 +5165,14 @@ async function createLiveSession(input = {}) {
       presentRevision: 0,
       allowFreeView: input.allowFreeView !== false,
       allowDownload: input.allowDownload === true,
+      activePresentationLinkId: '',
+      activePresentationTitle: '',
+      activePresentationProvider: '',
+      activePresentationRevision: 0,
+      activePresentationBy: '',
+      activePresentationByName: '',
+      activePresentationAt: null,
+      presentationLayoutDefault: 'large',
       recordingRequired: input.recordingRequired !== false,
       recordingUrl: '',
       recordingStatus: input.recordingRequired === false ? 'not_required' : 'pending',
@@ -5239,6 +5249,206 @@ async function updateLivePresentation(sessionId, input = {}) {
     };
     await updateDoc(doc(db, 'liveSessions', session.id), patch);
     return loadLiveSession(session.id);
+  });
+}
+
+
+const PRESENTATION_PROVIDERS = ['microsoft_onedrive', 'microsoft_sharepoint', 'google_slides', 'canva'];
+
+function extractPresentationIframeSrc(input) {
+  const text = String(input || '').trim();
+  const match = text.match(/<iframe\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')/i);
+  return (match ? (match[1] || match[2] || '') : text).replace(/&amp;/g, '&').trim();
+}
+
+function normalizePresentationUrl(input) {
+  const raw = extractPresentationIframeSrc(input);
+  if (!raw || raw.length > 2000) throw new EduMaxError('edumax/presentation-url', 'Hãy dán link trình chiếu hoặc mã nhúng hợp lệ.');
+  let url;
+  try { url = new URL(raw); } catch (_) { throw new EduMaxError('edumax/presentation-url', 'Link trình chiếu chưa hợp lệ.'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) {
+    throw new EduMaxError('edumax/presentation-url', 'Link trình chiếu phải là HTTPS và không chứa tài khoản, mật khẩu hoặc cổng riêng.');
+  }
+  const host = url.hostname.toLowerCase();
+  const path = url.pathname;
+  if (host === '1drv.ms') throw new EduMaxError('edumax/presentation-url', 'Link rút gọn OneDrive chưa đủ để nhúng. Hãy mở PowerPoint for the web, chọn File > Share > Embed rồi dán mã nhúng hoặc URL src.');
+  if (host === 'onedrive.live.com') {
+    if (path !== '/embed') throw new EduMaxError('edumax/presentation-url', 'Link OneDrive này chưa phải link nhúng. Hãy mở PowerPoint for the web, chọn File > Share > Embed rồi dán mã nhúng hoặc URL src.');
+    return { provider: 'microsoft_onedrive', originalUrl: url.toString(), embedUrl: url.toString(), openUrl: url.toString() };
+  }
+  if (host === 'view.officeapps.live.com' && path === '/op/embed.aspx') {
+    let inner;
+    try { inner = new URL(url.searchParams.get('src') || ''); } catch (_) { throw new EduMaxError('edumax/presentation-url', 'Link Office viewer thiếu địa chỉ file hợp lệ.'); }
+    if (inner.protocol !== 'https:' || inner.username || inner.password) throw new EduMaxError('edumax/presentation-url', 'File trong Office viewer phải là link HTTPS công khai.');
+    return { provider: 'microsoft_onedrive', originalUrl: url.toString(), embedUrl: url.toString(), openUrl: url.toString() };
+  }
+  if (host === 'sharepoint.com' || host.endsWith('.sharepoint.com')) {
+    const action = (url.searchParams.get('action') || '').toLowerCase();
+    if (!(action === 'embedview' || /\/guestaccess\.aspx$/i.test(path) || /\/embed\.aspx$/i.test(path))) {
+      throw new EduMaxError('edumax/presentation-url', 'Link SharePoint này chưa phải link nhúng. Hãy mở PowerPoint for the web, chọn File > Share > Embed rồi dán mã nhúng hoặc URL src.');
+    }
+    return { provider: 'microsoft_sharepoint', originalUrl: url.toString(), embedUrl: url.toString(), openUrl: url.toString() };
+  }
+  if (host === 'docs.google.com' && path.startsWith('/presentation/')) {
+    const embed = new URL(url.toString());
+    if (/^\/presentation\/d\/e\/[^/]+\/(embed|pubembed|pub)$/.test(path)) embed.pathname = path.replace(/\/(pubembed|pub)$/, '/embed');
+    else if (/^\/presentation\/d\/[^/]+\/(edit|present|view|embed)$/.test(path)) embed.pathname = path.replace(/\/(edit|present|view)$/, '/embed');
+    else throw new EduMaxError('edumax/presentation-url', 'Link Google Slides chưa đúng dạng. Hãy dùng File > Share > Publish to web > Embed.');
+    embed.searchParams.set('start', 'false');
+    embed.searchParams.set('loop', 'false');
+    embed.hash = '';
+    return { provider: 'google_slides', originalUrl: url.toString(), embedUrl: embed.toString(), openUrl: url.toString() };
+  }
+  if ((host === 'www.canva.com' || host === 'canva.com') && path.startsWith('/design/')) {
+    if (/\/edit\/?$/.test(path)) throw new EduMaxError('edumax/presentation-url', 'Đây là link sửa Canva. Hãy chọn Share > Embed rồi dán mã nhúng hoặc link xem.');
+    if (!/\/view\/?$/.test(path)) throw new EduMaxError('edumax/presentation-url', 'Link Canva chưa đúng dạng xem/nhúng. Hãy chọn Share > Embed rồi dán mã nhúng.');
+    const embed = new URL(url.toString());
+    embed.hostname = 'www.canva.com';
+    embed.searchParams.set('embed', '');
+    embed.hash = '';
+    return { provider: 'canva', originalUrl: url.toString(), embedUrl: embed.toString(), openUrl: url.toString() };
+  }
+  throw new EduMaxError('edumax/presentation-url', 'Tên miền này chưa nằm trong danh sách trình chiếu được phép. Hiện hỗ trợ OneDrive, SharePoint, Google Slides và Canva.');
+}
+
+async function checkPresentationLink(sessionId, url) {
+  return guard(async () => {
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const normalized = normalizePresentationUrl(url);
+    const token = await currentUser.getIdToken();
+    const response = await fetch('/api/presentation-link-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ sessionId: session.id, url: normalized.originalUrl }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.ok) throw new EduMaxError(data.code || 'edumax/presentation-check', data.message || 'Chưa kiểm tra được link trình chiếu.');
+    return data;
+  });
+}
+
+async function loadPresentationLinks(sessionId) {
+  return guard(async () => {
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const rows = await queryData(query(collection(db, 'liveSessionPresentationLinks'), where('sessionId', '==', session.id)));
+    return rows.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+  });
+}
+
+async function savePresentationLink(sessionId, input = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const normalized = normalizePresentationUrl(input.embedUrl || input.originalUrl || input.url);
+    const existingId = input.id ? cleanScheduleId(input.id, 80, 'Mã link trình chiếu', true) : '';
+    const existing = existingId ? await getData(doc(db, 'liveSessionPresentationLinks', existingId)) : null;
+    if (existingId && (!existing || existing.sessionId !== session.id)) throw new EduMaxError('edumax/presentation-not-found', 'Không tìm thấy link trình chiếu của buổi học này.');
+    const siblings = existing ? [] : await loadPresentationLinks(session.id);
+    const id = existingId || randomId('plink');
+    const checkedAt = input.checkedAt ? Timestamp.fromMillis(parseScheduleTimeMs(input.checkedAt) || Date.now()) : (existing && existing.checkedAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.checkedAt) || Date.now()) : null);
+    const data = {
+      sessionId: session.id,
+      classId: session.classId,
+      unitId: session.unitId,
+      title: cleanLiveText(input.title, 200, 'Tên bài trình chiếu', true),
+      provider: normalized.provider,
+      originalUrl: normalized.originalUrl,
+      embedUrl: normalized.embedUrl,
+      openUrl: normalized.openUrl,
+      order: existing ? (Number(existing.order) || 0) : siblings.length,
+      allowReplay: input.allowReplay === true,
+      checkStatus: ['unchecked', 'ok', 'warning', 'blocked', 'unreachable'].includes(input.checkStatus) ? input.checkStatus : (existing ? existing.checkStatus || 'unchecked' : 'unchecked'),
+      checkMessage: cleanLiveText(input.checkMessage == null ? (existing ? existing.checkMessage : '') : input.checkMessage, 500, 'Kết quả kiểm tra link'),
+      checkedAt,
+      createdBy: existing ? existing.createdBy : profile.id,
+      createdByName: existing ? existing.createdByName || '' : profile.name || '',
+      createdAt: existing && existing.createdAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.createdAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    await setDoc(doc(db, 'liveSessionPresentationLinks', id), data);
+    return { id, ...data, checkedAt: checkedAt ? checkedAt.toMillis() : null, createdAt: existing ? parseScheduleTimeMs(existing.createdAt) : Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function deletePresentationLink(sessionId, linkId) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const id = cleanScheduleId(linkId, 80, 'Mã link trình chiếu', true);
+    const existing = await getData(doc(db, 'liveSessionPresentationLinks', id));
+    if (!existing || existing.sessionId !== session.id) throw new EduMaxError('edumax/presentation-not-found', 'Không tìm thấy link trình chiếu của buổi học này.');
+    if (session.activePresentationLinkId === id) await setActivePresentationLink(session.id, '');
+    await deleteDoc(doc(db, 'liveSessionPresentationLinks', id));
+    return { id, deletedBy: profile.id };
+  });
+}
+
+async function reorderPresentationLinks(sessionId, orderedIds) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const rows = await loadPresentationLinks(session.id);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const ids = (Array.isArray(orderedIds) ? orderedIds : []).map((id) => cleanScheduleId(id, 80, 'Mã link trình chiếu', true));
+    if (ids.length !== rows.length || ids.some((id) => !byId.has(id))) throw new EduMaxError('edumax/presentation-order', 'Thứ tự link trình chiếu chưa hợp lệ.');
+    const batch = writeBatch(db);
+    ids.forEach((id, index) => batch.update(doc(db, 'liveSessionPresentationLinks', id), { order: index, updatedAt: serverTimestamp(), updatedBy: profile.id }));
+    await batch.commit();
+    return loadPresentationLinks(session.id);
+  });
+}
+
+async function setActivePresentationLink(sessionId, linkId) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const id = linkId ? cleanScheduleId(linkId, 80, 'Mã link trình chiếu', true) : '';
+    let link = null;
+    if (id) {
+      link = await getData(doc(db, 'liveSessionPresentationLinks', id));
+      if (!link || link.sessionId !== session.id) throw new EduMaxError('edumax/presentation-not-found', 'Không tìm thấy link trình chiếu của buổi học này.');
+      normalizePresentationUrl(link.embedUrl);
+    }
+    const sessionRef = doc(db, 'liveSessions', session.id);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(sessionRef);
+      if (!snap.exists()) throw new EduMaxError('edumax/live-not-found', 'Không tìm thấy buổi học.');
+      const current = snap.data();
+      tx.update(sessionRef, {
+        activePresentationLinkId: id,
+        activePresentationTitle: link ? link.title || '' : '',
+        activePresentationProvider: link ? link.provider || '' : '',
+        activePresentationRevision: (Number(current.activePresentationRevision) || 0) + 1,
+        activePresentationBy: profile.id,
+        activePresentationByName: profile.name || '',
+        activePresentationAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedBy: profile.id,
+      });
+    });
+    return loadLiveSession(session.id);
+  });
+}
+
+async function loadActivePresentationLink(session) {
+  return guard(async () => {
+    if (!session || !session.activePresentationLinkId) return null;
+    const data = await getData(doc(db, 'liveSessionPresentationLinks', session.activePresentationLinkId));
+    if (!data || data.sessionId !== session.id) return null;
+    return data;
   });
 }
 
@@ -5670,6 +5880,13 @@ const EduMaxFirebase = {
   enterLiveLobby,
   loadLiveSessionSecret,
   updateLivePresentation,
+  checkPresentationLink,
+  loadPresentationLinks,
+  savePresentationLink,
+  deletePresentationLink,
+  reorderPresentationLinks,
+  setActivePresentationLink,
+  loadActivePresentationLink,
   setLiveSessionLocked,
   updateLiveSessionStatus,
   createLiveSession,
@@ -5858,6 +6075,13 @@ export {
   enterLiveLobby,
   loadLiveSessionSecret,
   updateLivePresentation,
+  checkPresentationLink,
+  loadPresentationLinks,
+  savePresentationLink,
+  deletePresentationLink,
+  reorderPresentationLinks,
+  setActivePresentationLink,
+  loadActivePresentationLink,
   setLiveSessionLocked,
   updateLiveSessionStatus,
   createLiveSession,

@@ -263,6 +263,12 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A121 | HS_A | Gọi worker chuyển đổi Office bằng token học sinh hoặc không có token | BỊ TỪ CHỐI |
 | A122 | GV1 | Tải file Office quá 50MB hoặc định dạng ngoài danh sách lên worker chuyển đổi | BỊ TỪ CHỐI |
 
+| A123 | HS_A | Đọc `liveSessionPresentationLinks` ở sảnh chờ, sau khi giáo viên dừng trình chiếu, hoặc sau buổi học khi `allowReplay=false` | BỊ TỪ CHỐI |
+| A124 | HS_B (lớp khác) / PH_A / khách | Đọc link trình chiếu đang chiếu của LOP1 | BỊ TỪ CHỐI |
+| A125 | GV2 (không dạy LOP1) / HS_A | Thêm, sửa, xóa, sắp xếp, bật hoặc tắt link trình chiếu của LOP1; gọi `/api/presentation-link-check` cho LOP1 | BỊ TỪ CHỐI |
+| A126 | GV1 | Lưu link HTTP, ngoài whitelist, có tài khoản/mật khẩu trong URL, link sửa Canva, link chia sẻ OneDrive/SharePoint chưa phải link nhúng, hoặc trường lạ vào `liveSessionPresentationLinks` | BỊ TỪ CHỐI |
+| A127 | GV1 | Gọi `/api/presentation-link-check` với redirect ra ngoài whitelist hoặc URL nội bộ | BỊ TỪ CHỐI |
+
 ## Phần B. Thao tác hợp lệ phải được phép
 
 | Mã | Người thực hiện | Thao tác | Mong đợi |
@@ -331,10 +337,15 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B61 | GV1 | Khóa phòng, kết thúc buổi học; HS_A không lấy lại được link Meet nhưng vẫn xem lại tài liệu trình chiếu | ĐƯỢC PHÉP |
 | B62 | GV1 | Bật ghi hình trong Google Meet, sau buổi học dán link bản ghi; HS_A trong lớp mở được bản ghi | ĐƯỢC PHÉP |
 
+| B63 | GV1 | Thêm nhiều link nhúng PowerPoint/Google Slides/Canva, kiểm tra link, xem trước, sửa, xóa và sắp xếp thứ tự | ĐƯỢC PHÉP |
+| B64 | GV1 / HS_A | Buổi học đang diễn ra, GV1 bấm Trình chiếu; HS_A thuộc lớp thấy đúng bài trong phòng học mà không cần điểm danh trước, đổi/dừng trình chiếu cập nhật ngay, HS vào muộn thấy bài đang chiếu | ĐƯỢC PHÉP |
+| B65 | HS_A | Chuyển bố cục bài lớn/chia đôi, mở toàn màn hình và mở link trình chiếu trong tab mới | ĐƯỢC PHÉP |
+| B66 | GV1 / HS_A | Kết thúc buổi học: link trình chiếu mặc định ẩn với HS_A; chỉ link GV1 bật cho xem lại mới đọc được | ĐƯỢC PHÉP |
+
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A122 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A127 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B62 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B66 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.
