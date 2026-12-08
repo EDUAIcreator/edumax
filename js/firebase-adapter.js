@@ -2577,6 +2577,86 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
   });
 }
 
+// Cấp lại tài khoản cho học sinh đã mất mật khẩu: Firebase Spark không cho
+// quản trị đặt lại mật khẩu hộ, nên tạo tên đăng nhập mới + mật khẩu tạm mới,
+// chuyển lớp học và liên kết phụ huynh sang tài khoản mới, rồi ẩn tài khoản cũ.
+// Mật khẩu tạm chỉ trả về trong kết quả để xuất file, không lưu Firestore.
+async function reissueStudentAccounts(uids) {
+  return guard(async () => {
+    const profile = requireStaff();
+    if (profile.role !== 'admin') throw new EduMaxError('edumax/admin-only', 'Chỉ Quản trị viên mới cấp lại tài khoản.');
+    const secondary = await getSecondaryAuth();
+    const actorUid = requireUser().uid;
+    const results = [];
+    for (const uid of uids) {
+      const result = { uid, status: 'pending', tempPassword: '', username: '', oldUsername: '', name: '', error: '' };
+      try {
+        const old = await getData(doc(db, 'users', uid));
+        if (!old) throw new EduMaxError('edumax/user-not-found', 'Không tìm thấy tài khoản.');
+        if (old.role === 'admin') throw new EduMaxError('edumax/reissue-admin', 'Không cấp lại tài khoản quản trị.');
+        if (old.status === 'deleted') throw new EduMaxError('edumax/reissue-deleted', 'Tài khoản đã bị ẩn.');
+        if (old.role !== 'student' && old.role !== 'parent') throw new EduMaxError('edumax/reissue-role', 'Chỉ cấp lại tài khoản học sinh hoặc phụ huynh.');
+        let newUsername = '';
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          const cand = String(old.username || 'hs').toLowerCase() + '.' + Math.random().toString(36).slice(2, 6);
+          const taken = await getData(doc(db, 'usernames', cand));
+          if (!taken) { newUsername = cand; break; }
+        }
+        if (!newUsername) throw new EduMaxError('edumax/reissue-username', 'Không tạo được tên đăng nhập mới.');
+        const tempPassword = generateTempPassword();
+        const email = usernameToEmail(newUsername);
+        const cred = await createUserWithEmailAndPassword(secondary, email, tempPassword);
+        try {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'users', cred.user.uid), {
+            name: old.name, email, username: newUsername, role: old.role,
+            status: 'approved', unitId: old.unitId || '', mustChange: true,
+            emailVerified: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+          });
+          batch.set(doc(db, 'usernames', newUsername), { uid: cred.user.uid, email, createdAt: serverTimestamp() });
+          const classes = await loadAllClasses();
+          for (const cls of classes) {
+            const inStudents = (cls.studentIds || []).includes(uid);
+            const inTeachers = (cls.teacherIds || []).includes(uid);
+            if (!inStudents && !inTeachers) continue;
+            batch.update(doc(db, 'classes', cls.id), {
+              studentIds: inStudents ? (cls.studentIds || []).map((x) => (x === uid ? cred.user.uid : x)) : (cls.studentIds || []),
+              teacherIds: inTeachers ? (cls.teacherIds || []).map((x) => (x === uid ? cred.user.uid : x)) : (cls.teacherIds || []),
+              updatedAt: serverTimestamp(), updatedBy: actorUid,
+            });
+          }
+          const links = await queryData(collection(db, 'links'));
+          for (const link of links) {
+            if (!(link.childIds || []).includes(uid)) continue;
+            batch.update(doc(db, 'links', link.id), {
+              childIds: (link.childIds || []).map((x) => (x === uid ? cred.user.uid : x)),
+              updatedAt: serverTimestamp(), updatedBy: actorUid,
+            });
+          }
+          batch.update(doc(db, 'users', uid), { status: 'deleted', updatedAt: serverTimestamp() });
+          await batch.commit();
+        } catch (batchError) {
+          await deleteUser(cred.user).catch(() => {});
+          throw batchError;
+        }
+        result.status = 'created';
+        result.uid = cred.user.uid;
+        result.username = newUsername;
+        result.oldUsername = old.username || '';
+        result.name = old.name || '';
+        result.tempPassword = tempPassword;
+      } catch (error) {
+        result.status = 'error';
+        result.error = friendlyError(error).message;
+      } finally {
+        await signOut(secondary).catch(() => {});
+      }
+      results.push(result);
+    }
+    return results;
+  });
+}
+
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -5034,6 +5114,7 @@ const EduMaxFirebase = {
   parseAccountsCsv,
   parseAccountsFile,
   bulkCreateAccounts,
+  reissueStudentAccounts,
   exportAccountsFile,
   exportRowsFile,
   generateTempPassword,
@@ -5203,6 +5284,7 @@ export {
   parseAccountsCsv,
   parseAccountsFile,
   bulkCreateAccounts,
+  reissueStudentAccounts,
   exportAccountsFile,
   exportRowsFile,
   generateTempPassword,
