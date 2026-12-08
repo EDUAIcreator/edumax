@@ -272,6 +272,15 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A129 | HS_A | Đọc/sửa `homeworkDrafts` của học sinh khác, sửa `startedAt`/uid/classId của nháp mình, hoặc sửa/xóa `homeworkEvents` | BỊ TỪ CHỐI |
 | A130 | PH_A | Nộp bài thay con, đọc bài nộp của học sinh không liên kết, hoặc đọc `homeworkKeys` | BỊ TỪ CHỐI |
 
+| A131 | HS_A / GV1 / ADM client | Đọc/ghi trực tiếp `practiceQuestions`, `practiceQuestionKeys` hoặc `practiceAttempts` bằng Firestore client | BỊ TỪ CHỐI |
+| A132 | HS_A | Sửa điểm, trạng thái, thời gian bắt đầu/hạn nộp hoặc đáp án của lượt luyện đề qua client/API bằng attempt của học sinh khác | BỊ TỪ CHỐI |
+| A133 | HS_A | Lưu đáp án câu thuộc định hướng không chọn (KHMT khi đang làm THUD hoặc ngược lại), hoặc đổi định hướng sau khi bắt đầu | BỊ TỪ CHỐI |
+| A134 | HS_A | Lưu đáp án/nộp lượt luyện đề sau hạn server, nộp lại lượt đã chấm, hoặc dùng token lượt làm của tài khoản khác | BỊ TỪ CHỐI |
+| A135 | GV1 | Import đề thiếu/thừa câu theo blueprint, D2 thiếu một trong 4 ý, thiếu đáp án/lời giải bắt buộc, sai định hướng hoặc tổng điểm khác 10 | BỊ TỪ CHỐI |
+| A136 | HS_A / PH_A | Tạo/sửa/xóa `practiceSets`, `practiceExams`, `examBlueprints`, import/xóa đề luyện qua API | BỊ TỪ CHỐI |
+| A137 | HS_A | Xem đáp án đúng/lời giải trước khi nộp, đọc câu hỏi ở trang chi tiết trước khi bắt đầu, hoặc đọc metadata draft/hidden của kho luyện đề | BỊ TỪ CHỐI |
+| A138 | HS_A | Đọc/sửa/xóa `savedQuestions`/`questionBookmarks` của học sinh khác, tạo báo lỗi mạo danh uid khác, hoặc đặt `isPro=true`/`isFree=false` cho metadata | BỊ TỪ CHỐI |
+
 ## Phần B. Thao tác hợp lệ phải được phép
 
 | Mã | Người thực hiện | Thao tác | Mong đợi |
@@ -349,10 +358,17 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B69 | HS_A | Hết thời lượng làm bài thì hệ thống tự nộp; rời tab/mất tiêu điểm/copy/paste được ghi `homeworkEvents` có dấu thời gian | ĐƯỢC PHÉP |
 | B70 | PH_A | Xem bài tập đã công bố và bài nộp/điểm/nhận xét của con đã liên kết, không làm bài thay | ĐƯỢC PHÉP |
 
+| B71 | HS_A / PH_A | Xem catalog kho luyện đề: bộ tài liệu, đề và blueprint `approved`/`published`, tất cả miễn phí, không thấy câu hỏi/đáp án ở trang chi tiết | ĐƯỢC PHÉP |
+| B72 | HS_A | Bắt đầu lượt luyện đề, chọn/khóa định hướng Tin học hoặc Công nghệ; câu định hướng không chọn bị khóa và không tính vào số câu phải làm | ĐƯỢC PHÉP |
+| B73 | HS_A | Chọn đáp án được tự lưu phía server, tải lại trang/resume đúng lượt và đáp án; hết giờ hệ thống tự nộp theo giờ server | ĐƯỢC PHÉP |
+| B74 | HS_A | Nộp bài và nhận điểm tức thì D1/D2/D3, số đúng/sai theo phần, thời gian làm và xem lại đáp án/lời giải sau nộp | ĐƯỢC PHÉP |
+| B75 | HS_A / GV1 | Học sinh lưu/bỏ lưu câu hỏi và báo lỗi câu; giáo viên/nhân sự đọc được báo lỗi để xử lý | ĐƯỢC PHÉP |
+| B76 | ADM / GV1 | Seed blueprint mặc định, 3 bộ mẫu và import 3 đề mẫu Tin học/Toán/Vật lí đủ số câu; chạy seed lần hai không tạo trùng; import đề hợp lệ khớp blueprint thành công | ĐƯỢC PHÉP |
+
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A130 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A138 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B70 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B76 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.

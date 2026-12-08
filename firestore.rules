@@ -2429,6 +2429,242 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
     }
 
+
+    // ========================================================================
+    // KHO LUYỆN ĐỀ — Bộ tài liệu → Đề → Làm bài → Chấm server → Xem lại.
+    // practiceSets/practiceExams/examBlueprints chỉ chứa metadata. Câu hỏi,
+    // đáp án/lời giải và lượt làm nằm ở practiceQuestions,
+    // practiceQuestionKeys, practiceAttempts; client không đọc/ghi trực
+    // tiếp các collection này. Vercel Function dùng Firebase Admin (bypass
+    // Rules) để cấp câu hỏi sau khi bắt đầu, lưu đáp án và chấm điểm.
+    // Bản này tất cả miễn phí: isFree=true, isPro=false. Bài tập giao theo
+    // lớp ở homeworks/homeworkSubs vẫn giữ riêng, không bị thay thế.
+    // ========================================================================
+
+    function isApprovedStaff() {
+      return isAdmin()
+        || (hasProfile() && profile().status == 'approved'
+            && profile().role in ['admin', 'unit', 'teacher']);
+    }
+
+    function practiceStatus(d) {
+      return d.status in ['draft', 'approved', 'published', 'hidden'];
+    }
+
+    function practiceExamType(d) {
+      return d.examType in ['official', 'illustrative', 'province_mock', 'school_mock', 'sample', 'other'];
+    }
+
+    function validPracticeOwnership(d) {
+      return (d.unitId == '' || validId(d.unitId))
+        && isNonEmptyStr(d.ownerId, 128)
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid;
+    }
+
+    function canReadPracticeMetadata(d) {
+      return isAdmin()
+        || (isApproved() && d.status in ['approved', 'published'])
+        || (isApprovedStaff() && profile().role == 'unit' && d.unitId == myUnitId())
+        || (isApprovedStaff() && profile().role == 'teacher' && d.createdBy == request.auth.uid);
+    }
+
+    function canCreatePracticeMetadata(d) {
+      return isApprovedStaff()
+        && d.createdBy == request.auth.uid
+        && d.ownerId == request.auth.uid
+        && d.createdAt == request.time
+        && (isAdmin()
+            || (profile().role in ['unit', 'teacher'] && d.unitId == myUnitId()));
+    }
+
+    function canUpdatePracticeMetadata(d) {
+      return isApprovedStaff()
+        && d.createdBy == resource.data.createdBy
+        && d.ownerId == resource.data.ownerId
+        && d.createdAt == resource.data.createdAt
+        && d.unitId == resource.data.unitId
+        && (isAdmin()
+            || (profile().role == 'unit' && resource.data.unitId == myUnitId())
+            || (profile().role == 'teacher'
+                && resource.data.createdBy == request.auth.uid
+                && resource.data.unitId == myUnitId()));
+    }
+
+    function canDeletePracticeMetadata(d) {
+      return isAdmin()
+        || (isApprovedStaff() && profile().role == 'unit' && d.unitId == myUnitId());
+    }
+
+    function validPracticeSet(d) {
+      return d.keys().hasOnly(['title', 'description', 'subjectId', 'subjectName', 'gradeLevel', 'examType', 'year', 'tags', 'status', 'isFree', 'isPro', 'examCount', 'freeCount', 'proCount', 'order', 'unitId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'description', 'subjectId', 'subjectName', 'gradeLevel', 'examType', 'year', 'tags', 'status', 'isFree', 'isPro', 'examCount', 'freeCount', 'proCount', 'order', 'unitId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 200)
+        && isStr(d.description, 1000)
+        && validId(d.subjectId)
+        && isNonEmptyStr(d.subjectName, 120)
+        && isNonEmptyStr(d.gradeLevel, 40)
+        && practiceExamType(d)
+        && d.year is int && d.year >= 2000 && d.year <= 2100
+        && d.tags is list && d.tags.size() <= 12
+        && practiceStatus(d)
+        && d.isFree == true && d.isPro == false
+        && d.examCount is number && d.examCount >= 0 && d.examCount <= 1000
+        && d.freeCount is number && d.freeCount >= 0 && d.freeCount <= 1000
+        && d.proCount == 0
+        && d.order is number && d.order >= 0 && d.order <= 9999
+        && validPracticeOwnership(d);
+    }
+
+    match /practiceSets/{setId} {
+      allow read: if canReadPracticeMetadata(resource.data);
+      allow create: if validPracticeSet(request.resource.data)
+        && canCreatePracticeMetadata(request.resource.data);
+      allow update: if validPracticeSet(request.resource.data)
+        && canUpdatePracticeMetadata(request.resource.data);
+      allow delete: if canDeletePracticeMetadata(resource.data);
+    }
+
+    function validPracticeExam(d) {
+      return d.keys().hasOnly(['title', 'description', 'setId', 'subjectId', 'subjectName', 'blueprintId', 'gradeLevel', 'examType', 'year', 'examCode', 'durationMin', 'questionCount', 'totalScore', 'status', 'isFree', 'isPro', 'sourceLabel', 'order', 'unitId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'description', 'setId', 'subjectId', 'subjectName', 'blueprintId', 'gradeLevel', 'examType', 'year', 'examCode', 'durationMin', 'questionCount', 'totalScore', 'status', 'isFree', 'isPro', 'sourceLabel', 'order', 'unitId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 200)
+        && isStr(d.description, 1000)
+        && validId(d.setId)
+        && validId(d.subjectId)
+        && isNonEmptyStr(d.subjectName, 120)
+        && validId(d.blueprintId)
+        && isNonEmptyStr(d.gradeLevel, 40)
+        && practiceExamType(d)
+        && d.year is int && d.year >= 2000 && d.year <= 2100
+        && isStr(d.examCode, 40)
+        && d.durationMin is int && d.durationMin >= 1 && d.durationMin <= 600
+        && d.questionCount is int && d.questionCount >= 1 && d.questionCount <= 200
+        && d.totalScore is number && d.totalScore == 10
+        && practiceStatus(d)
+        && d.isFree == true && d.isPro == false
+        && isStr(d.sourceLabel, 200)
+        && d.order is number && d.order >= 0 && d.order <= 9999
+        && validPracticeOwnership(d);
+    }
+
+    match /practiceExams/{examId} {
+      allow read: if canReadPracticeMetadata(resource.data);
+      allow create: if validPracticeExam(request.resource.data)
+        && canCreatePracticeMetadata(request.resource.data);
+      allow update: if validPracticeExam(request.resource.data)
+        && canUpdatePracticeMetadata(request.resource.data);
+      allow delete: if canDeletePracticeMetadata(resource.data);
+    }
+
+    function validExamBlueprint(d) {
+      return d.keys().hasOnly(['name', 'subjectId', 'subjectName', 'year', 'durationMin', 'totalScore', 'sections', 'orientations', 'scoringText', 'status', 'isFree', 'isPro', 'order', 'unitId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['name', 'subjectId', 'subjectName', 'year', 'durationMin', 'totalScore', 'sections', 'orientations', 'scoringText', 'status', 'isFree', 'isPro', 'order', 'unitId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.name, 200)
+        && validId(d.subjectId)
+        && isNonEmptyStr(d.subjectName, 120)
+        && d.year is int && d.year >= 2000 && d.year <= 2100
+        && d.durationMin is int && d.durationMin >= 1 && d.durationMin <= 600
+        && d.totalScore is number && d.totalScore == 10
+        && d.sections is list && d.sections.size() >= 1 && d.sections.size() <= 12
+        && d.orientations is list && d.orientations.size() <= 4
+        && isStr(d.scoringText, 500)
+        && practiceStatus(d)
+        && d.isFree == true && d.isPro == false
+        && d.order is number && d.order >= 0 && d.order <= 9999
+        && validPracticeOwnership(d);
+    }
+
+    match /examBlueprints/{blueprintId} {
+      allow read: if canReadPracticeMetadata(resource.data);
+      allow create: if validExamBlueprint(request.resource.data)
+        && canCreatePracticeMetadata(request.resource.data);
+      allow update: if validExamBlueprint(request.resource.data)
+        && canUpdatePracticeMetadata(request.resource.data);
+      allow delete: if canDeletePracticeMetadata(resource.data);
+    }
+
+    // Chỉ server Admin được chạm các collection dưới đây. Không mở cho
+    // admin client, giáo viên hay học sinh để tránh lộ câu hỏi/đáp án/điểm.
+    match /practiceQuestions/{questionId} {
+      allow read, write: if false;
+    }
+
+    match /practiceQuestionKeys/{questionId} {
+      allow read, write: if false;
+    }
+
+    match /practiceAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    function validSavedPracticeQuestion(docId, d) {
+      return d.keys().hasOnly(['uid', 'questionId', 'examId', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['uid', 'questionId', 'examId', 'createdAt', 'updatedAt'])
+        && d.uid == request.auth.uid
+        && docId == d.uid + '_' + d.questionId
+        && d.questionId is string && d.questionId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && (d.examId == '' || validId(d.examId))
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    match /savedQuestions/{docId} {
+      allow read: if isApprovedStudent() && resource.data.uid == request.auth.uid;
+      allow create: if isApprovedStudent()
+        && validSavedPracticeQuestion(docId, request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isApprovedStudent()
+        && resource.data.uid == request.auth.uid
+        && validSavedPracticeQuestion(docId, request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isApprovedStudent() && resource.data.uid == request.auth.uid;
+    }
+
+    match /questionBookmarks/{docId} {
+      allow read: if isApprovedStudent() && resource.data.uid == request.auth.uid;
+      allow create: if isApprovedStudent()
+        && validSavedPracticeQuestion(docId, request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isApprovedStudent()
+        && resource.data.uid == request.auth.uid
+        && validSavedPracticeQuestion(docId, request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isApprovedStudent() && resource.data.uid == request.auth.uid;
+    }
+
+    function validQuestionReport(d) {
+      return d.keys().hasOnly(['uid', 'questionId', 'examId', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['uid', 'questionId', 'examId', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && isNonEmptyStr(d.uid, 128)
+        && d.questionId is string && d.questionId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && (d.examId == '' || validId(d.examId))
+        && isNonEmptyStr(d.reason, 1000)
+        && d.status in ['open', 'reviewing', 'resolved', 'rejected']
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    match /questionReports/{reportId} {
+      allow read: if isApprovedStaff()
+        || (isApprovedStudent() && resource.data.uid == request.auth.uid);
+      allow create: if isApprovedStudent()
+        && validQuestionReport(request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isApprovedStaff()
+        && validQuestionReport(request.resource.data)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.questionId == resource.data.questionId
+        && request.resource.data.examId == resource.data.examId
+        && request.resource.data.reason == resource.data.reason
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
     // ========================================================================
     // MẶC ĐỊNH TỪ CHỐI MỌI ĐƯỜNG DẪN CÒN LẠI
     // ========================================================================
