@@ -1562,6 +1562,210 @@ service cloud.firestore {
       allow delete: if canWriteScheduleEvent(resource.data);
     }
 
+    // =======================================================================
+    // liveSessions + liveSessionSecrets + liveSessionPresence
+    // Phòng học Google Meet: metadata buổi học tách khỏi link Meet.
+    // Học sinh chỉ đọc link khi buổi học live, thuộc lớp, được duyệt nếu
+    // admissionMode=manual và chưa bị khóa phòng. Giáo viên chỉ quản lý
+    // buổi học của lớp mình phụ trách; admin/đơn vị theo phạm vi.
+    // =======================================================================
+
+    function liveSessionPath(sessionId) {
+      return /databases/$(database)/documents/liveSessions/$(sessionId);
+    }
+
+    function livePresencePath(sessionId, uid) {
+      return /databases/$(database)/documents/liveSessionPresence/$(sessionId + '_' + uid);
+    }
+
+    function canManageLiveClass(classData) {
+      return isAdmin()
+        || (isUnit() && sameUnit(classData.unitId))
+        || (isTeacher() && isApproved() && request.auth.uid in classData.teacherIds);
+    }
+
+    function canReadLiveSession(d) {
+      return exists(classPath(d.classId))
+        && (canManageLiveClass(classDataOf(d.classId))
+          || (isApprovedStudent() && request.auth.uid in classDataOf(d.classId).studentIds));
+    }
+
+    function validLiveSession(d) {
+      return d.keys().hasOnly(['title', 'classId', 'className', 'unitId', 'programId', 'subjectName', 'teacherId', 'teacherName', 'provider', 'status', 'startAt', 'endAt', 'lobbyOpenMinutes', 'admissionMode', 'lockAfterMinutes', 'lockedAt', 'startedAt', 'endedAt', 'presentTitle', 'presentUrl', 'presentPage', 'presentRevision', 'allowFreeView', 'allowDownload', 'recordingRequired', 'recordingUrl', 'recordingStatus', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['title', 'classId', 'className', 'unitId', 'programId', 'subjectName', 'teacherId', 'teacherName', 'provider', 'status', 'startAt', 'endAt', 'lobbyOpenMinutes', 'admissionMode', 'lockAfterMinutes', 'lockedAt', 'startedAt', 'endedAt', 'presentTitle', 'presentUrl', 'presentPage', 'presentRevision', 'allowFreeView', 'allowDownload', 'recordingRequired', 'recordingUrl', 'recordingStatus', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+        && isNonEmptyStr(d.title, 200)
+        && validId(d.classId)
+        && isNonEmptyStr(d.className, 120)
+        && validId(d.unitId)
+        && (d.programId == '' || validId(d.programId))
+        && isStr(d.subjectName, 120)
+        && isNonEmptyStr(d.teacherId, 128)
+        && isStr(d.teacherName, 120)
+        && d.provider == 'google_meet'
+        && d.status in ['scheduled', 'lobby_open', 'starting', 'live', 'ended', 'cancelled']
+        && d.startAt is timestamp
+        && d.endAt is timestamp
+        && d.endAt > d.startAt
+        && d.endAt.toMillis() - d.startAt.toMillis() <= 43200000
+        && isIntNum(d.lobbyOpenMinutes) && d.lobbyOpenMinutes >= 0 && d.lobbyOpenMinutes <= 120
+        && d.admissionMode in ['auto', 'manual']
+        && isIntNum(d.lockAfterMinutes) && d.lockAfterMinutes >= 0 && d.lockAfterMinutes <= 240
+        && (d.lockedAt == null || d.lockedAt is timestamp)
+        && (d.startedAt == null || d.startedAt is timestamp)
+        && (d.endedAt == null || d.endedAt is timestamp)
+        && isStr(d.presentTitle, 200)
+        && isStr(d.presentUrl, 1000)
+        && (d.presentUrl == '' || d.presentUrl.matches('^https://[^ ]+$'))
+        && isIntNum(d.presentPage) && d.presentPage >= 1 && d.presentPage <= 2000
+        && isIntNum(d.presentRevision) && d.presentRevision >= 0
+        && d.allowFreeView is bool
+        && d.allowDownload is bool
+        && d.recordingRequired is bool
+        && isStr(d.recordingUrl, 1000)
+        && (d.recordingUrl == '' || d.recordingUrl.matches('^https://[^ ]+$'))
+        && d.recordingStatus in ['pending', 'available', 'not_required']
+        && isNonEmptyStr(d.createdBy, 128)
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid
+        && exists(classPath(d.classId))
+        && classDataOf(d.classId).unitId == d.unitId
+        && classDataOf(d.classId).name == d.className
+        && (classDataOf(d.classId).programId == '' || classDataOf(d.classId).programId == d.programId);
+    }
+
+    function validLiveTransition(oldStatus, newStatus) {
+      return oldStatus == newStatus
+        || (oldStatus == 'scheduled' && newStatus in ['lobby_open', 'starting', 'live', 'cancelled'])
+        || (oldStatus == 'lobby_open' && newStatus in ['scheduled', 'starting', 'live', 'cancelled'])
+        || (oldStatus == 'starting' && newStatus in ['lobby_open', 'live', 'cancelled'])
+        || (oldStatus == 'live' && newStatus in ['ended', 'cancelled'])
+        || (oldStatus == 'ended' && newStatus in ['lobby_open', 'live'])
+        || (oldStatus == 'cancelled' && newStatus == 'scheduled');
+    }
+
+    match /liveSessions/{sessionId} {
+      allow read: if canReadLiveSession(resource.data);
+      allow create: if validLiveSession(request.resource.data)
+        && request.resource.data.status == 'scheduled'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && canManageLiveClass(classDataOf(request.resource.data.classId));
+      allow update: if validLiveSession(request.resource.data)
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validLiveTransition(resource.data.status, request.resource.data.status)
+        && canManageLiveClass(classDataOf(resource.data.classId));
+      allow delete: if isAdmin();
+    }
+
+    function validMeetUrl(v) {
+      return v is string
+        && v.size() <= 500
+        && v.matches('^https://meet\\.google\\.com/[a-zA-Z]{3}-[a-zA-Z]{4}-[a-zA-Z]{3}([/?#].*)?$');
+    }
+
+    function validLiveSecret(sessionId, d) {
+      return d.keys().hasOnly(['sessionId', 'classId', 'unitId', 'teacherId', 'provider', 'joinUrl', 'hostUrl', 'updatedAt', 'updatedBy'])
+        && d.keys().hasAll(['sessionId', 'classId', 'unitId', 'teacherId', 'provider', 'joinUrl', 'hostUrl', 'updatedAt', 'updatedBy'])
+        && d.sessionId == sessionId
+        && validId(d.classId)
+        && validId(d.unitId)
+        && isNonEmptyStr(d.teacherId, 128)
+        && d.provider == 'google_meet'
+        && validMeetUrl(d.joinUrl)
+        && validMeetUrl(d.hostUrl)
+        && d.updatedAt == request.time
+        && d.updatedBy == request.auth.uid
+        && exists(classPath(d.classId))
+        && classDataOf(d.classId).unitId == d.unitId;
+    }
+
+    function canStudentReadLiveSecret(d) {
+      return isApprovedStudent()
+        && exists(liveSessionPath(d.sessionId))
+        && exists(classPath(d.classId))
+        && request.auth.uid in classDataOf(d.classId).studentIds
+        && get(liveSessionPath(d.sessionId)).data.classId == d.classId
+        && get(liveSessionPath(d.sessionId)).data.status == 'live'
+        && (get(liveSessionPath(d.sessionId)).data.admissionMode == 'auto'
+          || (exists(livePresencePath(d.sessionId, request.auth.uid))
+            && get(livePresencePath(d.sessionId, request.auth.uid)).data.status in ['admitted', 'joined']))
+        && exists(livePresencePath(d.sessionId, request.auth.uid))
+        && get(livePresencePath(d.sessionId, request.auth.uid)).data.attendancePhoto != ''
+        && get(livePresencePath(d.sessionId, request.auth.uid)).data.attendanceStatus in ['pending', 'present']
+        && (get(liveSessionPath(d.sessionId)).data.lockedAt == null
+          || (exists(livePresencePath(d.sessionId, request.auth.uid))
+            && get(livePresencePath(d.sessionId, request.auth.uid)).data.status in ['admitted', 'joined']));
+    }
+
+    match /liveSessionSecrets/{sessionId} {
+      allow read: if (exists(classPath(resource.data.classId))
+          && canManageLiveClass(classDataOf(resource.data.classId)))
+        || canStudentReadLiveSecret(resource.data);
+      allow create, update: if validLiveSecret(sessionId, request.resource.data)
+        && canManageLiveClass(classDataOf(request.resource.data.classId));
+      allow delete: if isAdmin();
+    }
+
+    function validLivePresence(presenceId, d) {
+      return d.keys().hasOnly(['sessionId', 'classId', 'unitId', 'uid', 'name', 'role', 'status', 'attendanceStatus', 'attendancePhoto', 'attendanceAt', 'attendanceVerifiedBy', 'attendanceVerifiedAt', 'joinedAt', 'updatedAt'])
+        && d.keys().hasAll(['sessionId', 'classId', 'unitId', 'uid', 'name', 'role', 'status', 'attendanceStatus', 'attendancePhoto', 'attendanceAt', 'attendanceVerifiedBy', 'attendanceVerifiedAt', 'joinedAt', 'updatedAt'])
+        && presenceId == d.sessionId + '_' + d.uid
+        && validId(d.classId)
+        && validId(d.unitId)
+        && isNonEmptyStr(d.uid, 128)
+        && isStr(d.name, 160)
+        && d.role in ['student', 'teacher', 'unit', 'admin']
+        && d.status in ['waiting', 'admitted', 'rejected', 'joined', 'left']
+        && d.attendanceStatus in ['not_submitted', 'pending', 'present', 'absent']
+        && isStr(d.attendancePhoto, 350000)
+        && (d.attendancePhoto == '' || d.attendancePhoto.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+        && (d.attendanceAt == null || d.attendanceAt is timestamp)
+        && isStr(d.attendanceVerifiedBy, 128)
+        && (d.attendanceVerifiedAt == null || d.attendanceVerifiedAt is timestamp)
+        && d.joinedAt is timestamp
+        && d.updatedAt == request.time
+        && exists(liveSessionPath(d.sessionId))
+        && get(liveSessionPath(d.sessionId)).data.classId == d.classId
+        && get(liveSessionPath(d.sessionId)).data.unitId == d.unitId
+        && exists(classPath(d.classId));
+    }
+
+    match /liveSessionPresence/{presenceId} {
+      allow read: if (isSignedIn() && resource.data.uid == request.auth.uid)
+        || (exists(classPath(resource.data.classId))
+          && canManageLiveClass(classDataOf(resource.data.classId)));
+      allow create: if validLivePresence(presenceId, request.resource.data)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.joinedAt == request.time
+        && ((isApprovedStudent()
+            && request.auth.uid in classDataOf(request.resource.data.classId).studentIds
+            && request.resource.data.status in ['waiting', 'joined'])
+          || (canManageLiveClass(classDataOf(request.resource.data.classId))
+            && request.resource.data.status == 'joined'));
+      allow update: if validLivePresence(presenceId, request.resource.data)
+        && request.resource.data.sessionId == resource.data.sessionId
+        && request.resource.data.classId == resource.data.classId
+        && request.resource.data.unitId == resource.data.unitId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.joinedAt == resource.data.joinedAt
+        && ((request.resource.data.uid == request.auth.uid
+            && isApprovedStudent()
+            && request.auth.uid in classDataOf(resource.data.classId).studentIds
+            && resource.data.status != 'rejected'
+            && request.resource.data.status in ['waiting', 'joined', 'left']
+            && request.resource.data.attendanceStatus in ['not_submitted', 'pending']
+            && request.resource.data.attendanceVerifiedBy == ''
+            && request.resource.data.attendanceVerifiedAt == null)
+          || (canManageLiveClass(classDataOf(resource.data.classId))
+            && request.resource.data.status in ['waiting', 'admitted', 'rejected', 'joined', 'left']));
+      allow delete: if isAdmin();
+    }
+
+
     // ========================================================================
     // freeMaterials/{materialId} — tài liệu miễn phí do giáo viên cung cấp
     // Tài liệu có thể dùng liên kết HTTPS ngoài hệ thống hoặc file nhỏ

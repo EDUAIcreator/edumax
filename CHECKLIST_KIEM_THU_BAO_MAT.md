@@ -246,10 +246,22 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A105 | GV2 (đơn vị khác) | Đọc `loginActivity` của học sinh đơn vị 1 | BỊ TỪ CHỐI |
 | A106 | HS_A / khách | Liệt kê toàn bộ `loginActivity` của trường | BỊ TỪ CHỐI |
 | A107 | HS_A | Thu hồi hoặc sửa tin nhắn của GV1; sửa nội dung tin thành chữ khác ngoài "Tin nhắn đã được thu hồi"; thu hồi sau 24 giờ | BỊ TỪ CHỐI |
-| A108 | HS_A | Thả cảm xúc thay cho tài khoản khác; ghi trường lạ vào `chatMessages` | BỊ TỪ CHỐI | 
+| A108 | HS_A | Thả cảm xúc thay cho tài khoản khác; ghi trường lạ vào `chatMessages` | BỊ TỪ CHỐI |
 | A109 | HS_A | Gửi tin nhắn chat có trường `image` không phải data URL ảnh, hoặc dài quá 350.000 ký tự, hoặc tin không có chữ cũng không có ảnh | BỊ TỪ CHỐI |
 | A110 | HS_A | Thu hồi tin nhắn của mình sau 24 giờ (Rules chỉ cho trong 24 giờ) | BỊ TỪ CHỐI |
+| A111 | GV1 | Đặt trực tiếp `users/{học sinh}` status='deleted' bằng F12 (chỉ admin được sửa tùy ý hồ sơ) | BỊ TỪ CHỐI |
+| A112 | HS_A | Tạo hồ sơ người dùng mới với role student + status approved bằng F12 (chỉ nhân sự cấp tài khoản) | BỊ TỪ CHỐI |
+| A113 | GV1 / HS_A | Tạo hoặc sửa document `usernames/{username}` để trỏ tên đăng nhập sang tài khoản khác (chỉ admin qua luồng cấp lại mật khẩu) | BỊ TỪ CHỐI |
+| A114 | ADM | Sửa `usernames/{username}` sang uid/email mới nhưng không ẩn hồ sơ cũ hoặc hồ sơ mới không mang đúng username/email trong cùng batch | BỊ TỪ CHỐI |
 
+| A115 | HS_A | Đọc `liveSessionSecrets` trước khi giáo viên bắt đầu, sau khi buổi học kết thúc, hoặc khi chưa chụp ảnh điểm danh | BỊ TỪ CHỐI |
+| A116 | HS_B (lớp khác) / PH_A / khách | Đọc buổi học, link Meet hoặc danh sách điểm danh của LOP1 | BỊ TỪ CHỐI |
+| A117 | GV2 (không dạy LOP1) | Tạo/sửa buổi học, bắt đầu/kết thúc, khóa phòng, sửa trình chiếu hoặc xác nhận điểm danh của LOP1 | BỊ TỪ CHỐI |
+| A118 | HS_A | Tự đặt `attendanceStatus='present'`, ghi ảnh điểm danh của HS_B, hoặc ghi ảnh không phải JPEG data URL/quá 350.000 ký tự | BỊ TỪ CHỐI |
+| A119 | GV1 | Ghi link Meet không phải `meet.google.com`, link trình chiếu/bản ghi không phải HTTPS, hoặc trường lạ vào `liveSessions` | BỊ TỪ CHỐI |
+| A120 | HS_A | Sửa trạng thái buổi học, trang trình chiếu, link bản ghi hoặc khóa phòng | BỊ TỪ CHỐI |
+| A121 | HS_A | Gọi worker chuyển đổi Office bằng token học sinh hoặc không có token | BỊ TỪ CHỐI |
+| A122 | GV1 | Tải file Office quá 50MB hoặc định dạng ngoài danh sách lên worker chuyển đổi | BỊ TỪ CHỐI |
 
 ## Phần B. Thao tác hợp lệ phải được phép
 
@@ -306,11 +318,23 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B49 | HS_A | Thu hồi tin của mình trong 24 giờ: tin hiện "Tin nhắn đã được thu hồi" | ĐƯỢC PHÉP |
 | B50 | HS_A / GV1 | Gửi ảnh trong Hộp chat điện tử (nút 📷, ảnh được nén nhỏ trước khi gửi): ảnh hiện trong bong bóng, bấm vào xem ảnh lớn | ĐƯỢC PHÉP |
 | B51 | HS_A | Gửi tin chỉ có ảnh không có chữ trong Hộp chat điện tử; trả lời và chuyển tiếp tin có ảnh (trích dẫn hiện "[Hình ảnh]") | ĐƯỢC PHÉP |
+| B52 | ADM | Xóa (ẩn) học sinh trong "Thao tác hàng loạt" hoặc trang Người dùng: học sinh biến khỏi danh sách, bị gỡ khỏi lớp, không đăng nhập được nữa | ĐƯỢC PHÉP |
+| B53 | ADM | Bấm "Cấp lại mật khẩu" ở dòng một học sinh đã mất mật khẩu và xác nhận: tên đăng nhập cùng lớp học/liên kết phụ huynh được giữ nguyên, mật khẩu tạm mới hiện một lần, CSV tự tải hoặc tải bằng nút dự phòng trong khung xanh và có đúng lớp/chương trình; học sinh đăng nhập bằng tên cũ + mật khẩu tạm mới rồi phải đổi mật khẩu | ĐƯỢC PHÉP |
+| B54 | ADM | Bấm "Đặt lại mật khẩu" cho học sinh: tài khoản có email thật nhận được thư đặt lại mật khẩu; tài khoản @edumax.local được liệt kê là chưa gửi được | ĐƯỢC PHÉP |
+| B55 | ADM | Mở trang Người dùng: cột Lớp hiện tên lớp của từng học sinh/giáo viên; tìm kiếm và lọc theo lớp hoạt động | ĐƯỢC PHÉP |
+
+| B56 | GV1 | Tạo buổi học Google Meet cho LOP1, mở sảnh chờ; HS_A thấy lịch/sảnh chờ nhưng không thấy link Meet | ĐƯỢC PHÉP |
+| B57 | HS_A | Vào sảnh chờ, mở camera và chụp ảnh điểm danh; trạng thái chuyển chờ giáo viên xác nhận | ĐƯỢC PHÉP |
+| B58 | GV1 | Bắt đầu buổi học; toàn bộ HS_A trong lớp đã chụp ảnh điểm danh tự lấy được link Meet và vào lớp, không cần duyệt từng em | ĐƯỢC PHÉP |
+| B59 | GV1 | Đối chiếu ảnh điểm danh, xác nhận có mặt/vắng và xuất CSV điểm danh | ĐƯỢC PHÉP |
+| B60 | GV1 | Tải PowerPoint/Word/Excel tối đa 50MB; worker LibreOffice chuyển sang PDF, EduMax lưu PDF và đồng bộ trang trình chiếu cho HS_A | ĐƯỢC PHÉP |
+| B61 | GV1 | Khóa phòng, kết thúc buổi học; HS_A không lấy lại được link Meet nhưng vẫn xem lại tài liệu trình chiếu | ĐƯỢC PHÉP |
+| B62 | GV1 | Bật ghi hình trong Google Meet, sau buổi học dán link bản ghi; HS_A trong lớp mở được bản ghi | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A110 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A122 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B51 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B62 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.
