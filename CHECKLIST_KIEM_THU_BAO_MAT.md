@@ -268,6 +268,9 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | A125 | GV2 (không dạy LOP1) / HS_A | Thêm, sửa, xóa, sắp xếp, bật hoặc tắt link trình chiếu của LOP1; gọi `/api/presentation-link-check` cho LOP1 | BỊ TỪ CHỐI |
 | A126 | GV1 | Lưu link HTTP, ngoài whitelist, có tài khoản/mật khẩu trong URL, link sửa Canva, link chia sẻ OneDrive/SharePoint chưa phải link nhúng, hoặc trường lạ vào `liveSessionPresentationLinks` | BỊ TỪ CHỐI |
 | A127 | GV1 | Gọi `/api/presentation-link-check` với redirect ra ngoài whitelist hoặc URL nội bộ | BỊ TỪ CHỐI |
+| A128 | HS_A | Nộp Bài tập về nhà trước `openAt`, khi bài còn nháp, quá hạn khi `allowLate=false`, hoặc bài strict yêu cầu camera mà `cameraOn=false` | BỊ TỪ CHỐI |
+| A129 | HS_A | Đọc/sửa `homeworkDrafts` của học sinh khác, sửa `startedAt`/uid/classId của nháp mình, hoặc sửa/xóa `homeworkEvents` | BỊ TỪ CHỐI |
+| A130 | PH_A | Nộp bài thay con, đọc bài nộp của học sinh không liên kết, hoặc đọc `homeworkKeys` | BỊ TỪ CHỐI |
 
 ## Phần B. Thao tác hợp lệ phải được phép
 
@@ -341,11 +344,15 @@ giao diện cắt hoặc từ chối trước khi nộp.
 | B64 | GV1 / HS_A | Buổi học đang diễn ra, GV1 bấm Trình chiếu; HS_A thuộc lớp thấy đúng bài trong phòng học mà không cần điểm danh trước, đổi/dừng trình chiếu cập nhật ngay, HS vào muộn thấy bài đang chiếu | ĐƯỢC PHÉP |
 | B65 | HS_A | Chuyển bố cục bài lớn/chia đôi, mở toàn màn hình và mở link trình chiếu trong tab mới | ĐƯỢC PHÉP |
 | B66 | GV1 / HS_A | Kết thúc buổi học: link trình chiếu mặc định ẩn với HS_A; chỉ link GV1 bật cho xem lại mới đọc được | ĐƯỢC PHÉP |
+| B67 | GV1 | Giao Bài tập về nhà có chủ đề/yêu cầu cần đạt/mức nhận thức/giờ mở/hạn/thời lượng/tỉ lệ nộp tối thiểu 2/3/mức giám sát, camera mặc định tắt | ĐƯỢC PHÉP |
+| B68 | HS_A | Bắt đầu lượt làm, tự lưu nháp, tải lại trang và khôi phục câu trả lời; nút Nộp khóa tới mốc tối thiểu rồi nộp được | ĐƯỢC PHÉP |
+| B69 | HS_A | Hết thời lượng làm bài thì hệ thống tự nộp; rời tab/mất tiêu điểm/copy/paste được ghi `homeworkEvents` có dấu thời gian | ĐƯỢC PHÉP |
+| B70 | PH_A | Xem bài tập đã công bố và bài nộp/điểm/nhận xét của con đã liên kết, không làm bài thay | ĐƯỢC PHÉP |
 
 ## Tiêu chí đạt
 
-- Toàn bộ mục A01–A127 trả về `permission-denied` khi chạy bằng F12, và các
+- Toàn bộ mục A01–A130 trả về `permission-denied` khi chạy bằng F12, và các
   mục mô phỏng được bằng Rules Playground cho kết quả từ chối tương ứng.
-- Toàn bộ mục B01–B66 thực hiện thành công qua giao diện EduMax.
+- Toàn bộ mục B01–B70 thực hiện thành công qua giao diện EduMax.
 - Chạy lại toàn bộ checklist sau mỗi lần sửa `firestore.rules` hoặc adapter.
 - Chỉ mở hệ thống cho 500 học sinh thật sau khi checklist đạt toàn bộ.

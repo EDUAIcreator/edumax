@@ -2250,7 +2250,7 @@ service cloud.firestore {
     }
 
     function validHomework(d) {
-      return d.keys().hasOnly(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'dueAt', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
+      return d.keys().hasOnly(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'status', 'topic', 'learningOutcome', 'cognitiveLevel', 'competency', 'targetGroup', 'openAt', 'dueAt', 'durationMin', 'minSubmitRatio', 'supervision', 'cameraMode', 'allowPause', 'allowLate', 'latePenaltyPercentPerDay', 'maxAttempts', 'scoreMode', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && d.keys().hasAll(['title', 'type', 'classId', 'unitId', 'subjectId', 'subjectName', 'teacherId', 'teacherName', 'instructions', 'dueAt', 'questions', 'questionCount', 'createdBy', 'createdAt', 'updatedAt', 'updatedBy'])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
         && d.type in ['qa', 'mixed', 'mcq', 'truefalse', 'short', 'essay', 'code', 'forum']
@@ -2261,7 +2261,23 @@ service cloud.firestore {
         && d.teacherId is string && d.teacherId.size() >= 1
         && d.teacherName is string && d.teacherName.size() <= 120
         && d.instructions is string && d.instructions.size() <= 3000
+        && (!('status' in d) || d.status in ['draft', 'published'])
+        && (!('topic' in d) || (d.topic is string && d.topic.size() <= 200))
+        && (!('learningOutcome' in d) || (d.learningOutcome is string && d.learningOutcome.size() <= 1000))
+        && (!('cognitiveLevel' in d) || d.cognitiveLevel in ['know', 'understand', 'apply', 'mixed'])
+        && (!('competency' in d) || (d.competency is string && d.competency.size() <= 500))
+        && (!('targetGroup' in d) || d.targetGroup in ['all', 'foundation', 'advanced', 'support'])
+        && (!('openAt' in d) || d.openAt is timestamp)
         && d.dueAt is timestamp
+        && (!('durationMin' in d) || (d.durationMin is number && d.durationMin >= 0 && d.durationMin <= 10080))
+        && (!('minSubmitRatio' in d) || (d.minSubmitRatio is number && d.minSubmitRatio >= 0 && d.minSubmitRatio <= 1))
+        && (!('supervision' in d) || d.supervision in ['light', 'standard', 'strict'])
+        && (!('cameraMode' in d) || d.cameraMode in ['off', 'optional', 'required'])
+        && (!('allowPause' in d) || d.allowPause is bool)
+        && (!('allowLate' in d) || d.allowLate is bool)
+        && (!('latePenaltyPercentPerDay' in d) || (d.latePenaltyPercentPerDay is number && d.latePenaltyPercentPerDay >= 0 && d.latePenaltyPercentPerDay <= 100))
+        && (!('maxAttempts' in d) || (d.maxAttempts is number && d.maxAttempts >= 1 && d.maxAttempts <= 20))
+        && (!('scoreMode' in d) || d.scoreMode in ['highest', 'latest', 'average'])
         && d.questions is list && d.questions.size() <= 50
         && d.questionCount is int && d.questionCount == d.questions.size()
         && d.createdBy == request.auth.uid
@@ -2273,7 +2289,9 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isUnit() && sameUnit(resource.data.unitId))
         || (isTeacher() && hwClassMember(resource.data.classId))
-        || (isApprovedStudent() && hwClassMember(resource.data.classId));
+        || (isApprovedStudent() && hwClassMember(resource.data.classId))
+        || (hasProfile() && profile().role == 'parent' && resource.data.classId in parentClassIds()
+            && (!('status' in resource.data) || resource.data.status == 'published'));
       allow create: if validHomework(request.resource.data)
         && canManageHomework(request.resource.data)
         && request.resource.data.createdAt == request.time;
@@ -2306,24 +2324,87 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    match /homeworkSubs/{subId} {
+    match /homeworkDrafts/{draftId} {
       allow read: if isAdmin()
         || (isApprovedStudent() && resource.data.uid == request.auth.uid)
         || (isTeacher() && hwClassMember(resource.data.classId))
         || (isUnit() && sameUnit(resource.data.unitId));
       allow create: if isApprovedStudent()
-        && subId == request.auth.uid + '_' + request.resource.data.hwId
-        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'answers', 'score', 'feedback', 'gradedBy', 'cameraOn', 'cameraStartedAt', 'submittedAt'])
+        && draftId == request.auth.uid + '_' + request.resource.data.hwId
+        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'answers', 'status', 'attemptNo', 'elapsedSec', 'startedAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['hwId', 'classId', 'unitId', 'uid', 'answers', 'status', 'attemptNo', 'elapsedSec', 'startedAt', 'updatedAt'])
         && request.resource.data.uid == request.auth.uid
         && exists(hwPath(request.resource.data.hwId))
         && get(hwPath(request.resource.data.hwId)).data.classId == request.resource.data.classId
+        && get(hwPath(request.resource.data.hwId)).data.unitId == request.resource.data.unitId
+        && hwClassMember(request.resource.data.classId)
+        && request.resource.data.answers is map
+        && request.resource.data.status in ['active', 'paused']
+        && request.resource.data.attemptNo is number && request.resource.data.attemptNo >= 1 && request.resource.data.attemptNo <= 20
+        && request.resource.data.elapsedSec is number && request.resource.data.elapsedSec >= 0
+        && request.resource.data.startedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isApprovedStudent()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answers', 'status', 'elapsedSec', 'updatedAt'])
+        && request.resource.data.answers is map
+        && request.resource.data.status in ['active', 'paused', 'submitted']
+        && request.resource.data.elapsedSec is number && request.resource.data.elapsedSec >= 0
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /homeworkEvents/{eventId} {
+      allow read: if isAdmin()
+        || (isApprovedStudent() && resource.data.uid == request.auth.uid)
+        || (isTeacher() && hwClassMember(resource.data.classId))
+        || (isUnit() && sameUnit(resource.data.unitId));
+      allow create: if isApprovedStudent()
+        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'type', 'detail', 'createdAt'])
+        && request.resource.data.keys().hasAll(['hwId', 'classId', 'unitId', 'uid', 'type', 'detail', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && exists(hwPath(request.resource.data.hwId))
+        && get(hwPath(request.resource.data.hwId)).data.classId == request.resource.data.classId
+        && hwClassMember(request.resource.data.classId)
+        && request.resource.data.type in ['visibility_hidden', 'blur', 'fullscreen_exit', 'copy', 'paste', 'contextmenu', 'offline', 'online', 'resize', 'camera_off']
+        && request.resource.data.detail is string && request.resource.data.detail.size() <= 200
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
+    match /homeworkSubs/{subId} {
+      allow read: if isAdmin()
+        || (isApprovedStudent() && resource.data.uid == request.auth.uid)
+        || (isTeacher() && hwClassMember(resource.data.classId))
+        || (isUnit() && sameUnit(resource.data.unitId))
+        || (hasProfile() && profile().role == 'parent' && exists(linkPath(request.auth.uid))
+            && resource.data.uid in get(linkPath(request.auth.uid)).data.childIds);
+      allow create: if isApprovedStudent()
+        && subId == request.auth.uid + '_' + request.resource.data.hwId
+        && request.resource.data.keys().hasOnly(['hwId', 'classId', 'unitId', 'uid', 'answers', 'score', 'feedback', 'gradedBy', 'cameraOn', 'cameraStartedAt', 'attemptNo', 'startedAt', 'elapsedSec', 'late', 'autoSubmitted', 'supervision', 'proctoringSummary', 'submittedAt'])
+        && request.resource.data.keys().hasAll(['hwId', 'classId', 'unitId', 'uid', 'answers', 'score', 'feedback', 'gradedBy', 'cameraOn', 'cameraStartedAt', 'submittedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && exists(hwPath(request.resource.data.hwId))
+        && get(hwPath(request.resource.data.hwId)).data.classId == request.resource.data.classId
+        && get(hwPath(request.resource.data.hwId)).data.unitId == request.resource.data.unitId
         && hwClassMember(request.resource.data.classId)
         && request.resource.data.answers is map
         && request.resource.data.score == null
         && request.resource.data.feedback == ''
         && request.resource.data.gradedBy == ''
-        && request.resource.data.cameraOn == true
-        && request.resource.data.cameraStartedAt is timestamp
+        && request.resource.data.cameraOn is bool
+        && (request.resource.data.cameraStartedAt == null || request.resource.data.cameraStartedAt is timestamp)
+        && (!('cameraMode' in get(hwPath(request.resource.data.hwId)).data)
+            || get(hwPath(request.resource.data.hwId)).data.cameraMode != 'required'
+            || request.resource.data.cameraOn == true)
+        && (!('status' in get(hwPath(request.resource.data.hwId)).data)
+            || get(hwPath(request.resource.data.hwId)).data.status == 'published')
+        && (!('openAt' in get(hwPath(request.resource.data.hwId)).data)
+            || request.time >= get(hwPath(request.resource.data.hwId)).data.openAt)
+        && (request.time <= get(hwPath(request.resource.data.hwId)).data.dueAt
+            || ('allowLate' in get(hwPath(request.resource.data.hwId)).data
+                && get(hwPath(request.resource.data.hwId)).data.allowLate == true)
+            || ('autoSubmitted' in request.resource.data && request.resource.data.autoSubmitted == true))
         && request.resource.data.submittedAt == request.time;
       allow update: if (isAdmin() || (isTeacher() && hwClassMember(resource.data.classId)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score', 'feedback', 'gradedBy'])
