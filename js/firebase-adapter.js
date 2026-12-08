@@ -5474,6 +5474,11 @@ async function enterLiveLobby(sessionId) {
     const id = livePresenceId(session.id, profile.id);
     const existing = await getData(doc(db, 'liveSessionPresence', id)).catch(() => null);
     if (existing && ['admitted', 'joined', 'rejected'].includes(existing.status)) return existing;
+    if (existing) {
+      const status = profile.role === 'student' ? 'waiting' : 'joined';
+      await updateDoc(doc(db, 'liveSessionPresence', id), { status, updatedAt: serverTimestamp() });
+      return { ...existing, status, updatedAt: Date.now() };
+    }
     const data = {
       sessionId: session.id,
       classId: session.classId,
@@ -5509,20 +5514,8 @@ async function joinLiveSession(sessionId) {
     }
     const secret = await loadLiveSessionSecret(session.id);
     if (profile.role === 'student' && presence.status !== 'joined') {
-      await setDoc(doc(db, 'liveSessionPresence', livePresenceId(session.id, profile.id)), {
-        sessionId: session.id,
-        classId: session.classId,
-        unitId: session.unitId,
-        uid: profile.id,
-        name: profile.name || '',
-        role: profile.role,
+      await updateDoc(doc(db, 'liveSessionPresence', livePresenceId(session.id, profile.id)), {
         status: 'joined',
-        attendanceStatus: presence.attendanceStatus || 'not_submitted',
-        attendancePhoto: presence.attendancePhoto || '',
-        attendanceAt: presence.attendanceAt ? Timestamp.fromMillis(parseScheduleTimeMs(presence.attendanceAt) || Date.now()) : null,
-        attendanceVerifiedBy: presence.attendanceVerifiedBy || '',
-        attendanceVerifiedAt: presence.attendanceVerifiedAt ? Timestamp.fromMillis(parseScheduleTimeMs(presence.attendanceVerifiedAt) || Date.now()) : null,
-        joinedAt: presence.joinedAt ? Timestamp.fromMillis(parseScheduleTimeMs(presence.joinedAt) || Date.now()) : serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
@@ -5567,23 +5560,16 @@ async function submitLiveAttendance(sessionId, photoDataUrl) {
     await assertLiveClassAccess(classData);
     const existing = await enterLiveLobby(session.id);
     const data = {
-      sessionId: session.id,
-      classId: session.classId,
-      unitId: session.unitId,
-      uid: profile.id,
-      name: profile.name || '',
-      role: profile.role,
       status: existing.status === 'joined' ? 'joined' : 'waiting',
       attendanceStatus: 'pending',
       attendancePhoto: photo,
       attendanceAt: serverTimestamp(),
       attendanceVerifiedBy: '',
       attendanceVerifiedAt: null,
-      joinedAt: existing.joinedAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.joinedAt) || Date.now()) : serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
-    await setDoc(doc(db, 'liveSessionPresence', livePresenceId(session.id, profile.id)), data);
-    return { id: livePresenceId(session.id, profile.id), ...data, attendanceAt: Date.now(), updatedAt: Date.now() };
+    await updateDoc(doc(db, 'liveSessionPresence', livePresenceId(session.id, profile.id)), data);
+    return { ...existing, ...data, attendanceAt: Date.now(), updatedAt: Date.now() };
   });
 }
 
