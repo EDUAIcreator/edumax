@@ -3651,7 +3651,7 @@ function Footer({nav}){const {db,go,user}=useA();const F=Object.assign({address:
   <div class="border-t border-[var(--line)]"><p class="max-w-7xl mx-auto px-4 py-4 text-xs em-mut">${F.copyright}</p></div></footer>`}
 
 const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['practice','mocks','homework','liveclass','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['adm:questions','adm:exams','examimport','adm:mocks','classes','liveclass','grading','qquality','report']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Quản trị',['adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
-const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
+const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k)&&!used.has(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
 function App(){
  const [db,setDb]=useState(loadDB);
  const [user,setUser0]=useState(null);
