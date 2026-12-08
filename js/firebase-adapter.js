@@ -2587,9 +2587,11 @@ async function reissueStudentAccounts(uids) {
     if (profile.role !== 'admin') throw new EduMaxError('edumax/admin-only', 'Chỉ Quản trị viên mới cấp lại tài khoản.');
     const secondary = await getSecondaryAuth();
     const actorUid = requireUser().uid;
+    const classes = await loadAllClasses();
+    const links = await queryData(collection(db, 'links'));
     const results = [];
     for (const uid of uids) {
-      const result = { uid, status: 'pending', tempPassword: '', username: '', oldUsername: '', name: '', error: '' };
+      const result = { uid, oldUid: uid, status: 'pending', tempPassword: '', username: '', email: '', oldUsername: '', name: '', error: '' };
       try {
         const old = await getData(doc(db, 'users', uid));
         if (!old) throw new EduMaxError('edumax/user-not-found', 'Không tìm thấy tài khoản.');
@@ -2614,27 +2616,33 @@ async function reissueStudentAccounts(uids) {
             emailVerified: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
           });
           batch.set(doc(db, 'usernames', newUsername), { uid: cred.user.uid, email, createdAt: serverTimestamp() });
-          const classes = await loadAllClasses();
+          const classUpdates = [];
           for (const cls of classes) {
             const inStudents = (cls.studentIds || []).includes(uid);
             const inTeachers = (cls.teacherIds || []).includes(uid);
             if (!inStudents && !inTeachers) continue;
+            const studentIds = inStudents ? (cls.studentIds || []).map((x) => (x === uid ? cred.user.uid : x)) : (cls.studentIds || []);
+            const teacherIds = inTeachers ? (cls.teacherIds || []).map((x) => (x === uid ? cred.user.uid : x)) : (cls.teacherIds || []);
+            classUpdates.push({ cls, studentIds, teacherIds });
             batch.update(doc(db, 'classes', cls.id), {
-              studentIds: inStudents ? (cls.studentIds || []).map((x) => (x === uid ? cred.user.uid : x)) : (cls.studentIds || []),
-              teacherIds: inTeachers ? (cls.teacherIds || []).map((x) => (x === uid ? cred.user.uid : x)) : (cls.teacherIds || []),
+              studentIds, teacherIds,
               updatedAt: serverTimestamp(), updatedBy: actorUid,
             });
           }
-          const links = await queryData(collection(db, 'links'));
+          const linkUpdates = [];
           for (const link of links) {
             if (!(link.childIds || []).includes(uid)) continue;
+            const childIds = (link.childIds || []).map((x) => (x === uid ? cred.user.uid : x));
+            linkUpdates.push({ link, childIds });
             batch.update(doc(db, 'links', link.id), {
-              childIds: (link.childIds || []).map((x) => (x === uid ? cred.user.uid : x)),
+              childIds,
               updatedAt: serverTimestamp(), updatedBy: actorUid,
             });
           }
           batch.update(doc(db, 'users', uid), { status: 'deleted', updatedAt: serverTimestamp() });
           await batch.commit();
+          classUpdates.forEach(({ cls, studentIds, teacherIds }) => { cls.studentIds = studentIds; cls.teacherIds = teacherIds; });
+          linkUpdates.forEach(({ link, childIds }) => { link.childIds = childIds; });
         } catch (batchError) {
           await deleteUser(cred.user).catch(() => {});
           throw batchError;
@@ -2642,6 +2650,7 @@ async function reissueStudentAccounts(uids) {
         result.status = 'created';
         result.uid = cred.user.uid;
         result.username = newUsername;
+        result.email = email;
         result.oldUsername = old.username || '';
         result.name = old.name || '';
         result.tempPassword = tempPassword;
