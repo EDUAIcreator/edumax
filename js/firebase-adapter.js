@@ -4752,6 +4752,9 @@ async function saveHomework(input = {}) {
       points: Number(q.points) || 1,
     }));
     const dueAtMs = Number(input.dueAtMs) || (Date.now() + 7 * 86400000);
+    const openAtMs = Number(input.openAtMs) || Date.now();
+    const supervision = ['light', 'standard', 'strict'].includes(input.supervision) ? input.supervision : 'light';
+    const cameraMode = supervision === 'strict' && input.cameraMode === 'required' ? 'required' : (input.cameraMode === 'optional' ? 'optional' : 'off');
     const uid = requireUser().uid;
     const batch = writeBatch(db);
     batch.set(doc(db, 'homeworks', hwId), {
@@ -4764,7 +4767,23 @@ async function saveHomework(input = {}) {
       teacherId: profile.role === 'teacher' ? uid : cleanScheduleId(input.teacherId || uid, 64, 'Mã giáo viên', true),
       teacherName: profile.name || '',
       instructions: cleanScheduleText(input.instructions, 3000, 'Hướng dẫn bài tập'),
+      status: input.status === 'draft' ? 'draft' : 'published',
+      topic: cleanScheduleText(input.topic, 200, 'Chủ đề'),
+      learningOutcome: cleanScheduleText(input.learningOutcome, 1000, 'Yêu cầu cần đạt'),
+      cognitiveLevel: ['know', 'understand', 'apply', 'mixed'].includes(input.cognitiveLevel) ? input.cognitiveLevel : 'mixed',
+      competency: cleanScheduleText(input.competency, 500, 'Năng lực'),
+      targetGroup: input.targetGroup === 'basic' ? 'foundation' : (['all', 'foundation', 'advanced', 'support'].includes(input.targetGroup) ? input.targetGroup : 'all'),
+      openAt: Timestamp.fromMillis(openAtMs),
       dueAt: Timestamp.fromMillis(dueAtMs),
+      durationMin: Math.max(0, Math.min(10080, Number(input.durationMin) || 0)),
+      minSubmitRatio: Math.max(0, Math.min(1, input.minSubmitRatio == null ? (Number(input.durationMin) > 0 ? 2 / 3 : 0) : Number(input.minSubmitRatio) || 0)),
+      supervision,
+      cameraMode,
+      allowPause: input.allowPause === true,
+      allowLate: input.allowLate === true,
+      latePenaltyPercentPerDay: Math.max(0, Math.min(100, Number(input.latePenaltyPercentPerDay) || 0)),
+      maxAttempts: Math.max(1, Math.min(20, Number(input.maxAttempts) || 1)),
+      scoreMode: ['highest', 'latest', 'average'].includes(input.scoreMode) ? input.scoreMode : 'latest',
       questions: publicQuestions,
       questionCount: publicQuestions.length,
       createdBy: uid,
@@ -4790,37 +4809,145 @@ async function loadHomeworks(classIds = []) {
       const part = await queryData(query(collection(db, 'homeworks'), where('classId', '==', classId))).catch(() => []);
       rows.push(...part);
     }
-    return rows.map((r) => ({ ...r, dueAt: r.dueAt && r.dueAt.toMillis ? r.dueAt.toMillis() : r.dueAt }))
+    return rows.map((r) => ({ ...r, dueAt: r.dueAt && r.dueAt.toMillis ? r.dueAt.toMillis() : r.dueAt, openAt: r.openAt && r.openAt.toMillis ? r.openAt.toMillis() : r.openAt }))
       .sort((a, b) => (a.dueAt || 0) - (b.dueAt || 0));
+  });
+}
+
+function cleanHomeworkAnswers(answers = {}) {
+  const cleanAnswers = {};
+  Object.entries(answers || {}).slice(0, 60).forEach(([k, v]) => {
+    cleanAnswers[cleanScheduleId(k, 64, 'Mã câu hỏi', true)] = String(v == null ? '' : v).slice(0, 8000);
+  });
+  return cleanAnswers;
+}
+
+async function loadMyHomeworkDraft(hwId) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    return getData(doc(db, 'homeworkDrafts', `${profile.id}_${hwId}`)).catch(() => null);
+  });
+}
+
+async function startHomeworkAttempt(hwId) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const hw = await getData(doc(db, 'homeworks', hwId));
+    if (!hw) throw new EduMaxError('edumax/homework-not-found', 'Không tìm thấy bài tập.');
+    if (hw.status === 'draft') throw new EduMaxError('edumax/homework-draft', 'Bài tập chưa được giáo viên công bố.');
+    const openAtMs = hw.openAt && hw.openAt.toMillis ? hw.openAt.toMillis() : Number(hw.openAt || 0);
+    if (openAtMs && Date.now() < openAtMs) throw new EduMaxError('edumax/homework-not-open', 'Bài tập chưa đến giờ mở.');
+    const ref = doc(db, 'homeworkDrafts', `${profile.id}_${hwId}`);
+    const existing = await getData(ref).catch(() => null);
+    if (existing && existing.status !== 'submitted') return existing;
+    const attemptNo = existing ? Math.min(Number(hw.maxAttempts || 1), Number(existing.attemptNo || 1) + 1) : 1;
+    if (existing && Number(existing.attemptNo || 1) >= Number(hw.maxAttempts || 1)) {
+      throw new EduMaxError('edumax/homework-attempts', 'Bạn đã dùng hết số lượt làm bài.');
+    }
+    const draft = {
+      hwId,
+      classId: hw.classId,
+      unitId: hw.unitId,
+      uid: profile.id,
+      answers: {},
+      status: 'active',
+      attemptNo,
+      elapsedSec: 0,
+      startedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, draft);
+    return { id: ref.id, ...draft, startedAt: Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function saveHomeworkDraft(hwId, answers = {}, options = {}) {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const ref = doc(db, 'homeworkDrafts', `${profile.id}_${hwId}`);
+    const existing = await getData(ref).catch(() => null);
+    if (!existing || existing.status === 'submitted') return { ok: false };
+    await updateDoc(ref, {
+      answers: cleanHomeworkAnswers(answers),
+      status: options.status === 'paused' ? 'paused' : 'active',
+      elapsedSec: Math.max(0, Math.min(604800, Number(options.elapsedSec) || 0)),
+      updatedAt: serverTimestamp(),
+    });
+    return { ok: true };
+  });
+}
+
+async function logHomeworkEvent(hwId, type, detail = '') {
+  return guard(async () => {
+    const profile = requireApprovedStudent();
+    const hw = await getData(doc(db, 'homeworks', hwId));
+    if (!hw) return { ok: false };
+    const allowed = ['visibility_hidden', 'blur', 'fullscreen_exit', 'copy', 'paste', 'contextmenu', 'offline', 'online', 'resize', 'camera_off'];
+    if (!allowed.includes(type)) return { ok: false };
+    await setDoc(doc(collection(db, 'homeworkEvents')), {
+      hwId,
+      classId: hw.classId,
+      unitId: hw.unitId,
+      uid: profile.id,
+      type,
+      detail: cleanScheduleText(detail, 200, 'Chi tiết sự kiện'),
+      createdAt: serverTimestamp(),
+    });
+    return { ok: true };
   });
 }
 
 async function submitHomework(hwId, answers = {}, options = {}) {
   return guard(async () => {
     const profile = requireApprovedStudent();
-    if (options.cameraOn !== true) {
-      throw new EduMaxError('edumax/homework-camera', 'Hãy bật camera và giữ camera mở trong lúc làm bài tập về nhà.');
-    }
     const hw = await getData(doc(db, 'homeworks', hwId));
     if (!hw) throw new EduMaxError('edumax/homework-not-found', 'Không tìm thấy bài tập.');
-    const cleanAnswers = {};
-    Object.entries(answers || {}).slice(0, 60).forEach(([k, v]) => {
-      cleanAnswers[cleanScheduleId(k, 64, 'Mã câu hỏi', true)] = String(v == null ? '' : v).slice(0, 8000);
-    });
-    await setDoc(doc(db, 'homeworkSubs', `${profile.id}_${hwId}`), {
+    if (hw.status === 'draft') throw new EduMaxError('edumax/homework-draft', 'Bài tập chưa được giáo viên công bố.');
+    const now = Date.now();
+    const openAtMs = hw.openAt && hw.openAt.toMillis ? hw.openAt.toMillis() : Number(hw.openAt || 0);
+    const dueAtMs = hw.dueAt && hw.dueAt.toMillis ? hw.dueAt.toMillis() : Number(hw.dueAt || 0);
+    if (openAtMs && now < openAtMs) throw new EduMaxError('edumax/homework-not-open', 'Bài tập chưa đến giờ mở.');
+    const late = !!(dueAtMs && now > dueAtMs);
+    if (late && hw.allowLate !== true && options.autoSubmitted !== true) {
+      throw new EduMaxError('edumax/homework-late', 'Bài tập đã quá hạn nộp.');
+    }
+    if (hw.cameraMode === 'required' && options.cameraOn !== true) {
+      throw new EduMaxError('edumax/homework-camera', 'Bài ở mức giám sát nghiêm ngặt yêu cầu bật camera sau khi đồng ý quyền riêng tư.');
+    }
+    const draftRef = doc(db, 'homeworkDrafts', `${profile.id}_${hwId}`);
+    const draft = await getData(draftRef).catch(() => null);
+    const startedAtMs = draft && draft.startedAt && draft.startedAt.toMillis ? draft.startedAt.toMillis() : Number(draft && draft.startedAt || 0);
+    const durationSec = Math.max(0, Number(hw.durationMin || 0) * 60);
+    const elapsedSec = startedAtMs ? Math.max(0, Math.floor((now - startedAtMs) / 1000)) : Math.max(0, Number(draft && draft.elapsedSec) || 0);
+    const minRatio = Math.max(0, Math.min(1, Number(hw.minSubmitRatio) || 0));
+    if (durationSec && minRatio && options.autoSubmitted !== true && elapsedSec < durationSec * minRatio) {
+      const waitMin = Math.ceil((durationSec * minRatio - elapsedSec) / 60);
+      throw new EduMaxError('edumax/homework-too-early', `Bạn cần làm thêm khoảng ${waitMin} phút nữa mới được nộp bài.`);
+    }
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'homeworkSubs', `${profile.id}_${hwId}`), {
       hwId,
       classId: hw.classId,
       unitId: hw.unitId,
       uid: profile.id,
-      answers: cleanAnswers,
+      answers: cleanHomeworkAnswers(answers),
       score: null,
       feedback: '',
       gradedBy: '',
-      cameraOn: true,
-      cameraStartedAt: Timestamp.fromMillis(Number(options.cameraStartedAtMs) || Date.now()),
+      cameraOn: options.cameraOn === true,
+      cameraStartedAt: options.cameraStartedAtMs ? Timestamp.fromMillis(Number(options.cameraStartedAtMs)) : null,
+      attemptNo: Number(draft && draft.attemptNo) || 1,
+      startedAt: startedAtMs ? Timestamp.fromMillis(startedAtMs) : null,
+      elapsedSec,
+      late,
+      autoSubmitted: options.autoSubmitted === true,
+      supervision: hw.supervision || 'light',
+      proctoringSummary: cleanProctoringSummary(options.proctoringSummary || {}),
       submittedAt: serverTimestamp(),
     });
-    return { ok: true };
+    if (draft) batch.update(draftRef, { status: 'submitted', answers: cleanHomeworkAnswers(answers), elapsedSec, updatedAt: serverTimestamp() });
+    await batch.commit();
+    return { ok: true, late };
   });
 }
 
@@ -5843,6 +5970,10 @@ const EduMaxFirebase = {
   saveHomework,
   loadHomeworks,
   submitHomework,
+  startHomeworkAttempt,
+  loadMyHomeworkDraft,
+  saveHomeworkDraft,
+  logHomeworkEvent,
   loadMyHomeworkSub,
   loadHomeworkKeys,
   loadHomeworkSubs,
@@ -6038,6 +6169,10 @@ export {
   saveHomework,
   loadHomeworks,
   submitHomework,
+  startHomeworkAttempt,
+  loadMyHomeworkDraft,
+  saveHomeworkDraft,
+  logHomeworkEvent,
   loadMyHomeworkSub,
   loadHomeworkKeys,
   loadHomeworkSubs,
