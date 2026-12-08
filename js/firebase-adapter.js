@@ -108,6 +108,7 @@ import {
   writeBatch,
   query,
   where,
+  onSnapshot,
   serverTimestamp,
   Timestamp,
   arrayUnion,
@@ -5038,6 +5039,458 @@ async function loadArenaResultsForStudent(uid) {
   });
 }
 
+// ============================================================================
+// PHÒNG HỌC TRỰC TUYẾN GOOGLE MEET — sảnh chờ và trình chiếu đồng bộ
+// Link Meet nằm ở liveSessionSecrets, tách khỏi liveSessions. Rules chỉ cho
+// học sinh đọc link khi buổi học đang live và học sinh thuộc lớp/được duyệt.
+// ============================================================================
+
+const LIVE_SESSION_STATUSES = ['scheduled', 'lobby_open', 'starting', 'live', 'ended', 'cancelled'];
+
+function cleanLiveText(value, max, label, required = false) {
+  const text = String(value == null ? '' : value).trim();
+  if (required && !text) throw new EduMaxError('edumax/live-invalid', `Hãy nhập ${label}.`);
+  if (text.length > max) throw new EduMaxError('edumax/live-invalid', `${label} tối đa ${max} ký tự.`);
+  return text;
+}
+
+function cleanMeetUrl(value, label = 'Link Google Meet') {
+  const text = cleanLiveText(value, 500, label, true);
+  let url;
+  try { url = new URL(text); } catch (_) {
+    throw new EduMaxError('edumax/live-meet-url', `${label} chưa hợp lệ.`);
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'meet.google.com' || !/^\/[a-z]{3}-[a-z]{4}-[a-z]{3}(\/|$)/i.test(url.pathname)) {
+    throw new EduMaxError('edumax/live-meet-url', `${label} phải là link meet.google.com dạng abc-defg-hij.`);
+  }
+  return url.toString();
+}
+
+function cleanHttpsUrl(value, label, required = false) {
+  const text = cleanLiveText(value, 1000, label, required);
+  if (!text) return '';
+  let url;
+  try { url = new URL(text); } catch (_) {
+    throw new EduMaxError('edumax/live-url', `${label} chưa hợp lệ.`);
+  }
+  if (url.protocol !== 'https:') throw new EduMaxError('edumax/live-url', `${label} phải bắt đầu bằng https://.`);
+  return url.toString();
+}
+
+function normalizeLiveSession(data) {
+  if (!data) return null;
+  return {
+    ...data,
+    startAt: parseScheduleTimeMs(data.startAt),
+    endAt: parseScheduleTimeMs(data.endAt),
+    startedAt: parseScheduleTimeMs(data.startedAt),
+    endedAt: parseScheduleTimeMs(data.endedAt),
+    lockedAt: parseScheduleTimeMs(data.lockedAt),
+  };
+}
+
+async function assertLiveClassAccess(classData, { write = false } = {}) {
+  const profile = requireApprovedUser();
+  if (isAdminEmail(currentUser)) return profile;
+  if (profile.role === 'unit' && profile.unitId === classData.unitId) return profile;
+  if (profile.role === 'teacher' && (classData.teacherIds || []).includes(profile.id)) return profile;
+  if (!write && profile.role === 'student' && (classData.studentIds || []).includes(profile.id)) return profile;
+  throw new EduMaxError('edumax/live-scope', write ? 'Bạn không có quyền quản lý buổi học của lớp này.' : 'Bạn không thuộc lớp của buổi học này.');
+}
+
+async function loadLiveSession(sessionId) {
+  return guard(async () => {
+    const id = cleanScheduleId(sessionId, 80, 'Mã buổi học', true);
+    const data = await getData(doc(db, 'liveSessions', id));
+    if (!data) throw new EduMaxError('edumax/live-not-found', 'Không tìm thấy buổi học.');
+    return normalizeLiveSession(data);
+  });
+}
+
+async function loadLiveSessionsForMe() {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (profile.role === 'parent') return [];
+    const classes = await loadMyClasses();
+    const groups = await Promise.all(classes.slice(0, 30).map(async (cls) => {
+      const rows = await queryData(query(collection(db, 'liveSessions'), where('classId', '==', cls.id))).catch(() => []);
+      return rows.map(normalizeLiveSession);
+    }));
+    const byId = new Map();
+    groups.flat().forEach((s) => byId.set(s.id, s));
+    return [...byId.values()].sort((a, b) => (b.startAt || 0) - (a.startAt || 0)).slice(0, 100);
+  });
+}
+
+async function createLiveSession(input = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!isAdminEmail(currentUser) && !['teacher', 'unit'].includes(profile.role)) {
+      throw new EduMaxError('edumax/live-scope', 'Chỉ giáo viên, đơn vị hoặc quản trị mới tạo được buổi học.');
+    }
+    const classId = cleanScheduleId(input.classId, 64, 'Mã lớp', true);
+    const classData = await getClassOrThrow(classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const startAt = parseScheduleTimeMs(input.startAt);
+    const endAt = parseScheduleTimeMs(input.endAt);
+    if (!startAt || !endAt || endAt <= startAt || endAt - startAt > 12 * 3600000) {
+      throw new EduMaxError('edumax/live-time', 'Thời gian buổi học chưa hợp lệ hoặc dài hơn 12 giờ.');
+    }
+    const sessionId = cleanScheduleId(input.id || randomId('live'), 80, 'Mã buổi học', true);
+    const teacherId = cleanLiveText(input.teacherId || profile.id, 128, 'Mã giáo viên', true);
+    const data = {
+      title: cleanLiveText(input.title, 200, 'Tiêu đề buổi học', true),
+      classId,
+      className: classData.name || '',
+      unitId: classData.unitId,
+      programId: classData.programId || '',
+      subjectName: cleanLiveText(input.subjectName, 120, 'Tên môn'),
+      teacherId,
+      teacherName: cleanLiveText(input.teacherName || profile.name || '', 120, 'Tên giáo viên'),
+      provider: 'google_meet',
+      status: 'scheduled',
+      startAt: Timestamp.fromMillis(startAt),
+      endAt: Timestamp.fromMillis(endAt),
+      lobbyOpenMinutes: Math.max(0, Math.min(120, Math.floor(Number(input.lobbyOpenMinutes) || 10))),
+      admissionMode: input.admissionMode === 'manual' ? 'manual' : 'auto',
+      lockAfterMinutes: Math.max(0, Math.min(240, Math.floor(Number(input.lockAfterMinutes) || 0))),
+      lockedAt: null,
+      startedAt: null,
+      endedAt: null,
+      presentTitle: cleanLiveText(input.presentTitle, 200, 'Tên tài liệu trình chiếu'),
+      presentUrl: cleanHttpsUrl(input.presentUrl, 'Link tài liệu trình chiếu'),
+      presentPage: 1,
+      presentRevision: 0,
+      allowFreeView: input.allowFreeView !== false,
+      allowDownload: input.allowDownload === true,
+      recordingRequired: input.recordingRequired !== false,
+      recordingUrl: '',
+      recordingStatus: input.recordingRequired === false ? 'not_required' : 'pending',
+      createdBy: profile.id,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    const secret = {
+      sessionId,
+      classId,
+      unitId: classData.unitId,
+      teacherId,
+      provider: 'google_meet',
+      joinUrl: cleanMeetUrl(input.joinUrl),
+      hostUrl: input.hostUrl ? cleanMeetUrl(input.hostUrl, 'Link host Google Meet') : cleanMeetUrl(input.joinUrl),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'liveSessions', sessionId), data);
+    batch.set(doc(db, 'liveSessionSecrets', sessionId), secret);
+    await batch.commit();
+    return normalizeLiveSession({ id: sessionId, ...data, startAt, endAt, createdAt: Date.now(), updatedAt: Date.now() });
+  });
+}
+
+async function updateLiveSessionStatus(sessionId, status) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!LIVE_SESSION_STATUSES.includes(status)) throw new EduMaxError('edumax/live-status', 'Trạng thái buổi học chưa hợp lệ.');
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const patch = { status, updatedAt: serverTimestamp(), updatedBy: profile.id };
+    if (status === 'live' && !session.startedAt) patch.startedAt = serverTimestamp();
+    if (status === 'ended') patch.endedAt = serverTimestamp();
+    if (status === 'lobby_open' || status === 'scheduled') { patch.startedAt = null; patch.endedAt = null; patch.lockedAt = null; }
+    await updateDoc(doc(db, 'liveSessions', session.id), patch);
+    return loadLiveSession(session.id);
+  });
+}
+
+async function setLiveSessionLocked(sessionId, locked) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    await updateDoc(doc(db, 'liveSessions', session.id), {
+      lockedAt: locked ? serverTimestamp() : null,
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    });
+    return loadLiveSession(session.id);
+  });
+}
+
+async function updateLivePresentation(sessionId, input = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const patch = {
+      presentTitle: cleanLiveText(input.presentTitle == null ? session.presentTitle : input.presentTitle, 200, 'Tên tài liệu trình chiếu'),
+      presentUrl: cleanHttpsUrl(input.presentUrl == null ? session.presentUrl : input.presentUrl, 'Link tài liệu trình chiếu'),
+      presentPage: Math.max(1, Math.min(2000, Math.floor(Number(input.presentPage == null ? session.presentPage : input.presentPage) || 1))),
+      presentRevision: Math.floor(Number(session.presentRevision) || 0) + 1,
+      allowFreeView: input.allowFreeView == null ? session.allowFreeView !== false : input.allowFreeView === true,
+      allowDownload: input.allowDownload == null ? session.allowDownload === true : input.allowDownload === true,
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    };
+    await updateDoc(doc(db, 'liveSessions', session.id), patch);
+    return loadLiveSession(session.id);
+  });
+}
+
+async function loadLiveSessionSecret(sessionId) {
+  return guard(async () => {
+    const id = cleanScheduleId(sessionId, 80, 'Mã buổi học', true);
+    const data = await getData(doc(db, 'liveSessionSecrets', id));
+    if (!data) throw new EduMaxError('edumax/live-secret-not-found', 'Buổi học chưa có link Google Meet.');
+    return data;
+  });
+}
+
+function livePresenceId(sessionId, uid) {
+  return `${sessionId}_${uid}`;
+}
+
+async function enterLiveLobby(sessionId) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData);
+    const id = livePresenceId(session.id, profile.id);
+    const existing = await getData(doc(db, 'liveSessionPresence', id)).catch(() => null);
+    if (existing && ['admitted', 'joined', 'rejected'].includes(existing.status)) return existing;
+    const data = {
+      sessionId: session.id,
+      classId: session.classId,
+      unitId: session.unitId,
+      uid: profile.id,
+      name: profile.name || '',
+      role: profile.role,
+      status: profile.role === 'student' ? 'waiting' : 'joined',
+      attendanceStatus: existing && existing.attendanceStatus ? existing.attendanceStatus : 'not_submitted',
+      attendancePhoto: existing && existing.attendancePhoto ? existing.attendancePhoto : '',
+      attendanceAt: existing && existing.attendanceAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.attendanceAt) || Date.now()) : null,
+      attendanceVerifiedBy: existing && existing.attendanceVerifiedBy ? existing.attendanceVerifiedBy : '',
+      attendanceVerifiedAt: existing && existing.attendanceVerifiedAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.attendanceVerifiedAt) || Date.now()) : null,
+      joinedAt: existing && existing.joinedAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.joinedAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'liveSessionPresence', id), data);
+    return { id, ...data, joinedAt: Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function joinLiveSession(sessionId) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    if (session.status !== 'live') throw new EduMaxError('edumax/live-not-live', 'Giáo viên chưa bắt đầu buổi học.');
+    const presence = await enterLiveLobby(session.id);
+    if (profile.role === 'student' && !presence.attendancePhoto) {
+      throw new EduMaxError('edumax/live-attendance-required', 'Hãy chụp ảnh điểm danh bằng camera trước khi vào lớp.');
+    }
+    if (profile.role === 'student' && session.admissionMode === 'manual' && !['admitted', 'joined'].includes(presence.status)) {
+      throw new EduMaxError('edumax/live-waiting-admission', 'Hãy chờ giáo viên duyệt vào lớp.');
+    }
+    const secret = await loadLiveSessionSecret(session.id);
+    if (profile.role === 'student' && presence.status !== 'joined') {
+      await setDoc(doc(db, 'liveSessionPresence', livePresenceId(session.id, profile.id)), {
+        sessionId: session.id,
+        classId: session.classId,
+        unitId: session.unitId,
+        uid: profile.id,
+        name: profile.name || '',
+        role: profile.role,
+        status: 'joined',
+        attendanceStatus: presence.attendanceStatus || 'not_submitted',
+        attendancePhoto: presence.attendancePhoto || '',
+        attendanceAt: presence.attendanceAt ? Timestamp.fromMillis(parseScheduleTimeMs(presence.attendanceAt) || Date.now()) : null,
+        attendanceVerifiedBy: presence.attendanceVerifiedBy || '',
+        attendanceVerifiedAt: presence.attendanceVerifiedAt ? Timestamp.fromMillis(parseScheduleTimeMs(presence.attendanceVerifiedAt) || Date.now()) : null,
+        joinedAt: presence.joinedAt ? Timestamp.fromMillis(parseScheduleTimeMs(presence.joinedAt) || Date.now()) : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return { session, joinUrl: secret.joinUrl };
+  });
+}
+
+async function loadLivePresence(sessionId) {
+  return guard(async () => {
+    const id = cleanScheduleId(sessionId, 80, 'Mã buổi học', true);
+    const rows = await queryData(query(collection(db, 'liveSessionPresence'), where('sessionId', '==', id)));
+    return rows.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi'));
+  });
+}
+
+async function setLivePresenceStatus(sessionId, uid, status) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!['admitted', 'rejected', 'waiting'].includes(status)) throw new EduMaxError('edumax/live-presence-status', 'Trạng thái duyệt học sinh chưa hợp lệ.');
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const id = livePresenceId(session.id, cleanLiveText(uid, 128, 'Mã học sinh', true));
+    const existing = await getData(doc(db, 'liveSessionPresence', id));
+    if (!existing) throw new EduMaxError('edumax/live-presence-not-found', 'Học sinh chưa vào sảnh chờ.');
+    await updateDoc(doc(db, 'liveSessionPresence', id), { status, updatedAt: serverTimestamp() });
+    return { ...existing, status, updatedBy: profile.id };
+  });
+}
+
+
+async function submitLiveAttendance(sessionId, photoDataUrl) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (profile.role !== 'student') throw new EduMaxError('edumax/live-attendance-role', 'Chỉ học sinh mới chụp ảnh điểm danh.');
+    const photo = String(photoDataUrl || '');
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo) || photo.length > 350000) {
+      throw new EduMaxError('edumax/live-attendance-photo', 'Ảnh điểm danh chưa hợp lệ hoặc quá lớn.');
+    }
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData);
+    const existing = await enterLiveLobby(session.id);
+    const data = {
+      sessionId: session.id,
+      classId: session.classId,
+      unitId: session.unitId,
+      uid: profile.id,
+      name: profile.name || '',
+      role: profile.role,
+      status: existing.status === 'joined' ? 'joined' : 'waiting',
+      attendanceStatus: 'pending',
+      attendancePhoto: photo,
+      attendanceAt: serverTimestamp(),
+      attendanceVerifiedBy: '',
+      attendanceVerifiedAt: null,
+      joinedAt: existing.joinedAt ? Timestamp.fromMillis(parseScheduleTimeMs(existing.joinedAt) || Date.now()) : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'liveSessionPresence', livePresenceId(session.id, profile.id)), data);
+    return { id: livePresenceId(session.id, profile.id), ...data, attendanceAt: Date.now(), updatedAt: Date.now() };
+  });
+}
+
+async function verifyLiveAttendance(sessionId, uid, status) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!['present', 'absent'].includes(status)) throw new EduMaxError('edumax/live-attendance-status', 'Trạng thái điểm danh chưa hợp lệ.');
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const id = livePresenceId(session.id, cleanLiveText(uid, 128, 'Mã học sinh', true));
+    const existing = await getData(doc(db, 'liveSessionPresence', id));
+    if (!existing) throw new EduMaxError('edumax/live-presence-not-found', 'Học sinh chưa vào sảnh chờ.');
+    await updateDoc(doc(db, 'liveSessionPresence', id), {
+      attendanceStatus: status,
+      attendanceVerifiedBy: profile.id,
+      attendanceVerifiedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return { ...existing, attendanceStatus: status, attendanceVerifiedBy: profile.id };
+  });
+}
+
+async function saveLiveRecording(sessionId, recordingUrl) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    const session = await loadLiveSession(sessionId);
+    const classData = await getClassOrThrow(session.classId);
+    await assertLiveClassAccess(classData, { write: true });
+    const url = cleanHttpsUrl(recordingUrl, 'Link bản ghi buổi học');
+    await updateDoc(doc(db, 'liveSessions', session.id), {
+      recordingUrl: url,
+      recordingStatus: url ? 'available' : (session.recordingRequired ? 'pending' : 'not_required'),
+      updatedAt: serverTimestamp(),
+      updatedBy: profile.id,
+    });
+    return loadLiveSession(session.id);
+  });
+}
+
+async function uploadLiveDocumentToCloudinary(blob, fileName, cloud, preset) {
+  if (!cloud || !preset) throw new EduMaxError('edumax/live-storage-config', 'Chưa cấu hình Cloudinary để lưu tài liệu trình chiếu. Hãy nhập Cloud name và Upload preset Unsigned.');
+  const fd = new FormData();
+  fd.append('file', blob, fileName);
+  fd.append('upload_preset', preset);
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloud)}/auto/upload`, { method: 'POST', body: fd });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || !json.secure_url) throw new EduMaxError('edumax/live-storage-upload', (json.error && json.error.message) || 'Không tải được tài liệu trình chiếu lên kho lưu trữ.');
+  return json.secure_url;
+}
+
+async function convertAndUploadLiveDocument(file, options = {}) {
+  return guard(async () => {
+    const profile = requireApprovedUser();
+    if (!isAdminEmail(currentUser) && !['teacher', 'unit'].includes(profile.role)) {
+      throw new EduMaxError('edumax/live-scope', 'Chỉ giáo viên, đơn vị hoặc quản trị mới tải tài liệu trình chiếu.');
+    }
+    if (!file) throw new EduMaxError('edumax/live-file', 'Chưa chọn tài liệu trình chiếu.');
+    if (file.size > 50 * 1024 * 1024) throw new EduMaxError('edumax/live-file-size', 'Tài liệu trình chiếu tối đa 50MB.');
+    const name = String(file.name || 'tai-lieu');
+    const ext = (name.split('.').pop() || '').toLowerCase();
+    const officeExts = ['pptx', 'ppt', 'docx', 'doc', 'xlsx', 'xls', 'odp', 'odt', 'ods'];
+    const directExts = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif'];
+    if (!officeExts.includes(ext) && !directExts.includes(ext)) {
+      throw new EduMaxError('edumax/live-file-type', 'Hãy chọn PowerPoint, Word, Excel, PDF hoặc ảnh.');
+    }
+    let blob = file;
+    let outName = name;
+    let converted = false;
+    if (officeExts.includes(ext)) {
+      const converterUrl = String(options.converterUrl || '').trim().replace(/\/$/, '');
+      if (!/^https:\/\//.test(converterUrl)) {
+        throw new EduMaxError('edumax/live-converter-config', 'Chưa cấu hình máy chủ chuyển đổi Office. Hãy nhập URL worker chuyển đổi HTTPS rồi thử lại.');
+      }
+      const token = await currentUser.getIdToken();
+      const fd = new FormData();
+      fd.append('file', file, name);
+      const response = await fetch(`${converterUrl}/convert`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      });
+      if (!response.ok) {
+        const json = await response.json().catch(() => ({}));
+        throw new EduMaxError('edumax/live-convert-failed', json.error || 'Máy chủ chuyển đổi Office không xử lý được file này.');
+      }
+      blob = await response.blob();
+      outName = name.replace(/\.[^.]+$/, '') + '.pdf';
+      converted = true;
+    }
+    const url = await uploadLiveDocumentToCloudinary(blob, outName, String(options.cloud || '').trim(), String(options.preset || '').trim());
+    return { url, title: name.replace(/\.[^.]+$/, ''), converted };
+  });
+}
+
+function watchLiveSession(sessionId, onData, onError) {
+  const id = cleanScheduleId(sessionId, 80, 'Mã buổi học', true);
+  return onSnapshot(doc(db, 'liveSessions', id), (snap) => {
+    onData(snap.exists() ? normalizeLiveSession(snapData(snap)) : null);
+  }, (error) => { if (onError) onError(error); });
+}
+
+function watchLivePresence(sessionId, onData, onError) {
+  const id = cleanScheduleId(sessionId, 80, 'Mã buổi học', true);
+  return onSnapshot(query(collection(db, 'liveSessionPresence'), where('sessionId', '==', id)), (snap) => {
+    onData(snap.docs.map(snapData).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'vi')));
+  }, (error) => { if (onError) onError(error); });
+}
+
+function watchMyLivePresence(sessionId, onData, onError) {
+  const profile = requireApprovedUser();
+  const id = livePresenceId(cleanScheduleId(sessionId, 80, 'Mã buổi học', true), profile.id);
+  return onSnapshot(doc(db, 'liveSessionPresence', id), (snap) => {
+    onData(snap.exists() ? snapData(snap) : null);
+  }, (error) => { if (onError) onError(error); });
+}
+
 const EduMaxFirebase = {
   initEduMaxFirebase,
   subscribeAuth,
@@ -5204,6 +5657,24 @@ const EduMaxFirebase = {
   submitArenaPlay,
   loadArenaLeaderboard,
   loadArenaResultsForStudent,
+  watchMyLivePresence,
+  watchLivePresence,
+  submitLiveAttendance,
+  verifyLiveAttendance,
+  saveLiveRecording,
+  convertAndUploadLiveDocument,
+  watchLiveSession,
+  setLivePresenceStatus,
+  loadLivePresence,
+  joinLiveSession,
+  enterLiveLobby,
+  loadLiveSessionSecret,
+  updateLivePresentation,
+  setLiveSessionLocked,
+  updateLiveSessionStatus,
+  createLiveSession,
+  loadLiveSessionsForMe,
+  loadLiveSession,
 };
 
 if (typeof window !== 'undefined') window.EduMaxFirebase = EduMaxFirebase;
@@ -5374,6 +5845,24 @@ export {
   submitArenaPlay,
   loadArenaLeaderboard,
   loadArenaResultsForStudent,
+  watchMyLivePresence,
+  watchLivePresence,
+  submitLiveAttendance,
+  verifyLiveAttendance,
+  saveLiveRecording,
+  convertAndUploadLiveDocument,
+  watchLiveSession,
+  setLivePresenceStatus,
+  loadLivePresence,
+  joinLiveSession,
+  enterLiveLobby,
+  loadLiveSessionSecret,
+  updateLivePresentation,
+  setLiveSessionLocked,
+  updateLiveSessionStatus,
+  createLiveSession,
+  loadLiveSessionsForMe,
+  loadLiveSession,
 };
 
 export default EduMaxFirebase;
