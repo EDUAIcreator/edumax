@@ -2586,18 +2586,18 @@ function LegacyFreeMaterialsPage(){
    <select class=${inp} value=${teacherId} onChange=${e=>setTeacherId(e.target.value)}><option value="">Tất cả giáo viên</option>${[...new Map(materials.map(m=>[m.teacherId,m.teacherName])).entries()].filter(([id])=>id).map(([id,name])=>h`<option key=${id} value=${id}>${name}</option>`)}</select>
    <select class=${inp} value=${classId} onChange=${e=>setClassId(e.target.value)}><option value="">Tất cả lớp/phạm vi</option>${classOptions.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select>
   </div>
-  <section class="grid gap-3 lg:grid-cols-[1fr_380px]">
-   <div class="grid gap-4 content-start sm:grid-cols-2 xl:grid-cols-3">${list.length?list.map(m=>{const url=/^https:\/\//.test(m.fileUrl||'')?m.fileUrl:'';return h`<article key=${m.id} class="${card} grid gap-3 content-start">
+  <section class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+   <div class="grid gap-4 content-start md:grid-cols-2 2xl:grid-cols-3">${list.length?list.map(m=>{const url=/^https:\/\//.test(m.fileUrl||'')?m.fileUrl:'';return h`<article key=${m.id} class="${card} grid h-full min-h-[280px] gap-3 content-start">
     <div class="flex items-center justify-between gap-2"><span class="grid h-11 w-11 place-items-center rounded-2xl bg-red-50 text-[var(--brand)] dark:bg-red-950"><${Ic} n="lib"/></span><span class="flex gap-2"><span class="text-[11px] font-bold rounded-full border border-[var(--line)] px-2 py-0.5 uppercase">${m.fileType}</span>${(isStaff||m.teacherId===user.id)&&h`<span class="text-[11px] rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 dark:bg-amber-950 dark:text-amber-100">${statusLabel(m.status)}</span>`}</span></div>
-    <b class="leading-snug">${m.title}</b>
+    <b class="text-lg leading-snug">${m.title}</b>
     ${m.description&&h`<p class="text-sm em-mut">${m.description}</p>`}
     <p class="text-xs em-mut">${m.subjectName}${m.topic?' · '+m.topic:''} · ${className(m.classId)} · Giáo viên: ${m.teacherName}${m.fileSizeText?' · '+m.fileSizeText:''}</p>
-    <div class="flex gap-2">${m.storage==='firestore'?h`<button class="${btn2} flex-1" disabled=${busy} onClick=${()=>download(m)}>Xem trước</button><button class="${btn} flex-1" disabled=${busy} onClick=${()=>download(m)}>Tải về</button>`:url?h`<a class="${btn2} flex-1 text-center" href=${url} target="_blank" rel="noopener noreferrer">Xem trước</a><a class="${btn} flex-1 text-center" href=${url} target="_blank" rel="noopener noreferrer">Tải về</a>`:h`<span class="text-sm text-red-700 dark:text-red-300">File chưa hợp lệ.</span>`}</div>
-    <div class="flex flex-wrap gap-2">
-    ${isStaff&&(user.role!=='teacher'||m.teacherId===user.id)&&h`<button class=${btn2} onClick=${()=>edit(m)}>Sửa</button>`}
-    ${canReview&&h`<button class=${btn2} onClick=${()=>setStatus(m.id,'approved')}>Duyệt</button>`}
-    ${canReview&&h`<button class=${btn2} onClick=${()=>setStatus(m.id,'hidden')}>Ẩn</button>`}
-    ${user.role==='admin'&&h`<button class=${btn2} onClick=${()=>remove(m.id)}>Xoá</button>`}</div>
+    <div class="mt-auto grid grid-cols-2 gap-2">${m.storage==='firestore'?h`<button class="${btn2} whitespace-nowrap" style=${{padding:'10px 12px'}} disabled=${busy} onClick=${()=>download(m)}>Xem trước</button><button class="${btn} whitespace-nowrap" style=${{padding:'10px 12px'}} disabled=${busy} onClick=${()=>download(m)}>Tải về</button>`:url?h`<a class="${btn2} whitespace-nowrap text-center" style=${{padding:'10px 12px'}} href=${url} target="_blank" rel="noopener noreferrer">Xem trước</a><a class="${btn} whitespace-nowrap text-center" style=${{padding:'10px 12px'}} href=${url} target="_blank" rel="noopener noreferrer">Tải về</a>`:h`<span class="text-sm text-red-700 dark:text-red-300">File chưa hợp lệ.</span>`}</div>
+    <div class="grid grid-cols-4 gap-1.5">
+    ${isStaff&&(user.role!=='teacher'||m.teacherId===user.id)&&h`<button class="${btn2} whitespace-nowrap text-xs" style=${{padding:'8px 6px'}} onClick=${()=>edit(m)}>Sửa</button>`}
+    ${canReview&&h`<button class="${btn2} whitespace-nowrap text-xs" style=${{padding:'8px 6px'}} onClick=${()=>setStatus(m.id,'approved')}>Duyệt</button>`}
+    ${canReview&&h`<button class="${btn2} whitespace-nowrap text-xs" style=${{padding:'8px 6px'}} onClick=${()=>setStatus(m.id,'hidden')}>Ẩn</button>`}
+    ${user.role==='admin'&&h`<button class="${btn2} whitespace-nowrap text-xs" style=${{padding:'8px 6px'}} onClick=${()=>remove(m.id)}>Xoá</button>`}</div>
    </article>`}):h`<${Empty} text="Chưa có tài liệu miễn phí phù hợp."/>`}</div>
    ${isStaff?h`<div class="${card} grid gap-3 content-start"><h2 class="font-extrabold">${form.id?'Sửa tài liệu':'Cung cấp tài liệu'}</h2>
     <input class=${inp} value=${form.title} onInput=${e=>setForm({...form,title:e.target.value})} placeholder="Tiêu đề tài liệu"/>
