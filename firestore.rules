@@ -672,9 +672,10 @@ service cloud.firestore {
 
     // ========================================================================
     // usernames/{username} — bảo đảm tên đăng nhập không trùng
-    // Chỉ tạo một lần; tạo lần hai sẽ thành update và bị từ chối.
     // Học sinh tự tạo cho chính mình khi đăng ký; nhân sự tạo khi cấp
-    // tài khoản hàng loạt. Không ai sửa được, chỉ admin xoá.
+    // tài khoản hàng loạt. Chỉ admin được trỏ lại tên đăng nhập trong
+    // cùng batch cấp lại mật khẩu: hồ sơ cũ phải bị ẩn và hồ sơ mới
+    // phải mang đúng username/email của alias.
     // ========================================================================
 
     function validUsernameDoc(username, d) {
@@ -695,7 +696,12 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && validUsernameDoc(username, request.resource.data)
         && (request.resource.data.uid == request.auth.uid || isStaff());
-      allow update: if false;
+      allow update: if isAdmin()
+        && validUsernameDoc(username, request.resource.data)
+        && resource.data.uid != request.resource.data.uid
+        && getAfter(/databases/$(database)/documents/users/$(resource.data.uid)).data.status == 'deleted'
+        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.username == username
+        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.email == request.resource.data.email;
       allow delete: if isAdmin();
     }
 
