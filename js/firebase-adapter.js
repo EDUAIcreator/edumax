@@ -2598,24 +2598,23 @@ async function reissueStudentAccounts(uids) {
         if (old.role === 'admin') throw new EduMaxError('edumax/reissue-admin', 'Không cấp lại tài khoản quản trị.');
         if (old.status === 'deleted') throw new EduMaxError('edumax/reissue-deleted', 'Tài khoản đã bị ẩn.');
         if (old.role !== 'student' && old.role !== 'parent') throw new EduMaxError('edumax/reissue-role', 'Chỉ cấp lại tài khoản học sinh hoặc phụ huynh.');
-        let newUsername = '';
-        for (let attempt = 0; attempt < 10; attempt += 1) {
-          const cand = String(old.username || 'hs').toLowerCase() + '.' + Math.random().toString(36).slice(2, 6);
-          const taken = await getData(doc(db, 'usernames', cand));
-          if (!taken) { newUsername = cand; break; }
-        }
-        if (!newUsername) throw new EduMaxError('edumax/reissue-username', 'Không tạo được tên đăng nhập mới.');
+        const username = String(old.username || '').trim().toLowerCase();
+        if (!username) throw new EduMaxError('edumax/reissue-username', 'Tài khoản chưa có tên đăng nhập để cấp lại mật khẩu.');
+        const alias = await getData(doc(db, 'usernames', username));
+        if (alias && alias.uid !== uid) throw new EduMaxError('edumax/reissue-username-conflict', 'Tên đăng nhập đang trỏ tới một tài khoản khác nên chưa thể cấp lại an toàn.');
         const tempPassword = generateTempPassword();
-        const email = usernameToEmail(newUsername);
+        // Firebase client không đổi được mật khẩu của người khác. Tạo Auth thay thế
+        // với email nội bộ riêng nhưng giữ nguyên tên đăng nhập qua usernames/{username}.
+        const email = usernameToEmail(username + '.r' + Math.random().toString(36).slice(2, 8));
         const cred = await createUserWithEmailAndPassword(secondary, email, tempPassword);
         try {
           const batch = writeBatch(db);
           batch.set(doc(db, 'users', cred.user.uid), {
-            name: old.name, email, username: newUsername, role: old.role,
+            name: old.name, email, username, role: old.role,
             status: 'approved', unitId: old.unitId || '', mustChange: true,
             emailVerified: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
           });
-          batch.set(doc(db, 'usernames', newUsername), { uid: cred.user.uid, email, createdAt: serverTimestamp() });
+          batch.set(doc(db, 'usernames', username), { uid: cred.user.uid, email, createdAt: serverTimestamp() });
           const classUpdates = [];
           for (const cls of classes) {
             const inStudents = (cls.studentIds || []).includes(uid);
@@ -2649,7 +2648,7 @@ async function reissueStudentAccounts(uids) {
         }
         result.status = 'created';
         result.uid = cred.user.uid;
-        result.username = newUsername;
+        result.username = username;
         result.email = email;
         result.oldUsername = old.username || '';
         result.name = old.name || '';
