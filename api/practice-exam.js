@@ -151,8 +151,57 @@ function parseServiceAccount() {
   }
 }
 
-async function getAdminAccess(serviceAccount) {
-  const projectId = cleanText(process.env.FIREBASE_PROJECT_ID || serviceAccount.project_id || DEFAULT_PROJECT_ID, 120);
+async function getAdminAccess(req) {
+  const projectId = cleanText(process.env.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID, 120);
+  const wifProvider = cleanText(process.env.GCP_WORKLOAD_IDENTITY_PROVIDER || '', 300);
+  const serviceAccountEmail = cleanText(process.env.GCP_SERVICE_ACCOUNT_EMAIL || '', 200);
+  const vercelOidcToken = cleanText((req && req.headers && (req.headers['x-vercel-oidc-token'] || req.headers['X-Vercel-Oidc-Token'])) || process.env.VERCEL_OIDC_TOKEN || '', 8000);
+  if (wifProvider && serviceAccountEmail && vercelOidcToken) {
+    if (adminTokenCache.token && adminTokenCache.projectId === projectId && adminTokenCache.expiresAt > Date.now() + 60000) {
+      return { token: adminTokenCache.token, projectId };
+    }
+    const stsResponse = await fetch('https://sts.googleapis.com/v1/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        audience: `//iam.googleapis.com/${wifProvider}`,
+        grantType: 'urn:ietf:params:oauth:grant-type:token-exchange',
+        requestedTokenType: 'urn:ietf:params:oauth:token-type:access_token',
+        scope: 'https://www.googleapis.com/auth/cloud-platform',
+        subjectToken: vercelOidcToken,
+        subjectTokenType: 'urn:ietf:params:oauth:token-type:jwt',
+      }),
+    });
+    const stsData = await stsResponse.json().catch(() => ({}));
+    if (!stsResponse.ok || !stsData.access_token) {
+      throw new ApiError(502, 'Máy chủ chưa xác thực được quyền chấm điểm với Firebase.', 'practice/admin-auth');
+    }
+    const impersonateResponse = await fetch(
+      `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(serviceAccountEmail)}:generateAccessToken`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stsData.access_token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          scope: ['https://www.googleapis.com/auth/datastore'],
+          lifetime: '3600s',
+        }),
+      },
+    );
+    const impersonateData = await impersonateResponse.json().catch(() => ({}));
+    if (!impersonateResponse.ok || !impersonateData.accessToken) {
+      throw new ApiError(502, 'Máy chủ chưa xác thực được quyền chấm điểm với Firebase.', 'practice/admin-auth');
+    }
+    adminTokenCache = {
+      token: impersonateData.accessToken,
+      projectId,
+      expiresAt: impersonateData.expireTime ? Date.parse(impersonateData.expireTime) : Date.now() + 3600000,
+    };
+    return { token: adminTokenCache.token, projectId };
+  }
+  const serviceAccount = parseServiceAccount();
   if (adminTokenCache.token && adminTokenCache.projectId === projectId && adminTokenCache.expiresAt > Date.now() + 60000) {
     return { token: adminTokenCache.token, projectId };
   }
@@ -1217,8 +1266,7 @@ async function handler(req, res) {
   }
 
   try {
-    const serviceAccount = parseServiceAccount();
-    const projectId = cleanText(process.env.FIREBASE_PROJECT_ID || serviceAccount.project_id || DEFAULT_PROJECT_ID, 120);
+    const projectId = cleanText(process.env.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID, 120);
     const authHeader = (req.headers && req.headers.authorization) || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
     let payload;
@@ -1229,7 +1277,7 @@ async function handler(req, res) {
     }
     const body = await readBody(req);
     const action = cleanText(body.action, 40);
-    const admin = await getAdminAccess(serviceAccount);
+    const admin = await getAdminAccess(req);
     const profile = await requireApprovedUser(admin, payload.sub);
 
     let result;
