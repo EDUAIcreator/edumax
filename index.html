@@ -3509,6 +3509,11 @@ function ExamBankPage(){
  const createExam=()=>{
   if(!canCreate)return;
   if(user.role==='teacher'&&!form.classIds.length){setMsg('Giáo viên cần chọn ít nhất một lớp mình phụ trách để liên kết đề thi.');setStep(1);return}
+  if(form.status==='published'&&!form.classIds.length){setMsg('Đề xuất bản bắt buộc liên kết ít nhất một lớp; nếu chưa gắn lớp hãy lưu bản nháp.');setStep(1);return}
+  if(!EC_SUBJECTS.includes(form.subject)||![10,11,12].includes(Number(form.grade))){setMsg('Môn hoặc khối lớp chưa hợp lệ.');setStep(1);return}
+  if(form.title.trim().length>160||form.topic.trim().length>240){setMsg('Tên đề tối đa 160 ký tự, chuyên đề tối đa 240 ký tự.');setStep(2);return}
+  const dupTitle=(form.title.trim()||('Đề '+form.subject+' lớp '+form.grade)).toLowerCase();
+  if(data.exams.some(e=>e.ownerId===user.id&&e.subject===form.subject&&String(e.title).toLowerCase()===dupTitle&&(e.classIds||[]).some(id=>form.classIds.includes(id)))){setMsg('Đã có đề cùng tên, cùng môn và cùng lớp. Hãy đổi tên đề để tránh trùng.');setStep(2);return}
   const tpl=ecTemplateFor(form.subject);
   const title=form.title.trim()||('Đề '+form.subject+' lớp '+form.grade);
   const topic=form.topic.trim()||form.prompt.trim()||'Chuyên đề trọng tâm';
@@ -3609,7 +3614,16 @@ function ExamRoundsPage(){
   if(!canCreate)return;
   const exam=data.exams.find(e=>e.id===form.examId);
   if(!exam){setMsg('Hãy chọn một đề thi đã tạo để liên kết với đợt thi.');return}
+  if(!ecCanManage(user,exam)){setMsg('Bạn chỉ tạo đợt thi từ đề của mình; quản trị/đơn vị quản lý toàn bộ.');return}
+  if(exam.status==='draft'){setMsg('Đề đang là bản nháp, chưa thể tạo đợt thi. Hãy xuất bản đề trước.');return}
+  const mins=Number(form.minutes);if(!Number.isFinite(mins)||mins<5||mins>240){setMsg('Thời lượng đợt thi phải từ 5 đến 240 phút.');return}
   const start=form.startAt?new Date(form.startAt).getTime():Date.now()+3600000;
+  if(!Number.isFinite(start)||start<Date.now()-5*60000){setMsg('Thời gian bắt đầu không được ở quá khứ.');return}
+  const chosenClasses=form.classIds.length?form.classIds:(exam.classIds||[]);
+  if(!chosenClasses.length){setMsg('Đợt thi bắt buộc liên kết ít nhất một lớp.');return}
+  const maxStudents=[...new Set(classes.filter(c=>chosenClasses.includes(c.id)).flatMap(c=>c.studentIds||[]))].length;
+  if(Number(form.participants)>0&&maxStudents>0&&Number(form.participants)>maxStudents){setMsg('Số thí sinh dự kiến không được vượt '+maxStudents+' học sinh của lớp đã chọn.');return}
+  if(data.rounds.some(r=>r.examId===exam.id&&Math.abs((r.startAt||0)-start)<60000&&(r.classIds||[]).some(id=>chosenClasses.includes(id)))){setMsg('Đã có đợt thi cùng đề, cùng lớp và cùng thời gian bắt đầu.');return}
   const roundClassIds=form.classIds.length?form.classIds:(exam.classIds||[]);const round={id:ecId('round'),ownerId:user.id,ownerName:user.name||'Giáo viên',classIds:roundClassIds,classNames:classes.filter(c=>roundClassIds.includes(c.id)).map(c=>c.name),studentIds:[...new Set(classes.filter(c=>roundClassIds.includes(c.id)).flatMap(c=>c.studentIds||[]))],subject:exam.subject,status:exam.status||'published',title:form.title.trim()||('Đợt thi '+exam.title),type:form.type,examId:exam.id,examCode:form.examCode||'',startAt:start,endAt:start+(Number(form.minutes)||exam.minutes||45)*60000,participants:Number(form.participants)||[...new Set(classes.filter(c=>roundClassIds.includes(c.id)).flatMap(c=>c.studentIds||[]))].length,code:Math.random().toString(36).slice(2,8).toUpperCase()};
   saveAll({...data,rounds:[round,...data.rounds]});setShowCreate(false);setMsg('Đã tạo đợt thi liên kết đề “'+exam.title+'”'+(round.examCode?' mã '+round.examCode:'')+' và link mời '+round.code+'.');
  };
@@ -3762,10 +3776,10 @@ function ClassChatPage(){
  useEffect(()=>{loadMessages();const id=setInterval(loadMessages,15000);return()=>clearInterval(id)},[threadId]);
  const cls=classes.find(c=>c.id===classId)||{};const thread=threads.find(t=>t.id===threadId)||{};
  const visibleClasses=classes.filter(c=>{const ts=threads.filter(t=>t.classId===c.id);const hit=(c.name+' '+ts.map(t=>t.questionPreview||'').join(' ')).toLowerCase().includes(q.toLowerCase());if(!hit)return false;if(filter==='unread')return ts.some(t=>t.status==='open'&&t.lastSenderId!==user.id);if(filter==='teacher')return ts.some(t=>t.lastSenderId&&t.lastSenderId!==t.studentId);return true});
- const send=async()=>{if(!threadId||(!text.trim()&&!image))return;if(teacherOnly&&!isStaff){setErr('Giáo viên đang bật chế độ chỉ giáo viên được nhắn tin.');return}
+ const send=async()=>{if(busy)return;if(!threadId){setErr('Hãy chọn lớp và cuộc trò chuyện trước khi gửi.');return}if(!text.trim()&&!image){setErr('Tin nhắn đang trống.');return}if(text.trim().length>2000){setErr('Tin nhắn tối đa 2.000 ký tự.');return}if(image&&image.length>350000){setErr('Ảnh quá lớn sau khi nén, hãy chọn ảnh nhỏ hơn.');return}if(teacherOnly&&!isStaff){setErr('Giáo viên đang bật chế độ chỉ giáo viên được nhắn tin.');return}
   const optimistic={id:'tmp'+Date.now(),senderId:user.id,senderRole:user.role,text:text.trim(),image,createdAt:Date.now(),reactions:{},replyTo:reply,status:'Đang gửi'};setMessages(m=>[...m,optimistic]);const body=text.trim(),img=image;setText('');setImage('');setReply(null);setBusy(true);
   try{const FB=await __fbReady();const saved=await FB.sendChatMessage(threadId,body,{image:img,replyTo:optimistic.replyTo});setMessages(m=>m.map(x=>x.id===optimistic.id?{...saved,status:'Đã gửi'}:x));setToast('Tin nhắn đã gửi');load()}catch(e){setMessages(m=>m.map(x=>x.id===optimistic.id?{...x,status:'Gửi lỗi'}:x));setErr(e.message||'Không gửi được tin nhắn.')}finally{setBusy(false)}};
- const pickImage=file=>{if(!file)return;const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,720/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);setImage(c.toDataURL('image/jpeg',.82));URL.revokeObjectURL(url)};img.src=url};
+ const pickImage=file=>{if(!file)return;if(!String(file.type||'').startsWith('image/')){setErr('Chỉ gửi được file ảnh trong hộp chat lớp học.');return}if(file.size>10*1024*1024){setErr('Ảnh tối đa 10MB trước khi nén.');return}const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,720/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);setImage(c.toDataURL('image/jpeg',.82));URL.revokeObjectURL(url)};img.src=url};
  const react=async(m,e)=>{try{const FB=await __fbReady();const reactions=await FB.toggleChatReaction(threadId,m.id,e);setMessages(ms=>ms.map(x=>x.id===m.id?{...x,reactions}:x))}catch(ex){setErr(ex.message||'Không thả được cảm xúc.')}};
  const pin=m=>{const next=pinned.includes(m.id)?pinned.filter(x=>x!==m.id):[...pinned,m.id];setPinned(next);localStorage.setItem('edumax_cc_pinned',JSON.stringify(next))};
  const members=[...(cls.teacherIds||[]).map(id=>({id,name:'Giáo viên phụ trách',role:'Giáo viên'})),...(cls.studentIds||[]).map(id=>({id,name:'Học sinh '+String(id).slice(-4),role:'Học sinh'}))];
@@ -3805,7 +3819,7 @@ function ClassChatPage(){
      <div class="flex items-end gap-2">
       <label class="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full bg-slate-100 text-xl dark:bg-slate-900" title="Tải ảnh/file">📎<input type="file" accept="image/*" class="hidden" onChange=${e=>pickImage(e.target.files[0])}/></label>
       <button class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-100 text-xl dark:bg-slate-900" title="Bình chọn nhanh" onClick=${()=>setPoll({vote:-1})}>📊</button>
-      <textarea class="min-h-11 flex-1 rounded-3xl border border-slate-200 px-4 py-3 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900" rows="1" value=${text} onInput=${e=>setText(e.target.value)} onPaste=${e=>{const f=[...(e.clipboardData.files||[])][0];if(f)pickImage(f)}} onKeyDown=${e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}} placeholder="Nhắn tin... Dùng @tên hoặc @cả_lớp"></textarea>
+      <textarea class="min-h-11 flex-1 rounded-3xl border border-slate-200 px-4 py-3 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900" rows="1" value=${text} onInput=${e=>setText(e.target.value)} onPaste=${e=>{const f=[...(e.clipboardData.files||[])][0];if(f)pickImage(f)}} onKeyDown=${e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}}} maxLength="2000" placeholder="Nhắn tin... Dùng @tên hoặc @cả_lớp (tối đa 2.000 ký tự)"></textarea>
       <button class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-100 text-xl dark:bg-slate-900" onClick=${()=>setText(text+' 😊')}>😊</button>
       <button class="h-11 shrink-0 rounded-full bg-sky-600 px-5 font-extrabold text-white disabled:opacity-50" disabled=${busy||!threadId} onClick=${send}>Gửi</button>
      </div>
