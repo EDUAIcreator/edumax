@@ -2178,7 +2178,7 @@ function Library(){const {db,prog}=useA();const T=['Tài liệu','Livestream','S
 
 /* ---------- Phòng thi thử ---------- */
 const mstat=m=>{const n=Date.now();const start=new Date(m.start).getTime();const wait=start-(Number(m.waitingRoomMinutes==null?15:m.waitingRoomMinutes)*60000);return n<wait?'soon':n<start?'waiting':n>new Date(m.end)?'done':'live'};
-function Rank(){const {setUser,go}=useA();const [mode,setMode]=useState(()=>new URLSearchParams(location.search).get('reset')?'reset':'login'),[f,setF]=useState({}),[err,setErr]=useState(''),[note,setNote]=useState('');
+function Login(){const {setUser,go}=useA();const [mode,setMode]=useState(()=>new URLSearchParams(location.search).get('reset')?'reset':'login'),[f,setF]=useState({}),[err,setErr]=useState(''),[note,setNote]=useState('');
  const [gcid,setGcid]=useState(()=>localStorage.getItem('em_google_client_id')||'');
  const loadGIS=()=>new Promise((res,rej)=>{if(window.google&&window.google.accounts)return res();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
  const google=async()=>{setErr('');try{const j=await api('google_login',{});if(j.me){setUser(j.me);go('home')}}catch(x){setErr(x.message)}};
