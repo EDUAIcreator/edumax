@@ -3496,6 +3496,12 @@ function ecRole(user){return user?user.role:'guest'}
 function ecCanManage(user,item){if(!user)return false;if(['admin','unit'].includes(user.role))return true;return user.role==='teacher'&&(!item||!item.ownerId||item.ownerId===user.id)}
 function ecVisible(user,item,classes){if(!user||!item)return false;if(['admin','unit'].includes(user.role))return true;if(user.role==='teacher')return !item.ownerId||item.ownerId===user.id||(item.classIds||[]).some(id=>classes.some(c=>c.id===id));if(user.role==='student')return item.status!=='draft'&&(!(item.classIds||[]).length||(item.classIds||[]).some(id=>classes.some(c=>c.id===id)));return false}
 function ecClassGrade(c){const m=String(c&&c.name||'').match(/(10|11|12)/);return m?Number(m[1]):12}
+async function ecSyncServer(data){
+ try{const FB=await __fbReady();for(const exam of data.exams||[])await FB.callExamCenterApi('upsertExam',{exam});for(const round of data.rounds||[])await FB.callExamCenterApi('upsertRound',{round});return true}catch(e){return false}
+}
+function ecUseServerData(data,setData,setMsg){
+ useEffect(()=>{let on=true;(async()=>{try{const FB=await __fbReady();const out=await FB.callExamCenterApi('list',{});if(!on)return;const merge=(local,server)=>{const map=new Map((local||[]).map(x=>[x.id,x]));(server||[]).forEach(x=>map.set(x.id,x));return [...map.values()]};setData(d=>{const next={...d,exams:merge(d.exams,out.exams),rounds:merge(d.rounds,out.rounds)};ecSave(next);return next})}catch(e){if(on&&setMsg)setMsg('Chưa đồng bộ được Đề thi/Đợt thi với máy chủ; đang dùng dữ liệu trên thiết bị.')}})();return()=>{on=false}},[]);
+}
 function ExamBankPage(){
  const ctx=useA();const user=ctx&&ctx.user;const canCreate=user&&['teacher','admin','unit'].includes(user.role);const classes=ecUseClasses();const [step,setStep]=useState(1);
  const [data,setData]=useState(ecLoad);
@@ -3503,8 +3509,8 @@ function ExamBankPage(){
  const [type,setType]=useState('');const [level,setLevel]=useState('');const [query,setQuery]=useState('');
  const [showCreate,setShowCreate]=useState(false);const [createTab,setCreateTab]=useState('template');
  const [form,setForm]=useState({title:'',grade:12,book:EC_BOOKS[0],subject:'Toán',type:EC_EXAM_TYPES[0],level:EC_LEVELS[2],topic:'',fileName:'',prompt:'',classIds:[],status:'published',visibility:'class'});
- const [room,setRoom]=useState(null);const [msg,setMsg]=useState('');
- const saveAll=d=>{setData(d);ecSave(d)};
+ const [room,setRoom]=useState(null);const [msg,setMsg]=useState('');ecUseServerData(data,setData,setMsg);
+ const saveAll=d=>{setData(d);ecSave(d);ecSyncServer(d)};
  const list=data.exams.filter(e=>ecVisible(user,e,classes)&&(!grade||e.grade===Number(grade))&&(!book||e.book===book)&&(!subject||e.subject===subject)&&(!type||e.type===type)&&(!level||e.level===level)&&(!query||ecNorm(e.title+' '+e.topic+' '+e.subject).includes(ecNorm(query))));
  const createExam=()=>{
   if(!canCreate)return;
@@ -3612,7 +3618,8 @@ function ExamRoundsPage(){
  const [msg,setMsg]=useState('');
  const [form,setForm]=useState({title:'',type:'dgtx',examId:'',examCode:'',startAt:'',minutes:50,participants:0,classIds:[]});
  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[]);
- const saveAll=d=>{setData(d);ecSave(d)};
+ ecUseServerData(data,setData,setMsg);
+ const saveAll=d=>{setData(d);ecSave(d);ecSyncServer(d)};
  const statusOf=r=>r.cancelled?'Đã hủy':now<r.startAt?'Sắp diễn ra':now<=r.endAt?'Đang mở':'Đã kết thúc';
  const examOf=r=>data.exams.find(e=>e.id===r.examId)||null;
  const createRound=()=>{
