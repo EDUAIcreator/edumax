@@ -3865,8 +3865,12 @@ function App(){
  const [db,setDb]=useState(loadDB);
  const [user,setUser0]=useState(null);
  const [view,setView]=useState(null);
- const [art,setArt]=useState(()=>{const m=location.hash.match(/^#tin-(\d+)$/);return m?m[1]:null});
- const [page,setPage]=useState(()=>/^#tin-\d+$/.test(location.hash)?'article':'home');
+ const PAGE_SLUGS={home:'trang-chu',dash:'tong-quan',news:'tin-tuc',practice:'luyen-de',exam_bank:'de-thi',exam_rounds:'dot-thi',library:'hoc-lieu',rank:'xep-hang',honors:'vinh-danh',feedback:'cam-nhan',splab:'sp-lab',liveclass:'phong-hoc-truc-tuyen',schedule:'lich-hoc-lich-thi',freematerials:'tai-lieu-mien-phi',arena:'dau-truong-tri-thuc',chatbot:'tro-ly-edumax',classes:'lop-hoc',report:'bao-cao',ops:'trung-tam-dieu-hanh',system:'kiem-tra-he-thong',audit:'nhat-ky',bulk:'nhap-tai-khoan',profile:'ho-so',login:'dang-nhap',parent:'theo-doi-con',wrong:'so-cau-sai',loginactivity:'muc-do-dang-nhap',appearanceadmin:'nhac-hieu-ung',footeradmin:'chan-trang'};
+ const slugOf=p=>PAGE_SLUGS[p]||String(p).replace(/^adm:/,'quan-tri/').replace(/_/g,'-');
+ const pageOfSlug=slug=>{const hit=Object.keys(PAGE_SLUGS).find(k=>PAGE_SLUGS[k]===slug);if(hit)return hit;if(slug.startsWith('quan-tri/'))return 'adm:'+slug.slice(9).replace(/-/g,'_');return slug.replace(/-/g,'_')};
+ const routeFromHash=()=>{const m=location.hash.match(/^#tin-(\d+)$/);if(m)return{page:'article',art:m[1]};const n=location.hash.match(/^#\/tin-tuc\/(.+)$/);if(n)return{page:'article',art:decodeURIComponent(n[1])};const slug=location.hash.replace(/^#\/?/,'').replace(/\/$/,'');return{page:slug?pageOfSlug(slug):'home',art:null}};
+ const [art,setArt]=useState(()=>routeFromHash().art);
+ const [page,setPage]=useState(()=>routeFromHash().page);
  const [dark,setDark]=useState(()=>localStorage.getItem('em_dark')?localStorage.getItem('em_dark')==='1':matchMedia('(prefers-color-scheme: dark)').matches);
  const [menu,setMenu]=useState(false);const [ready,setReady]=useState(false);const [effectsOn,setEffectsOn]=useState(false);useEffect(()=>{if(!ready)return;const t=setTimeout(()=>setEffectsOn(true),1200);return()=>clearTimeout(t)},[ready]);
  const [prog,setProg0]=useState(()=>localStorage.getItem('em_prog')||'');
@@ -3885,12 +3889,12 @@ function App(){
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
  const ACT=['exam_bank','exam_rounds','practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','liveclass'];
  const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user)return setPage('login');if(!user&&ACT.includes(p))return setPage('login');
-  if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');history.replaceState(null,'','#tin-'+id)}
-  else{if(location.hash)history.replaceState(null,'',location.pathname+location.search);setPage(p)}
+  if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');location.hash='#/tin-tuc/'+encodeURIComponent(id)}
+  else{setArt(null);setPage(p);const target='#/'+slugOf(p);if(location.hash!==target)location.hash=target}
   setMenu(false)};
- useEffect(()=>{if(first.current){first.current=false;return}if(location.hash)history.replaceState(null,'',location.pathname+location.search);setPage(user?'dash':'home')},[role]);
+ useEffect(()=>{if(first.current){first.current=false;return}if(location.hash&&location.hash!=='#/trang-chu'&&location.hash!=='#/tong-quan')return;const p=user?'dash':'home';setPage(p);location.hash='#/'+slugOf(p)},[role]);
  useEffect(()=>{window.scrollTo(0,0)},[page,art]);
- useEffect(()=>{const f=()=>{const m=location.hash.match(/^#tin-(\d+)$/);if(m){setArt(m[1]);setPage('article')}};window.addEventListener('hashchange',f);return()=>window.removeEventListener('hashchange',f)},[]);
+ useEffect(()=>{const f=()=>{const r=routeFromHash();setArt(r.art);setPage(r.page)};window.addEventListener('hashchange',f);return()=>window.removeEventListener('hashchange',f)},[]);
  const nav=user&&['pending','deleted'].includes(user.status)?[]:(NAV[role]||NAV.guest);
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
  let body;
