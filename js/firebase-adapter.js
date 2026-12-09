@@ -4532,29 +4532,42 @@ async function saveFreeMaterialWithFile(input = {}, file) {
   });
 }
 
+async function freeMaterialBlob(materialOrId) {
+  const material = typeof materialOrId === 'string' ? await loadFreeMaterial(materialOrId) : materialOrId;
+  if (!material || material.storage !== 'firestore') return null;
+  const loaded = await loadFreeMaterial(material.id);
+  let base64 = '';
+  for (let index = 0; index < Number(loaded.chunkCount || 0); index += 1) {
+    const chunk = await getData(doc(db, 'freeFileChunks', `${loaded.id}_${index}`));
+    if (!chunk || typeof chunk.data !== 'string') throw new EduMaxError('edumax/material-file-missing', 'File tài liệu chưa tải lên đầy đủ. Hãy liên hệ giáo viên cung cấp.');
+    base64 += chunk.data;
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return { material: loaded, blob: new Blob([bytes], { type: loaded.mimeType || 'application/octet-stream' }) };
+}
+
+async function loadFreeMaterialBlob(materialOrId) {
+  return guard(async () => freeMaterialBlob(materialOrId));
+}
+
 async function downloadFreeMaterial(materialOrId) {
   return guard(async () => {
-    const material = typeof materialOrId === 'string' ? await loadFreeMaterial(materialOrId) : materialOrId;
-    if (!material || material.storage !== 'firestore') return { id: material && material.id, fileUrl: material && material.fileUrl };
-    const loaded = await loadFreeMaterial(material.id);
-    let base64 = '';
-    for (let index = 0; index < Number(loaded.chunkCount || 0); index += 1) {
-      const chunk = await getData(doc(db, 'freeFileChunks', `${loaded.id}_${index}`));
-      if (!chunk || typeof chunk.data !== 'string') throw new EduMaxError('edumax/material-file-missing', 'File tài liệu chưa tải lên đầy đủ. Hãy liên hệ giáo viên cung cấp.');
-      base64 += chunk.data;
+    const loaded = await freeMaterialBlob(materialOrId);
+    if (!loaded) {
+      const material = typeof materialOrId === 'string' ? await loadFreeMaterial(materialOrId) : materialOrId;
+      return { id: material && material.id, fileUrl: material && material.fileUrl };
     }
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    const url = URL.createObjectURL(new Blob([bytes], { type: loaded.mimeType || 'application/octet-stream' }));
+    const url = URL.createObjectURL(loaded.blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = loaded.fileName || loaded.title || 'tai-lieu';
+    link.download = loaded.material.fileName || loaded.material.title || 'tai-lieu';
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    return { id: loaded.id };
+    return { id: loaded.material.id };
   });
 }
 
@@ -6466,6 +6479,7 @@ const EduMaxFirebase = {
   saveFreeMaterial,
   saveFreeMaterialWithFile,
   downloadFreeMaterial,
+  loadFreeMaterialBlob,
   setFreeMaterialStatus,
   deleteFreeMaterial,
   loadArenaIndex,
@@ -6679,6 +6693,7 @@ export {
   saveFreeMaterial,
   saveFreeMaterialWithFile,
   downloadFreeMaterial,
+  loadFreeMaterialBlob,
   setFreeMaterialStatus,
   deleteFreeMaterial,
   loadArenaIndex,
