@@ -6078,6 +6078,26 @@ async function callPracticeApi(action, payload = {}) {
   });
 }
 
+async function callExamCenterApi(action, payload = {}) {
+  return guard(async () => {
+    requireApprovedUser();
+    const token = await requireUser().getIdToken();
+    let response;
+    try {
+      response = await fetch('/api/exam-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action, ...(payload || {}) }),
+      });
+    } catch (error) {
+      throw new EduMaxError('edumax/exam-center-network', 'Không kết nối được máy chủ Đề thi/Đợt thi.', error);
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) throw new EduMaxError(data.code || 'edumax/exam-center-api', data.message || 'Máy chủ Đề thi/Đợt thi chưa xử lý được yêu cầu.');
+    return data;
+  });
+}
+
 function practiceArgObject(first, second, key) {
   if (first && typeof first === 'object' && !Array.isArray(first)) return first;
   return { [key]: first, ...(second && typeof second === 'object' ? second : {}) };
@@ -6532,6 +6552,7 @@ const EduMaxFirebase = {
   savePracticeSet,
   saveExamBlueprint,
   callPracticeApi,
+  callExamCenterApi,
   startPracticeAttempt,
   resumePracticeAttempt,
   savePracticeAnswers,
