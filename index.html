@@ -3527,6 +3527,10 @@ function ExamBankPage(){
   saveAll({...data,exams:[exam,...data.exams]});setShowCreate(false);
   setMsg('Đã tạo khung đề '+form.subject+' gồm '+questions.length+' câu theo template Bộ GD&ĐT. Các câu đang là placeholder để giáo viên biên soạn/thay nội dung thật.');
  };
+ const togglePublish=exam=>{if(!ecCanManage(user,exam)){setMsg('Bạn chỉ quản lý đề của mình.');return}const next=exam.status==='draft'?'published':'draft';if(next==='published'&&!(exam.classIds||[]).length){setMsg('Đề chưa gắn lớp nên chưa thể xuất bản.');return}if(next==='draft'&&data.rounds.some(r=>r.examId===exam.id&&Date.now()<=r.endAt&&!r.cancelled)){setMsg('Đề đang có đợt thi chưa kết thúc, không thể chuyển về nháp.');return}saveAll({...data,exams:data.exams.map(e=>e.id===exam.id?{...e,status:next,updatedAt:Date.now()}:e)});setMsg(next==='published'?'Đã xuất bản đề cho lớp liên kết.':'Đã chuyển đề về bản nháp.')};
+ const duplicateExam=exam=>{if(!ecCanManage(user,exam))return;const copy={...ecClone(exam),id:ecId('exam'),title:(exam.title+' (bản sao)').slice(0,160),status:'draft',variants:[],code:'',attempts:0,createdAt:Date.now()};saveAll({...data,exams:[copy,...data.exams]});setMsg('Đã nhân bản đề thành bản nháp để chỉnh sửa an toàn.')};
+ const deleteExam=exam=>{if(!ecCanManage(user,exam))return;if(data.rounds.some(r=>r.examId===exam.id)){setMsg('Không xóa được đề đã liên kết đợt thi. Hãy hủy/xóa đợt thi trước.');return}if((data.results||[]).some(r=>r.examId===exam.id)){setMsg('Không xóa được đề đã có kết quả làm bài.');return}saveAll({...data,exams:data.exams.filter(e=>e.id!==exam.id)});setMsg('Đã xóa đề chưa có đợt thi và chưa có kết quả.')};
+ const exportExam=exam=>{if(!ecCanManage(user,exam))return;const blob=new Blob([JSON.stringify(exam,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='edumax-de-'+exam.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
  const shuffleExam=exam=>{
   if(!ecCanManage(user,exam)){setMsg('Bạn chỉ trộn được đề của mình; quản trị/đơn vị quản lý toàn bộ.');return}
   const variant=ecMakeVariant(exam);
@@ -3564,6 +3568,7 @@ function ExamBankPage(){
     <div class="rounded-2xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100"><b>Template:</b> ${e.templateLabel||tpl.label}<br/><b>Ma trận:</b> ${ecSectionSummary(e)}<br/><b>Nhận thức:</b> ${ecCognitiveSummary(qs)}</div>
     <div class="flex flex-wrap gap-2 text-xs font-bold"><span class="rounded-full bg-indigo-50 px-2 py-1 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">${e.type}</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.minutes} phút</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${qs.length} câu</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.attempts||0} lượt làm</span><span class="rounded-full bg-emerald-50 px-2 py-1 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200">${data.rounds.filter(r=>r.examId===e.id).length} đợt thi liên kết</span>${(e.variants||[]).map(v=>h`<span key=${v.code} class="rounded-full bg-amber-100 px-2 py-1 text-amber-800 dark:bg-amber-950 dark:text-amber-100">Mã ${v.code}</span>`)}</div>
     <div class="grid gap-2 sm:grid-cols-2"><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white transition hover:bg-indigo-700" onClick=${()=>setRoom(ecVariantExam(e,''))}>Làm thử đề gốc</button>${ecCanManage(user,e)&&h`<button class="rounded-2xl bg-amber-400 px-4 py-3 font-extrabold text-slate-950 transition hover:bg-amber-300" onClick=${()=>shuffleExam(e)}>Trộn mã đề mới</button>`}</div>
+    ${ecCanManage(user,e)&&h`<div class="flex flex-wrap gap-2"><button class=${btn2} onClick=${()=>togglePublish(e)}>${e.status==='draft'?'Xuất bản':'Chuyển về nháp'}</button><button class=${btn2} onClick=${()=>duplicateExam(e)}>Nhân bản</button><button class=${btn2} onClick=${()=>exportExam(e)}>Xuất JSON</button><button class="rounded-xl bg-red-50 px-3 py-2 text-sm font-extrabold text-red-700" onClick=${()=>deleteExam(e)}>Xóa đề</button></div>`}
     ${(e.variants||[]).length?h`<div class="flex flex-wrap gap-2">${e.variants.map(v=>h`<button key=${v.code} class=${btn2} onClick=${()=>setRoom(ecVariantExam(e,v.code))}>Làm mã ${v.code}</button>`)}</div>`:null}
    </div>
   </article>`})}</section>`:h`<${Empty} text=${data.exams.length?"Chưa có đề phù hợp với bộ lọc.":canCreate?"Chưa có đề thi nào. Bấm + Tạo đề thi để thêm đề đầu tiên.":"Chưa có đề thi nào. Giáo viên hoặc quản trị viên sẽ thêm đề tại đây."}/>`}
@@ -3608,7 +3613,7 @@ function ExamRoundsPage(){
  const [form,setForm]=useState({title:'',type:'dgtx',examId:'',examCode:'',startAt:'',minutes:50,participants:0,classIds:[]});
  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[]);
  const saveAll=d=>{setData(d);ecSave(d)};
- const statusOf=r=>now<r.startAt?'Sắp diễn ra':now<=r.endAt?'Đang mở':'Đã kết thúc';
+ const statusOf=r=>r.cancelled?'Đã hủy':now<r.startAt?'Sắp diễn ra':now<=r.endAt?'Đang mở':'Đã kết thúc';
  const examOf=r=>data.exams.find(e=>e.id===r.examId)||null;
  const createRound=()=>{
   if(!canCreate)return;
@@ -3627,6 +3632,7 @@ function ExamRoundsPage(){
   const roundClassIds=form.classIds.length?form.classIds:(exam.classIds||[]);const round={id:ecId('round'),ownerId:user.id,ownerName:user.name||'Giáo viên',classIds:roundClassIds,classNames:classes.filter(c=>roundClassIds.includes(c.id)).map(c=>c.name),studentIds:[...new Set(classes.filter(c=>roundClassIds.includes(c.id)).flatMap(c=>c.studentIds||[]))],subject:exam.subject,status:exam.status||'published',title:form.title.trim()||('Đợt thi '+exam.title),type:form.type,examId:exam.id,examCode:form.examCode||'',startAt:start,endAt:start+(Number(form.minutes)||exam.minutes||45)*60000,participants:Number(form.participants)||[...new Set(classes.filter(c=>roundClassIds.includes(c.id)).flatMap(c=>c.studentIds||[]))].length,code:Math.random().toString(36).slice(2,8).toUpperCase()};
   saveAll({...data,rounds:[round,...data.rounds]});setShowCreate(false);setMsg('Đã tạo đợt thi liên kết đề “'+exam.title+'”'+(round.examCode?' mã '+round.examCode:'')+' và link mời '+round.code+'.');
  };
+ const cancelRound=r=>{if(!ecCanManage(user,r)){setMsg('Bạn chỉ quản lý đợt thi của mình.');return}if(Date.now()>r.endAt){setMsg('Đợt thi đã kết thúc, không cần hủy.');return}if(roundResults(r).length){setMsg('Đợt thi đã có kết quả, không thể hủy để bảo toàn dữ liệu.');return}saveAll({...data,rounds:data.rounds.map(x=>x.id===r.id?{...x,cancelled:true,cancelledAt:Date.now()}:x)});setMsg('Đã hủy đợt thi chưa có kết quả.')};
  const copyInvite=r=>{
   const link=location.origin+location.pathname+'#/dot-thi?ma='+r.code;
   if(navigator.clipboard)navigator.clipboard.writeText(link).catch(()=>{});
@@ -3738,7 +3744,7 @@ function ExamRoundsPage(){
      <p class="text-sm text-slate-600 dark:text-slate-300">${ecFmtDate(r.startAt)} → ${ecFmtDate(r.endAt)} · ${exam?exam.minutes:0} phút theo template</p>
      <p class="text-sm font-semibold ${strict?'text-red-700 dark:text-red-300':'text-emerald-700 dark:text-emerald-300'}">${strict?'Giám sát nghiêm ngặt: toàn màn hình, chống chuyển tab/sao chép/dán, tự nộp sau 3 vi phạm.':'Giám sát nhẹ/tắt cho luyện tập và thi đua.'}</p>
      <div class="flex items-center gap-3"><EcQr code=${r.code}/><div class="min-w-0 text-sm"><p class="font-extrabold">Mã mời ${r.code}</p><p class="break-all text-xs text-slate-500">${location.origin}${location.pathname}#/dot-thi?ma=${r.code}</p><button class="mt-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-extrabold dark:bg-slate-800" onClick=${()=>copyInvite(r)}>Sao chép link mời</button></div></div>
-     <div class="grid grid-cols-2 gap-2"><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40" disabled=${st!=='Đang mở'||!exam} onClick=${()=>setRoom(r)}>${st==='Đang mở'?'Vào thi':st}</button><button class=${btn2} onClick=${()=>setSelected(selected&&selected.id===r.id?null:r)}>Thống kê</button></div>
+     <div class="grid grid-cols-2 gap-2"><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40" disabled=${st!=='Đang mở'||!exam} onClick=${()=>setRoom(r)}>${st==='Đang mở'?'Vào thi':st}</button><button class=${btn2} onClick=${()=>setSelected(selected&&selected.id===r.id?null:r)}>Thống kê</button>${ecCanManage(user,r)&&!r.cancelled&&h`<button class="col-span-2 rounded-2xl bg-red-50 px-4 py-2 text-sm font-extrabold text-red-700" onClick=${()=>cancelRound(r)}>Hủy đợt thi</button>`}</div>
     </div>
    </article>`;
   })}</section>
