@@ -1500,7 +1500,7 @@ function Practice(){const {db,prog,user}=useA();const [sel,setSel]=useState(null
  if(sel)return h`<${Taker} exam=${sel.exam} mode=${sel.mode} onExit=${()=>setSel(null)}/>`;
  const list=db.exams.filter(e=>inProg(e,prog));
  const dueOf=id=>{const a=(db.classExams||[]).filter(x=>x.examId===id&&x.due).sort((a,b)=>new Date(a.due)-new Date(b.due))[0];return a?a.due:null};
- return h`<div><h2 class="text-2xl font-extrabold tracking-tight mb-4 text-red-950 dark:text-white">Luyện đề & Thi thử</h2>${list.length===0?h`<${Empty} to="adm:exams" label="Tạo đề thi" text=${prog?'Chưa có đề thi cho kỳ thi đang chọn.':'Chưa có đề thi.'}/>`:
+ return h`<div><h2 class="text-2xl font-extrabold tracking-tight mb-4 text-red-950 dark:text-white">Luyện đề & Thi thử</h2>${list.length===0?h`<${Empty} text=${prog?'Chưa có đề thi cho kỳ thi đang chọn.':'Chưa có đề thi.'}/>`:
  h`<div class="grid sm:grid-cols-2 gap-3">${list.map(e=>{const due=dueOf(e.id);const pr=progOf(db,e.program);return h`<div key=${e.id} class=${card}><b>${e.title}</b><p class="text-xs text-slate-500">${(db.subjects.find(s=>s.id===e.subject)||{}).name||'–'}${pr?' · '+pr.name:''} · ${(e.qids||[]).length} câu · ${e.minutes||'∞'} phút${e.code?' · Mã đề '+e.code:''}${e.structure?' · '+structOf(e).name:''}${e.supervision?' · Giám sát '+e.supervision:''}</p><p class="text-xs text-slate-500">${(()=>{const tc={};(e.qids||[]).forEach(id=>{const q=db.questions.find(x=>x.id===id);if(q)tc[q.type]=(tc[q.type]||0)+1});return (tc.mcq||0)+' TN nhiều lựa chọn · '+(tc.tf||0)+' đúng/sai · '+(tc.short||0)+' trả lời ngắn'+(tc.essay?' · '+tc.essay+' tự luận':'')})()}</p>
  ${due&&user&&h`<p class="text-xs mt-1 text-amber-700 dark:text-amber-300">Giáo viên giao · hạn nộp ${fmt(due)}</p>`}
  <div class="flex gap-2 mt-3"><button class=${btn2} onClick=${()=>setSel({exam:e,mode:'practice'})}>Luyện tập</button><button class=${btn} onClick=${()=>setSel({exam:e,mode:'exam'})}>Thi thử</button></div></div>`})}</div>`}</div>`}
@@ -1702,7 +1702,7 @@ function HomeV2(){
  const cdParts=[[Math.floor(cd/864e5),'NGÀY'],[Math.floor(cd/36e5)%24,'GIỜ'],[Math.floor(cd/6e4)%60,'PHÚT'],[Math.floor(cd/1e3)%60,'GIÂY']];
  const EXPLORE=[['book','Luyện đề','Theo cấu trúc mới','practice','em-tone-1'],['cal','Thi thử','Có giám sát','mocks','em-tone-2'],['trophy','Đấu trường tri thức','Trò chơi học tập','arena','em-tone-3'],['lib','Tài liệu miễn phí','Giáo viên cung cấp','freematerials','em-tone-4']];
  const AGES=[['star','Học sinh nhỏ','Chữ rõ, nút lớn, icon vui và mục tiêu ngắn để bắt đầu nhẹ nhàng.','practice','em-tone-2'],['book','Học sinh THCS & THPT','Luyện đề, thi thử, sổ câu sai và chuỗi học tập theo từng kỳ thi.','mocks','em-tone-1'],['users','Giáo viên','Tạo đề, giao bài, chấm bài, xem báo cáo lớp và trả lời học sinh.','ops','em-tone-5'],['check','Phụ huynh','Xem kết quả, lịch học và tiến bộ của con đã liên kết.','report','em-tone-3']];
- const PRO_FEATURES=[['trend','Trung tâm điều hành','Tổng hợp việc chờ duyệt, bài chờ chấm, câu hỏi chưa trả lời và lớp thiếu lịch.','ops','em-tone-5'],['check','Chấm bài & phản hồi','Chấm chính thức từ bài làm, nhập điểm tự luận và gửi nhận xét cho học sinh.','grading','em-tone-3'],['search','Kiểm tra câu hỏi','Phát hiện câu thiếu chủ đề, thiếu lời giải và trùng gần đúng trong ngân hàng.','qquality','em-tone-4'],['book','AI tạo câu nháp','Giáo viên tạo câu bằng Gemini trong Bài tập về nhà và Nhập đề, sửa rồi mới duyệt.','examimport','em-tone-6'],['cal','Lịch học & lịch thi','Thời khóa biểu, lịch thi, lịch công tác và nhắc việc trong ứng dụng.','schedule','em-tone-2'],['trophy','Đấu trường tri thức','Trò chơi học tập bất đồng bộ, điểm trò chơi tách khỏi điểm chính thức.','arena','em-tone-1']];
+ const PRO_FEATURES=[['trend','Trung tâm điều hành','Tổng hợp việc chờ duyệt, câu hỏi chưa trả lời và lớp thiếu lịch.','ops','em-tone-5'],['cal','Lịch học & lịch thi','Thời khóa biểu, lịch thi, lịch công tác và nhắc việc trong ứng dụng.','schedule','em-tone-2'],['trophy','Đấu trường tri thức','Trò chơi học tập bất đồng bộ, điểm trò chơi tách khỏi điểm chính thức.','arena','em-tone-1']];
  const podium=b.list.slice(0,3);
  return h`<div class="grid gap-14">
   <section class="grid lg:grid-cols-[1fr_460px] gap-8 items-center">
@@ -1960,7 +1960,7 @@ function Dash(){const {db,user,go,prog,setProg}=useA();
     <label class="${pill} border-slate-200 text-slate-500 font-medium cursor-pointer"><input type="checkbox" checked=${streakOn} onChange=${e=>{setStreakOn(e.target.checked);localStorage.setItem('em_streak',e.target.checked?'on':'off')}}/>Hiện chuỗi</label></div></div>
    ${streakOn&&h`<div class="hidden sm:flex shrink-0 flex-col items-center justify-center h-28 w-28 rounded-3xl bg-orange-600 text-white"><span class="text-[11px] font-semibold tracking-widest opacity-90">CHUỖI</span><span class="text-5xl font-black leading-none my-1">${streak}</span><span class="text-xs font-medium">ngày</span></div>`}</div>
   <div class="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3">${stats.map(([l,v,c])=>h`<div key=${l} class="em-mini-stat text-center !py-5"><p class="text-3xl font-extrabold ${c}">${v}</p><p class="mt-1 text-sm text-slate-500">${l}</p></div>`)}</div></section>
- <section class="em-card !p-5 sm:!p-6"><div class="flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-extrabold uppercase tracking-[.14em] em-brand">Hôm nay</p><h2 class="text-xl font-extrabold mt-1">Việc nên làm tiếp theo</h2><p class="text-sm em-mut mt-1">${assigned.length?('Bạn có '+assigned.length+' đề giáo viên giao đang chờ.'):kept?'Chuỗi hôm nay đã giữ, hãy ôn thêm một chủ đề yếu.':'Làm một đề ngắn để giữ chuỗi học tập hôm nay.'}</p></div><button class=${btn2} onClick=${()=>go('schedule')}>Xem lịch</button></div><div class="em-action-grid mt-4">${[['book','Luyện đề','Chọn đề theo kỳ thi và môn học','practice'],['check','Bài tập về nhà','Làm bài giáo viên giao, có camera khi cần','homework'],['cal','Thi thử','Xem phòng chờ và lịch thi sắp tới','mocks'],['chat','Hỏi Trợ lý','Hỏi từ tài liệu lớp hoặc gửi giáo viên','chatbot']].map(([i,t,d,to])=>h`<button key=${to} class="em-action-card" onClick=${()=>go(to)}><span class="em-action-ic"><${Ic} n=${i} cls="h-5 w-5"/></span><span><b class="block">${t}</b><span class="block text-sm em-mut mt-0.5">${d}</span></span></button>`)}</div></section>
+ <section class="em-card !p-5 sm:!p-6"><div class="flex flex-wrap items-end justify-between gap-3"><div><p class="text-xs font-extrabold uppercase tracking-[.14em] em-brand">Hôm nay</p><h2 class="text-xl font-extrabold mt-1">Việc nên làm tiếp theo</h2><p class="text-sm em-mut mt-1">${assigned.length?('Bạn có '+assigned.length+' đề giáo viên giao đang chờ.'):kept?'Chuỗi hôm nay đã giữ, hãy ôn thêm một chủ đề yếu.':'Làm một đề ngắn để giữ chuỗi học tập hôm nay.'}</p></div><button class=${btn2} onClick=${()=>go('schedule')}>Xem lịch</button></div><div class="em-action-grid mt-4">${[['book','Luyện đề','Chọn đề theo kỳ thi và môn học','practice'],['cal','Thi thử','Xem phòng chờ và lịch thi sắp tới','mocks'],['chat','Hỏi Trợ lý','Hỏi từ tài liệu lớp hoặc gửi giáo viên','chatbot']].map(([i,t,d,to])=>h`<button key=${to} class="em-action-card" onClick=${()=>go(to)}><span class="em-action-ic"><${Ic} n=${i} cls="h-5 w-5"/></span><span><b class="block">${t}</b><span class="block text-sm em-mut mt-0.5">${d}</span></span></button>`)}</div></section>
 <section class="em-card !p-6 sm:!p-8"><div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-xl font-extrabold">Chuỗi học tập</h2><span class="text-sm em-mut">Mục tiêu tuần: ${weekCount}/${weekGoal} ngày</span></div>
   <div class="mt-3 h-2.5 rounded-full bg-[var(--sf2)] overflow-hidden"><div class="h-full bg-orange-500 rounded-full" style=${{width:Math.min(100,weekCount/weekGoal*100)+'%'}}></div></div>
   <div class="mt-4 flex flex-wrap gap-1.5">${last35.map(x=>h`<span key=${x.key} title=${x.label+(x.on?' · đã học':'')} class="w-7 h-7 grid place-items-center rounded-lg text-[10px] font-semibold ${x.on?'bg-orange-500 text-white':'bg-[var(--sf2)] text-slate-400'}">${x.label.split('/')[0]}</span>`)}</div>
@@ -2919,7 +2919,7 @@ const proQuestionIssues=q=>{const out=[];const topic=String(q&&q.topic||'');if(!
 const proDuplicateGroups=qs=>{const list=(qs||[]).filter(q=>proNorm(q.content));const used=new Set(),groups=[];for(let i=0;i<list.length;i++){if(used.has(list[i].id))continue;const g=[list[i]];for(let j=i+1;j<list.length;j++){if(used.has(list[j].id))continue;const a=proNorm(list[i].content),b=proNorm(list[j].content);if(a===b||proJaccard(a,b)>=0.82){g.push(list[j]);used.add(list[j].id)}}if(g.length>1){used.add(list[i].id);groups.push(g)}}return groups};
 const proScore10=r=>{if(!r)return null;if(r.score!=null)return Number(r.score);const max=Number(r.maxScore||r.totalPoints||0);const scored=r.mode==='practice'||(r.sectionScoresClaimed&&Object.keys(r.sectionScoresClaimed).length>0);const pts=r.officialScore!=null?Number(r.officialScore):(scored?Number(r.scoreClaimed):null);return pts==null||!max?null:+(pts/max*10).toFixed(2)};
 const proAnalytics=(results,members,questions,expectedPairs)=>{const rs=results||[],ms=members||[];const scored=rs.map(r=>({...r,_score10:proScore10(r)})).filter(r=>r._score10!=null);const buckets=[0,0,0,0];scored.forEach(r=>{if(r._score10<4)buckets[0]++;else if(r._score10<6)buckets[1]++;else if(r._score10<8)buckets[2]++;else buckets[3]++});const pairs=new Set(rs.map(r=>r.uid+'|'+r.examId));const completion=expectedPairs?Math.min(100,Math.round(pairs.size/expectedPairs*100)):0;const qById={};(questions||[]).forEach(q=>qById[q.id]=q);const topicWrong={};rs.forEach(r=>(r.wrong||[]).forEach(qid=>{const q=qById[qid];const topic=q?String(q.topic||'').split('::').slice(1).join('::')||'Chưa gắn chủ đề':'Chưa gắn chủ đề';topicWrong[topic]=(topicWrong[topic]||0)+1}));const perStudent=ms.map(m=>{const mine=rs.filter(r=>r.uid===m.id);const sc=mine.map(proScore10).filter(x=>x!=null);const last=mine.length?mine.map(r=>r.at||r.submittedAt||'').sort().pop():null;return{m,n:mine.length,avg:sc.length?+(sc.reduce((a,x)=>a+x,0)/sc.length).toFixed(2):null,last}});const cutoff=Date.now()-14*864e5;const support=perStudent.filter(x=>x.avg===null||x.avg<5||!x.last||new Date(x.last).getTime()<cutoff);return{total:rs.length,scored:scored.length,avg:scored.length?+(scored.reduce((a,r)=>a+r._score10,0)/scored.length).toFixed(2):null,buckets,completion,topicWrong:Object.entries(topicWrong).sort((a,b)=>b[1]-a[1]).slice(0,10),perStudent,support}};
-const proSearchItems=(db,user)=>{const role=user?user.role:'guest';const staff=['admin','unit','teacher'].includes(role);const pages=[['home','Trang chủ','Trang'],['news','Tin tức','Trang'],['practice','Luyện đề','Trang'],['mocks','Thi thử','Trang'],['library','Học liệu','Trang'],['schedule','Lịch học & lịch thi','Trang'],['freematerials','Tài liệu miễn phí','Trang'],['chatbot','Trợ lý EduMax','Trang'],['rank','Xếp hạng','Trang'],['report','Báo cáo học tập','Trang'],['profile','Hồ sơ cá nhân','Trang']];if(staff)pages.push(['ops','Trung tâm điều hành','Trang'],['grading','Chấm bài & phản hồi','Trang'],['qquality','Kiểm tra chất lượng câu hỏi','Trang'],['classes','Lớp học','Trang'],['adm:questions','Ngân hàng câu hỏi','Trang'],['adm:exams','Đề thi','Trang']);if(role==='admin')pages.push(['system','Kiểm tra hệ thống','Trang'],['audit','Nhật ký','Trang']);const items=pages.map(([page,title,kind])=>({id:'page:'+page,title,kind,page,meta:'Mở trang chức năng'}));(db.exams||[]).forEach(e=>items.push({id:'exam:'+e.id,title:e.title||'Đề thi',kind:'Đề thi',page:staff?'grading':'practice',meta:(e.code?'Mã đề '+e.code+' · ':'')+((db.subjects||[]).find(s=>s.id===e.subject)||{}).name||''}));(db.classes||[]).forEach(c=>items.push({id:'class:'+c.id,title:c.name||'Lớp học',kind:'Lớp học',page:staff?'classes':'schedule',meta:'Lớp học EduMax'}));(db.docs||[]).forEach(d=>items.push({id:'doc:'+d.id,title:d.title||'Tài liệu',kind:'Tài liệu',page:'library',meta:d.kind||'Học liệu'}));(db.news||[]).forEach(n=>items.push({id:'news:'+n.id,title:n.title||'Tin tức',kind:'Tin tức',page:'tin:'+n.id,meta:n.category||'Tin EduMax'}));return items};
+const proSearchItems=(db,user)=>{const role=user?user.role:'guest';const staff=['admin','unit','teacher'].includes(role);const pages=[['home','Trang chủ','Trang'],['news','Tin tức','Trang'],['practice','Luyện đề','Trang'],['mocks','Thi thử','Trang'],['library','Học liệu','Trang'],['schedule','Lịch học & lịch thi','Trang'],['freematerials','Tài liệu miễn phí','Trang'],['chatbot','Trợ lý EduMax','Trang'],['rank','Xếp hạng','Trang'],['report','Báo cáo học tập','Trang'],['profile','Hồ sơ cá nhân','Trang']];if(staff)pages.push(['ops','Trung tâm điều hành','Trang'],['classes','Lớp học','Trang']);if(role==='admin')pages.push(['system','Kiểm tra hệ thống','Trang'],['audit','Nhật ký','Trang']);const items=pages.map(([page,title,kind])=>({id:'page:'+page,title,kind,page,meta:'Mở trang chức năng'}));(db.exams||[]).forEach(e=>items.push({id:'exam:'+e.id,title:e.title||'Đề thi',kind:'Đề thi',page:'practice',meta:(e.code?'Mã đề '+e.code+' · ':'')+((db.subjects||[]).find(s=>s.id===e.subject)||{}).name||''}));(db.classes||[]).forEach(c=>items.push({id:'class:'+c.id,title:c.name||'Lớp học',kind:'Lớp học',page:staff?'classes':'schedule',meta:'Lớp học EduMax'}));(db.docs||[]).forEach(d=>items.push({id:'doc:'+d.id,title:d.title||'Tài liệu',kind:'Tài liệu',page:'library',meta:d.kind||'Học liệu'}));(db.news||[]).forEach(n=>items.push({id:'news:'+n.id,title:n.title||'Tin tức',kind:'Tin tức',page:'tin:'+n.id,meta:n.category||'Tin EduMax'}));return items};
 const proFilterSearch=(items,query)=>{const q=proNorm(query);if(!q)return (items||[]).slice(0,12);return (items||[]).filter(x=>proNorm(x.title+' '+x.kind+' '+x.meta).includes(q)).slice(0,30)};
 // __PRO_PURE_END__
 const PRO_STAFF=['admin','unit','teacher'];
@@ -2928,7 +2928,7 @@ const proExamMs=(e,k)=>{if(!e)return 0;const v=k==='open'?(e._openAt||e.start):(
 const proRelevantExamIds=(db,classId='')=>{const ids=[];const push=id=>{if(id&&!ids.includes(String(id)))ids.push(String(id))};(db.classExams||[]).filter(x=>!classId||x.classId===classId).forEach(x=>push(x.examId));(db.mocks||[]).forEach(m=>push(m.exam||m.id));(db.exams||[]).filter(e=>e._mode==='mock'||e._mode==='class').forEach(e=>push(e.id));return ids.slice(0,8)};
 const proExamQuestions=(db,exam)=>{if(!exam)return[];if(exam._qs&&exam._qs.length)return exam._qs;return (exam.qids||[]).map(id=>(db.questions||[]).find(q=>String(q.id)===String(id))).filter(Boolean)};
 const proAnswerText=(q,a)=>{if(a==null||a==='')return 'Chưa trả lời';if(q&&q.type==='tf'&&Array.isArray(a))return a.map(v=>v?'Đ':'S').join(' ');return String(a)};
-const proLoadOpsExtras=async(db,user,opts={})=>{const FB=await __fbReady();const out={materials:[],threads:[],missingTimetables:[],grading:[],checkedClasses:0};out.materials=await FB.loadFreeMaterialsForMe({}).catch(()=>[]);out.threads=await FB.loadChatThreads({}).catch(()=>[]);out.grading=await FB.loadGradingQueue({examIds:proRelevantExamIds(db),maxExams:8}).catch(()=>[]);if(opts.timetables!==false){const classes=(db.classes||[]).slice(0,20);out.checkedClasses=classes.length;for(const c of classes){const tt=await FB.loadTimetable(c.id).catch(()=>null);if(!tt||!(tt.entries||[]).length)out.missingTimetables.push(c)}}return out};
+const proLoadOpsExtras=async(db,user,opts={})=>{const FB=await __fbReady();const out={materials:[],threads:[],missingTimetables:[],grading:[],checkedClasses:0};out.materials=await FB.loadFreeMaterialsForMe({}).catch(()=>[]);out.threads=await FB.loadChatThreads({}).catch(()=>[]);if(opts.timetables!==false){const classes=(db.classes||[]).slice(0,20);out.checkedClasses=classes.length;for(const c of classes){const tt=await FB.loadTimetable(c.id).catch(()=>null);if(!tt||!(tt.entries||[]).length)out.missingTimetables.push(c)}}return out};
 const proKpi=(label,value,page,go,note)=>h`<button key=${label} class="em-kpi text-left" onClick=${()=>go(page)}><span class="flex items-start justify-between gap-3"><span class="em-action-ic !h-10 !w-10"><${Ic} n=${NAVIC[page]||(String(page).startsWith('adm:')?'users':'dot')} cls="h-5 w-5"/></span><${Ic} n="arrow" cls="h-4 w-4 em-mut"/></span><p class="text-3xl font-extrabold mt-3">${value}</p><p class="text-sm font-semibold mt-1">${label}</p>${note&&h`<p class="text-xs em-mut mt-1">${note}</p>`}</button>`;
 
 function OpsCenterPage(){const {db,user,go}=useA();const [extra,setExtra]=useState(null);const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [last,setLast]=useState(0);
@@ -2937,17 +2937,15 @@ function OpsCenterPage(){const {db,user,go}=useA();const [extra,setExtra]=useSta
  if(!proIsStaff(user))return h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`;
  const now=Date.now();const exams=db.mocks||[];const live=exams.filter(m=>proExamMs(m,'open')<=now&&proExamMs(m,'close')>=now);const upcoming=exams.filter(m=>proExamMs(m,'open')>now&&proExamMs(m,'open')<=now+7*864e5);
  const pendingUsers=(db.users||[]).filter(u=>u.status==='pending');const qIssues=(db.questions||[]).filter(q=>proQuestionIssues(q).length);const pendingMaterials=extra?(extra.materials||[]).filter(m=>m.status==='pending'):[];const openChats=extra?(extra.threads||[]).filter(t=>t.status==='open'):[];const gradingPending=extra?(extra.grading||[]).filter(r=>r.officialScore==null):[];
- const queue=[];pendingMaterials.slice(0,5).forEach(m=>queue.push({id:'mat'+m.id,title:'Duyệt tài liệu: '+(m.title||''),page:'freematerials'}));openChats.slice(0,5).forEach(t=>queue.push({id:'chat'+t.id,title:'Trả lời học sinh: '+(t.questionPreview||'Câu hỏi mới'),page:'chatbot'}));gradingPending.slice(0,5).forEach(r=>queue.push({id:'grade'+r.id,title:'Chấm bài: '+(((db.exams||[]).find(e=>e.id===r.examId)||{}).title||r.examId),page:'grading'}));(extra?extra.missingTimetables:[]).slice(0,5).forEach(c=>queue.push({id:'tt'+c.id,title:'Bổ sung thời khóa biểu lớp '+c.name,page:'schedule'}));pendingUsers.slice(0,5).forEach(u=>queue.push({id:'user'+u.id,title:'Duyệt tài khoản: '+(u.name||u.email||''),page:user.role==='teacher'?'bulk':'adm:users'}));
+ const queue=[];pendingMaterials.slice(0,5).forEach(m=>queue.push({id:'mat'+m.id,title:'Duyệt tài liệu: '+(m.title||''),page:'freematerials'}));openChats.slice(0,5).forEach(t=>queue.push({id:'chat'+t.id,title:'Trả lời học sinh: '+(t.questionPreview||'Câu hỏi mới'),page:'chatbot'}));(extra?extra.missingTimetables:[]).slice(0,5).forEach(c=>queue.push({id:'tt'+c.id,title:'Bổ sung thời khóa biểu lớp '+c.name,page:'schedule'}));pendingUsers.slice(0,5).forEach(u=>queue.push({id:'user'+u.id,title:'Duyệt tài khoản: '+(u.name||u.email||''),page:user.role==='teacher'?'bulk':'adm:users'}));
  return h`<div class="grid gap-5"><header class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="em-h1">Trung tâm điều hành</h1><p class="text-sm em-mut mt-1">Việc cần xử lý được suy ra từ dữ liệu EduMax hiện có; các hàng đợi nặng chỉ nạp khi mở trang này.</p></div><button class=${btn2} disabled=${busy} onClick=${()=>load(false)}>Làm mới</button></header>
  ${msg&&h`<p class="text-sm text-red-700 dark:text-red-300" role="alert">${msg}</p>`}
  ${!extra?h`<${Empty} text="Đang tổng hợp việc cần xử lý..."/>`:h`<div class="grid gap-5"><div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
  ${proKpi('Tài liệu chờ duyệt',pendingMaterials.length,'freematerials',go,'Tài liệu miễn phí')}
  ${proKpi('Câu hỏi chưa trả lời',openChats.length,'chatbot',go,'Chat học sinh–giáo viên')}
- ${proKpi('Bài chờ chấm chính thức',gradingPending.length,'grading',go,'Tối đa 8 đề liên quan')}
  ${proKpi('Kỳ thi đang/sắp diễn ra',live.length+upcoming.length,'mocks',go,'Trong 7 ngày tới')}
  ${proKpi('Lớp chưa có thời khóa biểu',extra.missingTimetables.length,'schedule',go,'Kiểm tra tối đa 20 lớp đầu')}
  ${proKpi('Tài khoản chờ duyệt',pendingUsers.length,user.role==='teacher'?'bulk':'adm:users',go,'Từ danh sách đã nạp')}
- ${proKpi('Câu hỏi cần kiểm tra',qIssues.length,'qquality',go,'Thiếu chủ đề/lời giải/mức điểm')}
  ${proKpi('Lớp học',db.classes.length,'classes',go,'Trong phạm vi của bạn')}</div>
  <section class=${card}><h2 class="font-bold text-lg mb-3">Hàng đợi việc cần xử lý</h2>${queue.length?queue.map(x=>h`<button key=${x.id} class="em-queue-item" onClick=${()=>go(x.page)}><span>${x.title}</span><${Ic} n="arrow" cls="h-4 w-4"/></button>`):h`<p class="text-sm em-mut">Không có việc tồn đọng trong phạm vi dữ liệu đã kiểm tra.</p>`}</section></div>`}</div>`}
 
@@ -2964,32 +2962,6 @@ function ProfessionalReportPage(){const {db,user}=useA();const [cid,setCid]=useS
  <div class="grid lg:grid-cols-2 gap-5"><section class=${card}><h2 class="font-bold text-lg mb-3">Chủ đề hay sai</h2>${a.topicWrong.length?a.topicWrong.map(([t,n])=>h`<p key=${t} class="text-sm flex justify-between border-t border-[var(--line)] py-2"><span>${t}</span><b>${n} lượt sai</b></p>`):h`<p class="text-sm em-mut">Chưa có dữ liệu câu sai theo chủ đề trong phạm vi đã nạp.</p>`}</section>
  <section class=${card}><h2 class="font-bold text-lg mb-3">Học sinh cần hỗ trợ</h2>${a.support.length?a.support.map(x=>h`<p key=${x.m.id} class="text-sm border-t border-[var(--line)] py-2"><b>${x.m.name}</b> · ${x.avg==null?'chưa có điểm':x.avg<5?'điểm TB '+x.avg:'lâu chưa làm bài'}</p>`):h`<p class="text-sm em-mut">Không có học sinh nào cần hỗ trợ đặc biệt.</p>`}</section></div>
  <section class=${card}><h2 class="font-bold text-lg mb-3">Kết quả từng học sinh</h2><div class="overflow-auto"><table class="w-full text-sm"><thead class="text-left bg-slate-100 dark:bg-slate-800"><tr><th class="p-2">Họ tên</th><th class="p-2">Số bài</th><th class="p-2">Điểm TB</th><th class="p-2">Lần gần nhất</th></tr></thead><tbody>${a.perStudent.map(x=>h`<tr key=${x.m.id} class="border-t border-[var(--line)]"><td class="p-2">${x.m.name}</td><td class="p-2">${x.n}</td><td class="p-2">${x.avg==null?'–':x.avg}</td><td class="p-2">${x.last?fmt(x.last):'Chưa làm bài'}</td></tr>`)}</tbody></table></div></section></div>`}</div>`}
-
-function GradingQueuePage(){const {db,user,refresh}=useA();const relevant=proRelevantExamIds(db);const [examId,setExamId]=useState(relevant[0]||'');const [status,setStatus]=useState('pending');const [classId,setClassId]=useState('');const [rows,setRows]=useState(null);const [selected,setSelected]=useState('');const [essay,setEssay]=useState({});const [feedback,setFeedback]=useState({});const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');
- const load=async(id=examId)=>{if(!id){setRows([]);return}setBusy(true);setMsg('');try{const FB=await __fbReady();const data=await FB.loadGradingQueue({examIds:[id],maxExams:1});setRows(data);const fb={};data.forEach(r=>fb[r.id]=r.teacherFeedback||'');setFeedback(fb);setSelected(data[0]?data[0].id:'')}catch(e){setMsg(e.message);setRows([])}finally{setBusy(false)}};
- useEffect(()=>{load(examId)},[examId]);
- if(!proIsStaff(user))return h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`;
- const exam=(db.exams||[]).find(e=>e.id===examId);const qs=proExamQuestions(db,exam);const hasEssay=qs.some(q=>q.type==='essay');
- const filtered=(rows||[]).filter(r=>(!classId||r.classId===classId)&&(status==='all'||(status==='pending'?r.officialScore==null:r.officialScore!=null)));
- const cur=filtered.find(r=>r.id===selected)||filtered[0];const student=cur?(db.users||[]).find(u=>u.id===cur.uid):null;
- const grade=async()=>{if(!examId)return;if(!confirm('Chấm điểm chính thức cho toàn bộ bài của đề này? Điểm tự luận và nhận xét đã nhập sẽ được lưu.'))return;setBusy(true);setMsg('');try{const FB=await __fbReady();const out=await FB.gradeExamOfficial(examId,essay,feedback);setMsg('Đã chấm chính thức '+out.gradedCount+' bài.');await load(examId);await refresh()}catch(e){setMsg(e.message)}finally{setBusy(false)}};
- return h`<div class="grid gap-5"><header class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="em-h1">Chấm bài & phản hồi</h1><p class="text-sm em-mut mt-1">Điểm chính thức được tính lại từ bài làm và đáp án của đề; nhận xét giáo viên tối đa 1.000 ký tự.</p></div><button class=${btn} disabled=${busy||!examId||!(rows||[]).length} onClick=${grade}>Chấm chính thức đề này</button></header>
- ${msg&&h`<p class="text-sm" role="status">${msg}</p>`}
- <div class="flex flex-wrap gap-2"><select class="${inp} !w-auto" value=${examId} onChange=${e=>setExamId(e.target.value)} aria-label="Chọn đề">${relevant.map(id=>{const e=(db.exams||[]).find(x=>x.id===id);return h`<option key=${id} value=${id}>${e?e.title:id}</option>`})}</select><select class="${inp} !w-auto" value=${status} onChange=${e=>setStatus(e.target.value)} aria-label="Trạng thái"><option value="pending">Chờ chấm</option><option value="done">Đã chấm</option><option value="all">Tất cả</option></select><select class="${inp} !w-auto" value=${classId} onChange=${e=>setClassId(e.target.value)} aria-label="Chọn lớp"><option value="">Mọi lớp</option>${db.classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select></div>
- ${!examId?h`<${Empty} text="Chưa có đề theo lớp hoặc thi thử để chấm."/>`:rows===null?h`<${Empty} text="Đang tải hàng đợi chấm bài..."/>`:h`<div class="grid lg:grid-cols-[1fr_1.2fr] gap-5"><section class=${card}><h2 class="font-bold text-lg mb-3">Bài nộp (${filtered.length})</h2>${filtered.length?filtered.map(r=>{const st=(db.users||[]).find(u=>u.id===r.uid);return h`<button key=${r.id} class="block w-full text-left border-t border-[var(--line)] py-2.5 text-sm" onClick=${()=>setSelected(r.id)}><b>${st?st.name:r.uid}</b><span class="block text-xs em-mut">${r.officialScore==null?'Chờ chấm chính thức':'Điểm chính thức '+r.officialScore+'/'+(r.maxScore||'')} · ${r.submittedAt?fmt(new Date(r.submittedAt.seconds?r.submittedAt.seconds*1000:r.submittedAt).toISOString()):''}</span></button>`}):h`<p class="text-sm em-mut">Không có bài nào khớp bộ lọc.</p>`}</section>
- <section class=${card}>${cur?h`<div class="grid gap-4"><div><h2 class="font-bold text-lg">${student?student.name:cur.uid}</h2><p class="text-sm em-mut">${exam?exam.title:cur.examId} · ${cur.officialScore==null?'Chờ chấm chính thức':'Đã chấm: '+cur.officialScore+'/'+(cur.maxScore||'')}</p></div>
- ${hasEssay&&h`<label class="grid gap-1 text-sm"><span class="font-medium">Điểm tự luận cộng thêm</span><input type="number" min="0" step="0.25" class=${inp} value=${essay[cur.id]||''} onInput=${e=>setEssay({...essay,[cur.id]:e.target.value})} placeholder="Ví dụ: 1.5"/></label>`}
- <label class="grid gap-1 text-sm"><span class="font-medium">Nhận xét cho học sinh</span><textarea class=${inp} rows="3" maxLength="1000" value=${feedback[cur.id]||''} onInput=${e=>setFeedback({...feedback,[cur.id]:e.target.value})} placeholder="Nhận xét ngắn, rõ việc cần cải thiện"></textarea></label>
- <div class="grid gap-3">${qs.map((q,i)=>h`<div key=${q.id} class="border-t border-[var(--line)] pt-3"><p class="text-sm font-semibold">Câu ${i+1}</p><div class="text-sm mt-1"><${QText} text=${q.content||''}/></div><p class="text-sm mt-2 whitespace-pre-wrap"><b>Bài làm:</b> ${proAnswerText(q,(cur.answers||{})[q.id])}</p></div>`)}</div></div>`:h`<p class="text-sm em-mut">Chọn một bài nộp để xem chi tiết.</p>`}</section></div>`}</div>`}
-
-function QuestionQualityPage(){const {db,user,go}=useA();const [subject,setSubject]=useState('');const [filter,setFilter]=useState('issues');const [q,setQ]=useState('');
- if(!proIsStaff(user))return h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`;
- const dups=proDuplicateGroups(db.questions||[]);const dupIds=new Set(dups.flatMap(g=>g.map(x=>x.id)));
- const rows=(db.questions||[]).filter(x=>(!subject||x.subject===subject)&&(!q||proNorm(x.content).includes(proNorm(q)))&&(filter==='all'||(filter==='issues'&&proQuestionIssues(x).length)||(filter==='topic'&&proQuestionIssues(x).includes('Thiếu chủ đề'))||(filter==='explain'&&proQuestionIssues(x).some(i=>i.includes('lời giải')||i.includes('thang chấm')))||(filter==='dup'&&dupIds.has(x.id))));
- return h`<div class="grid gap-5"><header class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="em-h1">Kiểm tra chất lượng câu hỏi</h1><p class="text-sm em-mut mt-1">Cảnh báo được suy ra từ ngân hàng câu hỏi đã nạp; trùng lặp gần đúng dùng chuẩn hóa tiếng Việt ở trình duyệt.</p></div><button class=${btn} onClick=${()=>go('adm:questions')}>Mở ngân hàng câu hỏi</button></header>
- <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">${[['Tổng câu hỏi',(db.questions||[]).length],['Câu có cảnh báo',(db.questions||[]).filter(x=>proQuestionIssues(x).length).length],['Nhóm trùng gần đúng',dups.length],['Câu trong nhóm trùng',dupIds.size]].map(([l,v])=>h`<div key=${l} class="${card} text-center"><p class="text-3xl font-extrabold">${v}</p><p class="text-sm em-mut mt-1">${l}</p></div>`)}</div>
- <div class="flex flex-wrap gap-2"><select class="${inp} !w-auto" value=${subject} onChange=${e=>setSubject(e.target.value)} aria-label="Chọn môn"><option value="">Mọi môn</option>${db.subjects.map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select><select class="${inp} !w-auto" value=${filter} onChange=${e=>setFilter(e.target.value)} aria-label="Bộ lọc"><option value="issues">Có cảnh báo</option><option value="topic">Thiếu chủ đề</option><option value="explain">Thiếu lời giải/thang chấm</option><option value="dup">Trùng gần đúng</option><option value="all">Tất cả</option></select><input class="${inp} !w-auto" value=${q} onInput=${e=>setQ(e.target.value)} placeholder="Tìm nội dung câu hỏi"/></div>
- <section class=${card}><h2 class="font-bold text-lg mb-3">Danh sách cần rà soát (${rows.length})</h2>${rows.length?rows.slice(0,80).map(x=>h`<div key=${x.id} class="border-t border-[var(--line)] py-3"><div class="text-sm"><${QText} text=${x.content||''}/></div><p class="text-xs em-mut mt-1">${((db.subjects||[]).find(s=>s.id===x.subject)||{}).name||''} · ${String(x.topic||'').split('::').slice(1).join('::')||'Chưa gắn chủ đề'} · ${proQuestionIssues(x).join(', ')||'Không có cảnh báo'}${dupIds.has(x.id)?' · Có thể trùng gần đúng':''}</p></div>`):h`<p class="text-sm em-mut">Không có câu hỏi nào khớp bộ lọc.</p>`}</section></div>`}
 
 function SystemCheckPage(){const {db,user,go}=useA();const [materials,setMaterials]=useState(null);const [audit,setAudit]=useState(null);const [auditErr,setAuditErr]=useState('');const runAudit=async()=>{try{const FB=await __fbReady();setAudit(await FB.loadAccountLinkAudit());setAuditErr('')}catch(e){setAuditErr(e.message||'Chưa kiểm tra được liên kết tài khoản.')}};useEffect(()=>{let on=true;(async()=>{try{const FB=await __fbReady();const rows=await FB.loadFreeMaterialsForMe({});if(on)setMaterials(rows.length)}catch(e){if(on)setMaterials(0)}})();return()=>{on=false}},[]);useEffect(()=>{if(user&&user.role==='admin')runAudit()},[]);
  if(!user||user.role!=='admin')return h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`;
@@ -3039,7 +3011,7 @@ function ProNotifBell(){const {db,user,go,refresh}=useA();const [o,setO]=useStat
  useEffect(()=>{if(!o||!user)return;if(Date.now()-extraAt<60000)return;let on=true;(async()=>{try{const FB=await __fbReady();if(proIsStaff(user)){const x=await proLoadOpsExtras(db,user,{timetables:false});if(on){setExtra(x);setExtraAt(Date.now())}}else if(user.role==='student'){const rows=await FB.loadChatThreads({}).catch(()=>[]);if(on){setStudentThreads(rows);setExtraAt(Date.now())}}}catch(e){}})();return()=>{on=false}},[o]);
  const list=db.notifications||[];const now=Date.now();const derived=[];(db.mocks||[]).filter(m=>proExamMs(m,'close')>=now&&proExamMs(m,'open')<=now+7*864e5).slice(0,5).forEach(m=>derived.push({id:'mock'+m.id,title:'Lịch thi: '+(m.title||''),body:fmt(m.start),page:'mocks'}));
  if(user&&user.role==='student'){const replied=studentThreads.filter(t=>t.status==='answered'&&t.lastSenderId!==user.id).length;if(replied)derived.push({id:'chat-replies',title:replied+' câu hỏi đã được giáo viên trả lời',body:'Mở Trợ lý EduMax để xem nội dung trao đổi',page:'chatbot'})}
- if(proIsStaff(user)){const pending=(db.users||[]).filter(u=>u.status==='pending').length;if(pending)derived.push({id:'pending-users',title:pending+' tài khoản chờ duyệt',body:'Mở danh sách người dùng để xử lý',page:user.role==='teacher'?'bulk':'adm:users'});const q=(db.questions||[]).filter(x=>proQuestionIssues(x).length).length;if(q)derived.push({id:'qquality',title:q+' câu hỏi cần kiểm tra',body:'Thiếu chủ đề, lời giải hoặc mức điểm',page:'qquality'});if(extra){const pm=(extra.materials||[]).filter(m=>m.status==='pending').length;if(pm)derived.push({id:'materials',title:pm+' tài liệu chờ duyệt',body:'Tài liệu miễn phí do giáo viên cung cấp',page:'freematerials'});const oc=(extra.threads||[]).filter(t=>t.status==='open').length;if(oc)derived.push({id:'chats',title:oc+' câu hỏi chưa trả lời',body:'Chat học sinh–giáo viên',page:'chatbot'});const gp=(extra.grading||[]).filter(r=>r.officialScore==null).length;if(gp)derived.push({id:'grading',title:gp+' bài chờ chấm chính thức',body:'Hàng đợi chấm bài & phản hồi',page:'grading'})}}
+ if(proIsStaff(user)){const pending=(db.users||[]).filter(u=>u.status==='pending').length;if(pending)derived.push({id:'pending-users',title:pending+' tài khoản chờ duyệt',body:'Mở danh sách người dùng để xử lý',page:user.role==='teacher'?'bulk':'adm:users'});if(extra){const pm=(extra.materials||[]).filter(m=>m.status==='pending').length;if(pm)derived.push({id:'materials',title:pm+' tài liệu chờ duyệt',body:'Tài liệu miễn phí do giáo viên cung cấp',page:'freematerials'});const oc=(extra.threads||[]).filter(t=>t.status==='open').length;if(oc)derived.push({id:'chats',title:oc+' câu hỏi chưa trả lời',body:'Chat học sinh–giáo viên',page:'chatbot'});}}
  const unread=list.filter(n=>!n.read).length+derived.length;
  const openAnn=async n=>{try{await api('notif_read',{id:n.id})}catch(e){}setO(false);await refresh();if(n.link)go(n.link)};
  return h`<div class="relative" ref=${ref}><button class="em-btn2 !p-2 relative" aria-label=${'Thông báo'+(unread?', '+unread+' mục cần chú ý':'')} aria-expanded=${o} onClick=${()=>setO(!o)}><${Ic} n="bell"/>${unread>0&&h`<span class="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--brand)] px-1 text-[11px] font-bold text-white">${unread}</span>`}</button>
@@ -3110,345 +3082,6 @@ function ArenaPage(){const {db,user,go}=useA();const staff=proIsStaff(user);cons
  <div class="grid gap-3 mt-4">${(playSet.questions||[]).map((qq,i)=>{const e=(result.keys&&result.keys.answers||{})[qq.id]||{};return h`<div key=${qq.id} class="border-t border-[var(--line)] pt-3"><p class="text-sm font-semibold">Câu ${i+1}</p><div class="text-sm mt-1"><${QText} text=${qq.stem||''}/></div><p class="text-sm mt-2"><b>Bài làm:</b> ${proAnswerText(qq.type==='truefalse'?{type:'tf'}:qq,result.answers[qq.id])}</p><p class="text-sm"><b>Đáp án:</b> ${qq.type==='short'?((e.accepted||[]).join(' / ')):proAnswerText(qq.type==='truefalse'?{type:'tf'}:qq,e.answer)}</p><div class="text-sm em-mut"><${QText} text=${e.explanation||''}/></div></div>`})}</div></section>`}
  <section class=${card}><div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold text-lg">Bảng xếp hạng</h2><div class="flex gap-2"><select class="${inp} !w-auto" value=${boardMode} onChange=${e=>setBoardMode(e.target.value)} aria-label="Phạm vi xếp hạng"><option value="set">Theo bộ câu</option><option value="class">Theo lớp của bộ</option><option value="week">7 ngày gần đây</option></select><button class=${btn2} disabled=${busy} onClick=${()=>loadBoard(false)}>Làm mới</button></div></div>
  ${boardRows.length?boardRows.map((r,i)=>h`<p key=${r.id} class="text-sm flex justify-between gap-2 border-t border-[var(--line)] py-2"><span>${i+1}. ${r.studentName||'Học sinh'}</span><span>${r.scoreClaimed||0} điểm · ${r.durationSec||0} giây · combo x${r.bestCombo||0}</span></p>`):h`<p class="text-sm em-mut mt-2">Chưa có lượt đấu nào được xếp hạng.</p>`}</section></div>`}
-
-const HW_TYPES=[['qa','Hỏi đáp'],['mixed','Nhiều dạng trong một bài'],['mcq','Trắc nghiệm nhiều lựa chọn'],['truefalse','Đúng / Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],['code','Thực hành lập trình'],['forum','Diễn đàn trao đổi']];
-const HW_Q_TYPES=[['mcq','Trắc nghiệm nhiều lựa chọn'],['truefalse','Đúng / Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],['code','Thực hành lập trình']];
-const HW_SUPERVISION=[['light','Nhẹ (luyện tập)'],['standard','Chuẩn (tính điểm thường xuyên)'],['strict','Nghiêm ngặt (kiểm tra)']];
-const HW_CAMERA_MODES=[['off','Tắt camera'],['optional','Camera tùy chọn'],['required','Bắt buộc camera (chỉ mức Nghiêm ngặt)']];
-const HW_COGNITIVE_LEVELS=['Biết','Hiểu','Vận dụng'];
-const HW_TARGET_GROUPS=[['all','Toàn lớp'],['basic','Cơ bản'],['advanced','Nâng cao'],['support','Củng cố']];
-const HW_SCORE_MODES=[['latest','Lần làm cuối'],['highest','Lần cao nhất'],['average','Trung bình các lần']];
-const hwTypeLabel=t=>(HW_TYPES.find(x=>x[0]===t)||[])[1]||t;
-const hwSupervisionLabel=t=>(HW_SUPERVISION.find(x=>x[0]===t)||[])[1]||'Nhẹ (luyện tập)';
-const hwTargetLabel=t=>(HW_TARGET_GROUPS.find(x=>x[0]===t)||[])[1]||t||'Toàn lớp';
-const hwDefaultQuestion=()=>({type:'mcq',stem:'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''});
-const hwDefaultForm=()=>({title:'',classId:'',subjectId:'',type:'mixed',openAt:'',dueAt:'',instructions:'',topic:'',learningOutcome:'',cognitiveLevel:'Hiểu',competency:'',targetGroup:'all',durationMin:0,minSubmitPercent:67,supervision:'light',cameraMode:'off',allowLate:false,latePenaltyPercentPerDay:0,maxAttempts:1,scoreMode:'latest',allowPause:false,status:'published'});
-function hwMs(v){
- if(v==null||v==='')return 0;
- if(typeof v==='number')return v;
- if(v instanceof Date)return v.getTime();
- if(typeof v.toMillis==='function')return v.toMillis();
- if(typeof v.seconds==='number')return v.seconds*1000+Math.floor((v.nanoseconds||0)/1e6);
- const n=Date.parse(v);return Number.isFinite(n)?n:0;
-}
-const hwFmtMs=v=>{const ms=hwMs(v);return ms?fmt(new Date(ms).toISOString()):'Chưa đặt'};
-const hwClock=sec=>{const s=Math.max(0,Math.ceil(Number(sec)||0));const hh=Math.floor(s/3600),mm=Math.floor((s%3600)/60),ss=s%60;return (hh?String(hh).padStart(2,'0')+':':'')+String(mm).padStart(2,'0')+':'+String(ss).padStart(2,'0')};
-function hwAutoScore(hw,keys,answers){
- let score=0,max=0;
- (hw.questions||[]).forEach(q=>{const pts=Number(q.points)||1;max+=pts;const k=(keys&&keys.answers||{})[q.id]||{};const a=String((answers||{})[q.id]||'').trim();
-  if(q.type==='mcq'&&a.toUpperCase()===String(k.answer||'').toUpperCase())score+=pts;
-  else if(q.type==='truefalse'){const ans=Array.isArray(k.answer)?k.answer:[];const got=a.toUpperCase();let hit=0;ans.forEach((v,i)=>{if(got[i]===(v?'Đ':'S'))hit++});score+=+(pts*hit/Math.max(1,ans.length)).toFixed(2)}
-  else if(q.type==='short'){const acc=(k.accepted||[]).map(x=>String(x).trim().toLowerCase());if(acc.includes(a.toLowerCase()))score+=pts}});
- return{score:+score.toFixed(2),max};
-}
-function HomeworkPage(){
- const {db,user}=useA();
- const staff=['admin','unit','teacher'].includes(user.role);
- const isStudent=user.role==='student';
- const isParent=user.role==='parent';
- const classIds=(db.classes||[]).map(c=>c.id);
- const [list,setList]=useState(null),[openId,setOpenId]=useState(''),[msg,setMsg]=useState(''),[err,setErr]=useState('');
- const [form,setForm]=useState(hwDefaultForm);
- const [qs,setQs]=useState([hwDefaultQuestion()]);
- const [ans,setAns]=useState({}),[mySub,setMySub]=useState(null),[keys,setKeys]=useState(null),[subs,setSubs]=useState(null),[posts,setPosts]=useState(null),[postText,setPostText]=useState(''),[grades,setGrades]=useState({});
- const [aiDraftIds,setAiDraftIds]=useState([]);
- const [wordBusy,setWordBusy]=useState(false);
- const [camOn,setCamOn]=useState(false),[camStartedAt,setCamStartedAt]=useState(0),[camConsent,setCamConsent]=useState(false);
- const [draft,setDraft]=useState(null),[nowMs,setNowMs]=useState(Date.now()),[saveState,setSaveState]=useState(''),[busyAttempt,setBusyAttempt]=useState(false);
- const videoRef=useRef(null),streamRef=useRef(null);
- const ansRef=useRef({}),draftRef=useRef(null),hwRef=useRef(null),submittingRef=useRef(false),autoSubmittedRef=useRef('');
- const baseElapsedRef=useRef(0),segmentStartRef=useRef(0),proctorRef=useRef(null),lastEventRef=useRef({});
- const emptyProctor=()=>({tabHidden:0,blur:0,fullscreenExit:0,copyBlocked:0,pasteBlocked:0,contextMenuBlocked:0,offline:0,online:0,totalEvents:0});
- if(!proctorRef.current)proctorRef.current=emptyProctor();
- const setAnswers=next=>{ansRef.current=next||{};setAns(ansRef.current)};
- const setDraftBoth=next=>{draftRef.current=next||null;setDraft(draftRef.current)};
- const draftActive=d=>!!d&&['in_progress','active','started','draft',''].includes(d.status||'');
- const draftPaused=d=>!!d&&d.status==='paused';
- const elapsedNow=()=>Math.max(0,Math.floor(baseElapsedRef.current+(segmentStartRef.current?Math.max(0,Date.now()-segmentStartRef.current)/1000:0)));
- const adoptDraft=(d,restoreAnswers)=>{
-  if(!d||d.status==='submitted'){setDraftBoth(null);baseElapsedRef.current=0;segmentStartRef.current=0;return}
-  const startedMs=hwMs(d.startedAt);
-  const byClock=startedMs?Math.max(0,Math.floor((Date.now()-startedMs)/1000)):0;
-  baseElapsedRef.current=draftPaused(d)?Math.max(0,Number(d.elapsedSec)||0):Math.max(Number(d.elapsedSec)||0,byClock);
-  segmentStartRef.current=draftPaused(d)?0:Date.now();
-  setDraftBoth(d);
-  if(restoreAnswers&&d.answers&&Object.keys(d.answers).length)setAnswers(d.answers);
- };
- const stopCamera=()=>{if(streamRef.current){streamRef.current.getTracks().forEach(t=>t.stop());streamRef.current=null}setCamOn(false)};
- const startCamera=async()=>{setErr('');
-  if(!camConsent){setErr('Hãy đọc thông báo quyền riêng tư và tích đồng ý trước khi bật camera.');return}
-  try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Trình duyệt này không hỗ trợ camera. Hãy mở EduMax bằng Chrome/Safari mới nhất.');
-   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
-   streamRef.current=stream;
-   stream.getVideoTracks().forEach(t=>{t.onended=()=>{setCamOn(false);setErr('Camera đã tắt. Hãy bật lại camera để tiếp tục làm bài.')}});
-   if(videoRef.current){videoRef.current.srcObject=stream;await videoRef.current.play().catch(()=>{})}
-   setCamStartedAt(Date.now());setCamOn(true);
-  }catch(e){setCamOn(false);setErr(e.name==='NotAllowedError'?'Bạn đã từ chối quyền camera. Hãy cho phép EduMax dùng camera rồi bấm Bật camera.':(e.message||'Không bật được camera.'))}};
- useEffect(()=>()=>stopCamera(),[]);
- const load=async()=>{try{const FB=await __fbReady();setList(await FB.loadHomeworks(classIds))}catch(e){setErr(e.message);setList([])}};
- useEffect(()=>{load()},[]);
- const hw=(list||[]).find(x=>x.id===openId);
- hwRef.current=hw||null;
- const open=async item=>{stopCamera();setCamConsent(false);setOpenId(item.id);setAnswers({});setMySub(null);setKeys(null);setSubs(null);setPosts(null);setErr('');setMsg('');setSaveState('');adoptDraft(null,false);proctorRef.current=emptyProctor();lastEventRef.current={};autoSubmittedRef.current='';submittingRef.current=false;
-  try{const FB=await __fbReady();
-   if(isStudent){
-    const sub=await FB.loadMyHomeworkSub(item.id).catch(()=>null);setMySub(sub);
-    if(sub){setAnswers(sub.answers||{});setKeys(await FB.loadHomeworkKeys(item.id).catch(()=>null))}
-    else if(typeof FB.loadMyHomeworkDraft==='function'){
-     const d=await FB.loadMyHomeworkDraft(item.id).catch(()=>null);
-     if(d){adoptDraft(d,true);setSaveState('Đã khôi phục bản nháp đang làm.')}
-    }
-   }
-   if(staff){setSubs(await FB.loadHomeworkSubs(item.id).catch(()=>[]));setKeys(await FB.loadHomeworkKeys(item.id).catch(()=>null))}
-   if(item.type==='forum')setPosts(await FB.loadHomeworkPosts(item.id).catch(()=>[]));
-  }catch(e){setErr(e.message)}};
- const buildQuestions=()=>qs.filter(q=>q.stem.trim()).map((q,i)=>{
-  const qt=q.type||'mcq';
-  const base={id:'q'+(i+1),type:qt,stem:q.stem.trim(),points:1};
-  if(qt==='mcq')return{...base,options:q.options,answer:q.answer};
-  if(qt==='truefalse')return{...base,statements:q.statements,answer:q.tf.map(x=>x==='Đ')};
-  if(qt==='short')return{...base,answer:q.short.trim(),accepted:[q.short.trim()]};
-  if(qt==='essay')return{...base,rubric:q.rubric.trim()||'Chấm theo thang điểm của giáo viên.'};
-  if(qt==='code')return{...base,language:q.language,starterCode:q.starterCode,rubric:q.rubric.trim()||'Chấm theo mức độ đúng và chất lượng code.'};
-  return base});
- const importWord=async file=>{if(!file)return;setErr('');setMsg('');setWordBusy(true);
-  try{if(!/\.docx$/i.test(file.name))throw new Error('Hãy chọn file Word .docx theo mẫu EduMax.');
-   const FB=await __fbReady();const out=await FB.extractKnowledgeFile(file);const parsed=__fbParseDocxExam(out.text);
-   const pad4=a=>{const x=(a||[]).slice(0,4);while(x.length<4)x.push('');return x};
-   const mapped=parsed.map(q=>{
-    const base={stem:q.content||'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''};
-    if(q.type==='tf')return{...base,type:'truefalse',statements:pad4(q.options),tf:String(q.answer||'ĐĐĐĐ').split('').slice(0,4).map(x=>x==='S'?'S':'Đ')};
-    if(q.type==='short')return{...base,type:'short',short:q.answer||''};
-    if(q.type==='essay')return{...base,type:'essay',rubric:q.explain||'Chấm theo thang điểm của giáo viên.'};
-    return{...base,type:'mcq',options:pad4(q.options),answer:/^[A-D]$/.test(q.answer)?q.answer:'A'}});
-   if(!mapped.length)throw new Error('Không đọc được câu hỏi nào trong file Word.');
-   const hasCurrent=qs.some(q=>q.stem.trim());
-   setQs(hasCurrent?[...qs,...mapped]:mapped);
-   const types=[...new Set(mapped.map(q=>q.type))];
-   setForm(f=>({...f,type:types.length>1?'mixed':types[0],title:f.title.trim()?f.title:file.name.replace(/\.docx$/i,'')}));
-   setMsg('Đã nhập '+mapped.length+' câu hỏi từ file Word. Hãy kiểm tra lại đáp án rồi bấm Giao bài tập.');
-  }catch(e){setErr(e.message)}finally{setWordBusy(false)}};
- const create=async()=>{setErr('');setMsg('');
-  try{if(!form.title.trim())throw new Error('Hãy nhập tên bài tập.');
-   if(!form.classId)throw new Error('Hãy chọn lớp giao bài.');
-   if(!form.subjectId)throw new Error('Hãy chọn môn học.');
-   const openAtMs=form.openAt?new Date(form.openAt).getTime():Date.now();
-   const dueAtMs=form.dueAt?new Date(form.dueAt).getTime():Date.now()+7*864e5;
-   if(!Number.isFinite(openAtMs)||!Number.isFinite(dueAtMs)||dueAtMs<=openAtMs)throw new Error('Hạn nộp phải sau thời gian mở bài.');
-   const durationMin=Math.max(0,Number(form.durationMin)||0);
-   const minSubmitPercent=Math.max(0,Math.min(100,Number(form.minSubmitPercent)||0));
-   const maxAttempts=Math.max(1,Math.floor(Number(form.maxAttempts)||1));
-   if(form.cameraMode==='required'&&form.supervision!=='strict')throw new Error('Camera bắt buộc chỉ dùng ở mức giám sát Nghiêm ngặt.');
-   const subj=(db.subjects||[]).find(s=>s.id===form.subjectId);
-   const FB=await __fbReady();
-   const built=['qa','forum'].includes(form.type)?[]:buildQuestions();
-   if(!['qa','forum'].includes(form.type)&&!built.length)throw new Error('Hãy nhập ít nhất một câu hỏi.');
-   for(let i=0;i<built.length;i++){const q=built[i];const label='Câu '+(i+1);
-    if(q.type==='mcq'&&((q.options||[]).length!==4||q.options.some(o=>!String(o||'').trim())))throw new Error(label+': trắc nghiệm cần đủ 4 phương án.');
-    if(q.type==='truefalse'&&((q.statements||[]).length!==4||q.statements.some(o=>!String(o||'').trim())))throw new Error(label+': đúng/sai cần đủ 4 ý.');
-    if(q.type==='short'&&!String(q.answer||'').trim())throw new Error(label+': hãy nhập đáp án trả lời ngắn.');
-    if((q.type==='essay'||q.type==='code')&&!String(q.rubric||'').trim())throw new Error(label+': hãy nhập thang chấm.');}
-   const qTypes=[...new Set(built.map(q=>q.type))];
-   const hwType=['qa','forum'].includes(form.type)?form.type:(qTypes.length>1?'mixed':(qTypes[0]||'mixed'));
-   const out=await FB.saveHomework({title:form.title,classId:form.classId,subjectId:form.subjectId,subjectName:subj?subj.name:'',type:hwType,instructions:form.instructions,openAtMs,dueAtMs,durationMin,minSubmitRatio:minSubmitPercent/100,supervision:form.supervision,cameraMode:form.cameraMode,allowLate:!!form.allowLate,latePenaltyPercentPerDay:Math.max(0,Number(form.latePenaltyPercentPerDay)||0),maxAttempts,scoreMode:form.scoreMode,topic:form.topic.trim(),learningOutcome:form.learningOutcome.trim(),cognitiveLevel:form.cognitiveLevel,competency:form.competency.trim(),targetGroup:form.targetGroup,allowPause:!!form.allowPause,status:form.status,questions:built});
-   if(aiDraftIds.length){try{await FB.markAiQuestionDraftsUsed(aiDraftIds,out.id||'homework')}catch(e){}setAiDraftIds([])}
-   setMsg(form.status==='draft'?'Đã lưu bài tập ở trạng thái nháp.':'Đã giao bài tập về nhà.');setForm(hwDefaultForm());setQs([hwDefaultQuestion()]);await load();
-  }catch(e){setErr(e.message)}};
- const needsAttempt=item=>!!item&&item.type!=='forum'&&((Number(item.durationMin)||0)>0||(item.supervision&&item.supervision!=='light'));
- const cameraRequired=item=>!!item&&item.cameraMode==='required';
- const isOpenNow=item=>!item||!hwMs(item.openAt)||nowMs>=hwMs(item.openAt);
- const isPastDue=item=>!!item&&hwMs(item.dueAt)&&nowMs>hwMs(item.dueAt);
- const canAnswerFor=item=>isStudent&&!mySub&&isOpenNow(item)&&(!needsAttempt(item)||draftActive(draft))&&(!cameraRequired(item)||camOn)&&!(isPastDue(item)&&!item.allowLate);
- const saveDraft=async(status)=>{
-  const item=hwRef.current,d=draftRef.current;
-  if(!item||!d||submittingRef.current)return;
-  try{const FB=await __fbReady();if(typeof FB.saveHomeworkDraft!=='function')return;
-   setSaveState('Đang tự lưu bản nháp...');
-   await FB.saveHomeworkDraft(item.id,ansRef.current,{elapsedSec:elapsedNow(),status:status||d.status||'in_progress'});
-   setSaveState('Đã tự lưu lúc '+new Date().toLocaleTimeString('vi-VN'));
-  }catch(e){setSaveState('Chưa tự lưu được: '+(e.message||'lỗi kết nối'))}
- };
- const saveDraftRef=useRef(saveDraft);saveDraftRef.current=saveDraft;
- const startAttempt=async item=>{setErr('');setMsg('');
-  if(!isOpenNow(item)){setErr('Bài tập chưa mở. Hãy quay lại vào thời gian mở bài.');return}
-  if(cameraRequired(item)&&!camOn){setErr('Hãy đọc thông báo quyền riêng tư, tích đồng ý và bật camera trước khi bắt đầu.');return}
-  setBusyAttempt(true);
-  try{const FB=await __fbReady();if(typeof FB.startHomeworkAttempt!=='function')throw new Error('Hệ thống chưa sẵn sàng bắt đầu lượt làm bài.');
-   const d=await FB.startHomeworkAttempt(item.id);
-   proctorRef.current=emptyProctor();lastEventRef.current={};autoSubmittedRef.current='';
-   adoptDraft(d,true);setNowMs(Date.now());setSaveState('Đã bắt đầu lượt làm bài; hệ thống tự lưu mỗi 20 giây.');
-  }catch(e){setErr(e.message)}finally{setBusyAttempt(false)}};
- const pauseAttempt=async()=>{const item=hwRef.current;if(!item||!draftActive(draftRef.current))return;
-  baseElapsedRef.current=elapsedNow();segmentStartRef.current=0;
-  const next={...draftRef.current,status:'paused',elapsedSec:baseElapsedRef.current};setDraftBoth(next);
-  await saveDraftRef.current('paused');setMsg('Đã tạm dừng. Thời gian làm bài được giữ nguyên khi bạn tiếp tục.');};
- const resumeAttempt=async()=>{const item=hwRef.current;if(!item||!draftPaused(draftRef.current))return;
-  if(cameraRequired(item)&&!camOn){setErr('Hãy bật lại camera trước khi tiếp tục làm bài.');return}
-  segmentStartRef.current=Date.now();
-  const next={...draftRef.current,status:'in_progress',elapsedSec:baseElapsedRef.current};setDraftBoth(next);setNowMs(Date.now());
-  await saveDraftRef.current('in_progress');setMsg('Đã tiếp tục làm bài.');};
- const submit=async(item,auto)=>{
-  if(!item||submittingRef.current)return;
-  const durationSec=(Number(item.durationMin)||0)*60;
-  const ratio=Math.max(0,Math.min(1,Number(item.minSubmitRatio)||0));
-  const elapsed=elapsedNow();
-  if(!auto){
-   if(needsAttempt(item)&&!draftActive(draftRef.current)){setErr(draftPaused(draftRef.current)?'Bài đang tạm dừng. Hãy bấm Tiếp tục làm bài trước khi nộp.':'Hãy bấm Bắt đầu làm bài trước khi nộp.');return}
-   if(cameraRequired(item)&&!camOn){setErr('Hãy bật camera và giữ camera mở trong lúc làm bài.');return}
-   if(durationSec>0&&ratio>0&&elapsed<durationSec*ratio){setErr('Chưa đủ thời gian tối thiểu để nộp bài. Còn khoảng '+Math.ceil((durationSec*ratio-elapsed)/60)+' phút nữa mới được nộp.');return}
-   if(isPastDue(item)&&!item.allowLate){setErr('Bài tập đã quá hạn nộp.');return}
-  }
-  submittingRef.current=true;setErr('');setMsg('');
-  try{const FB=await __fbReady();
-   await FB.submitHomework(item.id,ansRef.current,{cameraOn:camOn,cameraStartedAtMs:camStartedAt,autoSubmitted:!!auto,proctoringSummary:{...proctorRef.current}});
-   stopCamera();setDraftBoth(null);baseElapsedRef.current=0;segmentStartRef.current=0;
-   setMsg(auto?'Đã hết thời gian làm bài, hệ thống đã tự động nộp bài.':'Đã nộp bài tập.');
-   submittingRef.current=false;await open(item);
-  }catch(e){submittingRef.current=false;setErr(e.message)}};
- const submitRef=useRef(submit);submitRef.current=submit;
- useEffect(()=>{if(!isStudent||!hw)return;const t=setInterval(()=>setNowMs(Date.now()),1000);return()=>clearInterval(t)},[isStudent,openId]);
- useEffect(()=>{if(!draftActive(draft))return;const t=setInterval(()=>saveDraftRef.current(),20000);return()=>clearInterval(t)},[draft&&draft.id,draft&&draft.status,openId]);
- useEffect(()=>{if(!draftActive(draftRef.current))return;const t=setTimeout(()=>saveDraftRef.current(),2000);return()=>clearTimeout(t)},[ans]);
- useEffect(()=>{
-  if(!isStudent||!hw||!draftActive(draft)||mySub)return;
-  const durationSec=(Number(hw.durationMin)||0)*60;
-  if(durationSec>0&&elapsedNow()>=durationSec&&autoSubmittedRef.current!==hw.id){
-   autoSubmittedRef.current=hw.id;submitRef.current(hw,true);
-  }
- },[nowMs,isStudent,openId,draft&&draft.status,mySub]);
- useEffect(()=>{
-  if(!isStudent||!hw||!draftActive(draft))return;
-  const item=hw;
-  const log=(type,key,detail)=>{
-   const now=Date.now();if(now-(lastEventRef.current[type]||0)<5000)return;lastEventRef.current[type]=now;
-   proctorRef.current={...proctorRef.current,[key]:(proctorRef.current[key]||0)+1,totalEvents:(proctorRef.current.totalEvents||0)+1};
-   __fbReady().then(FB=>{if(typeof FB.logHomeworkEvent==='function')return FB.logHomeworkEvent(item.id,type,detail||'')}).catch(()=>{});
-  };
-  const block=item.supervision==='standard'||item.supervision==='strict';
-  const onVisibility=()=>{if(document.hidden)log('visibility_hidden','tabHidden','Học sinh rời tab hoặc thu nhỏ cửa sổ')};
-  const onBlur=()=>log('window_blur','blur','Cửa sổ làm bài mất tiêu điểm');
-  const onFullscreen=()=>{if(!document.fullscreenElement)log('fullscreen_exit','fullscreenExit','Học sinh thoát toàn màn hình')};
-  const onCopy=e=>{if(block)e.preventDefault();log('copy','copyBlocked','Học sinh sao chép nội dung')};
-  const onPaste=e=>{if(block)e.preventDefault();log('paste','pasteBlocked','Học sinh dán nội dung')};
-  const onContext=e=>{if(block)e.preventDefault();log('context_menu','contextMenuBlocked','Học sinh mở menu chuột phải')};
-  const onOffline=()=>log('offline','offline','Thiết bị mất kết nối');
-  const onOnline=()=>log('online','online','Thiết bị có kết nối trở lại');
-  document.addEventListener('visibilitychange',onVisibility);
-  window.addEventListener('blur',onBlur);
-  document.addEventListener('fullscreenchange',onFullscreen);
-  document.addEventListener('copy',onCopy);
-  document.addEventListener('paste',onPaste);
-  document.addEventListener('contextmenu',onContext);
-  window.addEventListener('offline',onOffline);
-  window.addEventListener('online',onOnline);
-  return()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('blur',onBlur);document.removeEventListener('fullscreenchange',onFullscreen);document.removeEventListener('copy',onCopy);document.removeEventListener('paste',onPaste);document.removeEventListener('contextmenu',onContext);window.removeEventListener('offline',onOffline);window.removeEventListener('online',onOnline)};
- },[isStudent,openId,draft&&draft.id,draft&&draft.status,hw&&hw.supervision]);
- const post=async item=>{setErr('');
-  try{const FB=await __fbReady();await FB.createHomeworkPost(item.id,postText);setPostText('');setPosts(await FB.loadHomeworkPosts(item.id))}catch(e){setErr(e.message)}};
- const grade=async sub=>{setErr('');setMsg('');
-  try{const g=grades[sub.id]||{};const FB=await __fbReady();await FB.gradeHomeworkSub(sub.id,g.score,g.feedback||'');setMsg('Đã chấm bài.');const item=(list||[]).find(x=>x.id===sub.hwId);if(item)await open(item)}catch(e){setErr(e.message)}};
- const qField=(q,i)=>{
-  const set=(k,v)=>setQs(qs.map((x,j)=>j===i?{...x,[k]:v}:x));
-  const qt=q.type||'mcq';
-  return h`<div key=${i} class="grid gap-2 rounded-xl border border-[var(--line)] p-3">
-   <label class="grid gap-1 text-sm font-medium">Dạng câu ${i+1}<select class=${inp} value=${qt} onChange=${e=>set('type',e.target.value)}>${HW_Q_TYPES.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Câu ${i+1}<textarea class=${inp} rows="2" value=${q.stem} onInput=${e=>set('stem',e.target.value)} placeholder="Nội dung câu hỏi"></textarea></label>
-   ${qt==='mcq'&&h`<div class="grid sm:grid-cols-2 gap-2">${q.options.map((o,j)=>h`<label key=${j} class="grid gap-1 text-sm">Phương án ${'ABCD'[j]}<input class=${inp} value=${o} onInput=${e=>set('options',q.options.map((x,k)=>k===j?e.target.value:x))}/></label>`)}</div><label class="grid gap-1 text-sm font-medium">Đáp án đúng<select class=${inp} value=${q.answer} onChange=${e=>set('answer',e.target.value)}>${['A','B','C','D'].map(L=>h`<option key=${L} value=${L}>${L}</option>`)}</select></label>`}
-   ${qt==='truefalse'&&h`<div class="grid gap-2">${q.statements.map((o,j)=>h`<div key=${j} class="flex gap-2"><input class="${inp} flex-1" value=${o} onInput=${e=>set('statements',q.statements.map((x,k)=>k===j?e.target.value:x))} placeholder="Ý ${'abcd'[j]}"/><select class=${inp} value=${q.tf[j]} onChange=${e=>set('tf',q.tf.map((x,k)=>k===j?e.target.value:x))}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`}
-   ${qt==='short'&&h`<label class="grid gap-1 text-sm font-medium">Đáp án<input class=${inp} value=${q.short} onInput=${e=>set('short',e.target.value)}/></label>`}
-   ${qt==='essay'&&h`<label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
-   ${qt==='code'&&h`<label class="grid gap-1 text-sm font-medium">Ngôn ngữ<input class=${inp} value=${q.language} onInput=${e=>set('language',e.target.value)}/></label><label class="grid gap-1 text-sm font-medium">Code mẫu<textarea class=${inp} rows="4" value=${q.starterCode} onInput=${e=>set('starterCode',e.target.value)}></textarea></label><label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric} onInput=${e=>set('rubric',e.target.value)}></textarea></label>`}
-  </div>`};
- const answerField=(item,q)=>{
-  const v=ans[q.id]||'';const setA=x=>setAnswers({...ansRef.current,[q.id]:x});const done=!canAnswerFor(item);
-  if(q.type==='mcq')return h`<div class="grid gap-2">${(q.options||[]).map((o,j)=>h`<label key=${j} class="flex gap-2 items-center text-sm"><input type="radio" name=${'hw'+q.id} checked=${v==='ABCD'[j]} disabled=${done} onChange=${()=>setA('ABCD'[j])}/>${'ABCD'[j]}. ${o}</label>`)}</div>`;
-  if(q.type==='truefalse')return h`<div class="grid gap-2">${(q.statements||[]).map((o,j)=>h`<div key=${j} class="flex gap-2 items-center text-sm"><span class="flex-1">${'abcd'[j]}) ${o}</span><select class=${inp} disabled=${done} value=${v[j]||'Đ'} onChange=${e=>{const a=(v||'ĐĐĐĐ').split('');a[j]=e.target.value;setA(a.join(''))}}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`;
-  if(q.type==='code')return h`<div class="grid gap-2"><span class="text-xs em-mut">${q.language||'Code'}</span><textarea class=${inp} rows="8" disabled=${done} value=${v||q.starterCode||''} onInput=${e=>setA(e.target.value)}></textarea></div>`;
-  if(q.type==='short')return h`<input class=${inp} disabled=${done} value=${v} onInput=${e=>setA(e.target.value)} placeholder="Đáp án của bạn"/>`;
-  return h`<textarea class=${inp} rows="5" disabled=${done} value=${v} onInput=${e=>setA(e.target.value)} placeholder="Bài làm của bạn"></textarea>`};
- const elapsed=elapsedNow();
- const durationSec=hw?(Number(hw.durationMin)||0)*60:0;
- const remainingSec=durationSec?Math.max(0,durationSec-elapsed):0;
- const minRatio=hw?Math.max(0,Math.min(1,Number(hw.minSubmitRatio)||0)):0;
- const minWaitSec=durationSec&&minRatio?Math.max(0,Math.ceil(durationSec*minRatio-elapsed)):0;
- const submitLocked=!!hw&&isStudent&&!mySub&&((needsAttempt(hw)&&!draftActive(draft))||(cameraRequired(hw)&&!camOn)||minWaitSec>0||(isPastDue(hw)&&!hw.allowLate));
- return h`<div class="grid gap-4 max-w-4xl"><h2 class="text-2xl font-extrabold tracking-tight text-red-950 dark:text-white">Bài tập về nhà</h2>
- ${msg&&h`<p class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-sm">${msg}</p>`}
- ${err&&h`<p class="p-3 rounded-xl bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 text-sm">${err}</p>`}
- ${staff&&h`<section class=${card}><b class="text-lg">Giao bài tập mới</b>
-  <div class="grid sm:grid-cols-2 gap-3 mt-3">
-   <label class="grid gap-1 text-sm font-medium">Tên bài tập<input class=${inp} value=${form.title} onInput=${e=>setForm({...form,title:e.target.value})}/></label>
-   <label class="grid gap-1 text-sm font-medium">Lớp<select class=${inp} value=${form.classId} onChange=${e=>setForm({...form,classId:e.target.value})}><option value="">Chọn lớp</option>${(db.classes||[]).map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Môn học<select class=${inp} value=${form.subjectId} onChange=${e=>setForm({...form,subjectId:e.target.value})}><option value="">Chọn môn</option>${(db.subjects||[]).map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Dạng bài tập<select class=${inp} value=${form.type} onChange=${e=>setForm({...form,type:e.target.value})}>${HW_TYPES.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Chủ đề / bài học<input class=${inp} value=${form.topic} onInput=${e=>setForm({...form,topic:e.target.value})} placeholder="Ví dụ: Hàm số bậc hai"/></label>
-   <label class="grid gap-1 text-sm font-medium">Yêu cầu cần đạt<input class=${inp} value=${form.learningOutcome} onInput=${e=>setForm({...form,learningOutcome:e.target.value})} placeholder="Học sinh cần đạt được gì?"/></label>
-   <label class="grid gap-1 text-sm font-medium">Mức độ nhận thức<select class=${inp} value=${form.cognitiveLevel} onChange=${e=>setForm({...form,cognitiveLevel:e.target.value})}>${HW_COGNITIVE_LEVELS.map(v=>h`<option key=${v} value=${v}>${v}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Năng lực cần phát triển<input class=${inp} value=${form.competency} onInput=${e=>setForm({...form,competency:e.target.value})} placeholder="Ví dụ: Tư duy và lập luận toán học"/></label>
-   <label class="grid gap-1 text-sm font-medium">Nhóm học sinh<select class=${inp} value=${form.targetGroup} onChange=${e=>setForm({...form,targetGroup:e.target.value})}>${HW_TARGET_GROUPS.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Trạng thái<select class=${inp} value=${form.status} onChange=${e=>setForm({...form,status:e.target.value})}><option value="published">Đã giao / công bố</option><option value="draft">Lưu nháp</option></select></label>
-   <label class="grid gap-1 text-sm font-medium">Thời gian mở bài<input type="datetime-local" class=${inp} value=${form.openAt} onInput=${e=>setForm({...form,openAt:e.target.value})}/></label>
-   <label class="grid gap-1 text-sm font-medium">Hạn nộp<input type="datetime-local" class=${inp} value=${form.dueAt} onInput=${e=>setForm({...form,dueAt:e.target.value})}/></label>
-   <label class="grid gap-1 text-sm font-medium">Thời lượng làm bài (phút, 0 = không giới hạn)<input type="number" min="0" class=${inp} value=${form.durationMin} onInput=${e=>setForm({...form,durationMin:e.target.value})}/></label>
-   <label class="grid gap-1 text-sm font-medium">Tỉ lệ thời gian tối thiểu trước khi nộp (%)<input type="number" min="0" max="100" class=${inp} value=${form.minSubmitPercent} onInput=${e=>setForm({...form,minSubmitPercent:e.target.value})}/></label>
-   <label class="grid gap-1 text-sm font-medium">Mức giám sát<select class=${inp} value=${form.supervision} onChange=${e=>setForm({...form,supervision:e.target.value})}>${HW_SUPERVISION.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Camera<select class=${inp} value=${form.cameraMode} onChange=${e=>setForm({...form,cameraMode:e.target.value})}>${HW_CAMERA_MODES.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
-   <label class="grid gap-1 text-sm font-medium">Số lần làm tối đa<input type="number" min="1" class=${inp} value=${form.maxAttempts} onInput=${e=>setForm({...form,maxAttempts:e.target.value})}/></label>
-   <label class="grid gap-1 text-sm font-medium">Cách tính điểm<select class=${inp} value=${form.scoreMode} onChange=${e=>setForm({...form,scoreMode:e.target.value})}>${HW_SCORE_MODES.map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label>
-   <label class="flex gap-2 items-center text-sm font-medium"><input type="checkbox" checked=${form.allowLate} onChange=${e=>setForm({...form,allowLate:e.target.checked})}/>Cho phép nộp muộn</label>
-   <label class="grid gap-1 text-sm font-medium">Trừ điểm nộp muộn (%/ngày)<input type="number" min="0" max="100" class=${inp} disabled=${!form.allowLate} value=${form.latePenaltyPercentPerDay} onInput=${e=>setForm({...form,latePenaltyPercentPerDay:e.target.value})}/></label>
-   <label class="flex gap-2 items-center text-sm font-medium"><input type="checkbox" checked=${form.allowPause} onChange=${e=>setForm({...form,allowPause:e.target.checked})}/>Cho phép tạm dừng / tiếp tục (tổng thời gian không đổi)</label>
-   <label class="grid gap-1 text-sm font-medium">Hướng dẫn<input class=${inp} value=${form.instructions} onInput=${e=>setForm({...form,instructions:e.target.value})}/></label>
-  </div>
-  ${!['qa','forum'].includes(form.type)&&h`<div class="mt-4 rounded-2xl border border-[var(--line)] p-3 grid gap-2"><div class="flex flex-wrap items-center justify-between gap-2"><b class="text-sm">Nhập câu hỏi từ file Word mẫu</b><a class=${btn2} href="assets/mau-cau-hoi-edumax.docx" download>Tải mẫu Word</a></div><p class="text-xs em-mut">Dùng mẫu PHẦN I–IV, Câu 1..., phương án A–D, ý a)–d) cho đúng/sai và bảng đáp án sau dòng HẾT. Công thức nên viết dạng chữ $...$; MathType/ảnh chèn trong Word có thể không đọc được.</p><label class="grid gap-1 text-sm font-medium"><span>Chọn file .docx</span><input class=${inp} type="file" accept=".docx" disabled=${wordBusy} onChange=${e=>{importWord(e.target.files&&e.target.files[0]);e.target.value=''}}/></label>${wordBusy&&h`<p class="text-xs em-mut">Đang đọc file Word...</p>`}</div>`}
-  ${!['qa','forum'].includes(form.type)&&h`<div class="mt-4"><${AiHomeworkPanel} db=${db} user=${user} form=${form} setForm=${setForm} qs=${qs} setQs=${setQs} setAiDraftIds=${setAiDraftIds} setMsg=${setMsg} setErr=${setErr}/></div>`}
-  ${!['qa','forum'].includes(form.type)&&h`<div class="grid gap-3 mt-4">${qs.map(qField)}<button class=${btn2} onClick=${()=>setQs([...qs,hwDefaultQuestion()])}>Thêm câu hỏi</button></div>`}
-  ${form.type==='qa'&&h`<p class="text-sm em-mut mt-3">Hỏi đáp: học sinh gửi câu trả lời dạng văn bản, giáo viên chấm và nhận xét.</p>`}
-  ${form.type==='forum'&&h`<p class="text-sm em-mut mt-3">Diễn đàn: học sinh trong lớp trao đổi bằng bài đăng trong chủ đề này.</p>`}
-  <button class="${btn} mt-4" onClick=${create}>${form.status==='draft'?'Lưu nháp bài tập':'Giao bài tập'}</button></section>`}
- <section class=${card}><b class="text-lg">${isParent?'Bài tập của con':'Bài tập của lớp'}</b>
-  ${list===null?h`<p class="text-sm em-mut mt-2">Đang tải bài tập...</p>`:!list.length?h`<p class="text-sm em-mut mt-2">Chưa có bài tập về nhà nào.</p>`:h`<div class="grid gap-2 mt-3">${list.map(x=>h`<button key=${x.id} class="text-left rounded-xl border border-[var(--line)] p-3 hover:border-[var(--brand)]" onClick=${()=>open(x)}><b>${x.title}</b>${x.status==='draft'?h`<span class="ml-2 text-xs font-bold text-amber-600">Nháp</span>`:''}<span class="block text-xs em-mut mt-1">${hwTypeLabel(x.type)} · ${(db.classes||[]).find(c=>c.id===x.classId)?.name||''} · Mở ${hwFmtMs(x.openAt)} · Hạn nộp ${hwFmtMs(x.dueAt)}${Number(x.durationMin)?' · '+x.durationMin+' phút':''} · Giám sát ${hwSupervisionLabel(x.supervision)}</span></button>`)}</div>`}
- </section>
- ${hw&&h`<section class=${card}><b class="text-lg">${hw.title}</b>${hw.status==='draft'?h`<span class="ml-2 text-xs font-bold text-amber-600">Nháp</span>`:''}
-  <p class="text-sm em-mut mt-1">${hwTypeLabel(hw.type)} · Mở ${hwFmtMs(hw.openAt)} · Hạn nộp ${hwFmtMs(hw.dueAt)}${Number(hw.durationMin)?' · Thời lượng '+hw.durationMin+' phút':' · Không giới hạn thời lượng'} · Giám sát ${hwSupervisionLabel(hw.supervision)}</p>
-  ${(hw.topic||hw.learningOutcome||hw.cognitiveLevel||hw.competency||hw.targetGroup)&&h`<p class="text-xs em-mut mt-1">${[hw.topic?'Chủ đề: '+hw.topic:'',hw.learningOutcome?'Yêu cầu cần đạt: '+hw.learningOutcome:'',hw.cognitiveLevel?'Mức độ: '+hw.cognitiveLevel:'',hw.competency?'Năng lực: '+hw.competency:'',hw.targetGroup?'Nhóm: '+hwTargetLabel(hw.targetGroup):''].filter(Boolean).join(' · ')}</p>`}
-  <p class="text-xs em-mut mt-1">Số lần làm tối đa: ${hw.maxAttempts||1}${hw.allowLate?' · Được nộp muộn'+(Number(hw.latePenaltyPercentPerDay)?' (trừ '+hw.latePenaltyPercentPerDay+'%/ngày)':''):''}${hw.allowPause?' · Được tạm dừng/tiếp tục':''}</p>
-  ${hw.instructions&&h`<p class="text-sm mt-2">${hw.instructions}</p>`}
-  ${isParent&&h`<p class="text-sm em-mut mt-3">Tài khoản phụ huynh chỉ xem thông tin bài tập, không làm bài thay học sinh.</p>`}
-  ${isStudent&&!mySub&&hw.type!=='forum'&&!isOpenNow(hw)&&h`<p class="text-sm mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300">Bài tập chưa mở. Thời gian mở: ${hwFmtMs(hw.openAt)}.</p>`}
-  ${isStudent&&!mySub&&cameraRequired(hw)&&h`<div class="mt-4 rounded-2xl border border-[var(--line)] p-3 grid gap-2 sm:grid-cols-[180px_1fr] items-center">
-    <video ref=${el=>{videoRef.current=el;if(el&&streamRef.current&&el.srcObject!==streamRef.current)el.srcObject=streamRef.current}} autoPlay muted playsInline class="w-full aspect-video rounded-xl bg-black object-cover"></video>
-    <div class="grid gap-2"><b class="text-sm">Camera giám sát mức Nghiêm ngặt</b><p class="text-xs em-mut">Camera chỉ hiển thị trên máy của bạn trong lúc làm bài; EduMax không ghi hình hay tải video lên. Bạn có thể tắt camera, nhưng bài sẽ bị khóa cho đến khi bật lại.</p>
-    <label class="flex gap-2 items-start text-xs"><input type="checkbox" checked=${camConsent} disabled=${camOn} onChange=${e=>setCamConsent(e.target.checked)}/><span>Tôi đã đọc thông báo trên và đồng ý bật camera cho bài kiểm tra này.</span></label>
-    ${camOn?h`<span class="text-xs font-bold text-emerald-600">Camera đang bật</span>`:h`<button class=${btn} disabled=${!camConsent} onClick=${startCamera}>Bật camera</button>`}</div>
-   </div>`}
-  ${isStudent&&!mySub&&needsAttempt(hw)&&h`<div class="mt-4 rounded-2xl border border-[var(--line)] p-3 grid gap-2">
-    ${!draft?h`<div class="grid gap-2"><b class="text-sm">Lượt làm bài</b><p class="text-xs em-mut">${Number(hw.durationMin)?'Đồng hồ '+hw.durationMin+' phút bắt đầu khi bạn bấm Bắt đầu và hệ thống tự nộp khi hết giờ. ':'Bài có giám sát '+hwSupervisionLabel(hw.supervision)+'. '}Bản nháp được tự lưu mỗi 20 giây.</p><button class=${btn} disabled=${busyAttempt||!isOpenNow(hw)||(cameraRequired(hw)&&!camOn)} onClick=${()=>startAttempt(hw)}>${busyAttempt?'Đang bắt đầu...':'Bắt đầu làm bài'}</button></div>`
-    :draftPaused(draft)?h`<div class="grid gap-2"><b class="text-sm">Bài đang tạm dừng</b><p class="text-xs em-mut">Đã làm ${hwClock(elapsed)}${durationSec?' · Còn lại '+hwClock(remainingSec):''}. ${saveState}</p><button class=${btn} disabled=${cameraRequired(hw)&&!camOn} onClick=${resumeAttempt}>Tiếp tục làm bài</button></div>`
-    :h`<div class="grid gap-2"><div class="flex flex-wrap items-center justify-between gap-2"><b class="text-sm">Đang làm bài${draft.attemptNo?' · Lần '+draft.attemptNo:''}</b>${durationSec?h`<span class="text-lg font-extrabold ${remainingSec<=300?'text-red-600':''}">Còn ${hwClock(remainingSec)}</span>`:h`<span class="text-sm em-mut">Đã làm ${hwClock(elapsed)}</span>`}</div><p class="text-xs em-mut">${saveState||'Bản nháp được tự lưu mỗi 20 giây và sau khi bạn sửa câu trả lời.'}</p><div class="flex flex-wrap gap-2">${hw.allowPause&&h`<button class=${btn2} onClick=${pauseAttempt}>Tạm dừng</button>`}${hw.supervision==='strict'&&h`<button class=${btn2} onClick=${()=>{try{const el=document.documentElement;if(el.requestFullscreen)el.requestFullscreen().catch(()=>{})}catch(e){}}}>Toàn màn hình</button>`}</div></div>`}
-   </div>`}
-  ${hw.type==='forum'?h`<div class="grid gap-3 mt-4">
-    ${(posts||[]).map((p,i)=>h`<div key=${i} class="rounded-xl border border-[var(--line)] p-3"><b class="text-sm">${p.authorName||'Học sinh'}</b><p class="text-sm mt-1">${p.text}</p></div>`)}
-    ${isParent?h`<p class="text-sm em-mut">Phụ huynh chỉ xem trao đổi, không đăng bài thay học sinh.</p>`:h`<div class="grid gap-3"><textarea class=${inp} rows="3" value=${postText} onInput=${e=>setPostText(e.target.value)} placeholder="Viết bài trao đổi..."></textarea><button class=${btn} onClick=${()=>post(hw)}>Đăng bài</button></div>`}</div>`
-  :isStudent?h`<div class="grid gap-4 mt-4">
-    ${hw.type==='qa'?h`<textarea class=${inp} rows="6" disabled=${!canAnswerFor(hw)} value=${ans.qa||''} onInput=${e=>setAnswers({qa:e.target.value})} placeholder="Câu trả lời của bạn"></textarea>`
-    :(hw.questions||[]).map(q=>h`<div key=${q.id} class="grid gap-2"><b class="text-sm">${q.stem}</b>${answerField(hw,q)}</div>`)}
-    ${mySub?h`<p class="text-sm">Đã nộp bài.${mySub.score!=null?' Điểm: '+mySub.score:''}${mySub.feedback?' Nhận xét: '+mySub.feedback:''}</p>`:h`<div class="grid gap-2"><button class=${btn} disabled=${submitLocked} onClick=${()=>submit(hw,false)}>Nộp bài</button>${minWaitSec>0&&draftActive(draft)?h`<p class="text-xs em-mut">Nút Nộp bài sẽ mở sau khoảng ${Math.ceil(minWaitSec/60)} phút nữa (đủ ${Math.round(minRatio*100)}% thời lượng làm bài).</p>`:''}${needsAttempt(hw)&&!draft?h`<p class="text-xs em-mut">Hãy bấm Bắt đầu làm bài trước khi trả lời và nộp bài.</p>`:''}${draftPaused(draft)?h`<p class="text-xs em-mut">Bài đang tạm dừng; hãy tiếp tục làm bài trước khi nộp.</p>`:''}</div>`}
-    ${keys&&h`<p class="text-sm em-mut">Điểm tự chấm phần trắc nghiệm: ${hwAutoScore(hw,keys,ans).score}/${hwAutoScore(hw,keys,ans).max}</p>`}
-   </div>`
-  :isParent?h`<div class="grid gap-4 mt-4">
-    ${hw.type==='qa'?h`<p class="text-sm em-mut">Bài hỏi đáp dạng văn bản.</p>`:(hw.questions||[]).map(q=>h`<div key=${q.id} class="grid gap-2"><b class="text-sm">${q.stem}</b>${(q.options||[]).length?h`<div class="grid gap-1">${q.options.map((o,j)=>h`<p key=${j} class="text-sm em-mut">${'ABCD'[j]}. ${o}</p>`)}</div>`:''}${(q.statements||[]).length?h`<div class="grid gap-1">${q.statements.map((o,j)=>h`<p key=${j} class="text-sm em-mut">${'abcd'[j]}) ${o}</p>`)}</div>`:''}</div>`)}
-   </div>`
-  :h`<div class="grid gap-3 mt-4"><b class="text-sm">Bài nộp của học sinh</b>
-    ${subs===null?h`<p class="text-sm em-mut">Đang tải...</p>`:!subs.length?h`<p class="text-sm em-mut">Chưa có học sinh nộp bài.</p>`:subs.map(sub=>{const auto=hwAutoScore(hw,keys,sub.answers||{});return h`<div key=${sub.id} class="rounded-xl border border-[var(--line)] p-3 grid gap-2">
-     <b class="text-sm">${(db.users||[]).find(u=>u.id===sub.uid)?.name||sub.uid}</b>
-     ${Object.entries(sub.answers||{}).map(([k,v])=>h`<p key=${k} class="text-sm"><span class="em-mut">${k}:</span> ${String(v).slice(0,500)}</p>`)}
-     <p class="text-xs em-mut">Điểm tự chấm: ${auto.score}/${auto.max}${sub.score!=null?' · Điểm giáo viên: '+sub.score:''}${sub.autoSubmitted?' · Tự động nộp khi hết giờ':''}${sub.submittedAt?' · Nộp lúc '+hwFmtMs(sub.submittedAt):''}</p>
-     <div class="flex flex-wrap gap-2"><input class=${inp} type="number" step="0.25" placeholder="Điểm" value=${(grades[sub.id]||{}).score??(sub.score??'')} onInput=${e=>setGrades({...grades,[sub.id]:{...(grades[sub.id]||{}),score:e.target.value}})}/><input class="${inp} flex-1" placeholder="Nhận xét" value=${(grades[sub.id]||{}).feedback??(sub.feedback||'')} onInput=${e=>setGrades({...grades,[sub.id]:{...(grades[sub.id]||{}),feedback:e.target.value}})}/><button class=${btn2} onClick=${()=>grade(sub)}>Chấm bài</button></div>
-    </div>`})}
-   </div>`}
- </section>`}
- </div>`}
 
 function LiveClassPage(){
  const {db,user}=useA();
@@ -3630,7 +3263,7 @@ function Overview({role}){const {db,go,user}=useA();const n=a=>a.length||'–';c
   unit:[['Giáo viên',cnt('teacher')],['Học sinh',cnt('student')],['Kỳ thi',n(db.mocks)],['Học liệu',n(db.docs)]],
   teacher:[['Lớp phụ trách',myClasses.length||'–'],['Học sinh trong lớp',myStudentCount||'–'],['Đề thi',n(db.exams)],['Kỳ thi sắp tới',upcoming.length||'–']],
   parent:[['Tiến độ của con','–'],['Điểm TB','–'],['Cảnh báo','–'],['Kỳ thi sắp tới',n(db.mocks.filter(m=>mstat(m)!=='done'))]]}[role]||[];
- const Q={admin:[['adm:news','Viết tin tức'],['adm:honors','Vinh danh học sinh'],['adm:feedbacks','Duyệt feedback'],['adm:users','Quản lý người dùng'],['audit','Xem nhật ký']],unit:[['adm:users','Quản lý người dùng'],['adm:mocks','Tạo kỳ thi'],['adm:docs','Kho học liệu']],teacher:[['ops','Trung tâm điều hành'],['grading','Chấm bài'],['classes','Lớp của tôi'],['adm:exams','Tạo đề'],['homework','Bài tập về nhà'],['chatbot','Trả lời học sinh'],['report','Báo cáo lớp'],['liveclass','Phòng học trực tuyến'],['loginactivity','Mức độ đăng nhập'],['adm:questions','Ngân hàng câu hỏi']],parent:[['parent','Theo dõi con'],['mocks','Lịch thi'],['rank','Bảng xếp hạng']]}[role]||[];
+ const Q={admin:[['adm:news','Viết tin tức'],['adm:honors','Vinh danh học sinh'],['adm:feedbacks','Duyệt feedback'],['adm:users','Quản lý người dùng'],['audit','Xem nhật ký']],unit:[['adm:users','Quản lý người dùng'],['adm:mocks','Tạo kỳ thi'],['adm:docs','Kho học liệu']],teacher:[['ops','Trung tâm điều hành'],['classes','Lớp của tôi'],['chatbot','Trả lời học sinh'],['report','Báo cáo lớp'],['liveclass','Phòng học trực tuyến'],['loginactivity','Mức độ đăng nhập'],],parent:[['parent','Theo dõi con'],['mocks','Lịch thi'],['rank','Bảng xếp hạng']]}[role]||[];
  const D={admin:'Toàn quyền cấu hình và nhập liệu hệ thống.',unit:'Quản lý giáo viên, học sinh và lịch thi trong đơn vị.',teacher:'Soạn câu hỏi, tạo đề và theo dõi bài làm.',parent:'Theo dõi tiến độ học tập của con.'}[role];
  const tree=[['admin','Quản trị viên'],['unit','Quản lý đơn vị'],['teacher','Giáo viên'],['student','Học sinh'],['parent','Phụ huynh']];
  return h`<div class="grid gap-4"><div class="em-role-hero ${TH[role]}"><p class="text-sm opacity-80">${ROLES[role]}</p><h1 class="text-2xl sm:text-3xl font-extrabold">Xin chào, ${user.name}</h1><p class="mt-1 text-sm opacity-90">${D}</p><div class="mt-4 flex flex-wrap gap-2">${Q.slice(0,3).map(([k,l])=>h`<button key=${k} class="em-hero-btn" onClick=${()=>go(k)}>${l}</button>`)}</div></div>
@@ -3673,161 +3306,6 @@ function rowsToObjects(grid,kind){
 
 
 /* ---------- Nhập đề thi ---------- */
-const AI_Q_LABELS={mcq:'Trắc nghiệm nhiều lựa chọn',truefalse:'Đúng / Sai',short:'Trả lời ngắn',essay:'Tự luận',code:'Thực hành lập trình'};
-const aiQLabel=t=>AI_Q_LABELS[t]||t;
-const aiAnswerText=q=>{if(!q)return'';if(q.type==='mcq')return q.answer||'';if(q.type==='truefalse')return (q.answer||[]).map(v=>v?'Đ':'S').join('');if(q.type==='short')return (q.accepted||[])[0]||q.answer||'';return q.rubric||''};
-function aiDraftToHomeworkQuestion(d){const q=d.question||{};const base={type:q.type||'mcq',stem:q.stem||'',options:['','','',''],answer:'A',statements:['','','',''],tf:['Đ','Đ','Đ','Đ'],short:'',rubric:'',language:'Python',starterCode:''};
- if(q.type==='mcq')return{...base,options:(q.options||[]).slice(0,4),answer:q.answer||'A'};
- if(q.type==='truefalse')return{...base,statements:(q.statements||[]).slice(0,4),tf:(q.answer||[]).map(v=>v?'Đ':'S')};
- if(q.type==='short')return{...base,short:(q.accepted||[])[0]||q.answer||''};
- if(q.type==='essay')return{...base,rubric:q.rubric||q.explanation||''};
- if(q.type==='code')return{...base,language:q.language||'Python',starterCode:q.starterCode||q.code||'',rubric:q.rubric||''};
- return base}
-function aiDraftToLegacyQuestion(d,subjectId,orient,usedIds){const q=d.question||{};let id=String(q.id||('ai_'+d.id));if(usedIds&&usedIds.has(id))id=id+'_'+Date.now().toString(36);if(usedIds)usedIds.add(id);
- const type=q.type==='truefalse'?'tf':q.type;let options='',answer='',explain=q.explanation||'';
- if(q.type==='mcq'){options=(q.options||[]).join('\n');answer=q.answer||'A'}
- else if(q.type==='truefalse'){options=(q.statements||[]).join('\n');answer=(q.answer||[]).map(v=>v?'Đ':'S').join('')}
- else if(q.type==='short'){answer=(q.accepted||[])[0]||q.answer||''}
- else if(q.type==='essay'){explain=q.rubric||q.explanation||''}
- return{id,content:q.stem||'',subject:subjectId,topic:'',type,options,answer,explain,points:String(q.points||1),orient:q.orient||orient||''}}
-function AiCountInputs({counts,setCounts,allowCode}){const fields=[['mcq','Trắc nghiệm'],['truefalse','Đúng/Sai'],['short','Trả lời ngắn'],['essay','Tự luận'],...(allowCode?[['code','Lập trình']]:[])];
- return h`<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${fields.map(([k,l])=>h`<label key=${k} class="grid gap-1 text-sm font-medium">${l}<input type="number" min="0" max="20" class=${inp} value=${counts[k]||0} onInput=${e=>setCounts({...counts,[k]:Math.max(0,Math.min(20,parseInt(e.target.value,10)||0))})}/></label>`)}</div>`}
-function AiDraftList({drafts,setDrafts,selected,setSelected,setMsg,setErr}){const toggle=id=>setSelected(selected.includes(id)?selected.filter(x=>x!==id):[...selected,id]);
- const patch=(id,p)=>setDrafts(drafts.map(d=>d.id===id?{...d,question:{...d.question,...p}}:d));
- const save=async d=>{setErr('');try{const FB=await __fbReady();const out=await FB.updateAiQuestionDraft(d.id,d.question);setDrafts(drafts.map(x=>x.id===d.id?{...x,question:out.question}:x));setMsg('Đã lưu sửa câu nháp AI.')}catch(e){setErr(e.message)}};
- const reject=async d=>{setErr('');try{const FB=await __fbReady();await FB.rejectAiQuestionDraft(d.id);setDrafts(drafts.filter(x=>x.id!==d.id));setSelected(selected.filter(x=>x!==d.id));setMsg('Đã từ chối câu nháp AI.')}catch(e){setErr(e.message)}};
- if(!drafts.length)return null;
- return h`<div class="grid gap-3 mt-4"><b class="text-sm">Câu nháp AI cần duyệt (${selected.length}/${drafts.length} đã chọn)</b>${drafts.map((d,i)=>{const q=d.question||{};return h`<div key=${d.id} class="rounded-xl border border-[var(--line)] p-3 grid gap-2">
-  <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked=${selected.includes(d.id)} onChange=${()=>toggle(d.id)}/>Câu ${i+1} · ${aiQLabel(q.type)} · ${q.points||1} điểm</label>
-  <textarea class=${inp} rows="3" value=${q.stem||''} onInput=${e=>patch(d.id,{stem:e.target.value})}></textarea>
-  ${q.type==='mcq'&&h`<div class="grid sm:grid-cols-2 gap-2">${(q.options||[]).map((o,j)=>h`<label key=${j} class="grid gap-1 text-sm">${'ABCD'[j]}<input class=${inp} value=${o} onInput=${e=>patch(d.id,{options:q.options.map((x,k)=>k===j?e.target.value:x)})}/></label>`)}</div><label class="grid gap-1 text-sm font-medium">Đáp án<select class=${inp} value=${q.answer||'A'} onChange=${e=>patch(d.id,{answer:e.target.value})}>${['A','B','C','D'].map(L=>h`<option key=${L} value=${L}>${L}</option>`)}</select></label>`}
-  ${q.type==='truefalse'&&h`<div class="grid gap-2">${(q.statements||[]).map((o,j)=>h`<div key=${j} class="flex gap-2"><input class="${inp} flex-1" value=${o} onInput=${e=>patch(d.id,{statements:q.statements.map((x,k)=>k===j?e.target.value:x)})}/><select class=${inp} value=${(q.answer||[])[j]?'Đ':'S'} onChange=${e=>patch(d.id,{answer:(q.answer||[]).map((x,k)=>k===j?e.target.value==='Đ':x)})}><option value="Đ">Đúng</option><option value="S">Sai</option></select></div>`)}</div>`}
-  ${q.type==='short'&&h`<label class="grid gap-1 text-sm font-medium">Đáp án<input class=${inp} value=${aiAnswerText(q)} onInput=${e=>patch(d.id,{accepted:[e.target.value],answer:e.target.value})}/></label>`}
-  ${(q.type==='essay'||q.type==='code')&&h`<label class="grid gap-1 text-sm font-medium">Thang chấm<textarea class=${inp} rows="2" value=${q.rubric||''} onInput=${e=>patch(d.id,{rubric:e.target.value})}></textarea></label>`}
-  ${q.type==='code'&&h`<label class="grid gap-1 text-sm font-medium">Code mẫu<textarea class=${inp} rows="4" value=${q.starterCode||''} onInput=${e=>patch(d.id,{starterCode:e.target.value,code:e.target.value})}></textarea></label>`}
-  <label class="grid gap-1 text-sm font-medium">Lời giải<textarea class=${inp} rows="2" value=${q.explanation||''} onInput=${e=>patch(d.id,{explanation:e.target.value})}></textarea></label>
-  <div class="flex flex-wrap gap-2"><button class=${btn2} onClick=${()=>save(d)}>Lưu sửa</button><button class="${btn2} text-red-600" onClick=${()=>reject(d)}>Từ chối câu này</button></div>
- </div>`})}</div>`}
-function AiHomeworkPanel({db,user,form,setForm,qs,setQs,setAiDraftIds,setMsg,setErr}){const [topic,setTopic]=useState(''),[goal,setGoal]=useState(''),[difficulty,setDifficulty]=useState('mixed'),[sourceText,setSourceText]=useState(''),[counts,setCounts]=useState({mcq:5,truefalse:0,short:0,essay:0,code:0}),[drafts,setDrafts]=useState([]),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false);
- if(user.role==='unit')return h`<section class=${card}><b class="text-lg">AI tạo câu cho bài tập</b><p class="text-sm em-mut mt-2">Tính năng AI dành cho giáo viên và quản trị. Đơn vị vẫn tạo bài tập thủ công như hiện tại.</p></section>`;
- const generate=async()=>{setErr('');setMsg('');setBusy(true);
-  try{if(!form.classId)throw new Error('Hãy chọn lớp giao bài trước khi dùng AI.');if(!form.subjectId)throw new Error('Hãy chọn môn học trước khi dùng AI.');
-   const cls=(db.classes||[]).find(c=>c.id===form.classId)||{};const subj=(db.subjects||[]).find(s=>s.id===form.subjectId)||{};const prog=(db.programs||[]).find(p=>p.id===(cls.program||cls.programId))||{};
-   const grade=(String(cls.name||'').match(/\d+/)||[])[0];const FB=await __fbReady();
-   const out=await FB.generateAiQuestions({purpose:'homework',programId:cls.program||cls.programId||'',programName:prog.name||'',subjectId:form.subjectId,subjectName:subj.name||'',classId:form.classId,gradeLevel:grade?'Lớp '+grade:'',topic,learningGoal:goal,difficulty,sourceText,counts});
-   setDrafts(out.drafts||[]);setSelected((out.drafts||[]).map(d=>d.id));setMsg('AI đã tạo '+(out.drafts||[]).length+' câu nháp. Hãy kiểm tra, sửa rồi đưa vào form bài tập.'+(out.usage?' Lượt AI hôm nay: '+out.usage.count+'/'+out.usage.limit+'.':''));
-  }catch(e){setErr(e.message)}finally{setBusy(false)}};
- const putIntoForm=()=>{setErr('');const chosen=drafts.filter(d=>selected.includes(d.id));if(!chosen.length){setErr('Hãy chọn ít nhất một câu nháp AI.');return}
-  const current=(qs||[]).filter(q=>q.stem&&q.stem.trim());setQs([...current,...chosen.map(aiDraftToHomeworkQuestion)]);setAiDraftIds(chosen.map(d=>d.id));
-  if(!form.title.trim()){const subj=(db.subjects||[]).find(s=>s.id===form.subjectId)||{};setForm({...form,title:'Bài tập '+(subj.name||'')+(topic?' · '+topic:'')})}
-  setMsg('Đã đưa '+chosen.length+' câu AI vào form. Hãy kiểm tra lại rồi bấm Giao bài tập.')};
- return h`<section class=${card}><b class="text-lg">AI tạo câu cho bài tập</b><p class="text-sm em-mut mt-1">AI chỉ tạo câu nháp. Giáo viên sửa/duyệt rồi mới giao bài.</p>
-  <div class="grid sm:grid-cols-2 gap-3 mt-3">
-   <label class="grid gap-1 text-sm font-medium">Chủ đề<input class=${inp} value=${topic} onInput=${e=>setTopic(e.target.value)} placeholder="Ví dụ: Hàm số bậc hai"/></label>
-   <label class="grid gap-1 text-sm font-medium">Mức độ<select class=${inp} value=${difficulty} onChange=${e=>setDifficulty(e.target.value)}><option value="mixed">Trộn mức độ</option><option value="easy">Nhận biết</option><option value="medium">Thông hiểu</option><option value="hard">Vận dụng</option></select></label>
-   <label class="grid gap-1 text-sm font-medium sm:col-span-2">Mục tiêu học tập<input class=${inp} value=${goal} onInput=${e=>setGoal(e.target.value)} placeholder="Học sinh cần luyện kỹ năng gì?"/></label>
-  </div>
-  <div class="mt-3"><${AiCountInputs} counts=${counts} setCounts=${setCounts} allowCode=${true}/></div>
-  <label class="grid gap-1 text-sm font-medium mt-3">Tài liệu nguồn (tùy chọn, tối đa 12.000 ký tự)<textarea class=${inp} rows="4" value=${sourceText} onInput=${e=>setSourceText(e.target.value)} placeholder="Dán đoạn bài học không chứa dữ liệu cá nhân của học sinh"></textarea></label>
-  <button class="${btn} mt-3" disabled=${busy} onClick=${generate}>${busy?'Đang tạo...':'AI tạo câu nháp'}</button>
-  <${AiDraftList} drafts=${drafts} setDrafts=${setDrafts} selected=${selected} setSelected=${setSelected} setMsg=${setMsg} setErr=${setErr}/>
-  ${drafts.length>0&&h`<button class="${btn} mt-3" onClick=${putIntoForm}>Đưa câu đã chọn vào form bài tập</button>`}
- </section>`}
-function AiExamPanel({db,subject,program,structure,supervision,st,refresh,setMsg,setErr}){const [topic,setTopic]=useState(''),[goal,setGoal]=useState(''),[difficulty,setDifficulty]=useState('mixed'),[sourceText,setSourceText]=useState(''),[counts,setCounts]=useState({mcq:5,truefalse:2,short:2,essay:1}),[drafts,setDrafts]=useState([]),[selected,setSelected]=useState([]),[busy,setBusy]=useState(false);
- const useStructure=()=>{const c=st.counts||{};setCounts({mcq:c.mcq||0,truefalse:c.tf||c.truefalse||0,short:c.short||0,essay:c.essay||0})};
- const generate=async()=>{setErr('');setMsg('');setBusy(true);
-  try{if(!subject)throw new Error('Hãy chọn môn học ở mục Nhập đề từ hệ thống trước khi dùng AI.');
-   const subj=(db.subjects||[]).find(s=>s.id===subject)||{};const prog=(db.programs||[]).find(p=>p.id===program)||{};const FB=await __fbReady();
-   const out=await FB.generateAiQuestions({purpose:'exam',programId:program||'',programName:prog.name||'',subjectId:subject,subjectName:subj.name||'',topic,learningGoal:goal,difficulty,orient:st.orient||'',sourceText,counts});
-   setDrafts(out.drafts||[]);setSelected((out.drafts||[]).map(d=>d.id));setMsg('AI đã tạo '+(out.drafts||[]).length+' câu nháp. Hãy sửa/duyệt trước khi đưa vào ngân hàng hoặc tạo đề.'+(out.usage?' Lượt AI hôm nay: '+out.usage.count+'/'+out.usage.limit+'.':''));
-  }catch(e){setErr(e.message)}finally{setBusy(false)}};
- const approve=async createExam=>{setErr('');setMsg('');setBusy(true);
-  try{const chosen=drafts.filter(d=>selected.includes(d.id));if(!chosen.length)throw new Error('Hãy chọn ít nhất một câu nháp AI.');
-   const used=new Set((db.questions||[]).map(q=>String(q.id)));const legacy=chosen.map(d=>aiDraftToLegacyQuestion(d,subject,st.orient||'',used));
-   await api('save',{c:'questions',up:legacy,del:[]});await refresh();
-   let usedFor='bank';let examCode='';
-   if(createExam){const subj=(db.subjects||[]).find(s=>s.id===subject)||{};examCode='DE'+String(Date.now()).slice(-6);const exam={id:uid(),title:'Đề '+(subj.name||'')+' · AI'+(topic?' '+topic:''),code:examCode,subject,program,structure,orient:st.orient||'',minutes:st.minutes,waitingRoomMinutes:15,lateEntryMinutes:15,supervision,shuffleQ:true,shuffleOpt:true,rules:'',qids:legacy.map(q=>q.id)};await api('save',{c:'exams',up:[exam],del:[]});await refresh();usedFor=examCode}
-   try{const FB=await __fbReady();await FB.markAiQuestionDraftsUsed(chosen.map(d=>d.id),usedFor)}catch(e){}
-   setDrafts(drafts.filter(d=>!selected.includes(d.id)));setSelected([]);
-   setMsg(createExam?'Đã tạo đề từ '+legacy.length+' câu AI đã duyệt. Mã đề: '+examCode:'Đã duyệt '+legacy.length+' câu AI vào ngân hàng.');
-  }catch(e){setErr(e.message)}finally{setBusy(false)}};
- return h`<section class=${card}><b class="text-lg">AI tạo câu cho đề thi</b><p class="text-sm em-mut mt-1">AI chỉ tạo câu nháp theo môn/cấu trúc đang chọn. Giáo viên sửa/duyệt rồi mới vào ngân hàng hoặc tạo đề.</p>
-  <div class="grid sm:grid-cols-2 gap-3 mt-3">
-   <label class="grid gap-1 text-sm font-medium">Chủ đề<input class=${inp} value=${topic} onInput=${e=>setTopic(e.target.value)} placeholder="Ví dụ: Đạo hàm và ứng dụng"/></label>
-   <label class="grid gap-1 text-sm font-medium">Mức độ<select class=${inp} value=${difficulty} onChange=${e=>setDifficulty(e.target.value)}><option value="mixed">Trộn mức độ</option><option value="easy">Nhận biết</option><option value="medium">Thông hiểu</option><option value="hard">Vận dụng</option></select></label>
-   <label class="grid gap-1 text-sm font-medium sm:col-span-2">Mục tiêu học tập<input class=${inp} value=${goal} onInput=${e=>setGoal(e.target.value)} placeholder="Đề cần kiểm tra năng lực nào?"/></label>
-  </div>
-  <div class="mt-3"><${AiCountInputs} counts=${counts} setCounts=${setCounts} allowCode=${false}/></div>
-  <label class="grid gap-1 text-sm font-medium mt-3">Tài liệu nguồn (tùy chọn, tối đa 12.000 ký tự)<textarea class=${inp} rows="4" value=${sourceText} onInput=${e=>setSourceText(e.target.value)} placeholder="Dán đoạn tài liệu không chứa đáp án đang khóa hoặc dữ liệu học sinh"></textarea></label>
-  <div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} onClick=${useStructure}>Số câu theo cấu trúc đang chọn</button><button class=${btn} disabled=${busy} onClick=${generate}>${busy?'Đang tạo...':'AI tạo câu nháp'}</button></div>
-  <${AiDraftList} drafts=${drafts} setDrafts=${setDrafts} selected=${selected} setSelected=${setSelected} setMsg=${setMsg} setErr=${setErr}/>
-  ${drafts.length>0&&h`<div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} disabled=${busy} onClick=${()=>approve(false)}>Duyệt vào ngân hàng</button><button class=${btn} disabled=${busy} onClick=${()=>approve(true)}>Tạo đề từ câu AI đã chọn</button></div>`}
- </section>`}
-
-function ExamImportPage(){const {db,user,refresh}=useA();
- const [subject,setSubject]=useState(''),[program,setProgram]=useState(''),[structure,setStructure]=useState('thpt2026'),[supervision,setSupervision]=useState('M2'),[msg,setMsg]=useState(''),[err,setErr]=useState('');
- const st=EXAM_STRUCTURES.find(x=>x.id===structure)||EXAM_STRUCTURES[0];
- const nextId=c=>{let m=0;(db[c]||[]).forEach(x=>{const n=parseInt(x.id,10);if(!isNaN(n)&&n>m)m=n});return m+1};
- const fromSystem=async()=>{setErr('');setMsg('');if(!subject){setErr('Hãy chọn môn học.');return}
-  const pool=db.questions.filter(q=>q.subject===subject&&(!st.orient||!q.orient||q.orient===st.orient));pool.sort((a,b)=>((a.orient?1:0)-(b.orient?1:0))||((TYPE_ORDER[a.type]??9)-(TYPE_ORDER[b.type]??9)));
-  const qids=[];const missing=[];
-  Object.entries(st.counts).forEach(([type,n])=>{const have=pool.filter(q=>q.type===type);if(have.length<n)missing.push(type+' (cần '+n+', có '+have.length+')');qids.push(...have.slice(0,n).map(q=>q.id))});
-  if(!qids.length){setErr('Ngân hàng chưa có câu hỏi phù hợp cho môn này.');return}
-  if(missing.length&&!confirm('Ngân hàng còn thiếu: '+missing.join(', ')+'. Vẫn tạo đề với số câu hiện có?'))return;
-  const exam={id:uid(),title:'Đề '+(db.subjects.find(s=>s.id===subject)||{}).name+' · '+st.name,code:'DE'+String(Date.now()).slice(-6),subject,program,structure,orient:st.orient||'',minutes:st.minutes,waitingRoomMinutes:15,lateEntryMinutes:15,supervision,shuffleQ:true,shuffleOpt:true,rules:'',qids};
-  try{await api('save',{c:'exams',up:[exam],del:[]});await refresh();setMsg('Đã tạo đề từ ngân hàng hệ thống với '+qids.length+' câu. Mã đề: '+exam.code)}catch(e){setErr(e.message)}};
- const downloadTemplate=()=>{const head=['Tên đề','Mã đề','Môn học','Chương trình','Thời gian (phút)','Cấu trúc','Giám sát','Quy định','Câu hỏi','Dạng','Phương án (cách nhau bằng |)','Đáp án','Lời giải','Điểm','Chuyên đề','Định hướng'];
-  const r1=['Đề Toán mẫu','TOAN01','Toán','','50','thpt2026','M2','','Cho hàm số $y=x^2-4x+3$. Giá trị nhỏ nhất của hàm số là?','mcq','-1|0|1|3','A','Đỉnh parabol tại $x=2$, $y=-1$.','0.25','Hàm số',''];
-  const r2=['Đề Tin mẫu','TIN01','Tin học','','45','tin-khmt','M2','','Cho đoạn code sau:\n```python\ns=0\nfor i in range(1,5):\n    s+=i\nprint(s)\n```\nKết quả in ra là?','mcq','10|15|4|5','A','Tổng 1+2+3+4=10.','0.25','Lập trình','Khoa học máy tính'];
-  dlFile('mau_nhap_de.csv','\ufeff'+[head,r1,r2].map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')};
- const importFile=async e=>{setErr('');setMsg('');const file=e.target.files[0];e.target.value='';if(!file)return;
-  try{let grid;if(/\.docx$/i.test(file.name)){if(!subject)throw new Error('Hãy chọn môn học ở mục Nhập đề từ hệ thống trước khi chọn file Word.');const FB=await __fbReady();const out=await FB.extractKnowledgeFile(file);const parsed=__fbParseDocxExam(out.text);const subjName=(db.subjects.find(s=>s.id===subject)||{}).name||'';const title=file.name.replace(/\.docx$/i,'');grid=[['Tên đề','Mã đề','Môn học','Chương trình','Thời gian (phút)','Cấu trúc','Giám sát','Quy định','Câu hỏi','Dạng','Phương án (cách nhau bằng |)','Đáp án','Lời giải','Điểm','Chuyên đề','Định hướng'],...parsed.map(q=>[title,'',subjName,(db.programs.find(p=>p.id===program)||{}).name||'',String(st.minutes||45),structure,supervision,'',q.content,q.type,q.options.join('|'),q.answer,q.explain,q.points,'PHẦN '+q.section,''])]}else if(/\.xlsx$/i.test(file.name)){grid=await readXLSX(file)}else{grid=parseDelimited(await file.text())}
-  if(!grid||grid.length<2)throw new Error('File cần dòng tiêu đề và ít nhất một dòng câu hỏi.');
-  const head=grid[0].map(h=>String(h||'').trim().toLowerCase());
-  const col=(...names)=>{for(const n of names){const k=head.indexOf(n);if(k>=0)return k}return -1};
-  const C={title:col('tên đề','title','đề'),code:col('mã đề','code'),subject:col('môn học','môn','subject'),program:col('chương trình','program'),minutes:col('thời gian (phút)','thời gian','minutes'),structure:col('cấu trúc','structure'),supervision:col('giám sát','supervision'),rules:col('quy định','rules'),q:col('câu hỏi','question','nội dung'),type:col('dạng','type'),opts:col('phương án (cách nhau bằng |)','phương án','options'),answer:col('đáp án','answer'),explain:col('lời giải','explain'),points:col('điểm','points'),topic:col('chuyên đề','topic'),orient:col('định hướng','orient')};
-  if(C.title<0||C.subject<0||C.q<0)throw new Error('File thiếu cột Tên đề, Môn học hoặc Câu hỏi. Hãy dùng file mẫu.');
-  const get=(r,k)=>k<0?'':String(r[k]==null?'':r[k]).trim();
-  const subjects=[...db.subjects],programs=[...db.programs],topics=[...db.topics];
-  let sidN=nextId('subjects'),pidN=nextId('programs'),tidN=nextId('topics'),qidN=nextId('questions'),eidN=nextId('exams');
-  const newSubjects=[],newPrograms=[],newTopics=[],newQuestions=[];const examsMap={};
-  const findOr=(list,name,make)=>{const f=list.find(x=>String(x.name||'').trim().toLowerCase()===name.toLowerCase());if(f)return f;const it=make();list.push(it);return it};
-  for(let ri=1;ri<grid.length;ri++){const r=grid[ri];const title=get(r,C.title),subjName=get(r,C.subject),qtext=get(r,C.q);if(!title||!subjName||!qtext)continue;
-   let subj=subjects.find(x=>String(x.name||'').trim().toLowerCase()===subjName.toLowerCase());
-   if(!subj){if(user.role!=='admin')throw new Error('Môn "'+subjName+'" chưa có trong hệ thống. Quản trị viên cần tạo môn trước.');subj={id:String(sidN++),name:subjName,program:'',scale:'10'};subjects.push(subj);newSubjects.push(subj)}
-   const progName=get(r,C.program);let progId='';
-   if(progName){const pr=findOr(programs,progName,()=>{const it={id:String(pidN++),name:progName,desc:'',icon:'book',color:'#b5121b',year:'',scale:'10',minutes:'',types:'mcq,tf,short,essay',sort:'',active:true};newPrograms.push(it);return it});progId=pr.id}
-   const topicName=get(r,C.topic);let topicId='';
-   if(topicName){const tp=findOr(topics,topicName,()=>{const it={id:String(tidN++),name:topicName,subject:subj.id};newTopics.push(it);return it});topicId=tp.id}
-   const typeRaw=get(r,C.type).toLowerCase();const type=['mcq','tf','short','essay'].includes(typeRaw)?typeRaw:(typeRaw.includes('đúng')?'tf':typeRaw.includes('tự luận')?'essay':typeRaw.includes('ngắn')?'short':'mcq');
-   const q={id:String(qidN++),content:qtext,subject:subj.id,topic:topicId,type,options:get(r,C.opts).split('|').map(x=>x.trim()).filter(Boolean).join('\n'),answer:get(r,C.answer),explain:get(r,C.explain),points:get(r,C.points)||'1',orient:get(r,C.orient)};
-   newQuestions.push(q);
-   const key=title+'|'+get(r,C.code);
-   if(!examsMap[key])examsMap[key]={id:String(eidN++),title,code:get(r,C.code),subject:subj.id,program:progId,structure:get(r,C.structure)||'tudo',orient:get(r,C.structure)==='tin-khmt'?'Khoa học máy tính':get(r,C.structure)==='tin-ungdung'?'Tin học ứng dụng':'',minutes:get(r,C.minutes)||'45',waitingRoomMinutes:15,lateEntryMinutes:15,supervision:get(r,C.supervision)||'M2',shuffleQ:true,shuffleOpt:true,rules:get(r,C.rules),qids:[]};
-   if(q.orient&&!examsMap[key].orient)examsMap[key].orient=q.orient;examsMap[key].qids.push(q.id)}
-  const newExams=Object.values(examsMap);if(!newQuestions.length)throw new Error('Không đọc được câu hỏi nào từ file.');
-  if(newSubjects.length)await api('save',{c:'subjects',up:newSubjects,del:[]});
-  if(newPrograms.length)await api('save',{c:'programs',up:newPrograms,del:[]});
-  if(newTopics.length)await api('save',{c:'topics',up:newTopics,del:[]});
-  await api('save',{c:'questions',up:newQuestions,del:[]});
-  await api('save',{c:'exams',up:newExams,del:[]});
-  await refresh();setMsg('Đã nhập '+newQuestions.length+' câu hỏi và tạo '+newExams.length+' đề từ file.')}catch(x){setErr(x.message)}};
- return h`<div class="grid gap-4 max-w-3xl"><h2 class="text-2xl font-extrabold tracking-tight text-red-950 dark:text-white">Nhập đề thi</h2>
- ${msg&&h`<p class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-sm">${msg}</p>`}
- ${err&&h`<p class="p-3 rounded-xl bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300 text-sm">${err}</p>`}
- <section class=${card}><b class="text-lg">Nhập đề từ hệ thống</b><p class="text-sm text-slate-500 mt-1">Tự chọn câu hỏi trong ngân hàng theo cấu trúc chuẩn, gồm chuẩn tốt nghiệp THPT 2026, đánh giá năng lực và 2 định hướng Tin học.</p>
-  <div class="grid sm:grid-cols-2 gap-3 mt-3">
-  <label class="grid gap-1 text-sm font-medium">Môn học<select class=${inp} value=${subject} onChange=${e=>setSubject(e.target.value)}><option value="">Chọn môn</option>${db.subjects.map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select></label>
-  <label class="grid gap-1 text-sm font-medium">Chương trình / Kỳ thi<select class=${inp} value=${program} onChange=${e=>setProgram(e.target.value)}><option value="">Mọi kỳ thi</option>${db.programs.map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select></label>
-  <label class="grid gap-1 text-sm font-medium">Cấu trúc đề<select class=${inp} value=${structure} onChange=${e=>setStructure(e.target.value)}>${EXAM_STRUCTURES.map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select></label>
-  <label class="grid gap-1 text-sm font-medium">Mức giám sát<select class=${inp} value=${supervision} onChange=${e=>setSupervision(e.target.value)}>${[['M0','M0 · Không giám sát'],['M1','M1 · Ghi nhận rời trang'],['M2','M2 · Toàn màn hình + ghi nhận'],['M3','M3 · Tự nộp khi rời trang 3 lần'],['M4','M4 · Giám sát chặt']].map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select></label></div>
-  <p class="text-xs text-slate-500 mt-2">${st.desc} · Thời gian gợi ý ${st.minutes} phút</p>
-  <button class="${btn} mt-3" onClick=${fromSystem}>Tạo đề từ ngân hàng</button></section>
- <${AiExamPanel} db=${db} subject=${subject} program=${program} structure=${structure} supervision=${supervision} st=${st} refresh=${refresh} setMsg=${setMsg} setErr=${setErr}/><section class=${card}><b class="text-lg">Nhập đề từ file</b><p class="text-sm text-slate-500 mt-1">Giáo viên có thể chọn file Word (.docx) theo mẫu PHẦN I–IV, Câu 1..., phương án A–D và bảng đáp án sau dòng HẾT; hoặc dùng file CSV/XLSX mẫu. Với file Word, hãy chọn môn học ở mục phía trên trước. Công thức viết dạng chữ $...$ để hệ thống đọc được; công thức MathType/ảnh chèn trong Word có thể không trích xuất được.</p>
-  <div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} onClick=${downloadTemplate}>Tải file mẫu</button>
-  <label class="${btn} cursor-pointer">Chọn file đề<input type="file" accept=".docx,.csv,.xlsx,.txt" class="hidden" onChange=${importFile}/></label></div></section></div>`}
-
-/* ---------- Nhập tài khoản hàng loạt ---------- */
 function BulkPage(){
  const {db,user,refresh}=useA();
  const [kind,setKind]=useState('student'),[rows,setRows]=useState([]),[paste,setPaste]=useState(''),[mode,setMode]=useState('skip');
@@ -4100,11 +3578,11 @@ function NotifBell(){
 
 /* ---------- Khung ứng dụng ---------- */
 const NAV={guest:[['home','Trang chủ'],['news','Tin tức'],['practice','Làm thử'],['library','Học liệu'],['mocks','Thi thử'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
- student:[['dash','Trang chủ'],['practice','Luyện đề'],['mocks','Thi thử'],['rank','Xếp hạng'],['library','Học liệu'],['liveclass','Phòng học trực tuyến'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['homework','Bài tập về nhà'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
- parent:[['parent','Theo dõi con'],['mocks','Lịch thi'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['homework','Bài tập về nhà'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
- teacher:[['dash','Tổng quan'],['adm:questions','Ngân hàng câu hỏi'],['adm:exams','Tạo đề'],['examimport','Nhập đề'],['adm:mocks','Tạo kỳ thi'],['homework','Bài tập về nhà'],['classes','Lớp học'],['mocks','Cổng thi thử'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- unit:[['dash','Tổng quan'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['adm:mocks','Lịch thi đơn vị'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['liveclass','Phòng học trực tuyến'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- admin:[['dash','Tổng quan'],['adm:programs','Chương trình / Kỳ thi'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:questions','Câu hỏi'],['adm:exams','Đề thi'],['examimport','Nhập đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['adm:mocks','Kỳ thi thử'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['grading','Chấm bài & phản hồi'],['qquality','Kiểm tra câu hỏi'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['homework','Bài tập về nhà'],['report','Báo cáo'],['liveclass','Phòng học trực tuyến'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
+ student:[['dash','Trang chủ'],['practice','Luyện đề'],['mocks','Thi thử'],['rank','Xếp hạng'],['library','Học liệu'],['liveclass','Phòng học trực tuyến'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
+ parent:[['parent','Theo dõi con'],['mocks','Lịch thi'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
+ teacher:[['dash','Tổng quan'],['adm:mocks','Tạo kỳ thi'],['classes','Lớp học'],['mocks','Cổng thi thử'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ unit:[['dash','Tổng quan'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['adm:mocks','Lịch thi đơn vị'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['liveclass','Phòng học trực tuyến'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ admin:[['dash','Tổng quan'],['adm:programs','Chương trình / Kỳ thi'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['adm:mocks','Kỳ thi thử'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['liveclass','Phòng học trực tuyến'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
 
 function UserMenu(){const {user,setUser,go}=useA();const [o,setO]=useState(false);const ref=useRef(null);
@@ -4122,7 +3600,7 @@ function Footer({nav}){const {db,go,user}=useA();const F=Object.assign({address:
   ${L.map(([t,a])=>h`<nav key=${t} aria-label=${t}><p class="text-sm font-bold mb-3 flex items-center gap-2">${t==='Học tập'?icBook:icCompass}${t}</p><div class="grid gap-2 justify-items-start">${a.map(([k,l])=>h`<button key=${k} class="fl" onClick=${()=>go(k)}>${l}</button>`)}</div></nav>`)}${soc.length>0&&h`<nav aria-label="Kênh cộng đồng"><p class="text-sm font-bold mb-3 flex items-center gap-2">${icUsers}Kênh cộng đồng</p><div class="grid gap-2 justify-items-start">${soc.map(([l,u,ini,c])=>h`<a key=${l} class="fl flex items-center gap-2" href=${u} target="_blank" rel="noreferrer"><span class="w-6 h-6 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0" style=${{background:c}}>${ini}</span>${l}</a>`)}</div></nav>`}</div>
   <div class="border-t border-[var(--line)]"><p class="max-w-7xl mx-auto px-4 py-4 text-xs em-mut">${F.copyright}</p></div></footer>`}
 
-const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['practice','mocks','homework','liveclass','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['adm:questions','adm:exams','examimport','adm:mocks','classes','liveclass','grading','qquality','report']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Quản trị',['adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
+const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['practice','mocks','liveclass','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['adm:mocks','classes','liveclass','report']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Quản trị',['adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
 const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k)&&!used.has(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
 function App(){
  const [db,setDb]=useState(loadDB);
@@ -4146,8 +3624,8 @@ function App(){
  const log=()=>{};
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
- const ACT=['practice','wrong','lab','splab','library','mocks','rank','chatbot','schedule','freematerials','ops','grading','qquality','system','arena','footeradmin','homework','appearanceadmin','loginactivity','liveclass'];
- const go=p=>{if(p.startsWith('adm:')&&!user)return setPage('login');if(!user&&ACT.includes(p))return setPage('login');
+ const ACT=['practice','wrong','lab','splab','library','mocks','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','liveclass'];
+ const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user)return setPage('login');if(!user&&ACT.includes(p))return setPage('login');
   if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');history.replaceState(null,'','#tin-'+id)}
   else{if(location.hash)history.replaceState(null,'',location.pathname+location.search);setPage(p)}
   setMenu(false)};
@@ -4157,8 +3635,8 @@ function App(){
  const nav=user&&['pending','deleted'].includes(user.status)?[]:(NAV[role]||NAV.guest);
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
  let body;
- if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,examimport:!user?h`<${Login}/>`:['admin','teacher'].includes(role)?h`<${ExamImportPage}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền nhập đề."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,grading:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${GradingQueuePage}/>`:h`<${Empty} text="Hàng đợi chấm bài dành cho giáo viên, đơn vị và quản trị."/>`,qquality:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${QuestionQualityPage}/>`:h`<${Empty} text="Kiểm tra chất lượng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,liveclass:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${LiveClassPage}/>`:h`<${Empty} text="Phòng học trực tuyến dành cho học sinh và giáo viên."/>`,homework:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${HomeworkPage}/>`:h`<${Empty} text="Bài tập về nhà dành cho học sinh và giáo viên."/>`}[page]||h`<${Home}/>`;
+ if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)&&!['questions','exams'].includes(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,mocks:!user?h`<${Login}/>`:h`<${Mocks}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,liveclass:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${LiveClassPage}/>`:h`<${Empty} text="Phòng học trực tuyến dành cho học sinh và giáo viên."/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
