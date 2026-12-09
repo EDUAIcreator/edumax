@@ -2598,6 +2598,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /examCenterKeys/{examId} {
+      allow read, write: if false;
+    }
+
+    match /examCenterAttempts/{attemptId} {
+      allow read, write: if false;
+    }
+
+    match /examCenterBackups/{backupId} {
+      allow read, write: if false;
+    }
+
     match /practiceQuestions/{questionId} {
       allow read, write: if false;
     }

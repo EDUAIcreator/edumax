@@ -3351,7 +3351,8 @@ function EcGamification(props){
 }
 function EcRoom(props){
  const exam=props.exam,round=props.round||null;
- const questions=ecExamQuestions(exam);
+ const [serverQuestions,setServerQuestions]=useState(null);const [attemptId,setAttemptId]=useState('');const [serverMsg,setServerMsg]=useState('Đang kết nối máy chủ thi...');
+ const questions=serverQuestions||ecExamQuestions(exam);
  const orientations=ecOrientationsOf(exam);
  const strict=!!(round&&EC_STRICT_ROUNDS.includes(round.type));
  const attemptKey='edumax_exam_attempt_'+exam.id+'_'+(round?round.id:'free')+'_'+(exam.code||'base');
@@ -3374,14 +3375,15 @@ function EcRoom(props){
  const [warning,setWarning]=useState('');
  const [result,setResult]=useState(null);
  const submittedRef=useRef(false);
- const suppressViolationRef=useRef(0);
+ const suppressViolationRef=useRef(0);const saveTimerRef=useRef(null);
+ useEffect(()=>{let on=true;(async()=>{try{const FB=await __fbReady();const out=await FB.callExamCenterApi('startAttempt',round?{roundId:round.id,examCode:round.examCode||''}:{examId:exam.id,examCode:exam.code||''});if(!on)return;setAttemptId(out.attempt.id);setServerQuestions(ecExamQuestions(out.exam));if(out.attempt.answers&&Object.keys(out.attempt.answers).length)setAnswers(out.attempt.answers);if(out.attempt.orientation)setOrientation(out.attempt.orientation);if(out.attempt.expiresAt)setLeft(Math.max(0,Math.floor((out.attempt.expiresAt-Date.now())/1000)));setServerMsg('Đã kết nối máy chủ thi; đáp án được chấm ở server.')}catch(e){if(on)setServerMsg((e&&e.message)||'Chưa kết nối được máy chủ thi.')}})();return()=>{on=false}},[]);
  const q=questions[idx];
- if(!q)return h`<section class="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><h2 class="text-xl font-extrabold">Đề chưa có câu hỏi</h2><p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Giáo viên hoặc quản trị viên cần bổ sung câu hỏi trước khi mở phòng thi.</p><button class="${btn} mt-4" onClick=${props.onClose}>Quay lại</button></section>`;
+ if(!q)return h`<section class="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><h2 class="text-xl font-extrabold">Phòng thi</h2><p class="mt-2 text-sm text-slate-600 dark:text-slate-300">${serverMsg}</p><button class="${btn} mt-4" onClick=${props.onClose}>Quay lại</button></section>`;
  const isEligible=x=>!x.orientation||!orientation||x.orientation===orientation;
  const isLocked=x=>!!(x.orientation&&orientation&&x.orientation!==orientation);
  const eligibleQuestions=questions.filter(x=>!x.orientation||(orientation&&x.orientation===orientation));
  const answered=eligibleQuestions.filter(x=>{const a=answers[x.id];return a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||images[x.id]}).length;
- const persist=(a,f,n,m,im,ori,fs)=>{try{localStorage.setItem(attemptKey,JSON.stringify({answers:a,flags:f,notes:n,marks:m,images:im,orientation:ori==null?orientation:ori,fontScale:fs||fontScale,at:Date.now()}))}catch(e){}};
+ const persist=(a,f,n,m,im,ori,fs)=>{try{localStorage.setItem(attemptKey,JSON.stringify({answers:a,flags:f,notes:n,marks:m,images:im,orientation:ori==null?orientation:ori,fontScale:fs||fontScale,at:Date.now()}))}catch(e){} if(attemptId){clearTimeout(saveTimerRef.current);saveTimerRef.current=setTimeout(async()=>{try{const FB=await __fbReady();await FB.callExamCenterApi('saveAttempt',{attemptId:attemptId,answers:a,orientation:ori==null?orientation:ori})}catch(e){setServerMsg((e&&e.message)||'Chưa lưu được nháp lên máy chủ.')}} ,800)}};
  const setAns=(question,v)=>{
   if(isLocked(question))return;
   let nextOrientation=orientation;
@@ -3403,8 +3405,11 @@ function EcRoom(props){
   setAnswers(a);setOrientation(next.key);persist(a,flags,notes,marks,images,next.key,fontScale);
   setWarning('Đã đổi sang định hướng '+next.label+'. Đáp án định hướng cũ đã bị xóa.');
  };
- const submit=reason=>{
+ const submit=async reason=>{
   if(submittedRef.current)return;submittedRef.current=true;
+  if(attemptId){
+   try{const FB=await __fbReady();const out=await FB.callExamCenterApi('submitAttempt',{attemptId:attemptId,answers:answers,orientation:orientation,reason:reason||'manual'});const res={...out.result,violations:violations};try{localStorage.removeItem(attemptKey)}catch(e){} if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});setResult(res);if(props.onFinish)props.onFinish(res);return}catch(e){submittedRef.current=false;setWarning((e&&e.message)||'Máy chủ chưa chấm được bài. Hãy thử nộp lại.');return}
+  }
   let got=0,max=0,essayMax=0;
   const detail=eligibleQuestions.map(x=>{
    let score=0,possible=0,ok=null,correctCount=null;
@@ -3475,6 +3480,7 @@ function EcRoom(props){
    <div class="min-w-0"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-200">${round?EC_ROUND_TYPES[round.type]:'Luyện đề tự do'} · ${strict?'Giám sát nghiêm ngặt':'Không giám sát'}${exam.code?' · Mã đề '+exam.code:''}</p><h2 class="truncate text-lg font-extrabold sm:text-xl">${exam.title}</h2></div>
    <div class="flex flex-wrap items-center gap-2"><span class="rounded-2xl bg-white/15 px-3 py-2 font-extrabold">${ecFmtTime(left*1000)}</span><span class="rounded-2xl bg-white/15 px-3 py-2 text-sm font-bold">${answered}/${eligibleQuestions.length} đã làm</span>${orientation&&orientations.length>1&&h`<button class="rounded-2xl bg-white/15 px-3 py-2 text-sm font-extrabold" onClick=${changeOrientation}>Đổi định hướng</button>`}${strict&&h`<button class="rounded-2xl bg-white px-3 py-2 text-sm font-extrabold text-indigo-700" onClick=${enterFs}>Bật toàn màn hình</button>`}<button class="rounded-2xl bg-amber-400 px-4 py-2 text-sm font-extrabold text-slate-950" onClick=${()=>submit('manual')}>Nộp bài</button><button class="rounded-2xl border border-white/40 px-3 py-2 text-sm font-bold" onClick=${props.onClose}>Thoát</button></div>
   </header>
+  ${serverMsg&&h`<p class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-indigo-900 dark:bg-slate-900 dark:text-indigo-100">${serverMsg}</p>`}
   ${orientations.length>1&&h`<p class="rounded-2xl bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">${orientation?'Định hướng đang chọn: '+((orientations.find(o=>o.key===orientation)||{}).label||orientation)+'. Định hướng còn lại đã bị khóa và không tính điểm.':'Đề có 2 định hướng. Khi trả lời câu đầu tiên của một định hướng, định hướng còn lại sẽ tự động bị khóa.'}</p>`}
   ${warning&&h`<p class="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">${warning}</p>`}
   <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -3556,7 +3562,7 @@ function ExamBankPage(){
  const updateQuestion=patch=>{const qs=formQuestions.map((q,i)=>i===Math.min(editIdx,formQuestions.length-1)?{...q,...patch,placeholder:false}:q);setForm({...form,questions:qs})};
  return h`<div class="grid gap-5">
   <header class="rounded-[2rem] bg-gradient-to-br from-indigo-700/95 via-indigo-600/95 to-blue-500/95 p-6 text-white shadow-lg backdrop-blur">
-   <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-extrabold uppercase tracking-[.2em] text-indigo-200">Kho đề chuẩn CT GDPT 2018 · Thông tư 22</p><h1 class="mt-1 text-3xl font-extrabold sm:text-4xl">Đề thi</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-indigo-100">Template cấu trúc theo từng môn, ma trận Biết–Hiểu–Vận dụng, trộn mã đề trong từng phần và phòng thi split-screen. Dữ liệu ban đầu rỗng; chỉ giáo viên/quản trị tạo đề.</p></div>${canCreate&&h`<div class="flex flex-wrap gap-2"><a class="rounded-2xl bg-amber-300 px-5 py-3 font-extrabold text-amber-950 shadow" href="assets/mau-de-word-edumax-cong-thuc-hinh-code.docx" download>Tải mẫu Word</a><button class="rounded-2xl bg-white px-5 py-3 font-extrabold text-indigo-700 shadow" onClick=${()=>{setStep(1);setShowCreate(true)}}>+ Tạo đề thi</button></div>`}</div>
+   <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-extrabold uppercase tracking-[.2em] text-indigo-200">Kho đề chuẩn CT GDPT 2018 · Thông tư 22</p><h1 class="mt-1 text-3xl font-extrabold sm:text-4xl">Đề thi</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-indigo-100">Template cấu trúc theo từng môn, ma trận Biết–Hiểu–Vận dụng, trộn mã đề trong từng phần và phòng thi split-screen. Dữ liệu ban đầu rỗng; chỉ giáo viên/quản trị tạo đề.</p></div>${canCreate&&h`<div class="flex flex-wrap gap-2"><a class="rounded-2xl bg-amber-300 px-5 py-3 font-extrabold text-amber-950 shadow" href="assets/mau-de-word-edumax-cong-thuc-hinh-code.docx" download>Tải mẫu Word</a>${user.role==='admin'&&h`<button class="rounded-2xl bg-red-600 px-5 py-3 font-extrabold text-white shadow" onClick=${async()=>{try{const FB=await __fbReady();const out=await FB.callExamCenterApi('migrateKeys',{});setMsg('Đã sao lưu '+out.backupId+' ('+out.count+' đề) và di trú khóa đáp án cho '+out.migrated+' đề.')}catch(e){setMsg((e&&e.message)||'Chưa di trú được khóa đáp án.')}}}>Di trú khóa đáp án P0</button>`}<button class="rounded-2xl bg-white px-5 py-3 font-extrabold text-indigo-700 shadow" onClick=${()=>{setStep(1);setShowCreate(true)}}>+ Tạo đề thi</button></div>`}</div>
   </header>
   <EcGamification streak=${data.streak} results=${data.results||[]}/>
   ${msg&&h`<p class="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100" role="status">${msg}</p>`}
