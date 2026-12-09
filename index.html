@@ -3241,74 +3241,328 @@ function LiveClassPage(){
  </div>`}
 
 
-/* ---------- Đề thi & Đợt thi THPT (CT GDPT 2018) ---------- */
+/* ---------- Đề thi & Đợt thi THPT (CT GDPT 2018 / Thông tư 22) ---------- */
 const EC_KEY='edumax_exam_center_v2';
 const EC_SUBJECTS=['Toán','Ngữ văn','Tiếng Anh','Vật lí','Hóa học','Sinh học','Lịch sử','Địa lí','Tin học','Công nghệ','Giáo dục kinh tế & pháp luật'];
 const EC_BOOKS=['Kết nối tri thức','Chân trời sáng tạo','Cánh diều'];
 const EC_LEVELS=['Nhận biết','Thông hiểu','Vận dụng','Vận dụng cao'];
+const EC_COGNITIVE=['Biết','Hiểu','Vận dụng'];
 const EC_EXAM_TYPES=['Thi thử tốt nghiệp','Kiểm tra định kỳ','Đánh giá năng lực','Luyện chuyên đề','Speed Test'];
-const EC_ROUND_TYPES={official:'Kỳ thi chính thức / Định kỳ',mock:'Thi thử Tốt nghiệp & ĐGNL',speed:'Luyện đề tốc độ',arena:'Đấu trường học thuật'};
+const EC_ROUND_TYPES={
+ dgtx:'Đánh giá thường xuyên (ĐGTX)',
+ midterm:'Đánh giá định kỳ — Giữa kỳ',
+ final:'Đánh giá định kỳ — Cuối kỳ',
+ mocktn:'Thi thử Tốt nghiệp THPT',
+ quality:'Khảo sát chất lượng toàn trường',
+ official:'Kỳ thi chính thức / Định kỳ',
+ mock:'Thi thử Tốt nghiệp & ĐGNL',
+ speed:'Luyện đề tốc độ',
+ arena:'Đấu trường học thuật'
+};
+const EC_STRICT_ROUNDS=['official','midterm','final','mocktn','mock','quality'];
 const ecId=p=>p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const ecNorm=s=>String(s||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/,/g,'.').replace(/\s+/g,' ');
 const ecFmtTime=ms=>{const s=Math.max(0,Math.floor(ms/1000));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0')};
 const ecFmtDate=ms=>new Date(ms).toLocaleString('vi-VN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-function ecQuestions(subject,topic){
- const math=subject==='Toán';
- return [
-  {id:'q1',type:'mcq',section:'Phần I',stem:math?'Cho hàm số $f(x)=x^3-3x$. Đạo hàm $f\'(x)$ là:':'Câu hỏi trọng tâm của chuyên đề '+topic+' là nội dung nào sau đây?',options:math?['$3x^2-3$','$x^2-3$','$3x^2+3$','$3x-3$']:['Nhận diện đúng khái niệm cốt lõi','Chỉ ghi nhớ máy móc','Bỏ qua dữ kiện đề bài','Không cần lập luận'],answer:'A',explain:'Áp dụng đúng định nghĩa và dữ kiện của chuyên đề.'},
-  {id:'q2',type:'mcq',section:'Phần I',stem:math?'Nghiệm của phương trình $2^x=16$ là:':'Phương án nào thể hiện cách xử lí phù hợp nhất với một tình huống mới?',options:math?['2','3','4','5']:['Phân tích dữ kiện rồi chọn phương pháp','Chọn ngẫu nhiên','Bỏ qua điều kiện','Chỉ nhìn đáp án dài nhất'],answer:math?'C':'A',explain:math?'$2^4=16$ nên $x=4$.':'Cần phân tích dữ kiện trước khi kết luận.'},
-  {id:'q3',type:'mcq',section:'Phần I',stem:'Khi làm bài '+subject+', bước kiểm tra cuối cùng nên là gì?',options:['Đối chiếu điều kiện và đơn vị','Xóa nháp ngay','Đổi mọi đáp án','Không đọc lại đề'],answer:'A',explain:'Kiểm tra điều kiện giúp tránh lỗi đáng tiếc.'},
-  {id:'q4',type:'tf',section:'Phần II',stem:'Xét tính đúng/sai của các nhận định sau về '+topic+':',statements:['Cần nắm khái niệm nền tảng trước khi vận dụng.','Mọi bài toán đều chỉ có một cách giải duy nhất.','Kiểm tra điều kiện là bước cần thiết.','Có thể bỏ qua dữ kiện trái với dự đoán ban đầu.'],answer:[true,false,true,false],explain:'Ý a và c đúng; ý b và d sai.'},
-  {id:'q5',type:'short',section:'Phần III',stem:math?'Tính giá trị của $\\log_2 32$.':'Điền từ khóa cốt lõi của chuyên đề (gợi ý: bắt đầu bằng chữ “k” nếu là “kiến thức”).',answer:math?['5']:['kiến thức','kien thuc'],explain:math?'$2^5=32$.':'Từ khóa cần điền là “kiến thức”.'},
-  {id:'q6',type:'essay',section:'Tự luận',stem:'Trình bày ngắn gọn cách giải quyết một bài toán/tình huống thuộc chuyên đề '+topic+'. Có thể gõ bài hoặc chụp ảnh bài làm giấy tải lên.',answer:'',explain:'Giáo viên chấm theo rubric: lập luận, trình bày và kết luận.'}
- ];
+const ecPct=(a,b)=>b?Math.round(a/b*100):0;
+const ecClone=v=>JSON.parse(JSON.stringify(v));
+function ecShuffle(arr){
+ const a=[...arr];
+ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));const t=a[i];a[i]=a[j];a[j]=t}
+ return a;
+}
+function ecTemplateFor(subject){
+ const science={minutes:50,label:'Chuẩn tốt nghiệp THPT — 18 MCQ + 4 Đúng/Sai + 6 trả lời ngắn',sections:[
+  {key:'I',label:'Phần I',type:'mcq',count:18,points:0.25},
+  {key:'II',label:'Phần II',type:'tf',count:4,points:1},
+  {key:'III',label:'Phần III',type:'short',count:6,points:0.25}
+ ]};
+ if(subject==='Toán')return {minutes:90,label:'Toán chuẩn tốt nghiệp THPT — 12 MCQ + 4 Đúng/Sai + 6 trả lời ngắn',sections:[
+  {key:'I',label:'Phần I',type:'mcq',count:12,points:0.25},
+  {key:'II',label:'Phần II',type:'tf',count:4,points:1},
+  {key:'III',label:'Phần III',type:'short',count:6,points:0.5}
+ ]};
+ if(subject==='Lịch sử')return {minutes:50,label:'Lịch sử chuẩn tốt nghiệp THPT — 24 MCQ + 4 Đúng/Sai',sections:[
+  {key:'I',label:'Phần I',type:'mcq',count:24,points:0.25},
+  {key:'II',label:'Phần II',type:'tf',count:4,points:1}
+ ]};
+ if(subject==='Tiếng Anh')return {minutes:50,label:'Tiếng Anh chuẩn tốt nghiệp THPT — 40 MCQ theo cụm đọc hiểu/điền từ/sắp xếp',sections:[
+  {key:'I',label:'Phần I',type:'mcq',count:40,points:0.25,clusterSize:5}
+ ]};
+ if(subject==='Ngữ văn')return {minutes:120,label:'Ngữ văn chuẩn tốt nghiệp THPT — Đọc hiểu 4 điểm + Viết 6 điểm',sections:[
+  {key:'I',label:'Phần I — Đọc hiểu',type:'essay',count:1,points:4,passage:true},
+  {key:'II',label:'Phần II — Viết',type:'essay',count:2,pointsList:[2,4]}
+ ]};
+ if(subject==='Tin học'||subject==='Công nghệ'){
+  const orientations=subject==='Tin học'
+   ?[{key:'CS',label:'Khoa học máy tính (CS)'},{key:'ICT',label:'Tin học ứng dụng (ICT)'}]
+   :[{key:'CN',label:'Định hướng Công nghiệp'},{key:'NN',label:'Định hướng Nông nghiệp'}];
+  return {minutes:50,label:subject+' chuẩn tốt nghiệp THPT — 24 MCQ chung + 2 Đúng/Sai chung + 2 Đúng/Sai định hướng',orientations:orientations,sections:[
+   {key:'I',label:'Phần I — Chung',type:'mcq',count:24,points:0.25,orientation:''},
+   {key:'II',label:'Phần II — Chung',type:'tf',count:2,points:1,orientation:''},
+   {key:'II-'+orientations[0].key,label:'Phần II — '+orientations[0].label,type:'tf',count:2,points:1,orientation:orientations[0].key},
+   {key:'II-'+orientations[1].key,label:'Phần II — '+orientations[1].label,type:'tf',count:2,points:1,orientation:orientations[1].key}
+  ]};
+ }
+ return science;
+}
+function ecCognitiveFor(index,total){
+ const r=total?index/total:0;
+ return r<0.4?'Biết':r<0.7?'Hiểu':'Vận dụng';
+}
+function ecGenerateQuestions(subject,topic){
+ const tpl=ecTemplateFor(subject);
+ const total=tpl.sections.reduce((n,s)=>n+s.count,0);
+ const out=[];let globalIndex=0;
+ tpl.sections.forEach(sec=>{
+  for(let i=0;i<sec.count;i++){
+   globalIndex++;
+   const clusterNo=sec.clusterSize?Math.floor(i/sec.clusterSize)+1:null;
+   const q={
+    id:'q'+globalIndex,
+    type:sec.type,
+    section:sec.label,
+    sectionKey:sec.key,
+    orientation:sec.orientation||'',
+    topic:topic||'Chuyên đề trọng tâm',
+    cognitive:ecCognitiveFor(globalIndex-1,total),
+    fixedPosition:[],
+    clusterId:clusterNo?('cluster-'+clusterNo):null,
+    points:sec.pointsList?sec.pointsList[i]:sec.points,
+    passage:'',
+    stem:'',
+    explain:'[Cần biên soạn] Lời giải/rubric cho câu này.',
+    placeholder:true
+   };
+   if(subject==='Tiếng Anh'&&clusterNo){
+    q.passage='[Cần biên soạn ngữ liệu cụm '+clusterNo+'] Passage / cloze text / dialogue for questions '+((clusterNo-1)*sec.clusterSize+1)+'–'+(clusterNo*sec.clusterSize)+'.';
+    q.stem='[Cần biên soạn] Question '+globalIndex+' based on the passage.';
+   }else if(subject==='Ngữ văn'){
+    if(sec.key==='I'){
+     q.passage='[Cần biên soạn ngữ liệu đọc hiểu] Văn bản dùng cho Phần I.';
+     q.stem='[Cần biên soạn] Đọc hiểu văn bản và trả lời các yêu cầu của đề.';
+    }else{
+     q.stem=i===0?'[Cần biên soạn] Viết đoạn văn nghị luận xã hội theo yêu cầu của đề.':'[Cần biên soạn] Viết bài nghị luận văn học theo yêu cầu của đề.';
+    }
+   }else if(sec.type==='mcq'){
+    q.stem='[Cần biên soạn] Câu '+globalIndex+' — '+subject+' · '+(topic||'Chuyên đề trọng tâm')+'.';
+   }else if(sec.type==='tf'){
+    q.stem='[Cần biên soạn] Xét tính đúng/sai của các nhận định sau — '+subject+' · '+(topic||'Chuyên đề trọng tâm')+'.';
+   }else if(sec.type==='short'){
+    q.stem='[Cần biên soạn] Câu trả lời ngắn '+globalIndex+' — '+subject+' · '+(topic||'Chuyên đề trọng tâm')+'.';
+   }else{
+    q.stem='[Cần biên soạn] Câu tự luận '+globalIndex+' — '+subject+' · '+(topic||'Chuyên đề trọng tâm')+'.';
+   }
+   if(sec.type==='mcq'){
+    q.options=['Phương án A — cần biên soạn','Phương án B — cần biên soạn','Phương án C — cần biên soạn','Phương án D — cần biên soạn'];
+    q.answer='A';
+   }else if(sec.type==='tf'){
+    q.statements=['Ý a — cần biên soạn','Ý b — cần biên soạn','Ý c — cần biên soạn','Ý d — cần biên soạn'];
+    q.answer=[true,false,true,false];
+   }else if(sec.type==='short'){
+    q.answer=['0'];
+   }else{
+    q.answer='';
+   }
+   out.push(q);
+  }
+ });
+ return out;
+}
+function ecEnsureQuestion(q,index,exam){
+ const x={...q};
+ x.id=x.id||('q'+(index+1));
+ x.section=x.section||'Phần I';
+ x.sectionKey=x.sectionKey||x.section;
+ x.orientation=x.orientation||'';
+ x.topic=x.topic||(exam&&exam.topic)||'Chuyên đề trọng tâm';
+ x.cognitive=EC_COGNITIVE.includes(x.cognitive)?x.cognitive:(x.cognitive==='Nhận biết'?'Biết':x.cognitive==='Thông hiểu'?'Hiểu':'Vận dụng');
+ x.fixedPosition=Array.isArray(x.fixedPosition)?x.fixedPosition:[];
+ x.clusterId=x.clusterId||null;
+ x.passage=x.passage||'';
+ x.points=typeof x.points==='number'?x.points:(x.type==='essay'?0:1);
+ return x;
+}
+function ecExamQuestions(exam){
+ return ((exam&&exam.questions)||[]).map((q,i)=>ecEnsureQuestion(q,i,exam));
+}
+function ecOrientationsOf(exam){
+ if(exam&&Array.isArray(exam.orientations)&&exam.orientations.length)return exam.orientations;
+ const tpl=ecTemplateFor(exam?exam.subject:'');
+ if(tpl.orientations)return tpl.orientations;
+ const keys=[...new Set(ecExamQuestions(exam).map(q=>q.orientation).filter(Boolean))];
+ return keys.map(k=>({key:k,label:k}));
+}
+function ecSectionSummary(exam){
+ const groups={};
+ ecExamQuestions(exam).forEach(q=>{
+  const k=q.section+(q.orientation?' · '+q.orientation:'');
+  groups[k]=(groups[k]||0)+1;
+ });
+ return Object.keys(groups).map(k=>k+': '+groups[k]+' câu').join(' · ');
+}
+function ecCognitiveSummary(questions){
+ return EC_COGNITIVE.map(level=>{
+  const n=questions.filter(q=>q.cognitive===level).length;
+  return level+' '+n+' ('+ecPct(n,questions.length)+'%)';
+ }).join(' · ');
+}
+function ecShuffleFixed(values,fixedPosition){
+ const fixed=new Set(fixedPosition||[]);
+ const movable=values.map((v,i)=>({v:v,i:i})).filter(x=>!fixed.has(x.i));
+ const shuffled=ecShuffle(movable);
+ const out=new Array(values.length);const order=new Array(values.length);
+ values.forEach((v,i)=>{if(fixed.has(i)){out[i]=v;order[i]=i}});
+ let cursor=0;
+ values.forEach((v,i)=>{
+  if(!fixed.has(i)){out[i]=shuffled[cursor].v;order[i]=shuffled[cursor].i;cursor++}
+ });
+ return {values:out,order:order};
+}
+function ecShuffleQuestion(source){
+ const q=ecClone(source);
+ if(q.type==='mcq'&&Array.isArray(q.options)){
+  const oldAnswerIndex=Math.max(0,'ABCD'.indexOf(q.answer));
+  const mixed=ecShuffleFixed(q.options,q.fixedPosition);
+  q.options=mixed.values;
+  q.answer='ABCD'[mixed.order.indexOf(oldAnswerIndex)]||'A';
+ }
+ if(q.type==='tf'&&Array.isArray(q.statements)&&Array.isArray(q.answer)){
+  const mixed=ecShuffleFixed(q.statements,q.fixedPosition);
+  q.statements=mixed.values;
+  q.answer=mixed.order.map(oldIndex=>q.answer[oldIndex]);
+ }
+ return q;
+}
+function ecMakeVariant(exam){
+ const questions=ecExamQuestions(exam);
+ const units=[];const clusterMap={};
+ questions.forEach(q=>{
+  if(q.clusterId){
+   if(!clusterMap[q.clusterId]){
+    const unit={clusterId:q.clusterId,sectionKey:q.sectionKey,orientation:q.orientation,questions:[]};
+    clusterMap[q.clusterId]=unit;units.push(unit);
+   }
+   clusterMap[q.clusterId].questions.push(q);
+  }else{
+   units.push({clusterId:null,sectionKey:q.sectionKey,orientation:q.orientation,questions:[q]});
+  }
+ });
+ const blocks=[];const blockMap={};
+ units.forEach(unit=>{
+  const key=unit.sectionKey+'|'+(unit.orientation||'');
+  if(!blockMap[key]){blockMap[key]={key:key,units:[]};blocks.push(blockMap[key])}
+  blockMap[key].units.push(unit);
+ });
+ const shuffledQuestions=[];
+ blocks.forEach(block=>{
+  ecShuffle(block.units).forEach(unit=>{
+   unit.questions.forEach(q=>shuffledQuestions.push(ecShuffleQuestion(q)));
+  });
+ });
+ const existing=(exam.variants||[]).map(v=>Number(v.code)||0);
+ const code=String(Math.max(100,...existing)+1);
+ return {code:code,createdAt:Date.now(),questionIds:shuffledQuestions.map(q=>q.id),questions:shuffledQuestions};
+}
+function ecVariantExam(exam,code){
+ if(!exam)return null;
+ const variant=(exam.variants||[]).find(v=>String(v.code)===String(code||''));
+ if(!variant)return {...exam,questions:ecExamQuestions(exam),code:exam.code||'Gốc'};
+ return {...exam,questions:variant.questions.map((q,i)=>ecEnsureQuestion(q,i,exam)),code:variant.code};
 }
 function ecSeed(){return {exams:[],rounds:[],results:[],streak:0};}
 function ecLoad(){
- try{const raw=localStorage.getItem(EC_KEY);if(raw){const d=JSON.parse(raw);if(d&&Array.isArray(d.exams)&&Array.isArray(d.rounds))return d}}catch(e){}
+ try{const raw=localStorage.getItem(EC_KEY);if(raw){const d=JSON.parse(raw);if(d&&Array.isArray(d.exams)&&Array.isArray(d.rounds))return {...ecSeed(),...d}}}catch(e){}
  const d=ecSeed();try{localStorage.setItem(EC_KEY,JSON.stringify(d))}catch(e){}return d;
 }
 function ecSave(d){try{localStorage.setItem(EC_KEY,JSON.stringify(d))}catch(e){}}
 function EcGamification(props){
- const skills=[['Nhận biết',0],['Thông hiểu',0],['Vận dụng',0],['Vận dụng cao',0],['Tốc độ',0]];
+ const results=props.results||[];
+ const skills=EC_COGNITIVE.map(level=>{
+  let got=0,max=0;
+  results.forEach(r=>(r.detail||[]).forEach(d=>{
+   if(d.q&&d.q.cognitive===level&&d.possible){got+=d.score||0;max+=d.possible}
+  }));
+  return [level,ecPct(got,max)];
+ });
  const pts=skills.map((s,i)=>{const a=-Math.PI/2+i*2*Math.PI/skills.length;const r=42*s[1]/100;return (60+r*Math.cos(a)).toFixed(1)+','+(55+r*Math.sin(a)).toFixed(1)}).join(' ');
- const board=[];
  return h`<section class="grid gap-3 lg:grid-cols-3">
-  <div class="rounded-3xl border border-indigo-100 bg-indigo-50 p-4 dark:border-indigo-900 dark:bg-indigo-950/40"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Chuỗi luyện tập</p><p class="mt-1 text-3xl font-extrabold text-indigo-950 dark:text-white">${props.streak||0} ngày</p><p class="text-sm text-slate-600 dark:text-slate-300">Giữ nhịp mỗi ngày để mở huy hiệu học thuật.</p></div>
-  <div class="rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Bảng xếp hạng lớp/khối</p><div class="mt-2 grid gap-1">${board.length?board.map((r,i)=>h`<p key=${r[0]} class="flex justify-between text-sm"><span>${i+1}. ${r[0]} <span class="text-slate-500">${r[1]}</span></span><b>${r[2]}</b></p>`):h`<p class="text-sm text-slate-500">Chưa có dữ liệu xếp hạng.</p>`}</div></div>
-  <div class="rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Radar năng lực</p><div class="flex items-center gap-3"><svg viewBox="0 0 120 110" class="h-28 w-32 shrink-0" role="img" aria-label="Biểu đồ radar năng lực"><polygon points="60,13 100,42 85,89 35,89 20,42" fill="none" stroke="#c7d2fe"/><polygon points=${pts} fill="rgba(79,70,229,.28)" stroke="#4f46e5" stroke-width="2"/></svg><div class="grid gap-1 text-xs">${skills.map(s=>h`<p key=${s[0]} class="flex justify-between gap-3"><span>${s[0]}</span><b>${s[1]}%</b></p>`)}</div></div></div>
+  <div class="rounded-3xl border border-indigo-100 bg-indigo-50/80 p-4 shadow-sm backdrop-blur dark:border-indigo-900 dark:bg-indigo-950/40"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Chuỗi luyện tập</p><p class="mt-1 text-3xl font-extrabold text-indigo-950 dark:text-white">${props.streak||0} ngày</p><p class="text-sm text-slate-600 dark:text-slate-300">Dữ liệu lấy từ lượt làm thật trên thiết bị này.</p></div>
+  <div class="rounded-3xl border border-slate-200 bg-white/85 p-4 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/85"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Tiến độ hoàn thành</p><p class="mt-1 text-3xl font-extrabold text-slate-950 dark:text-white">${results.length} lượt</p><p class="text-sm text-slate-600 dark:text-slate-300">${results.length?'Điểm gần nhất: '+results[0].score+'/10':'Chưa có lượt làm nào được lưu.'}</p></div>
+  <div class="rounded-3xl border border-slate-200 bg-white/85 p-4 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/85"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Radar nhận thức</p><div class="flex items-center gap-3"><svg viewBox="0 0 120 110" class="h-28 w-32 shrink-0" role="img" aria-label="Biểu đồ radar nhận thức"><polygon points="60,13 100,42 85,89 35,89 20,42" fill="none" stroke="#c7d2fe"/><polygon points=${pts} fill="rgba(79,70,229,.28)" stroke="#4f46e5" stroke-width="2"/></svg><div class="grid gap-1 text-xs">${skills.map(s=>h`<p key=${s[0]} class="flex justify-between gap-3"><span>${s[0]}</span><b>${s[1]}%</b></p>`)}</div></div></div>
  </section>`;
 }
 function EcRoom(props){
  const exam=props.exam,round=props.round||null;
- const strict=!!(round&&(round.type==='official'||round.type==='mock'));
- const attemptKey='edumax_exam_attempt_'+exam.id+'_'+(round?round.id:'free');
+ const questions=ecExamQuestions(exam);
+ const orientations=ecOrientationsOf(exam);
+ const strict=!!(round&&EC_STRICT_ROUNDS.includes(round.type));
+ const attemptKey='edumax_exam_attempt_'+exam.id+'_'+(round?round.id:'free')+'_'+(exam.code||'base');
  const saved=(()=>{try{return JSON.parse(localStorage.getItem(attemptKey)||'null')}catch(e){return null}})();
+ const inferredOrientation=(()=>{
+  if(saved&&saved.orientation)return saved.orientation;
+  const found=questions.find(q=>q.orientation&&saved&&saved.answers&&saved.answers[q.id]!=null);
+  return found?found.orientation:'';
+ })();
  const [answers,setAnswers]=useState(saved&&saved.answers||{});
  const [flags,setFlags]=useState(saved&&saved.flags||{});
  const [notes,setNotes]=useState(saved&&saved.notes||{});
  const [marks,setMarks]=useState(saved&&saved.marks||{});
  const [images,setImages]=useState(saved&&saved.images||{});
+ const [orientation,setOrientation]=useState(inferredOrientation);
+ const [fontScale,setFontScale]=useState(saved&&saved.fontScale||100);
  const [idx,setIdx]=useState(0);
  const [left,setLeft]=useState(Math.max(60,(exam.minutes||45)*60));
  const [violations,setViolations]=useState([]);
  const [warning,setWarning]=useState('');
  const [result,setResult]=useState(null);
  const submittedRef=useRef(false);
- const q=exam.questions[idx];
- const answered=exam.questions.filter(x=>{const a=answers[x.id];return a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||images[x.id]}).length;
- const persist=(a,f,n,m,im)=>{try{localStorage.setItem(attemptKey,JSON.stringify({answers:a,flags:f,notes:n,marks:m,images:im,at:Date.now()}))}catch(e){}};
- const setAns=(id,v)=>{const a={...answers,[id]:v};setAnswers(a);persist(a,flags,notes,marks,images)};
+ const suppressViolationRef=useRef(0);
+ const q=questions[idx];
+ if(!q)return h`<section class="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><h2 class="text-xl font-extrabold">Đề chưa có câu hỏi</h2><p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Giáo viên hoặc quản trị viên cần bổ sung câu hỏi trước khi mở phòng thi.</p><button class="${btn} mt-4" onClick=${props.onClose}>Quay lại</button></section>`;
+ const isEligible=x=>!x.orientation||!orientation||x.orientation===orientation;
+ const isLocked=x=>!!(x.orientation&&orientation&&x.orientation!==orientation);
+ const eligibleQuestions=questions.filter(x=>!x.orientation||(orientation&&x.orientation===orientation));
+ const answered=eligibleQuestions.filter(x=>{const a=answers[x.id];return a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||images[x.id]}).length;
+ const persist=(a,f,n,m,im,ori,fs)=>{try{localStorage.setItem(attemptKey,JSON.stringify({answers:a,flags:f,notes:n,marks:m,images:im,orientation:ori==null?orientation:ori,fontScale:fs||fontScale,at:Date.now()}))}catch(e){}};
+ const setAns=(question,v)=>{
+  if(isLocked(question))return;
+  let nextOrientation=orientation;
+  if(question.orientation&&!orientation){
+   nextOrientation=question.orientation;setOrientation(nextOrientation);
+   const other=orientations.find(o=>o.key!==nextOrientation);
+   setWarning('Đã chọn định hướng '+(orientations.find(o=>o.key===nextOrientation)||{}).label+'. '+(other?other.label+' đã bị khóa.':''));
+  }
+  const a={...answers,[question.id]:v};setAnswers(a);persist(a,flags,notes,marks,images,nextOrientation,fontScale);
+ };
+ const changeOrientation=()=>{
+  if(!orientation||orientations.length<2)return;
+  const current=orientations.find(o=>o.key===orientation);
+  const next=orientations.find(o=>o.key!==orientation);
+  suppressViolationRef.current=Date.now()+1500;
+  if(!window.confirm('Đổi từ '+(current?current.label:orientation)+' sang '+(next?next.label:'định hướng còn lại')+'? Toàn bộ đáp án của định hướng cũ sẽ bị xóa.'))return;
+  const a={...answers};
+  questions.filter(x=>x.orientation===orientation).forEach(x=>{delete a[x.id]});
+  setAnswers(a);setOrientation(next.key);persist(a,flags,notes,marks,images,next.key,fontScale);
+  setWarning('Đã đổi sang định hướng '+next.label+'. Đáp án định hướng cũ đã bị xóa.');
+ };
  const submit=reason=>{
   if(submittedRef.current)return;submittedRef.current=true;
-  let got=0,max=0;const detail=exam.questions.map(x=>{
-   let score=0,possible=0,ok=null;
-   if(x.type==='mcq'){possible=1;ok=answers[x.id]===x.answer;score=ok?1:0}
-   else if(x.type==='tf'){possible=1;const a=answers[x.id]||[];const c=x.answer.filter((v,i)=>a[i]===v).length;score=c/4;ok=c===4}
-   else if(x.type==='short'){possible=1;ok=(x.answer||[]).map(ecNorm).includes(ecNorm(answers[x.id]));score=ok?1:0}
-   got+=score;max+=possible;return {q:x,score:score,possible:possible,ok:ok};
+  let got=0,max=0,essayMax=0;
+  const detail=eligibleQuestions.map(x=>{
+   let score=0,possible=0,ok=null,correctCount=null;
+   if(x.type==='mcq'){possible=x.points;ok=answers[x.id]===x.answer;score=ok?possible:0}
+   else if(x.type==='tf'){
+    possible=x.points;const a=answers[x.id]||[];
+    correctCount=x.answer.filter((v,i)=>a[i]===v).length;
+    score=possible*[0,0.1,0.25,0.5,1][correctCount];ok=correctCount===4;
+   }
+   else if(x.type==='short'){possible=x.points;ok=(x.answer||[]).map(ecNorm).includes(ecNorm(answers[x.id]));score=ok?possible:0}
+   else if(x.type==='essay'){essayMax+=x.points}
+   got+=score;max+=possible;
+   return {q:x,answer:answers[x.id]==null?'':answers[x.id],score:Math.round(score*1000)/1000,possible:possible,ok:ok,correctCount:correctCount};
   });
-  const out={id:ecId('res'),examId:exam.id,roundId:round?round.id:'',title:exam.title,score:max?Math.round(got/max*100)/10:0,got:got,max:max,detail:detail,violations:violations,reason:reason||'manual',at:Date.now()};
+  const out={id:ecId('res'),examId:exam.id,examCode:exam.code||'',roundId:round?round.id:'',title:exam.title,orientation:orientation,score:max?Math.round(got/max*1000)/100:0,got:Math.round(got*1000)/1000,max:max,essayMax:essayMax,detail:detail,violations:violations,reason:reason||'manual',at:Date.now()};
   try{localStorage.removeItem(attemptKey)}catch(e){}
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   setResult(out);if(props.onFinish)props.onFinish(out);
@@ -3318,6 +3572,7 @@ function EcRoom(props){
  useEffect(()=>{
   if(!strict||result)return;
   const addViolation=kind=>{
+   if(submittedRef.current||Date.now()<suppressViolationRef.current)return;
    setViolations(prev=>{
     const next=[...prev,{kind:kind,at:Date.now()}];
     setWarning('Cảnh báo giám sát: '+kind+' lúc '+new Date().toLocaleTimeString('vi-VN')+'. Vi phạm '+next.length+'/3.');
@@ -3328,46 +3583,53 @@ function EcRoom(props){
   const onVis=()=>{if(document.hidden)addViolation('Chuyển tab hoặc thu nhỏ cửa sổ')};
   const onBlur=()=>addViolation('Rời cửa sổ thi');
   const onCopy=e=>{e.preventDefault();addViolation('Sao chép nội dung')};
+  const onPaste=e=>{e.preventDefault();addViolation('Dán nội dung')};
   const onCtx=e=>{e.preventDefault();addViolation('Mở chuột phải')};
   const onFs=()=>{if(!document.fullscreenElement)addViolation('Thoát toàn màn hình')};
   document.addEventListener('visibilitychange',onVis);window.addEventListener('blur',onBlur);
-  document.addEventListener('copy',onCopy);document.addEventListener('cut',onCopy);document.addEventListener('contextmenu',onCtx);document.addEventListener('fullscreenchange',onFs);
-  return()=>{document.removeEventListener('visibilitychange',onVis);window.removeEventListener('blur',onBlur);document.removeEventListener('copy',onCopy);document.removeEventListener('cut',onCopy);document.removeEventListener('contextmenu',onCtx);document.removeEventListener('fullscreenchange',onFs)};
- },[strict,result,answers,violations]);
+  document.addEventListener('copy',onCopy);document.addEventListener('cut',onCopy);document.addEventListener('paste',onPaste);document.addEventListener('contextmenu',onCtx);document.addEventListener('fullscreenchange',onFs);
+  return()=>{document.removeEventListener('visibilitychange',onVis);window.removeEventListener('blur',onBlur);document.removeEventListener('copy',onCopy);document.removeEventListener('cut',onCopy);document.removeEventListener('paste',onPaste);document.removeEventListener('contextmenu',onCtx);document.removeEventListener('fullscreenchange',onFs)};
+ },[strict,result,answers,violations,orientation]);
  const enterFs=()=>{const el=document.getElementById('ec-room');if(el&&el.requestFullscreen)el.requestFullscreen().catch(()=>setWarning('Trình duyệt chưa cho phép toàn màn hình. Hãy bấm lại nút Bật toàn màn hình.'))};
  const uploadImage=e=>{
-  const file=e.target.files&&e.target.files[0];if(!file)return;
-  const reader=new FileReader();reader.onload=()=>{const im={...images,[q.id]:String(reader.result||'')};setImages(im);persist(answers,flags,notes,marks,im)};reader.readAsDataURL(file);
+  const file=e.target.files&&e.target.files[0];if(!file||isLocked(q))return;
+  const reader=new FileReader();reader.onload=()=>{const im={...images,[q.id]:String(reader.result||'')};setImages(im);persist(answers,flags,notes,marks,im,orientation,fontScale)};reader.readAsDataURL(file);
  };
- if(result)return h`<section class="grid gap-4 rounded-3xl border border-indigo-100 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-  <div class="flex flex-wrap items-start justify-between gap-3"><div><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600">Kết quả</p><h2 class="text-2xl font-extrabold text-slate-950 dark:text-white">${exam.title}</h2><p class="text-sm text-slate-600 dark:text-slate-300">${result.reason==='timeout'?'Hệ thống đã tự nộp khi hết giờ.':result.reason==='proctoring'?'Hệ thống đã tự nộp do vượt ngưỡng vi phạm giám sát.':'Đã nộp bài thành công.'} Tự luận chờ giáo viên chấm.</p></div><div class="rounded-3xl bg-indigo-600 px-5 py-3 text-center text-white"><p class="text-3xl font-extrabold">${result.score}</p><p class="text-xs font-bold">ĐIỂM / 10</p></div></div>
-  <div class="grid gap-3">${result.detail.map((d,i)=>h`<article key=${d.q.id} class="rounded-2xl border border-slate-200 p-4 dark:border-slate-800"><p class="font-bold">Câu ${i+1} · ${d.q.section} ${d.possible?'· '+d.score+'/'+d.possible+' điểm':'· Tự luận'}</p><p class="mt-1 text-sm">${d.q.stem}</p><p class="mt-2 text-sm"><b>Bài làm:</b> ${Array.isArray(answers[d.q.id])?answers[d.q.id].map(v=>v==null?'—':v?'Đúng':'Sai').join(' · '):String(answers[d.q.id]||(images[d.q.id]?'Đã tải ảnh bài làm':'Chưa trả lời'))}</p>${d.q.type!=='essay'&&h`<p class="text-sm"><b>Đáp án:</b> ${Array.isArray(d.q.answer)?d.q.answer.map(v=>typeof v==='boolean'?(v?'Đúng':'Sai'):v).join(' · '):d.q.answer}</p>`}<p class="text-sm text-slate-600 dark:text-slate-300">${d.q.explain}</p></article>`)}</div>
+ if(result)return h`<section class="grid gap-4 rounded-3xl border border-indigo-100 bg-white/90 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+  <div class="flex flex-wrap items-start justify-between gap-3"><div><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600">Kết quả</p><h2 class="text-2xl font-extrabold text-slate-950 dark:text-white">${exam.title}${exam.code?' · Mã đề '+exam.code:''}</h2><p class="text-sm text-slate-600 dark:text-slate-300">${result.reason==='timeout'?'Hệ thống đã tự nộp khi hết giờ.':result.reason==='proctoring'?'Hệ thống đã tự nộp do vượt ngưỡng vi phạm giám sát.':'Đã nộp bài thành công.'} ${orientation?'Định hướng đã chấm: '+((orientations.find(o=>o.key===orientation)||{}).label||orientation)+'.':''} ${result.essayMax?'Tự luận '+result.essayMax+' điểm chờ giáo viên chấm theo rubric.':''}</p></div><div class="rounded-3xl bg-indigo-600 px-5 py-3 text-center text-white"><p class="text-3xl font-extrabold">${result.score}</p><p class="text-xs font-bold">ĐIỂM TỰ ĐỘNG / 10</p></div></div>
+  <div class="grid gap-3">${result.detail.map((d,i)=>h`<article key=${d.q.id} class="rounded-2xl border border-slate-200 p-4 dark:border-slate-800"><p class="font-bold">Câu ${i+1} · ${d.q.section} · ${d.q.cognitive} ${d.possible?'· '+d.score+'/'+d.possible+' điểm':'· Tự luận '+d.q.points+' điểm'}${d.q.type==='tf'?' · Đúng '+d.correctCount+'/4 ý':''}</p><p class="mt-1 text-sm">${d.q.stem}</p><p class="mt-2 text-sm"><b>Bài làm:</b> ${Array.isArray(answers[d.q.id])?answers[d.q.id].map(v=>v==null?'—':v?'Đúng':'Sai').join(' · '):String(answers[d.q.id]||(images[d.q.id]?'Đã tải ảnh bài làm':'Chưa trả lời'))}</p>${d.q.type!=='essay'&&h`<p class="text-sm"><b>Đáp án:</b> ${Array.isArray(d.q.answer)?d.q.answer.map(v=>typeof v==='boolean'?(v?'Đúng':'Sai'):v).join(' · '):d.q.answer}</p>`}<p class="text-sm text-slate-600 dark:text-slate-300">${d.q.explain}</p></article>`)}</div>
   ${violations.length?h`<div class="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"><b>Nhật ký vi phạm:</b>${violations.map((v,i)=>h`<p key=${i}>${i+1}. ${v.kind} · ${new Date(v.at).toLocaleTimeString('vi-VN')}</p>`)}</div>`:null}
   <button class=${btn} onClick=${props.onClose}>Quay lại danh sách</button>
  </section>`;
- return h`<section id="ec-room" class="grid gap-4 rounded-3xl border border-indigo-100 bg-slate-50 p-4 shadow-sm dark:border-slate-800 dark:bg-slate-950 sm:p-5">
-  <header class="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-indigo-700 px-4 py-3 text-white shadow">
-   <div class="min-w-0"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-200">${round?EC_ROUND_TYPES[round.type]:'Luyện đề tự do'} · ${strict?'Giám sát nghiêm ngặt':'Không giám sát'}</p><h2 class="truncate text-lg font-extrabold sm:text-xl">${exam.title}</h2></div>
-   <div class="flex flex-wrap items-center gap-2"><span class="rounded-2xl bg-white/15 px-3 py-2 font-extrabold">${ecFmtTime(left*1000)}</span><span class="rounded-2xl bg-white/15 px-3 py-2 text-sm font-bold">${answered}/${exam.questions.length} đã làm</span>${strict&&h`<button class="rounded-2xl bg-white px-3 py-2 text-sm font-extrabold text-indigo-700" onClick=${enterFs}>Bật toàn màn hình</button>`}<button class="rounded-2xl bg-amber-400 px-4 py-2 text-sm font-extrabold text-slate-950" onClick=${()=>submit('manual')}>Nộp bài</button><button class="rounded-2xl border border-white/40 px-3 py-2 text-sm font-bold" onClick=${props.onClose}>Thoát</button></div>
+ const locked=isLocked(q);
+ const questionBody=h`<div>
+    <div class="flex flex-wrap items-center justify-between gap-2"><span class="rounded-full bg-indigo-100 px-3 py-1 text-xs font-extrabold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">${q.section} · Câu ${idx+1} · ${q.cognitive}${q.orientation?' · '+q.orientation:''}</span><div class="flex flex-wrap gap-2"><button class=${btn2} onClick=${()=>{const fs=Math.max(85,fontScale-10);setFontScale(fs);persist(answers,flags,notes,marks,images,orientation,fs)}}>A−</button><button class=${btn2} onClick=${()=>{const fs=Math.min(140,fontScale+10);setFontScale(fs);persist(answers,flags,notes,marks,images,orientation,fs)}}>A+</button><button class=${btn2} onClick=${()=>{const m={...marks,[q.id]:!marks[q.id]};setMarks(m);persist(answers,flags,notes,m,images,orientation,fontScale)}}>${marks[q.id]?'Bỏ highlight':'Highlight'}</button><button class=${btn2} onClick=${()=>{const f={...flags,[q.id]:!flags[q.id]};setFlags(f);persist(answers,f,notes,marks,images,orientation,fontScale)}}>${flags[q.id]?'Bỏ cờ':'Cắm cờ xem lại'}</button></div></div>
+    ${locked&&h`<p class="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-100">Định hướng này đã bị khóa vì bạn đang làm định hướng ${orientation}. Bấm “Đổi định hướng” nếu muốn chuyển; đáp án định hướng cũ sẽ bị xóa.</p>`}
+    <p class="mt-4 font-semibold leading-relaxed ${marks[q.id]?'rounded-2xl bg-yellow-100 px-3 py-2 dark:bg-yellow-900/40':''}">${q.stem}</p>
+    ${q.type==='mcq'&&h`<div class="mt-4 grid gap-2">${q.options.map((o,i)=>{const L='ABCD'[i];return h`<button key=${L} disabled=${locked} class="rounded-2xl border px-4 py-3 text-left font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${answers[q.id]===L?'border-indigo-600 bg-indigo-50 text-indigo-900 dark:bg-indigo-950 dark:text-white':'border-slate-200 hover:border-indigo-300 dark:border-slate-700'}" onClick=${()=>setAns(q,L)}><b>${L}.</b> ${o}</button>`})}</div>`}
+    ${q.type==='tf'&&h`<div class="mt-4 grid gap-2">${q.statements.map((st,i)=>{const a=answers[q.id]||[];return h`<div key=${i} class="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 p-3 dark:border-slate-700"><span class="min-w-0 flex-1 text-sm"><b>${'abcd'[i]})</b> ${st}</span><button disabled=${locked} class="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50 ${a[i]===true?'bg-emerald-600 text-white':'bg-slate-100 dark:bg-slate-800'}" onClick=${()=>{const n=[...a];n[i]=true;setAns(q,n)}}>Đúng</button><button disabled=${locked} class="rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-50 ${a[i]===false?'bg-red-600 text-white':'bg-slate-100 dark:bg-slate-800'}" onClick=${()=>{const n=[...a];n[i]=false;setAns(q,n)}}>Sai</button></div>`})}</div>`}
+    ${q.type==='short'&&h`<input disabled=${locked} class="${inp} mt-4" value=${answers[q.id]||''} onInput=${e=>setAns(q,e.target.value)} placeholder="Nhập giá trị số hoặc từ khóa"/>`}
+    ${q.type==='essay'&&h`<div class="mt-4 grid gap-3"><textarea disabled=${locked} class=${inp} rows="7" value=${answers[q.id]||''} onInput=${e=>setAns(q,e.target.value)} placeholder="Gõ bài tự luận tại đây..."></textarea><label class="rounded-2xl border border-dashed border-indigo-300 p-4 text-sm font-semibold text-indigo-700 dark:text-indigo-200">Chụp/tải ảnh bài làm giấy<input disabled=${locked} type="file" accept="image/*" class="mt-2 block w-full text-sm" onChange=${uploadImage}/></label>${images[q.id]&&h`<img src=${images[q.id]} alt="Ảnh bài làm tự luận" class="max-h-80 w-full rounded-2xl object-contain"/>`}</div>`}
+    <label class="mt-4 grid gap-1 text-sm font-semibold">Nháp / ghi chú nhanh<textarea class=${inp} rows="2" value=${notes[q.id]||''} onInput=${e=>{const n={...notes,[q.id]:e.target.value};setNotes(n);persist(answers,flags,n,marks,images,orientation,fontScale)}} placeholder="Ghi chú riêng cho câu này..."></textarea></label>
+    <div class="mt-4 flex flex-wrap justify-between gap-2"><button class=${btn2} disabled=${idx===0} onClick=${()=>setIdx(idx-1)}>Câu trước</button><button class=${btn} disabled=${idx>=questions.length-1} onClick=${()=>setIdx(idx+1)}>Câu tiếp</button></div>
+   </div>`;
+ return h`<section id="ec-room" class="grid gap-4 rounded-3xl border border-indigo-100 bg-slate-50/90 p-4 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-950/90 sm:p-5">
+  <header class="sticky top-2 z-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-indigo-700/95 px-4 py-3 text-white shadow backdrop-blur">
+   <div class="min-w-0"><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-200">${round?EC_ROUND_TYPES[round.type]:'Luyện đề tự do'} · ${strict?'Giám sát nghiêm ngặt':'Không giám sát'}${exam.code?' · Mã đề '+exam.code:''}</p><h2 class="truncate text-lg font-extrabold sm:text-xl">${exam.title}</h2></div>
+   <div class="flex flex-wrap items-center gap-2"><span class="rounded-2xl bg-white/15 px-3 py-2 font-extrabold">${ecFmtTime(left*1000)}</span><span class="rounded-2xl bg-white/15 px-3 py-2 text-sm font-bold">${answered}/${eligibleQuestions.length} đã làm</span>${orientation&&orientations.length>1&&h`<button class="rounded-2xl bg-white/15 px-3 py-2 text-sm font-extrabold" onClick=${changeOrientation}>Đổi định hướng</button>`}${strict&&h`<button class="rounded-2xl bg-white px-3 py-2 text-sm font-extrabold text-indigo-700" onClick=${enterFs}>Bật toàn màn hình</button>`}<button class="rounded-2xl bg-amber-400 px-4 py-2 text-sm font-extrabold text-slate-950" onClick=${()=>submit('manual')}>Nộp bài</button><button class="rounded-2xl border border-white/40 px-3 py-2 text-sm font-bold" onClick=${props.onClose}>Thoát</button></div>
   </header>
+  ${orientations.length>1&&h`<p class="rounded-2xl bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">${orientation?'Định hướng đang chọn: '+((orientations.find(o=>o.key===orientation)||{}).label||orientation)+'. Định hướng còn lại đã bị khóa và không tính điểm.':'Đề có 2 định hướng. Khi trả lời câu đầu tiên của một định hướng, định hướng còn lại sẽ tự động bị khóa.'}</p>`}
   ${warning&&h`<p class="rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 dark:bg-red-950 dark:text-red-100" role="alert">${warning}</p>`}
-  <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-   <article class="rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-    <div class="flex flex-wrap items-center justify-between gap-2"><span class="rounded-full bg-indigo-100 px-3 py-1 text-xs font-extrabold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">${q.section} · Câu ${idx+1}</span><div class="flex gap-2"><button class=${btn2} onClick=${()=>{const m={...marks,[q.id]:!marks[q.id]};setMarks(m);persist(answers,flags,notes,m,images)}}>${marks[q.id]?'Bỏ highlight':'Highlight'}</button><button class=${btn2} onClick=${()=>{const f={...flags,[q.id]:!flags[q.id]};setFlags(f);persist(answers,f,notes,marks,images)}}>${flags[q.id]?'Bỏ cờ':'Cắm cờ xem lại'}</button></div></div>
-    <p class="mt-4 text-lg font-semibold leading-relaxed ${marks[q.id]?'rounded-2xl bg-yellow-100 px-3 py-2 dark:bg-yellow-900/40':''}">${q.stem}</p>
-    ${q.type==='mcq'&&h`<div class="mt-4 grid gap-2">${q.options.map((o,i)=>{const L='ABCD'[i];return h`<button key=${L} class="rounded-2xl border px-4 py-3 text-left font-medium transition ${answers[q.id]===L?'border-indigo-600 bg-indigo-50 text-indigo-900 dark:bg-indigo-950 dark:text-white':'border-slate-200 hover:border-indigo-300 dark:border-slate-700'}" onClick=${()=>setAns(q.id,L)}><b>${L}.</b> ${o}</button>`})}</div>`}
-    ${q.type==='tf'&&h`<div class="mt-4 grid gap-2">${q.statements.map((st,i)=>{const a=answers[q.id]||[];return h`<div key=${i} class="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 p-3 dark:border-slate-700"><span class="min-w-0 flex-1 text-sm"><b>${'abcd'[i]})</b> ${st}</span><button class="rounded-xl px-3 py-2 text-sm font-bold ${a[i]===true?'bg-emerald-600 text-white':'bg-slate-100 dark:bg-slate-800'}" onClick=${()=>{const n=[...a];n[i]=true;setAns(q.id,n)}}>Đúng</button><button class="rounded-xl px-3 py-2 text-sm font-bold ${a[i]===false?'bg-red-600 text-white':'bg-slate-100 dark:bg-slate-800'}" onClick=${()=>{const n=[...a];n[i]=false;setAns(q.id,n)}}>Sai</button></div>`})}</div>`}
-    ${q.type==='short'&&h`<input class="${inp} mt-4" value=${answers[q.id]||''} onInput=${e=>setAns(q.id,e.target.value)} placeholder="Nhập giá trị số hoặc từ khóa"/>`}
-    ${q.type==='essay'&&h`<div class="mt-4 grid gap-3"><textarea class=${inp} rows="7" value=${answers[q.id]||''} onInput=${e=>setAns(q.id,e.target.value)} placeholder="Gõ bài tự luận tại đây..."></textarea><label class="rounded-2xl border border-dashed border-indigo-300 p-4 text-sm font-semibold text-indigo-700 dark:text-indigo-200">Chụp/tải ảnh bài làm giấy<input type="file" accept="image/*" class="mt-2 block w-full text-sm" onChange=${uploadImage}/></label>${images[q.id]&&h`<img src=${images[q.id]} alt="Ảnh bài làm tự luận" class="max-h-80 w-full rounded-2xl object-contain"/>`}</div>`}
-    <label class="mt-4 grid gap-1 text-sm font-semibold">Nháp / ghi chú nhanh<textarea class=${inp} rows="2" value=${notes[q.id]||''} onInput=${e=>{const n={...notes,[q.id]:e.target.value};setNotes(n);persist(answers,flags,n,marks,images)}} placeholder="Ghi chú riêng cho câu này..."></textarea></label>
-    <div class="mt-4 flex flex-wrap justify-between gap-2"><button class=${btn2} disabled=${idx===0} onClick=${()=>setIdx(idx-1)}>Câu trước</button><button class=${btn} disabled=${idx>=exam.questions.length-1} onClick=${()=>setIdx(idx+1)}>Câu tiếp</button></div>
+  <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+   <article class="rounded-3xl border border-slate-200 bg-white/90 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/90" style=${{fontSize:fontScale+'%'}}>
+    ${q.passage?h`<div class="grid gap-5 lg:grid-cols-2"><aside class="h-fit rounded-3xl bg-indigo-50 p-4 leading-relaxed dark:bg-indigo-950/50 lg:sticky lg:top-24"><p class="mb-2 text-xs font-extrabold uppercase tracking-widest text-indigo-600 dark:text-indigo-300">Ngữ liệu</p><p class="whitespace-pre-wrap">${q.passage}</p></aside><div>${questionBody}</div></div>`:questionBody}
    </article>
-   <aside class="h-fit rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 lg:sticky lg:top-24">
+   <aside class="h-fit rounded-3xl border border-slate-200 bg-white/90 p-4 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 lg:sticky lg:top-24">
     <h3 class="font-extrabold">Bảng điều hướng câu hỏi</h3>
-    <div class="mt-3 grid grid-cols-5 gap-2">${exam.questions.map((x,i)=>{const a=answers[x.id];const done=a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||images[x.id];return h`<button key=${x.id} class="relative rounded-xl px-2 py-2 text-sm font-extrabold ${i===idx?'ring-2 ring-indigo-600':''} ${done?'bg-indigo-600 text-white':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}" onClick=${()=>setIdx(i)}>${i+1}${flags[x.id]&&h`<span class="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-amber-400"></span>`}</button>`})}</div>
-    <div class="mt-3 grid gap-1 text-xs text-slate-600 dark:text-slate-300"><p><span class="mr-1 inline-block h-3 w-3 rounded bg-indigo-600"></span>Đã làm</p><p><span class="mr-1 inline-block h-3 w-3 rounded bg-slate-200"></span>Chưa làm</p><p><span class="mr-1 inline-block h-3 w-3 rounded-full bg-amber-400"></span>Cắm cờ xem lại</p></div>
-    <p class="mt-3 rounded-2xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">Đáp án tự lưu trên thiết bị. Tải lại trang vẫn khôi phục bài đang làm. Công thức hiển thị dạng $...$ nếu chưa có bộ dựng KaTeX.</p>
-    ${strict&&h`<p class="mt-3 rounded-2xl bg-red-50 p-3 text-xs font-semibold leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100">Giám sát: toàn màn hình, chặn sao chép/chuột phải, ghi nhận chuyển tab/rời cửa sổ. Tự nộp sau 3 vi phạm. Đã ghi ${violations.length} vi phạm.</p>`}
+    <div class="mt-3 grid grid-cols-5 gap-2">${questions.map((x,i)=>{const a=answers[x.id];const done=a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||images[x.id];const lock=isLocked(x);return h`<button key=${x.id} title=${lock?'Định hướng đã khóa':x.section} class="relative rounded-xl px-2 py-2 text-sm font-extrabold ${i===idx?'ring-2 ring-indigo-600':''} ${lock?'bg-slate-200 text-slate-400 line-through dark:bg-slate-800':done?'bg-indigo-600 text-white':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}" onClick=${()=>setIdx(i)}>${i+1}${flags[x.id]&&h`<span class="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-amber-400"></span>`}</button>`})}</div>
+    <div class="mt-3 grid gap-1 text-xs text-slate-600 dark:text-slate-300"><p><span class="mr-1 inline-block h-3 w-3 rounded bg-indigo-600"></span>Đã làm</p><p><span class="mr-1 inline-block h-3 w-3 rounded bg-slate-200"></span>Chưa làm / định hướng khóa</p><p><span class="mr-1 inline-block h-3 w-3 rounded-full bg-amber-400"></span>Cắm cờ xem lại</p></div>
+    <p class="mt-3 rounded-2xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">Đáp án tự lưu trên thiết bị. Phần Đúng/Sai tính lũy tiến: đúng 1 ý 0,1 · 2 ý 0,25 · 3 ý 0,5 · 4 ý 1,0 điểm cho mỗi câu 1 điểm.</p>
+    ${strict&&h`<p class="mt-3 rounded-2xl bg-red-50 p-3 text-xs font-semibold leading-relaxed text-red-800 dark:bg-red-950 dark:text-red-100">Giám sát: toàn màn hình, chặn sao chép/dán/chuột phải, ghi nhận chuyển tab/rời cửa sổ. Tự nộp sau 3 vi phạm. Đã ghi ${violations.length} vi phạm.</p>`}
    </aside>
   </div>
  </section>`;
@@ -3377,27 +3639,47 @@ function ExamBankPage(){
  const [data,setData]=useState(ecLoad);
  const [grade,setGrade]=useState('');const [book,setBook]=useState('');const [subject,setSubject]=useState('');
  const [type,setType]=useState('');const [level,setLevel]=useState('');const [query,setQuery]=useState('');
- const [showCreate,setShowCreate]=useState(false);const [createTab,setCreateTab]=useState('upload');
- const [form,setForm]=useState({title:'',grade:12,book:EC_BOOKS[0],subject:'Toán',type:EC_EXAM_TYPES[0],level:EC_LEVELS[2],topic:'',minutes:45,fileName:'',matrix:'12 MCQ · 4 Đúng/Sai · 6 trả lời ngắn',prompt:''});
+ const [showCreate,setShowCreate]=useState(false);const [createTab,setCreateTab]=useState('template');
+ const [form,setForm]=useState({title:'',grade:12,book:EC_BOOKS[0],subject:'Toán',type:EC_EXAM_TYPES[0],level:EC_LEVELS[2],topic:'',fileName:'',prompt:''});
  const [room,setRoom]=useState(null);const [msg,setMsg]=useState('');
  const saveAll=d=>{setData(d);ecSave(d)};
  const list=data.exams.filter(e=>(!grade||e.grade===Number(grade))&&(!book||e.book===book)&&(!subject||e.subject===subject)&&(!type||e.type===type)&&(!level||e.level===level)&&(!query||ecNorm(e.title+' '+e.topic+' '+e.subject).includes(ecNorm(query))));
- const createExam=()=>{if(!canCreate)return;
-  const title=form.title.trim()||(createTab==='ai'?'Đề AI: '+(form.prompt||form.topic||form.subject):createTab==='matrix'?'Đề theo ma trận '+form.subject:'Đề tải lên '+(form.fileName||form.subject));
+ const createExam=()=>{
+  if(!canCreate)return;
+  const tpl=ecTemplateFor(form.subject);
+  const title=form.title.trim()||('Đề '+form.subject+' lớp '+form.grade);
   const topic=form.topic.trim()||form.prompt.trim()||'Chuyên đề trọng tâm';
-  const exam={id:ecId('exam'),title:title,grade:Number(form.grade),book:form.book,subject:form.subject,type:form.type,level:form.level,topic:topic,minutes:Number(form.minutes)||45,attempts:0,avg:'—',questions:ecQuestions(form.subject,topic),source:createTab};
+  const questions=ecGenerateQuestions(form.subject,topic);
+  const exam={
+   id:ecId('exam'),title:title,grade:Number(form.grade),book:form.book,subject:form.subject,
+   type:form.type,level:form.level,topic:topic,minutes:tpl.minutes,attempts:0,avg:'—',
+   templateLabel:tpl.label,orientations:tpl.orientations||[],questions:questions,
+   variants:[],code:'',source:createTab,fileName:form.fileName||''
+  };
   saveAll({...data,exams:[exam,...data.exams]});setShowCreate(false);
-  setMsg(createTab==='upload'?'Đã nhận file '+(form.fileName||'Word/PDF')+' và tạo đề mẫu để kiểm tra cấu trúc câu hỏi.':createTab==='matrix'?'Đã tạo đề từ ngân hàng theo ma trận: '+form.matrix+'.':'Đã tạo đề nháp bằng AI theo chuyên đề; giáo viên cần duyệt trước khi dùng chính thức.');
+  setMsg('Đã tạo khung đề '+form.subject+' gồm '+questions.length+' câu theo template Bộ GD&ĐT. Các câu đang là placeholder để giáo viên biên soạn/thay nội dung thật.');
  };
- const finish=out=>{const d={...data,results:[out,...(data.results||[])],streak:(data.streak||0)+1};saveAll(d)};
+ const shuffleExam=exam=>{
+  if(!canCreate)return;
+  const variant=ecMakeVariant(exam);
+  const updated={...exam,variants:[...(exam.variants||[]),variant],code:variant.code};
+  saveAll({...data,exams:data.exams.map(e=>e.id===exam.id?updated:e)});
+  setMsg('Đã trộn mã đề '+variant.code+' cho “'+exam.title+'”. Câu chỉ đảo trong từng phần/khối định hướng/cụm ngữ liệu; đáp án và ý Đúng/Sai đã cập nhật tương ứng, vị trí cố định được giữ nguyên.');
+ };
+ const finish=out=>{
+  const exams=data.exams.map(e=>e.id===out.examId?{...e,attempts:(e.attempts||0)+1}:e);
+  saveAll({...data,exams:exams,results:[out,...(data.results||[])],streak:(data.streak||0)+1});
+ };
  if(room)return h`<EcRoom exam=${room} onClose=${()=>setRoom(null)} onFinish=${finish}/>`;
+ const formTpl=ecTemplateFor(form.subject);
+ const formQuestions=ecGenerateQuestions(form.subject,form.topic||'Chuyên đề trọng tâm');
  return h`<div class="grid gap-5">
-  <header class="rounded-[2rem] bg-gradient-to-br from-indigo-700 via-indigo-600 to-blue-500 p-6 text-white shadow-lg">
-   <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-extrabold uppercase tracking-[.2em] text-indigo-200">Kho đề chuẩn CT GDPT 2018</p><h1 class="mt-1 text-3xl font-extrabold sm:text-4xl">Đề thi</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-indigo-100">Đề cho học sinh lớp 10, 11, 12 với Phần I trắc nghiệm A-D, Phần II đúng/sai 4 ý, Phần III trả lời ngắn, tự luận và media. Luyện tự do không bật giám sát.</p></div>${canCreate&&h`<button class="rounded-2xl bg-white px-5 py-3 font-extrabold text-indigo-700 shadow" onClick=${()=>setShowCreate(true)}>+ Tạo đề thi</button>`}</div>
+  <header class="rounded-[2rem] bg-gradient-to-br from-indigo-700/95 via-indigo-600/95 to-blue-500/95 p-6 text-white shadow-lg backdrop-blur">
+   <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-extrabold uppercase tracking-[.2em] text-indigo-200">Kho đề chuẩn CT GDPT 2018 · Thông tư 22</p><h1 class="mt-1 text-3xl font-extrabold sm:text-4xl">Đề thi</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-indigo-100">Template cấu trúc theo từng môn, ma trận Biết–Hiểu–Vận dụng, trộn mã đề trong từng phần và phòng thi split-screen. Dữ liệu ban đầu rỗng; chỉ giáo viên/quản trị tạo đề.</p></div>${canCreate&&h`<button class="rounded-2xl bg-white px-5 py-3 font-extrabold text-indigo-700 shadow" onClick=${()=>setShowCreate(true)}>+ Tạo đề thi</button>`}</div>
   </header>
-  <EcGamification streak=${data.streak}/>
+  <EcGamification streak=${data.streak} results=${data.results||[]}/>
   ${msg&&h`<p class="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100" role="status">${msg}</p>`}
-  <section class="grid gap-3 rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 md:grid-cols-3 xl:grid-cols-6">
+  <section class="grid gap-3 rounded-3xl border border-slate-200 bg-white/85 p-4 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/85 md:grid-cols-3 xl:grid-cols-6">
    <input class=${inp} value=${query} onInput=${e=>setQuery(e.target.value)} placeholder="Tìm đề, chuyên đề..."/>
    <select class=${inp} value=${grade} onChange=${e=>setGrade(e.target.value)} aria-label="Khối lớp"><option value="">Mọi khối</option>${[10,11,12].map(g=>h`<option key=${g} value=${g}>Lớp ${g}</option>`)}</select>
    <select class=${inp} value=${book} onChange=${e=>setBook(e.target.value)} aria-label="Bộ sách"><option value="">Mọi bộ sách</option>${[...EC_BOOKS,'Global Success'].map(b=>h`<option key=${b} value=${b}>${b}</option>`)}</select>
@@ -3405,27 +3687,35 @@ function ExamBankPage(){
    <select class=${inp} value=${type} onChange=${e=>setType(e.target.value)} aria-label="Loại hình đề"><option value="">Mọi loại đề</option>${EC_EXAM_TYPES.map(t=>h`<option key=${t} value=${t}>${t}</option>`)}</select>
    <select class=${inp} value=${level} onChange=${e=>setLevel(e.target.value)} aria-label="Mức độ"><option value="">Mọi mức độ</option>${EC_LEVELS.map(l=>h`<option key=${l} value=${l}>${l}</option>`)}</select>
   </section>
-  ${list.length?h`<section class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">${list.map(e=>h`<article key=${e.id} class="group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900">
+  ${list.length?h`<section class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">${list.map(e=>{
+   const qs=ecExamQuestions(e);const tpl=ecTemplateFor(e.subject);
+   return h`<article key=${e.id} class="group overflow-hidden rounded-3xl border border-slate-200 bg-white/90 shadow-sm backdrop-blur transition hover:-translate-y-0.5 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900/90">
    <div class="bg-gradient-to-r from-indigo-700 to-blue-500 px-5 py-4 text-white"><div class="flex flex-wrap gap-2 text-[11px] font-extrabold uppercase tracking-wide"><span class="rounded-full bg-white/20 px-2 py-1">Lớp ${e.grade}</span><span class="rounded-full bg-white/20 px-2 py-1">${e.subject}</span><span class="rounded-full bg-amber-300 px-2 py-1 text-slate-950">${e.level}</span></div><h2 class="mt-3 text-xl font-extrabold leading-snug">${e.title}</h2></div>
-   <div class="grid gap-3 p-5"><p class="text-sm leading-relaxed text-slate-600 dark:text-slate-300">${e.topic} · ${e.book}</p><div class="flex flex-wrap gap-2 text-xs font-bold"><span class="rounded-full bg-indigo-50 px-2 py-1 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">${e.type}</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.minutes} phút</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.questions.length} câu mẫu</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.attempts} lượt làm</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">Điểm TB ${e.avg}</span><span class="rounded-full bg-emerald-50 px-2 py-1 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200">${data.rounds.filter(r=>r.examId===e.id).length} đợt thi liên kết</span></div><p class="text-xs text-slate-500 dark:text-slate-400">Cấu trúc: MCQ A-D · Đúng/Sai a-d · Trả lời ngắn · Tự luận/media</p><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white transition hover:bg-indigo-700" onClick=${()=>setRoom(e)}>Làm thử</button></div>
-  </article>`)}</section>`:h`<${Empty} text=${data.exams.length?"Chưa có đề phù hợp với bộ lọc.":canCreate?"Chưa có đề thi nào. Bấm + Tạo đề thi để thêm đề đầu tiên.":"Chưa có đề thi nào. Giáo viên hoặc quản trị viên sẽ thêm đề tại đây."}/>`}
-  ${canCreate&&showCreate&&h`<div class="fixed inset-0 z-[90] grid place-items-center bg-slate-950/60 p-3" role="dialog" aria-modal="true"><section class="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-3xl bg-white p-5 shadow-2xl dark:bg-slate-900">
-   <div class="flex items-start justify-between gap-3"><div><h2 class="text-2xl font-extrabold text-slate-950 dark:text-white">Tạo đề thi</h2><p class="text-sm text-slate-600 dark:text-slate-300">Chọn một trong ba cách tạo đề cho học sinh THPT.</p></div><button class=${btn2} onClick=${()=>setShowCreate(false)}>Đóng</button></div>
-   <div class="mt-4 grid grid-cols-3 gap-2">${[['upload','Word / PDF'],['matrix','Ngân hàng ma trận'],['ai','AI tạo đề']].map(t=>h`<button key=${t[0]} class="rounded-2xl px-3 py-3 text-sm font-extrabold ${createTab===t[0]?'bg-indigo-600 text-white':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}" onClick=${()=>setCreateTab(t[0])}>${t[1]}</button>`)}</div>
+   <div class="grid gap-3 p-5">
+    <p class="text-sm leading-relaxed text-slate-600 dark:text-slate-300">${e.topic} · ${e.book}</p>
+    <div class="rounded-2xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100"><b>Template:</b> ${e.templateLabel||tpl.label}<br/><b>Ma trận:</b> ${ecSectionSummary(e)}<br/><b>Nhận thức:</b> ${ecCognitiveSummary(qs)}</div>
+    <div class="flex flex-wrap gap-2 text-xs font-bold"><span class="rounded-full bg-indigo-50 px-2 py-1 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">${e.type}</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.minutes} phút</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${qs.length} câu</span><span class="rounded-full bg-slate-100 px-2 py-1 dark:bg-slate-800">${e.attempts||0} lượt làm</span><span class="rounded-full bg-emerald-50 px-2 py-1 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200">${data.rounds.filter(r=>r.examId===e.id).length} đợt thi liên kết</span>${(e.variants||[]).map(v=>h`<span key=${v.code} class="rounded-full bg-amber-100 px-2 py-1 text-amber-800 dark:bg-amber-950 dark:text-amber-100">Mã ${v.code}</span>`)}</div>
+    <div class="grid gap-2 sm:grid-cols-2"><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white transition hover:bg-indigo-700" onClick=${()=>setRoom(ecVariantExam(e,''))}>Làm thử đề gốc</button>${canCreate&&h`<button class="rounded-2xl bg-amber-400 px-4 py-3 font-extrabold text-slate-950 transition hover:bg-amber-300" onClick=${()=>shuffleExam(e)}>Trộn mã đề mới</button>`}</div>
+    ${(e.variants||[]).length?h`<div class="flex flex-wrap gap-2">${e.variants.map(v=>h`<button key=${v.code} class=${btn2} onClick=${()=>setRoom(ecVariantExam(e,v.code))}>Làm mã ${v.code}</button>`)}</div>`:null}
+   </div>
+  </article>`})}</section>`:h`<${Empty} text=${data.exams.length?"Chưa có đề phù hợp với bộ lọc.":canCreate?"Chưa có đề thi nào. Bấm + Tạo đề thi để thêm đề đầu tiên.":"Chưa có đề thi nào. Giáo viên hoặc quản trị viên sẽ thêm đề tại đây."}/>`}
+  ${canCreate&&showCreate&&h`<div class="fixed inset-0 z-[90] grid place-items-center bg-slate-950/60 p-3 backdrop-blur-sm" role="dialog" aria-modal="true"><section class="max-h-[92vh] w-full max-w-3xl overflow-auto rounded-3xl bg-white/95 p-5 shadow-2xl backdrop-blur dark:bg-slate-900/95">
+   <div class="flex items-start justify-between gap-3"><div><h2 class="text-2xl font-extrabold text-slate-950 dark:text-white">Tạo đề thi theo template Bộ GD&ĐT</h2><p class="text-sm text-slate-600 dark:text-slate-300">Hệ thống sinh đủ số câu placeholder theo cấu trúc môn để giáo viên biên soạn/thay nội dung thật.</p></div><button class=${btn2} onClick=${()=>setShowCreate(false)}>Đóng</button></div>
+   <div class="mt-4 grid grid-cols-3 gap-2">${[['template','Template chuẩn'],['upload','Word / PDF'],['ai','AI / chuyên đề']].map(t=>h`<button key=${t[0]} class="rounded-2xl px-3 py-3 text-sm font-extrabold ${createTab===t[0]?'bg-indigo-600 text-white':'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}" onClick=${()=>setCreateTab(t[0])}>${t[1]}</button>`)}</div>
    <div class="mt-4 grid gap-3 sm:grid-cols-2">
     <input class=${inp} value=${form.title} onInput=${e=>setForm({...form,title:e.target.value})} placeholder="Tên đề"/>
-    <input class=${inp} value=${form.topic} onInput=${e=>setForm({...form,topic:e.target.value})} placeholder="Chuyên đề"/>
+    <input class=${inp} value=${form.topic} onInput=${e=>setForm({...form,topic:e.target.value})} placeholder="Chuyên đề / bảng đặc tả"/>
     <select class=${inp} value=${form.grade} onChange=${e=>setForm({...form,grade:e.target.value})} aria-label="Khối">${[10,11,12].map(g=>h`<option key=${g} value=${g}>Lớp ${g}</option>`)}</select>
     <select class=${inp} value=${form.book} onChange=${e=>setForm({...form,book:e.target.value})} aria-label="Bộ sách">${EC_BOOKS.map(b=>h`<option key=${b} value=${b}>${b}</option>`)}</select>
     <select class=${inp} value=${form.subject} onChange=${e=>setForm({...form,subject:e.target.value})} aria-label="Môn">${EC_SUBJECTS.map(s=>h`<option key=${s} value=${s}>${s}</option>`)}</select>
     <select class=${inp} value=${form.level} onChange=${e=>setForm({...form,level:e.target.value})} aria-label="Mức độ">${EC_LEVELS.map(l=>h`<option key=${l} value=${l}>${l}</option>`)}</select>
     <select class=${inp} value=${form.type} onChange=${e=>setForm({...form,type:e.target.value})} aria-label="Loại đề">${EC_EXAM_TYPES.map(t=>h`<option key=${t} value=${t}>${t}</option>`)}</select>
-    <input type="number" min="5" max="180" class=${inp} value=${form.minutes} onInput=${e=>setForm({...form,minutes:e.target.value})} aria-label="Thời gian phút"/>
+    <input class=${inp} value=${formTpl.minutes+' phút · '+formQuestions.length+' câu'} readonly aria-label="Thời gian và số câu theo template"/>
    </div>
-   ${createTab==='upload'&&h`<label class="mt-4 grid gap-2 rounded-3xl border border-dashed border-indigo-300 p-5 text-sm font-semibold text-indigo-800 dark:text-indigo-100">Tải Word/PDF, hệ thống nhận diện câu hỏi, đáp án và công thức<input type="file" accept=".doc,.docx,.pdf" class="text-sm" onChange=${e=>setForm({...form,fileName:e.target.files&&e.target.files[0]?e.target.files[0].name:''})}/>${form.fileName&&h`<span>Đã chọn: ${form.fileName}</span>`}</label>`}
-   ${createTab==='matrix'&&h`<label class="mt-4 grid gap-2 text-sm font-semibold">Ma trận đề<input class=${inp} value=${form.matrix} onInput=${e=>setForm({...form,matrix:e.target.value})}/><span class="font-normal text-slate-600 dark:text-slate-300">Hệ thống chọn câu từ ngân hàng theo khối, môn, chuyên đề và mức độ.</span></label>`}
-   ${createTab==='ai'&&h`<label class="mt-4 grid gap-2 text-sm font-semibold">Yêu cầu cho AI<textarea class=${inp} rows="4" value=${form.prompt} onInput=${e=>setForm({...form,prompt:e.target.value})} placeholder="Ví dụ: Đề Toán 12 chuyên đề hàm số, 90 phút, tăng dần độ khó..."></textarea><span class="font-normal text-slate-600 dark:text-slate-300">AI chỉ tạo bản nháp; giáo viên duyệt trước khi dùng chính thức.</span></label>`}
-   <button class="mt-5 w-full rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white" onClick=${createExam}>Tạo đề và lưu vào kho</button>
+   <div class="mt-4 rounded-3xl bg-indigo-50 p-4 text-sm leading-relaxed text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100"><b>${formTpl.label}</b><br/>Ma trận: ${formTpl.sections.map(s=>s.label+': '+s.count+' câu').join(' · ')}<br/>Nhận thức dự kiến: ${ecCognitiveSummary(formQuestions)}<br/>Đúng/Sai lũy tiến: 1 ý 0,1 · 2 ý 0,25 · 3 ý 0,5 · 4 ý 1,0 điểm.</div>
+   ${createTab==='upload'&&h`<label class="mt-4 grid gap-2 rounded-3xl border border-dashed border-indigo-300 p-5 text-sm font-semibold text-indigo-800 dark:text-indigo-100">Chọn Word/PDF để đối chiếu khi biên soạn khung đề<input type="file" accept=".doc,.docx,.pdf" class="text-sm" onChange=${e=>setForm({...form,fileName:e.target.files&&e.target.files[0]?e.target.files[0].name:''})}/>${form.fileName&&h`<span>Đã chọn: ${form.fileName}</span>`}<span class="font-normal text-slate-600 dark:text-slate-300">Bản này chưa tự trích xuất nội dung file; đề được tạo theo template placeholder.</span></label>`}
+   ${createTab==='ai'&&h`<label class="mt-4 grid gap-2 text-sm font-semibold">Yêu cầu chuyên đề<textarea class=${inp} rows="4" value=${form.prompt} onInput=${e=>setForm({...form,prompt:e.target.value})} placeholder="Ví dụ: Toán 12 chuyên đề hàm số, tăng dần độ khó..."></textarea><span class="font-normal text-slate-600 dark:text-slate-300">Bản này dùng yêu cầu làm nhãn chuyên đề cho khung placeholder; giáo viên cần duyệt nội dung thật trước khi dùng chính thức.</span></label>`}
+   <button class="mt-5 w-full rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white" onClick=${createExam}>Tạo đề theo template và lưu vào kho</button>
   </section></div>`}
  </div>`;
 }
@@ -3442,70 +3732,148 @@ function ExamRoundsPage(){
  const [showCreate,setShowCreate]=useState(false);
  const [selected,setSelected]=useState(null);
  const [msg,setMsg]=useState('');
- const [form,setForm]=useState({title:'',type:'official',examId:'',startAt:'',minutes:45,participants:0});
+ const [form,setForm]=useState({title:'',type:'dgtx',examId:'',examCode:'',startAt:'',minutes:50,participants:0});
  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[]);
  const saveAll=d=>{setData(d);ecSave(d)};
  const statusOf=r=>now<r.startAt?'Sắp diễn ra':now<=r.endAt?'Đang mở':'Đã kết thúc';
  const examOf=r=>data.exams.find(e=>e.id===r.examId)||null;
- const createRound=()=>{if(!canCreate)return;
-  const exam=data.exams.find(e=>e.id===form.examId);if(!exam){setMsg('Hãy chọn một đề thi đã tạo để liên kết với đợt thi.');return}
+ const createRound=()=>{
+  if(!canCreate)return;
+  const exam=data.exams.find(e=>e.id===form.examId);
+  if(!exam){setMsg('Hãy chọn một đề thi đã tạo để liên kết với đợt thi.');return}
   const start=form.startAt?new Date(form.startAt).getTime():Date.now()+3600000;
-  const round={id:ecId('round'),title:form.title.trim()||('Đợt thi '+exam.title),type:form.type,examId:exam.id,startAt:start,endAt:start+(Number(form.minutes)||45)*60000,participants:Number(form.participants)||0,code:Math.random().toString(36).slice(2,8).toUpperCase()};
-  saveAll({...data,rounds:[round,...data.rounds]});setShowCreate(false);setMsg('Đã tạo đợt thi và link mời '+round.code+'.');
+  const round={id:ecId('round'),title:form.title.trim()||('Đợt thi '+exam.title),type:form.type,examId:exam.id,examCode:form.examCode||'',startAt:start,endAt:start+(Number(form.minutes)||exam.minutes||45)*60000,participants:Number(form.participants)||0,code:Math.random().toString(36).slice(2,8).toUpperCase()};
+  saveAll({...data,rounds:[round,...data.rounds]});setShowCreate(false);setMsg('Đã tạo đợt thi liên kết đề “'+exam.title+'”'+(round.examCode?' mã '+round.examCode:'')+' và link mời '+round.code+'.');
  };
  const copyInvite=r=>{
-  const link=location.origin+location.pathname+'#dot-thi-'+r.code;
+  const link=location.origin+location.pathname+'#/dot-thi?ma='+r.code;
   if(navigator.clipboard)navigator.clipboard.writeText(link).catch(()=>{});
   setMsg('Link mời: '+link);
  };
+ const roundResults=r=>(data.results||[]).filter(x=>x.roundId===r.id);
+ const statsOf=r=>{
+  const results=roundResults(r);
+  const bins=[['0–<4',0],['4–<6',0],['6–<8',0],['8–10',0]];
+  const classes=[['Tốt (≥8)',0],['Khá (6,5–<8)',0],['Đạt (5–<6,5)',0],['Chưa đạt (<5)',0]];
+  results.forEach(x=>{
+   const s=Number(x.score)||0;
+   bins[s<4?0:s<6?1:s<8?2:3][1]++;
+   classes[s>=8?0:s>=6.5?1:s>=5?2:3][1]++;
+  });
+  const cognitive=EC_COGNITIVE.map(level=>{
+   let got=0,max=0;
+   results.forEach(x=>(x.detail||[]).forEach(d=>{if(d.q&&d.q.cognitive===level&&d.possible){got+=d.score||0;max+=d.possible}}));
+   return {level:level,got:got,max:max,rate:ecPct(got,max)};
+  });
+  const itemMap={};
+  results.forEach(x=>(x.detail||[]).forEach(d=>{
+   if(!d.q)return;
+   const id=d.q.id;
+   if(!itemMap[id])itemMap[id]={id:id,q:d.q,attempts:0,got:0,max:0,wrong:0,statementWrong:[0,0,0,0],statementAttempts:0};
+   const it=itemMap[id];it.attempts++;it.got+=d.score||0;it.max+=d.possible||0;
+   if(d.possible&&d.score<d.possible)it.wrong++;
+   if(d.q.type==='tf'&&Array.isArray(d.answer)){
+    it.statementAttempts++;
+    d.q.answer.forEach((v,i)=>{if(d.answer[i]!==v)it.statementWrong[i]++});
+   }
+  }));
+  const items=Object.values(itemMap).map(it=>({...it,difficulty:ecPct(it.got,it.max),wrongRate:ecPct(it.wrong,it.attempts)}));
+  const topicMap={};
+  results.forEach(x=>(x.detail||[]).forEach(d=>{
+   if(!d.q||!d.possible)return;
+   const topic=d.q.topic||'Chuyên đề';
+   if(!topicMap[topic])topicMap[topic]={topic:topic,got:0,max:0};
+   topicMap[topic].got+=d.score||0;topicMap[topic].max+=d.possible;
+  }));
+  const topics=Object.values(topicMap).map(t=>({...t,rate:ecPct(t.got,t.max)})).slice(0,6);
+  const passed=results.filter(x=>(Number(x.score)||0)>=5).length;
+  return {results:results,bins:bins,classes:classes,cognitive:cognitive,items:items,topics:topics,passed:passed,failed:results.length-passed};
+ };
  const exportCsv=r=>{
-  const rows=[['Đợt thi','Loại','Đề','Thí sinh','Bắt đầu','Kết thúc','Trạng thái'],[r.title,EC_ROUND_TYPES[r.type],(examOf(r)?examOf(r).title:'Chưa liên kết đề'),r.participants,new Date(r.startAt).toISOString(),new Date(r.endAt).toISOString(),statusOf(r)],[],['Khoảng điểm','Số học sinh'],['0-4',0],['4-6',0],['6-8',0],['8-10',0]];
+  const st=statsOf(r);const exam=examOf(r);
+  const rows=[
+   ['Báo cáo đợt thi',r.title],['Loại đánh giá',EC_ROUND_TYPES[r.type]||r.type],
+   ['Đề liên kết',exam?exam.title:'Chưa liên kết đề'],['Mã đề',r.examCode||'Gốc'],
+   ['Số lượt có kết quả trên thiết bị',st.results.length],['Đạt (>=5)',st.passed],['Chưa đạt (<5)',st.failed],[],
+   ['Phổ điểm','Số lượt'],...st.bins,[],
+   ['Phân loại','Số lượt'],...st.classes,[],
+   ['Mức nhận thức','Điểm đạt','Điểm tối đa','Tỷ lệ %'],
+   ...st.cognitive.map(c=>[c.level,c.got,c.max,c.rate]),[],
+   ['Câu','Phần','Chuyên đề','Nhận thức','Lượt','Độ khó/điểm TB %','Tỷ lệ chưa đạt tối đa %','Sai ý a','Sai ý b','Sai ý c','Sai ý d'],
+   ...st.items.map((it,i)=>[i+1,it.q.section,it.q.topic,it.q.cognitive,it.attempts,it.difficulty,it.wrongRate,...it.statementWrong]),[],
+   ['Thời gian nộp','Điểm /10','Định hướng','Mã đề','Số vi phạm'],
+   ...st.results.map(x=>[new Date(x.at).toISOString(),x.score,x.orientation||'',x.examCode||'',(x.violations||[]).length])
+  ];
   const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='bao-cao-dot-thi-'+r.code+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  };
- const finish=out=>{saveAll({...data,results:[out,...(data.results||[])],streak:(data.streak||0)+1})};
- if(room)return h`<EcRoom exam=${examOf(room)} round=${room} onClose=${()=>setRoom(null)} onFinish=${finish}/>`;
- const dist=[['0-4',0],['4-6',0],['6-8',0],['8-10',0]];const maxDist=1;
+ const finish=out=>{
+  const exams=data.exams.map(e=>e.id===out.examId?{...e,attempts:(e.attempts||0)+1}:e);
+  saveAll({...data,exams:exams,results:[out,...(data.results||[])],streak:(data.streak||0)+1});
+ };
+ if(room){
+  const exam=examOf(room);
+  if(exam)return h`<EcRoom exam=${ecVariantExam(exam,room.examCode)} round=${room} onClose=${()=>setRoom(null)} onFinish=${finish}/>`;
+ }
+ const selectedStats=selected?statsOf(selected):null;
+ const maxBin=selectedStats?Math.max(1,...selectedStats.bins.map(d=>d[1])):1;
+ const radarTopics=selectedStats&&selectedStats.topics.length?selectedStats.topics:[{topic:'Chưa có dữ liệu',rate:0}];
+ const radarPts=radarTopics.map((t,i)=>{
+  const a=-Math.PI/2+i*2*Math.PI/Math.max(3,radarTopics.length);
+  const r=42*t.rate/100;
+  return (60+r*Math.cos(a)).toFixed(1)+','+(55+r*Math.sin(a)).toFixed(1);
+ }).join(' ');
+ const formExam=data.exams.find(e=>e.id===form.examId);
  return h`<div class="grid gap-5">
-  <header class="rounded-[2rem] bg-gradient-to-br from-indigo-700 via-indigo-600 to-blue-500 p-6 text-white shadow-lg">
-   <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-extrabold uppercase tracking-[.2em] text-indigo-200">Tổ chức thi mọi lúc, mọi nơi</p><h1 class="mt-1 text-3xl font-extrabold sm:text-4xl">Đợt thi</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-indigo-100">Kỳ thi chính thức, thi thử tốt nghiệp/ĐGNL, luyện tốc độ và đấu trường lớp học. Đợt chính thức và thi thử bật giám sát tự động nghiêm ngặt.</p></div>${canCreate&&h`<button class="rounded-2xl bg-white px-5 py-3 font-extrabold text-indigo-700 shadow" onClick=${()=>setShowCreate(!showCreate)}>+ Tạo đợt thi</button>`}</div>
+  <header class="rounded-[2rem] bg-gradient-to-br from-indigo-700/95 via-indigo-600/95 to-blue-500/95 p-6 text-white shadow-lg backdrop-blur">
+   <div class="flex flex-wrap items-start justify-between gap-4"><div><p class="text-xs font-extrabold uppercase tracking-[.2em] text-indigo-200">Đánh giá chất lượng · Thông tư 22</p><h1 class="mt-1 text-3xl font-extrabold sm:text-4xl">Đợt thi</h1><p class="mt-2 max-w-2xl text-sm leading-relaxed text-indigo-100">Đánh giá thường xuyên, định kỳ giữa/cuối kỳ, thi thử tốt nghiệp và khảo sát chất lượng. Mỗi đợt bắt buộc liên kết một đề thi; thống kê chỉ tính từ kết quả thật trên thiết bị.</p></div>${canCreate&&h`<button class="rounded-2xl bg-white px-5 py-3 font-extrabold text-indigo-700 shadow" onClick=${()=>setShowCreate(!showCreate)}>+ Tạo đợt thi</button>`}</div>
   </header>
-  <EcGamification streak=${data.streak}/>
+  <EcGamification streak=${data.streak} results=${data.results||[]}/>
   ${msg&&h`<p class="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100" role="status">${msg}</p>`}
-  ${canCreate&&showCreate&&h`<section class="grid gap-3 rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+  ${canCreate&&showCreate&&h`<section class="grid gap-3 rounded-3xl border border-slate-200 bg-white/85 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/85">
    <h2 class="text-xl font-extrabold text-slate-950 dark:text-white">Tạo đợt thi mới</h2>
    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
     <input class=${inp} value=${form.title} onInput=${e=>setForm({...form,title:e.target.value})} placeholder="Tên đợt thi"/>
-    <select class=${inp} value=${form.type} onChange=${e=>setForm({...form,type:e.target.value})} aria-label="Loại đợt thi">${Object.keys(EC_ROUND_TYPES).map(k=>h`<option key=${k} value=${k}>${EC_ROUND_TYPES[k]}</option>`)}</select>
-    <select class=${inp} value=${form.examId} onChange=${e=>setForm({...form,examId:e.target.value})} aria-label="Chọn đề"><option value="">Chọn đề thi liên kết</option>${data.exams.map(e=>h`<option key=${e.id} value=${e.id}>${e.title}</option>`)}</select>
+    <select class=${inp} value=${form.type} onChange=${e=>setForm({...form,type:e.target.value})} aria-label="Loại đợt thi">${Object.keys(EC_ROUND_TYPES).filter(k=>k!=='official'&&k!=='mock').map(k=>h`<option key=${k} value=${k}>${EC_ROUND_TYPES[k]}</option>`)}</select>
+    <select class=${inp} value=${form.examId} onChange=${e=>{const exam=data.exams.find(x=>x.id===e.target.value);setForm({...form,examId:e.target.value,examCode:'',minutes:exam?exam.minutes:form.minutes})}} aria-label="Chọn đề"><option value="">Chọn đề thi liên kết</option>${data.exams.map(e=>h`<option key=${e.id} value=${e.id}>${e.title}</option>`)}</select>
+    <select class=${inp} value=${form.examCode} onChange=${e=>setForm({...form,examCode:e.target.value})} aria-label="Chọn mã đề"><option value="">Đề gốc</option>${formExam?(formExam.variants||[]).map(v=>h`<option key=${v.code} value=${v.code}>Mã đề ${v.code}</option>`):null}</select>
     <input type="datetime-local" class=${inp} value=${form.startAt} onInput=${e=>setForm({...form,startAt:e.target.value})} aria-label="Thời gian bắt đầu"/>
     <input type="number" min="5" max="240" class=${inp} value=${form.minutes} onInput=${e=>setForm({...form,minutes:e.target.value})} aria-label="Thời lượng phút"/>
-    <input type="number" min="1" max="5000" class=${inp} value=${form.participants} onInput=${e=>setForm({...form,participants:e.target.value})} aria-label="Số thí sinh dự kiến"/>
+    <input type="number" min="0" max="5000" class=${inp} value=${form.participants} onInput=${e=>setForm({...form,participants:e.target.value})} aria-label="Số thí sinh dự kiến"/>
    </div>
+   ${formExam&&h`<p class="rounded-2xl bg-indigo-50 p-3 text-sm text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100"><b>Đề liên kết:</b> ${formExam.title} · ${formExam.templateLabel||ecTemplateFor(formExam.subject).label}<br/>Ma trận: ${ecSectionSummary(formExam)} · Nhận thức: ${ecCognitiveSummary(ecExamQuestions(formExam))}</p>`}
    ${data.exams.length?h`<button class="w-fit rounded-2xl bg-indigo-600 px-5 py-3 font-extrabold text-white" onClick=${createRound}>Lưu đợt thi</button>`:h`<div class="flex flex-wrap items-center gap-3"><p class="text-sm font-semibold text-red-700">Chưa có đề thi để liên kết.</p><button class=${btn2} onClick=${()=>go&&go('exam_bank')}>Sang menu Đề thi để thêm đề</button></div>`}
   </section>`}
   ${!data.rounds.length&&h`<${Empty} text=${data.exams.length?(canCreate?'Chưa có đợt thi nào. Bấm + Tạo đợt thi và chọn đề thi liên kết.':'Chưa có đợt thi nào.'):'Chưa có đề thi để tạo đợt thi. Giáo viên hoặc quản trị viên cần thêm đề ở menu Đề thi trước.'}/>`}
   <section class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">${data.rounds.map(r=>{
-   const st=statusOf(r);const exam=examOf(r);const strict=r.type==='official'||r.type==='mock';
+   const st=statusOf(r);const exam=examOf(r);const strict=EC_STRICT_ROUNDS.includes(r.type);
    const remain=st==='Sắp diễn ra'?r.startAt-now:st==='Đang mở'?r.endAt-now:0;
-   return h`<article key=${r.id} class="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-    <div class="bg-gradient-to-r from-indigo-700 to-blue-500 px-5 py-4 text-white"><div class="flex flex-wrap items-center justify-between gap-2"><span class="rounded-full bg-white/20 px-2 py-1 text-[11px] font-extrabold uppercase">${EC_ROUND_TYPES[r.type]}</span><span class="rounded-full px-2 py-1 text-[11px] font-extrabold ${st==='Đang mở'?'bg-emerald-300 text-emerald-950':st==='Sắp diễn ra'?'bg-amber-300 text-amber-950':'bg-slate-200 text-slate-700'}">${st}</span></div><h2 class="mt-3 text-xl font-extrabold leading-snug">${r.title}</h2><p class="mt-1 text-sm text-indigo-100">${exam?exam.title+' · Lớp '+exam.grade+' · '+exam.subject:'Chưa liên kết đề thi'}</p></div>
+   const resultCount=roundResults(r).length;
+   return h`<article key=${r.id} class="overflow-hidden rounded-3xl border border-slate-200 bg-white/90 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+    <div class="bg-gradient-to-r from-indigo-700 to-blue-500 px-5 py-4 text-white"><div class="flex flex-wrap items-center justify-between gap-2"><span class="rounded-full bg-white/20 px-2 py-1 text-[11px] font-extrabold uppercase">${EC_ROUND_TYPES[r.type]||r.type}</span><span class="rounded-full px-2 py-1 text-[11px] font-extrabold ${st==='Đang mở'?'bg-emerald-300 text-emerald-950':st==='Sắp diễn ra'?'bg-amber-300 text-amber-950':'bg-slate-200 text-slate-700'}">${st}</span></div><h2 class="mt-3 text-xl font-extrabold leading-snug">${r.title}</h2><p class="mt-1 text-sm text-indigo-100">${exam?exam.title+' · Lớp '+exam.grade+' · '+exam.subject+(r.examCode?' · Mã '+r.examCode:' · Đề gốc'):'Chưa liên kết đề thi'}</p></div>
     <div class="grid gap-3 p-5">
-     <div class="grid grid-cols-3 gap-2 text-center"><div class="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800"><b class="block">${r.participants}</b><span class="text-xs text-slate-500">Thí sinh</span></div><div class="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800"><b class="block">${exam?exam.minutes:0} phút</b><span class="text-xs text-slate-500">Thời lượng</span></div><div class="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800"><b class="block">${st==='Đã kết thúc'?'—':ecFmtTime(remain)}</b><span class="text-xs text-slate-500">${st==='Sắp diễn ra'?'Đến giờ mở':'Còn lại'}</span></div></div>
-     <p class="text-sm text-slate-600 dark:text-slate-300">${ecFmtDate(r.startAt)} → ${ecFmtDate(r.endAt)}</p>
-     <p class="text-sm font-semibold ${strict?'text-red-700 dark:text-red-300':'text-emerald-700 dark:text-emerald-300'}">${strict?'Giám sát nghiêm ngặt: toàn màn hình, chống chuyển tab/sao chép, tự nộp sau 3 vi phạm.':'Giám sát nhẹ/tắt cho luyện tập và thi đua.'}</p>
-     <div class="flex items-center gap-3"><EcQr code=${r.code}/><div class="min-w-0 text-sm"><p class="font-extrabold">Mã mời ${r.code}</p><p class="break-all text-xs text-slate-500">${location.origin}${location.pathname}#dot-thi-${r.code}</p><button class="mt-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-extrabold dark:bg-slate-800" onClick=${()=>copyInvite(r)}>Sao chép link mời</button></div></div>
+     <div class="grid grid-cols-3 gap-2 text-center"><div class="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800"><b class="block">${r.participants||0}</b><span class="text-xs text-slate-500">Thí sinh dự kiến</span></div><div class="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800"><b class="block">${resultCount}</b><span class="text-xs text-slate-500">Kết quả thật</span></div><div class="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800"><b class="block">${st==='Đã kết thúc'?'—':ecFmtTime(remain)}</b><span class="text-xs text-slate-500">${st==='Sắp diễn ra'?'Đến giờ mở':'Còn lại'}</span></div></div>
+     <p class="text-sm text-slate-600 dark:text-slate-300">${ecFmtDate(r.startAt)} → ${ecFmtDate(r.endAt)} · ${exam?exam.minutes:0} phút theo template</p>
+     <p class="text-sm font-semibold ${strict?'text-red-700 dark:text-red-300':'text-emerald-700 dark:text-emerald-300'}">${strict?'Giám sát nghiêm ngặt: toàn màn hình, chống chuyển tab/sao chép/dán, tự nộp sau 3 vi phạm.':'Giám sát nhẹ/tắt cho luyện tập và thi đua.'}</p>
+     <div class="flex items-center gap-3"><EcQr code=${r.code}/><div class="min-w-0 text-sm"><p class="font-extrabold">Mã mời ${r.code}</p><p class="break-all text-xs text-slate-500">${location.origin}${location.pathname}#/dot-thi?ma=${r.code}</p><button class="mt-2 rounded-xl bg-slate-100 px-3 py-2 text-xs font-extrabold dark:bg-slate-800" onClick=${()=>copyInvite(r)}>Sao chép link mời</button></div></div>
      <div class="grid grid-cols-2 gap-2"><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-40" disabled=${st!=='Đang mở'||!exam} onClick=${()=>setRoom(r)}>${st==='Đang mở'?'Vào thi':st}</button><button class=${btn2} onClick=${()=>setSelected(selected&&selected.id===r.id?null:r)}>Thống kê</button></div>
     </div>
    </article>`;
   })}</section>
-  ${selected&&h`<section class="grid gap-4 rounded-3xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-   <div class="flex flex-wrap items-start justify-between gap-3"><div><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600">Thống kê sau đợt thi</p><h2 class="text-2xl font-extrabold text-slate-950 dark:text-white">${selected.title}</h2><p class="text-sm text-slate-600 dark:text-slate-300">${selected.participants} thí sinh · ${statusOf(selected)} · Phổ điểm dự kiến và tỉ lệ đúng từng câu mẫu.</p></div><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white" onClick=${()=>exportCsv(selected)}>Xuất báo cáo CSV</button></div>
-   <div class="grid gap-4 lg:grid-cols-2">
-    <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Phổ điểm</h3><div class="mt-3 grid gap-2">${dist.map(d=>h`<div key=${d[0]} class="grid grid-cols-[52px_1fr_36px] items-center gap-2 text-sm"><span>${d[0]}</span><span class="h-4 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><span class="block h-full rounded-full bg-indigo-600" style=${{width:Math.round(d[1]/maxDist*100)+'%'}}></span></span><b>${d[1]}</b></div>`)}</div></div>
-    <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Tỉ lệ đúng từng câu</h3><div class="mt-3 grid gap-2">${(examOf(selected)?examOf(selected).questions:[]).map((q,i)=>{const rate=0;return h`<div key=${q.id} class="grid grid-cols-[64px_1fr_44px] items-center gap-2 text-sm"><span>Câu ${i+1}</span><span class="h-4 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><span class="block h-full rounded-full bg-emerald-500" style=${{width:rate+'%'}}></span></span><b>${rate}%</b></div>`})}</div></div>
-   </div>
-   <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Lịch sử làm bài gần đây</h3>${(data.results||[]).length?(data.results||[]).slice(0,5).map(r=>h`<p key=${r.id} class="flex flex-wrap justify-between gap-2 border-t border-slate-200 py-2 text-sm dark:border-slate-700"><span>${r.title}</span><span>${ecFmtDate(r.at)} · <b>${r.score}/10</b></span></p>`):h`<p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Chưa có lượt làm nào được lưu trên thiết bị này.</p>`}</div>
+  ${selected&&selectedStats&&h`<section class="grid gap-4 rounded-3xl border border-slate-200 bg-white/90 p-5 shadow-sm backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+   <div class="flex flex-wrap items-start justify-between gap-3"><div><p class="text-xs font-extrabold uppercase tracking-widest text-indigo-600">Báo cáo chất lượng · Thông tư 22</p><h2 class="text-2xl font-extrabold text-slate-950 dark:text-white">${selected.title}</h2><p class="text-sm text-slate-600 dark:text-slate-300">${selectedStats.results.length} kết quả thật trên thiết bị · Đạt ${selectedStats.passed} · Chưa đạt ${selectedStats.failed} · ${statusOf(selected)}</p></div><button class="rounded-2xl bg-indigo-600 px-4 py-3 font-extrabold text-white" onClick=${()=>exportCsv(selected)}>Xuất CSV / Excel</button></div>
+   ${selectedStats.results.length?h`<div class="grid gap-4">
+    <div class="grid gap-4 lg:grid-cols-3">
+     <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Phổ điểm</h3><div class="mt-3 grid gap-2">${selectedStats.bins.map(d=>h`<div key=${d[0]} class="grid grid-cols-[52px_1fr_36px] items-center gap-2 text-sm"><span>${d[0]}</span><span class="h-4 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><span class="block h-full rounded-full bg-indigo-600" style=${{width:Math.round(d[1]/maxBin*100)+'%'}}></span></span><b>${d[1]}</b></div>`)}</div></div>
+     <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Phân loại mức độ</h3><div class="mt-3 grid gap-2">${selectedStats.classes.map(d=>h`<p key=${d[0]} class="flex justify-between text-sm"><span>${d[0]}</span><b>${d[1]} (${ecPct(d[1],selectedStats.results.length)}%)</b></p>`)}</div><p class="mt-3 text-xs text-slate-500">Đạt từ 5,0 điểm; Tốt từ 8,0; Khá từ 6,5.</p></div>
+     <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Nhận thức Biết–Hiểu–Vận dụng</h3><div class="mt-3 grid gap-2">${selectedStats.cognitive.map(c=>h`<div key=${c.level} class="grid grid-cols-[72px_1fr_44px] items-center gap-2 text-sm"><span>${c.level}</span><span class="h-4 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><span class="block h-full rounded-full bg-emerald-500" style=${{width:c.rate+'%'}}></span></span><b>${c.rate}%</b></div>`)}</div></div>
+    </div>
+    <div class="grid gap-4 lg:grid-cols-[320px_1fr]">
+     <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Radar chuyên đề</h3><div class="flex items-center gap-3"><svg viewBox="0 0 120 110" class="h-32 w-36 shrink-0" role="img" aria-label="Radar chuyên đề"><polygon points="60,13 100,42 85,89 35,89 20,42" fill="none" stroke="#c7d2fe"/><polygon points=${radarPts} fill="rgba(79,70,229,.28)" stroke="#4f46e5" stroke-width="2"/></svg><div class="grid gap-1 text-xs">${radarTopics.map(t=>h`<p key=${t.topic} class="flex justify-between gap-3"><span>${t.topic}</span><b>${t.rate}%</b></p>`)}</div></div></div>
+     <div class="max-h-96 overflow-auto rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Phân tích câu hỏi (Item Analysis)</h3><div class="mt-3 grid gap-2">${selectedStats.items.map((it,i)=>h`<div key=${it.id} class="rounded-2xl bg-white p-3 text-sm dark:bg-slate-900"><p class="font-bold">Câu ${i+1} · ${it.q.section} · ${it.q.cognitive}</p><p class="text-slate-600 dark:text-slate-300">Độ khó/điểm trung bình ${it.difficulty}% · Tỷ lệ chưa đạt tối đa ${it.wrongRate}% · ${it.attempts} lượt${it.q.type==='tf'?' · Sai ý a/b/c/d: '+it.statementWrong.join('/')+' trên '+it.statementAttempts+' lượt':''}</p></div>`)}</div></div>
+    </div>
+   </div>`:h`<p class="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">Chưa có kết quả thật cho đợt thi này trên thiết bị. Phổ điểm, phân loại, nhận thức và phân tích câu hỏi sẽ tự tính sau khi có lượt nộp bài.</p>`}
+   <div class="rounded-3xl bg-slate-50 p-4 dark:bg-slate-800"><h3 class="font-extrabold">Lịch sử làm bài của đợt thi</h3>${selectedStats.results.length?selectedStats.results.slice(0,10).map(r=>h`<p key=${r.id} class="flex flex-wrap justify-between gap-2 border-t border-slate-200 py-2 text-sm dark:border-slate-700"><span>${r.title}${r.examCode?' · Mã '+r.examCode:''}</span><span>${ecFmtDate(r.at)} · <b>${r.score}/10</b> · ${(r.violations||[]).length} vi phạm</span></p>`):h`<p class="mt-2 text-sm text-slate-600 dark:text-slate-300">Chưa có lượt làm nào được lưu cho đợt thi này.</p>`}</div>
   </section>`}
  </div>`;
 }
