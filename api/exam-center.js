@@ -408,6 +408,54 @@ function cleanRound(raw, uid, profile){
   if(!startAt||!endAt||endAt<=startAt||endAt-startAt>240*60000)throw new ApiError(400,'Thời gian đợt thi chưa hợp lệ.','exam-center/time');
   return {...raw,id,examId,classIds,startAt,endAt,ownerId:raw.ownerId&&['admin','unit'].includes(profile.role)?cleanId(raw.ownerId,80):uid,updatedAt:Date.now()};
 }
+
+function splitQuestions(questions){
+  const clean=[],keys={};
+  (Array.isArray(questions)?questions:[]).slice(0,300).forEach(q=>{
+    if(!isObject(q))return;
+    const {answer,explain,...rest}=q;
+    clean.push(rest);
+    if(q.id)keys[q.id]={answer:answer==null?'':answer,explain:explain||''};
+  });
+  return {clean,keys};
+}
+function splitExam(exam){
+  const base=splitQuestions(exam.questions);
+  const variants=(Array.isArray(exam.variants)?exam.variants:[]).map(v=>{
+    const sp=splitQuestions(v.questions);
+    return {variant:{...v,questions:sp.clean},keys:sp.keys};
+  });
+  const clean={...exam,questions:base.clean,variants:variants.map(x=>x.variant),questionCount:base.clean.length};
+  const keys={examId:exam.id,base:base.keys,variants:{},updatedAt:Date.now()};
+  variants.forEach((x,i)=>{keys.variants[String((exam.variants[i]||{}).code||i)]=x.keys});
+  return {clean,keys};
+}
+function mergeKeys(exam,keyDoc){
+  if(!exam)return exam;
+  const merge=(qs,map)=>(qs||[]).map(q=>({...q,...((map||{})[q.id]||{})}));
+  return {...exam,questions:merge(exam.questions,keyDoc&&keyDoc.base),variants:(exam.variants||[]).map(v=>({...v,questions:merge(v.questions,keyDoc&&keyDoc.variants&&keyDoc.variants[String(v.code||'')])}))};
+}
+function metadataExam(exam){
+  const {questions,variants,...rest}=exam;
+  return {...rest,questionCount:exam.questionCount||(questions||[]).length,questions:[],variants:(variants||[]).map(v=>({code:v.code||'',questionCount:(v.questions||[]).length}))};
+}
+function normShort(v){return String(v==null?'':v).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/,/g,'.').replace(/\s+/g,' ')}
+function gradeExam(exam,keyDoc,code,answers,orientation){
+  const variant=(exam.variants||[]).find(v=>String(v.code||'')===String(code||''));
+  const questions=variant?variant.questions:(exam.questions||[]);
+  const keyMap=variant?((keyDoc&&keyDoc.variants&&keyDoc.variants[String(code||'')])||{}):((keyDoc&&keyDoc.base)||{});
+  let got=0,max=0,essayMax=0;
+  const detail=questions.filter(q=>!q.orientation||!orientation||q.orientation===orientation).map(q=>{
+    const key=keyMap[q.id]||{};let score=0,possible=0,ok=null,correctCount=null;
+    if(q.type==='mcq'){possible=Number(q.points)||0;ok=answers[q.id]===key.answer;score=ok?possible:0}
+    else if(q.type==='tf'){possible=Number(q.points)||0;const a=Array.isArray(answers[q.id])?answers[q.id]:[];correctCount=(key.answer||[]).filter((v,i)=>a[i]===v).length;score=possible*[0,0.1,0.25,0.5,1][correctCount];ok=correctCount===4}
+    else if(q.type==='short'){possible=Number(q.points)||0;ok=(Array.isArray(key.answer)?key.answer:[key.answer]).map(normShort).includes(normShort(answers[q.id]));score=ok?possible:0}
+    else if(q.type==='essay'){essayMax+=Number(q.points)||0}
+    got+=score;max+=possible;
+    return {q:{...q,answer:key.answer,explain:key.explain||''},answer:answers[q.id]==null?'':answers[q.id],score:Math.round(score*1000)/1000,possible,ok,correctCount};
+  });
+  return {score:max?Math.round(got/max*1000)/100:0,got:Math.round(got*1000)/1000,max,essayMax,detail};
+}
 async function handler(req,res){
   setCors(req,res);
   if(req.method==='OPTIONS'){res.statusCode=204;res.end();return}
@@ -424,7 +472,15 @@ async function handler(req,res){
     let result;
     if(action==='list'){
       const [exams,rounds]=await Promise.all([firestoreList(admin,'examCenterExams'),firestoreList(admin,'examCenterRounds')]);
-      result={ok:true,exams:exams.filter(x=>visible(profile,payload.sub,x,classIds)),rounds:rounds.filter(x=>visible(profile,payload.sub,x,classIds))};
+      const vis=exams.filter(x=>visible(profile,payload.sub,x,classIds));
+      const out=[];
+      for(const exam of vis){
+        if(canManage(profile,payload.sub,exam)){
+          const keyDoc=await firestoreGet(admin,`examCenterKeys/${exam.id}`);
+          out.push(mergeKeys(exam,keyDoc));
+        }else out.push(metadataExam(exam));
+      }
+      result={ok:true,exams:out,rounds:rounds.filter(x=>visible(profile,payload.sub,x,classIds))};
     }else if(action==='upsertExam'||action==='upsertRound'){
       if(!isStaff(profile))throw new ApiError(403,'Chỉ giáo viên/quản trị tạo đề và đợt thi.','exam-center/forbidden');
       const isExam=action==='upsertExam';
@@ -438,8 +494,14 @@ async function handler(req,res){
         if(!exam||exam.status==='draft')throw new ApiError(400,'Đề liên kết chưa xuất bản.','exam-center/exam-draft');
         if(!canManage(profile,payload.sub,exam))throw new ApiError(403,'Bạn chỉ tạo đợt từ đề của mình.','exam-center/forbidden');
       }
-      await firestoreCommit(admin,[updateWrite(admin,`${collection}/${item.id}`,item)]);
-      result={ok:true,item};
+      if(isExam){
+        const sp=splitExam(item);
+        await firestoreCommit(admin,[updateWrite(admin,`examCenterExams/${item.id}`,sp.clean),updateWrite(admin,`examCenterKeys/${item.id}`,sp.keys)]);
+        result={ok:true,item};
+      }else{
+        await firestoreCommit(admin,[updateWrite(admin,`${collection}/${item.id}`,item)]);
+        result={ok:true,item};
+      }
     }else if(action==='deleteExam'){
       if(!isStaff(profile))throw new ApiError(403,'Không có quyền xóa đề.','exam-center/forbidden');
       const id=cleanId(body.examId,80), existing=id&&await firestoreGet(admin,`examCenterExams/${id}`);
@@ -447,8 +509,74 @@ async function handler(req,res){
       if(!canManage(profile,payload.sub,existing))throw new ApiError(403,'Bạn chỉ xóa đề của mình.','exam-center/forbidden');
       const rounds=await firestoreList(admin,'examCenterRounds');
       if(rounds.some(r=>r.examId===id))throw new ApiError(400,'Đề đã liên kết đợt thi, không xóa được.','exam-center/linked');
-      await firestoreCommit(admin,[{delete:docName(admin.projectId,`examCenterExams/${id}`)}]);
+      await firestoreCommit(admin,[{delete:docName(admin.projectId,`examCenterExams/${id}`)},{delete:docName(admin.projectId,`examCenterKeys/${id}`)}]);
       result={ok:true};
+    }else if(action==='startAttempt'){
+      const roundId=cleanId(body.roundId,80), examIdReq=cleanId(body.examId,80);
+      let round=null,exam=null;
+      if(roundId){
+        round=await firestoreGet(admin,`examCenterRounds/${roundId}`);
+        if(!round||round.cancelled)throw new ApiError(404,'Không tìm thấy đợt thi đang mở.','exam-center/not-found');
+        const now=Date.now();
+        if(now<round.startAt||now>round.endAt)throw new ApiError(403,'Đợt thi chưa mở hoặc đã kết thúc.','exam-center/round-closed');
+        if(profile.role==='student'&&!(round.classIds||[]).some(id=>classIds.includes(id)))throw new ApiError(403,'Bạn không thuộc lớp của đợt thi này.','exam-center/forbidden');
+        exam=await firestoreGet(admin,`examCenterExams/${round.examId}`);
+      }else if(examIdReq){
+        exam=await firestoreGet(admin,`examCenterExams/${examIdReq}`);
+        if(!exam||!canManage(profile,payload.sub,exam))throw new ApiError(403,'Chỉ giáo viên chủ đề/quản trị xem thử đề ngoài đợt thi.','exam-center/forbidden');
+      }else throw new ApiError(400,'Thiếu đợt thi.','exam-center/invalid');
+      if(!exam)throw new ApiError(404,'Không tìm thấy đề thi.','exam-center/not-found');
+      const code=cleanText(body.examCode||(round&&round.examCode)||'',20);
+      const attemptId=payload.sub+'_'+(round?round.id:'preview_'+exam.id);
+      let attempt=await firestoreGet(admin,`examCenterAttempts/${attemptId}`);
+      if(!attempt){
+        attempt={id:attemptId,uid:payload.sub,examId:exam.id,roundId:round?round.id:'',examCode:code,answers:{},orientation:'',startedAt:Date.now(),expiresAt:round?round.endAt:Date.now()+((exam.minutes||45)*60000),submittedAt:0,result:null};
+        await firestoreCommit(admin,[updateWrite(admin,`examCenterAttempts/${attemptId}`,attempt)]);
+      }
+      const variant=(exam.variants||[]).find(v=>String(v.code||'')===String(attempt.examCode||code));
+      const questions=variant?variant.questions:(exam.questions||[]);
+      result={ok:true,attempt:{id:attempt.id,startedAt:attempt.startedAt,expiresAt:attempt.expiresAt,answers:attempt.answers||{},orientation:attempt.orientation||'',submittedAt:attempt.submittedAt||0,result:attempt.result||null},exam:{...metadataExam(exam),questions,code:attempt.examCode||code}};
+    }else if(action==='saveAttempt'||action==='submitAttempt'){
+      const attemptId=cleanId(body.attemptId,160);
+      const attempt=attemptId&&await firestoreGet(admin,`examCenterAttempts/${attemptId}`);
+      if(!attempt||attempt.uid!==payload.sub)throw new ApiError(403,'Lượt thi không thuộc tài khoản của bạn.','exam-center/forbidden');
+      if(attempt.submittedAt)throw new ApiError(400,'Bài đã nộp, không sửa được nữa.','exam-center/submitted');
+      const answers=isObject(body.answers)?body.answers:(attempt.answers||{});
+      const orientation=cleanText(body.orientation||attempt.orientation||'',20);
+      if(action==='saveAttempt'){
+        if(Date.now()>attempt.expiresAt+300000)throw new ApiError(403,'Đã hết thời gian lưu bài.','exam-center/expired');
+        const next={...attempt,answers,orientation,updatedAt:Date.now()};
+        await firestoreCommit(admin,[updateWrite(admin,`examCenterAttempts/${attemptId}`,next)]);
+        result={ok:true,attempt:{id:attemptId,answers,orientation}};
+      }else{
+        if(Date.now()>attempt.expiresAt+300000)throw new ApiError(403,'Đã quá hạn nộp bài.','exam-center/expired');
+        const exam=await firestoreGet(admin,`examCenterExams/${attempt.examId}`);
+        const keyDoc=await firestoreGet(admin,`examCenterKeys/${attempt.examId}`);
+        if(!exam||!keyDoc)throw new ApiError(404,'Không tìm thấy đề hoặc khóa chấm.','exam-center/not-found');
+        const graded=gradeExam(exam,keyDoc,attempt.examCode,answers,orientation);
+        const out={id:attemptId,examId:exam.id,examCode:attempt.examCode||'',roundId:attempt.roundId||'',title:exam.title,orientation,...graded,reason:cleanText(body.reason||'manual',30),at:Date.now()};
+        const next={...attempt,answers,orientation,submittedAt:Date.now(),result:out};
+        await firestoreCommit(admin,[updateWrite(admin,`examCenterAttempts/${attemptId}`,next)]);
+        result={ok:true,result:out};
+      }
+    }else if(action==='migrateKeys'){
+      if(profile.role!=='admin')throw new ApiError(403,'Chỉ quản trị di trú khóa đáp án.','exam-center/forbidden');
+      const exams=await firestoreList(admin,'examCenterExams');
+      const backupId='backup_'+Date.now();
+      const payloadJson=JSON.stringify(exams);
+      const hash=crypto.createHash('sha256').update(payloadJson).digest('hex');
+      await firestoreCommit(admin,[updateWrite(admin,`examCenterBackups/${backupId}`,{id:backupId,createdAt:Date.now(),count:exams.length,hash,exams})]);
+      const verify=await firestoreGet(admin,`examCenterBackups/${backupId}`);
+      if(!verify||verify.count!==exams.length||verify.hash!==hash)throw new ApiError(502,'Sao lưu chưa kiểm chứng được, chưa di trú.','exam-center/backup');
+      let migrated=0;
+      for(const exam of exams){
+        const sp=splitExam(exam);
+        const existingKeys=await firestoreGet(admin,`examCenterKeys/${exam.id}`);
+        const writes=[updateWrite(admin,`examCenterExams/${exam.id}`,sp.clean)];
+        if(!existingKeys||JSON.stringify(sp.keys.base)!=='{}')writes.push(updateWrite(admin,`examCenterKeys/${exam.id}`,sp.keys));
+        await firestoreCommit(admin,writes);migrated++;
+      }
+      result={ok:true,backupId,count:exams.length,migrated,hash};
     }else throw new ApiError(400,'Thao tác chưa hợp lệ.','exam-center/action');
     return sendJson(res,200,result);
   }catch(error){
@@ -459,3 +587,6 @@ module.exports=handler;
 module.exports.cleanExam=cleanExam;
 module.exports.cleanRound=cleanRound;
 module.exports.visible=visible;
+module.exports.splitExam=splitExam;
+module.exports.metadataExam=metadataExam;
+module.exports.gradeExam=gradeExam;
