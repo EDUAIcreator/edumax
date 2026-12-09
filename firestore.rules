@@ -2588,6 +2588,16 @@ service cloud.firestore {
 
     // Chỉ server Admin được chạm các collection dưới đây. Không mở cho
     // admin client, giáo viên hay học sinh để tránh lộ câu hỏi/đáp án/điểm.
+    // Đề thi/Đợt thi mới chỉ qua /api/exam-center để kiểm tra vai trò,
+    // lớp phụ trách và tránh lộ dữ liệu qua client trực tiếp.
+    match /examCenterExams/{examId} {
+      allow read, write: if false;
+    }
+
+    match /examCenterRounds/{roundId} {
+      allow read, write: if false;
+    }
+
     match /practiceQuestions/{questionId} {
       allow read, write: if false;
     }
