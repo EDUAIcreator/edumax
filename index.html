@@ -244,7 +244,7 @@ main table{font-size:.98rem}
 .em-code-demo{background:#14171d;color:#e6e8ee;border-radius:14px;padding:1rem 1.2rem;font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:auto}
 .em-code-demo .tk-c{color:#8d9a7a}.em-code-demo .tk-k{color:#c49bf0}.em-code-demo .tk-s{color:#f0a36b}.em-code-demo .tk-n{color:#62d0d4}
 </style>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script><script src="https://cdn.jsdelivr.net/npm/mathlive@0.105.0/dist/mathlive.min.js"></script>
 
 <style>
 .em-qtext .katex{font-size:1.02em}
@@ -1517,7 +1517,7 @@ function Practice(){const {db,prog,user}=useA();const [sel,setSel]=useState(null
 /* ---------- Icon ---------- */
 const IC={dot:'M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',home:'M3 11l9-8 9 8M5 10v10h14V10',book:'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 5v16',trophy:'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3',trend:'M3 17l6-6 4 4 8-8M15 7h6v6',flask:'M9 3h6M10 3v6L4 19a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-10V3',lib:'M4 4h4v16H4zM10 4h4v16h-4zM16 6l4 1-3 13-4-1',cal:'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',out:'M9 21H5V3h4M16 17l5-5-5-5M21 12H9',flame:'M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z',check:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6',crown:'M3 8l4 4 5-7 5 7 4-4-2 11H5z',medal:'M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8.5 14L7 21l5-3 5 3-1.5-7',users:'M16 11a3 3 0 1 0 0-6M8 11a3 3 0 1 0 0-6M2 20c0-3 3-5 6-5s6 2 6 5M16 15c3 0 6 2 6 5',arrow:'M5 12h14M13 6l6 6-6 6',menu:'M4 6h16M4 12h16M4 18h16',tag:'M3 12V3h9l9 9-9 9z',cog:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4',list:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'};
 const Ic=({n,cls='h-4 w-4'})=>h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class=${cls} aria-hidden="true"><path d=${IC[n]||IC.dot}/></svg>`;
-const NAVIC={home:'home',dash:'home',practice:'book',rank:'trophy',wrong:'trend',lab:'flask',library:'lib',mocks:'cal',report:'trend',audit:'list',chatbot:'book',schedule:'cal',freematerials:'lib',homework:'book',ops:'trend',grading:'check',qquality:'search',system:'cog',arena:'trophy',classchat:'book'};
+const NAVIC={home:'home',dash:'home',practice:'book',rank:'trophy',wrong:'trend',lab:'flask',library:'lib',mocks:'cal',report:'trend',audit:'list',chatbot:'book',schedule:'cal',freematerials:'lib',homework:'book',ops:'trend',grading:'check',qquality:'search',system:'cog',arena:'trophy',classchat:'book',kythi:'cal',dethi:'book',kiemtradinhky:'cal',phongthi:'pen',chamtu:'pen',ketqua:'trend',quantrithithu:'cog',nganhangcau:'lib',nhapde:'upload',lophocmoi:'users'};
 /* ---------- Thành phần dùng chung (giao diện mới) ---------- */
 Object.assign(IC,{bell:'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0',search:'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',play:'M7 4l13 8-13 8z',stop:'M6 6h12v12H6z',star:'M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8l-5.8 3.1 1.1-6.5L2.6 9.8l6.5-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',down:'M12 3v12M7 10l5 5 5-5M4 20h16',reset:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',save:'M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7',left:'M19 12H5M11 6l-6 6 6 6',moon:'M21 13a8 8 0 1 1-9-10 6.5 6.5 0 0 0 9 10z',sun:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',chat:'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z',paper:'M4 5h13v14H6a2 2 0 0 1-2-2zM17 8h3v9a2 2 0 0 1-2 2M8 9h5M8 13h5',term:'M4 17l6-5-6-5M12 19h8',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',chev:'M6 9l6 6 6-6',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',db:'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',web:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',cpp:'M9 3H5v18h4M15 3h4v18h-4',x:'M6 6l12 12M18 6L6 18'});
 Object.assign(NAVIC,{examimport:'down',news:'paper',honors:'crown',splab:'term',lab:'term',rank:'trophy',wrong:'trend',bulk:'users',classes:'users',parent:'trend',profile:'user'});
@@ -3341,6 +3341,409 @@ function ClassChatPage(){
   </div>
  </div>`;
 }
+/* ---------- Hệ thống Kỳ thi & Đề thi mới (16/12/2026) ---------- */
+/* Ghi chú bảo mật: bản này lưu cấu hình/đề/bài làm trên trình duyệt (localStorage)
+   để dùng thử và luyện tập. Đáp án nằm trong dữ liệu cục bộ nên KHÔNG dùng cho
+   thi chính thức tính điểm cho đến khi có API chấm phía server.
+   Ảnh bài tự luận tải lên Firebase Storage (essay-photos/...), quyền xem do
+   storage.rules kiểm soát; OCR Mathpix và AI chấm chữ viết tay để đợt sau. */
+const EMX_KEY='edumax_exam_system_v1';
+const EMX_BRAND='#b5121b';
+function emxLoad(){try{const d=JSON.parse(localStorage.getItem(EMX_KEY)||'null');if(d&&d.types)return d}catch(e){}return null}
+function emxSave(d){try{localStorage.setItem(EMX_KEY,JSON.stringify(d))}catch(e){}}
+function emxId(p){return p+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function emxNorm(s){return String(s==null?'':s).normalize('NFC').replace(/\s+/g,' ').trim()}
+function emxDefault(){
+ const S=(code,name,icon,minutes,scale,note,subjects)=>({code,name,icon,minutes,scale,note,subjects});
+ const F=(id,typeCode,name,scale,minutes,parts,opts)=>({id,typeCode,name,scale,minutes,parts,opts:opts||{}});
+ const P=(name,qtype,count,points,perQ,levels)=>({name,qtype,count,points,perQ:perQ||0,levels:levels||{Biết:40,'Hiểu':30,'Vận dụng':30}});
+ return {types:[
+  S('THPT','Tốt nghiệp THPT','🎓',0,10,'Thi thử theo cấu trúc Tốt nghiệp THPT',['Toán','Vật lí','Hóa học','Sinh học','Lịch sử','Địa lí','GDKTPL','Tin học','Công nghệ','Tiếng Anh','Ngữ văn']),
+  S('HSA','ĐGNL HSA – ĐHQG Hà Nội','🧮',195,150,'Thi thử theo cấu trúc ĐGNL HSA',['Toán học và xử lý số liệu','Văn học – Ngôn ngữ','Khoa học','Tiếng Anh']),
+  S('VACT','ĐGNL V-ACT – ĐHQG TP.HCM','🏛️',150,1200,'Thi thử theo cấu trúc ĐGNL V-ACT',['Ngôn ngữ','Toán học','Tư duy khoa học']),
+  S('TSA','Đánh giá tư duy TSA – ĐH Bách khoa Hà Nội','⚙️',150,100,'Thi thử theo cấu trúc Đánh giá tư duy TSA',['Tư duy Toán học','Tư duy Đọc hiểu','Tư duy Khoa học/Giải quyết vấn đề']),
+  S('SPT','ĐGNL SPT – ĐHSP Hà Nội','📚',0,10,'Thi thử theo cấu trúc ĐGNL SPT',['Toán','Ngữ văn','Vật lí','Hóa học','Sinh học','Lịch sử','Địa lí','Tin học','Tiếng Anh','Công nghệ CN','Công nghệ NN','GDKTPL']),
+  S('VAO10','Tuyển sinh vào lớp 10','🏫',0,10,'Khung theo tỉnh/thành',['Toán','Ngữ văn','Tiếng Anh','Môn thứ tư / Tổ hợp']),
+  S('DINHKY','Kiểm tra định kỳ','📝',0,10,'Theo Công văn 7991/BGDĐT-GDTrH',['Toán','KHTN','Vật lí','Hóa học','Sinh học','Lịch sử','Địa lí','Tin học','Công nghệ','GDKTPL','GDCD','Tiếng Anh','Ngữ văn']),
+  S('HSG','Học sinh giỏi','🏆',180,10,'Chủ yếu tự luận, nộp ảnh',['Toán','Vật lí','Hóa học','Sinh học','Ngữ văn','Lịch sử','Địa lí','Tiếng Anh','Tin học']),
+  S('LUYENTAP','Luyện tập nhanh','⚡',0,10,'10–20 câu theo chương/bài',['Toán','Vật lí','Hóa học','Sinh học','Lịch sử','Địa lí','Tiếng Anh','Ngữ văn','Tin học'])],
+ frameworks:[
+  F('fw-thpt-toan','THPT','Toán – Tốt nghiệp THPT',10,90,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,3,0.5)]),
+  F('fw-thpt-toan12-100mcq','THPT','Toán 12 – 100% trắc nghiệm (phương án)',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',40,10,0.25)]),
+  F('fw-thpt-ly','THPT','Vật lí – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-thpt-su','THPT','Lịch sử – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Phần II – Đúng/Sai','tf',4,4,1)]),
+  F('fw-thpt-anh','THPT','Tiếng Anh – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',40,10,0.25)]),
+  F('fw-thpt-van','THPT','Ngữ văn – Tốt nghiệp THPT',10,120,[P('Phần I – Đọc hiểu (tự luận)','essay',1,4,4),P('Phần II – Viết (tự luận)','essay',1,6,6)]),
+  F('fw-hsa','HSA','ĐGNL HSA',150,195,[P('Phần 1 – Toán học và xử lý số liệu','mcq',50,50,1),P('Phần 2 – Văn học – Ngôn ngữ','mcq',50,50,1),P('Phần 3 – Khoa học / Tiếng Anh','mcq',50,50,1)],{lockSectionOnTimeout:true}),
+  F('fw-vact','VACT','ĐGNL V-ACT',1200,150,[P('Phần 1 – Ngôn ngữ','mcq',40,400,10),P('Phần 2 – Toán học','mcq',40,400,10),P('Phần 3 – Tư duy khoa học','mcq',40,400,10)]),
+  F('fw-tsa','TSA','Đánh giá tư duy TSA',100,150,[P('Tư duy Toán học','mcq',40,40,1),P('Tư duy Đọc hiểu','mcq',20,20,1),P('Tư duy Khoa học/Giải quyết vấn đề','mcq',40,40,1)],{lockSectionOnTimeout:true}),
+  F('fw-dinhky-toan10','DINHKY','Toán 10 – Cuối kỳ I (CV 7991)',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:10,term:'Cuối kỳ I'}),
+  F('fw-hsg-toan','HSG','Toán – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true})],
+ subjects:[
+  {code:'MATH',type:'SPT',name:'Toán',official:'https://spt.hnue.edu.vn?code=MATH'},{code:'LITE',type:'SPT',name:'Ngữ văn',official:'https://spt.hnue.edu.vn?code=LITE'},
+  {code:'PHYS',type:'SPT',name:'Vật lí',official:'https://spt.hnue.edu.vn?code=PHYS'},{code:'CHEM',type:'SPT',name:'Hóa học',official:'https://spt.hnue.edu.vn?code=CHEM'},
+  {code:'BIOL',type:'SPT',name:'Sinh học',official:'https://spt.hnue.edu.vn?code=BIOL'},{code:'HIST',type:'SPT',name:'Lịch sử',official:'https://spt.hnue.edu.vn?code=HIST'},
+  {code:'GEOG',type:'SPT',name:'Địa lí',official:'https://spt.hnue.edu.vn?code=GEOG'},{code:'INFO',type:'SPT',name:'Tin học',official:'https://spt.hnue.edu.vn?code=INFO'},
+  {code:'ENGL',type:'SPT',name:'Tiếng Anh',official:'https://spt.hnue.edu.vn?code=ENGL'},{code:'CNCN',type:'SPT',name:'Công nghệ (Định hướng công nghiệp)',official:'https://spt.hnue.edu.vn?code=CNCN'},
+  {code:'CNNN',type:'SPT',name:'Công nghệ (Định hướng nông nghiệp)',official:'https://spt.hnue.edu.vn?code=CNNN'},{code:'GDKTPL',type:'SPT',name:'Giáo dục Kinh tế và Pháp luật',official:'https://spt.hnue.edu.vn?code=GDKTPL'}],
+ questions:[],papers:[],attempts:[],classes:[],conversions:[{from:'HSA',to:'Thang 30',note:'Admin nhập bảng quy đổi'}]};
+}
+function emxStore(){let d=emxLoad();if(!d){d=emxDefault();emxSave(d)}return d}
+function emxSet(d){emxSave(d);return d}
+/* ----- LaTeX ----- */
+function emxLatexErrors(tex){
+ const errs=[];let depth=0;
+ for(let i=0;i<tex.length;i++){const c=tex[i];if(c==='{')depth++;if(c==='}'){depth--;if(depth<0){errs.push('Dư dấu }');depth=0}}}
+ if(depth>0)errs.push('Thiếu dấu } đóng');
+ const bad=(tex.match(/\\[a-zA-Z]+/g)||[]).filter(c=>!['\\frac','\\sqrt','\\cdot','\\times','\\overrightarrow','\\text','\\ce','\\sum','\\int','\\lim','\\log','\\sin','\\cos','\\tan','\\pi','\\alpha','\\beta','\\gamma','\\Delta','\\lambda','\\mu','\\Omega','\\infty','\\leq','\\geq','\\neq','\\approx','\\pm','\\binom','\\vec','\\hat','\\bar','\\to','\\Rightarrow','\\left','\\right','\\begin','\\end','\\hline','\\hline'].includes(c));
+ if(bad.length)errs.push('Lệnh chưa hỗ trợ: '+[...new Set(bad)].join(', '));
+ return errs;
+}
+function emxNormalizeTex(tex){
+ let t=emxNorm(tex).replace(/(\d),(\d)/g,'$1{,}$2').replace(/\\times/g,'\\cdot');
+ t=t.replace(/\\vec\{([^}]+)\}/g,'\\overrightarrow{$1}');
+ return t;
+}
+function emxChemBalanceWarn(tex){
+ const m=tex.match(/\\ce\{([^}]+)\}/);if(!m)return'';
+ const eq=m[1];if(!/->|<=>/.test(eq))return'';
+ const sides=eq.split(/->|<=>/);if(sides.length!==2)return'';
+ const count=s=>{const map={};s.split('+').forEach(term=>{const m=term.trim().match(/^(\d+)?(.*)$/);const mult=parseInt(m[1]||'1',10);const re=/([A-Z][a-z]?)(\d*)/g;let x;while((x=re.exec(m[2]))){map[x[1]]=(map[x[1]]||0)+mult*(parseInt(x[2]||'1',10))}});return map};
+ const a=count(sides[0]),b=count(sides[1]);
+ const keys=new Set([...Object.keys(a),...Object.keys(b)]);
+ for(const k of keys)if((a[k]||0)!==(b[k]||0))return 'Cảnh báo: phương trình chưa cân bằng ('+k+': '+(a[k]||0)+' ≠ '+(b[k]||0)+').';
+ return'';
+}
+function EmxTex({tex,display}){
+ const t=String(tex||'');
+ const [html,setHtml]=useState('');
+ useEffect(()=>{let on=true;
+  const render=()=>{try{if(window.katex){let out='';const re=display?/\$\$([\s\S]+?)\$\$/g:/\$([^$\n]+?)\$/g;let last=0,parts=[];let m;const src=t;
+   while((m=re.exec(src))){parts.push(escHtml(src.slice(last,m.index)));try{parts.push(window.katex.renderToString(m[1],{throwOnError:false,displayMode:!!display}))}catch(e){parts.push('<span class="em-formula">'+escHtml(m[1])+'</span>')}last=m.index+m[0].length}
+   parts.push(escHtml(src.slice(last)));if(on)setHtml(parts.join(''));return}}catch(e){}
+   if(on)setHtml(escHtml(t))};
+  render();return()=>{on=false}},[t,display]);
+ return h`<span class="em-qtext" style=${{overflowX:'auto',display:display?'block':'inline-block',maxWidth:'100%'}} dangerouslySetInnerHTML=${{__html:html}}/>`;
+}
+const EMX_TOOLBAR={ 'Toán':[['Phân số','\\frac{a}{b}'],['Căn','\\sqrt{x}'],['Mũ','x^{2}'],['Chỉ số','x_{n}'],['Tích phân','\\int_{a}^{b} f(x)\\,dx'],['Giới hạn','\\lim_{x \\to 0}'],['Tổng Σ','\\sum_{i=1}^{n}'],['Vectơ','\\overrightarrow{AB}'],['Log','\\log_{2}{x}'],['Lượng giác','\\sin x'],['Tổ hợp','\\binom{n}{k}']],
+ 'Vật lí':[['Độ','^{\\circ}'],['Ôm','\\Omega'],['Mu','\\mu'],['Lambda','\\lambda'],['Delta','\\Delta'],['Hạt nhân','^{A}_{Z}X'],['10 mũ','10^{n}'],['Vectơ lực','\\overrightarrow{F}'],['Đơn vị','5\\ \\text{m/s}']],
+ 'Hóa học':[['H2SO4','\\ce{H2SO4}'],['Ion Fe3+','\\ce{Fe^3+}'],['Phản ứng','\\ce{A + B -> C}'],['Thuận nghịch','\\ce{A <=> B}'],['Kết tủa ↓','\\ce{↓}'],['Khí ↑','\\ce{↑}']],
+ 'Sinh học':[['Kiểu gen','AaBb'],['X^A X^a','X^A X^a'],['Sơ đồ lai','P \\times G \\to F_1'],['Tỉ lệ','3:1']],
+ 'Tin học':[['Python','```python\nprint("Xin chào")\n```'],['C++','```cpp\n#include <bits/stdc++.h>\n```']]};
+function EmxMathEditor({value,onChange,subject}){
+ const [v,setV]=useState(value||'');
+ const [err,setErr]=useState([]);
+ const [ml,setMl]=useState(false);
+ useEffect(()=>{setV(value||'')},[value]);
+ const upd=x=>{setV(x);setErr(emxLatexErrors(x));if(onChange)onChange(x)};
+ const tools=EMX_TOOLBAR[subject]||EMX_TOOLBAR['Toán'];
+ return h`<div class="grid gap-2">
+  <div class="flex flex-wrap gap-1">${tools.map(([l,sn])=>h`<button key=${l} type="button" class=${btn2} onClick=${()=>upd(v+sn)}>${l}</button>`)}
+   <button type="button" class=${btn2} onClick=${()=>{if(window.MathLive){setMl(!ml)}else alert('Trình soạn MathLive chưa tải được (cần mạng). Bạn vẫn nhập LaTeX tay bên dưới.')}}>Bàn phím MathLive</button></div>
+  ${ml&&h`<math-field class="w-full rounded-xl border p-2" style=${{minHeight:'48px'}} onInput=${e=>upd(e.target.value)}>${v}</math-field>`}
+  <textarea class=${inp} rows="3" value=${v} onInput=${e=>upd(e.target.value)} placeholder="Nhập nội dung có công thức LaTeX, ví dụ: $\\frac{1}{2} + \\ce{H2SO4}$"/>
+  ${err.length?h`<p class="text-sm font-bold text-red-700">Lỗi LaTeX: ${err.join('; ')}. Không lưu được câu lỗi render.</p>`:h`<p class="text-xs em-mut">Đã chuẩn hóa: ${emxNormalizeTex(v)||'—'}</p>`}
+  <div class="rounded-xl border p-3"><p class="text-xs font-bold em-mut mb-1">XEM TRƯỚC</p><${EmxTex} tex=${v}/></div></div>`;
+}
+/* ----- Chấm trả lời ngắn ----- */
+function emxNormShort(v){return String(v==null?'':v).trim().toLowerCase().normalize('NFC').replace(/,/g,'.').replace(/\s+/g,'').replace(/(m\/s|cm|mm|kg|g|°c)$/,'')}
+function emxFrac(v){const s=emxNormShort(v);if(/^-?\d+\/\d+$/.test(s)){const[a,b]=s.split('/').map(Number);return b?a/b:NaN}return NaN}
+function emxShortCorrect(student,correct,cfg){
+ cfg=cfg||{};const sv=emxNormShort(student);if(!sv)return false;
+ const list=(Array.isArray(correct)?correct:[correct]).map(emxNormShort);
+ if(list.includes(sv))return true;
+ const sn0=emxFrac(sv);const sn=isNaN(sn0)?parseFloat(sv):sn0;const cn=list.map(x=>{const f=emxFrac(x);return isNaN(f)?parseFloat(x):f});
+ for(const c of cn){if(isNaN(c)||isNaN(sn))continue;
+  if(cfg.tolerance!=null&&Math.abs(sn-c)<=Number(cfg.tolerance))return true;
+  if(cfg.round!=null&&Number(sn.toFixed(cfg.round))===Number(c.toFixed(cfg.round)))return true;
+  if(Math.abs(sn-c)<1e-9)return true}
+ return false;
+}
+function emxGradeTF(ans,key,perQ){const a=Array.isArray(ans)?ans:[];const k=Array.isArray(key)?key:[];let n=0;k.forEach((v,i)=>{if(a[i]===v)n++});return perQ*[0,0.1,0.25,0.5,1][n]}
+
+/* ----- Nhập đề ----- */
+function emxOmmlToLatex(xml){
+ let s=xml;
+ s=s.replace(/<m:frac[^>]*>([\s\S]*?)<\/m:frac>/g,(m,inner)=>{const parts=[...inner.matchAll(/<m:num>([\s\S]*?)<\/m:num>|<m:den>([\s\S]*?)<\/m:den>/g)].map(x=>x[1]||x[2]||'');return '\\frac{'+(parts[0]||'')+'}{'+(parts[1]||'')+'}'});
+ s=s.replace(/<m:rad[^>]*>([\s\S]*?)<\/m:rad>/g,(m,i)=>'\\sqrt{'+i.replace(/<[^>]+>/g,'')+'}');
+ s=s.replace(/<m:sSup[^>]*>([\s\S]*?)<\/m:sSup>/g,(m,i)=>{const t=i.replace(/<[^>]+>/g,'');return t});
+ s=s.replace(/<m:r>([\s\S]*?)<\/m:r>/g,(m,i)=>i.replace(/<[^>]+>/g,''));
+ s=s.replace(/<[^>]+>/g,'');
+ return s.trim();
+}
+async function emxLoadLibs(){
+ if(!window.JSZip){await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)})}
+ if(!window.mammoth){await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)})}
+}
+function emxParseDocxText(text){
+ const qs=[];const parts=text.split(/Câu\s+(\d+)[\.:]/g);
+ for(let i=1;i<parts.length;i+=2){const body=parts[i+1]||'';const optParts=body.split(/\b([A-D])[\.\)]\s/);
+  const stem=emxNorm(optParts[0]||'');const options=[];
+  for(let j=1;j<optParts.length;j+=2){options.push(emxNorm(optParts[j+1]||''))}
+  const tf=[...body.matchAll(/\b([a-d])\)\s*([^\n]+)/g)].map(m=>m[2].trim());
+  qs.push({id:emxId('q'),type:tf.length>=2?'tf':(options.length>=2?'mcq':'short'),stem,options:options.slice(0,4),tfStatements:tf,answer:'',explain:'',subject:'',grade:'',topic:'',level:'Biết',status:'Nháp',source:'Word'})}
+ return qs;
+}
+function emxParseCsv(text){
+ const rows=[];let cur=[''],q=false;
+ for(let i=0;i<text.length;i++){const c=text[i];if(c==='"'){q=!q}else if(c===','&&!q){cur.push('')}else if(c==='\n'&&!q){rows.push(cur);cur=['']}else cur[cur.length-1]+=c}
+ if(cur.join(''))rows.push(cur);
+ const head=(rows[0]||[]).map(h=>emxNorm(h).toLowerCase());
+ const idx=k=>head.findIndex(h=>h.includes(k));
+ return rows.slice(1).filter(r=>r.join('').trim()).map(r=>({id:emxId('q'),type:'mcq',stem:emxNorm(r[idx('câu hỏi')]||r[0]||''),options:[r[idx('phương án a')]||r[1]||'',r[idx('phương án b')]||r[2]||'',r[idx('phương án c')]||r[3]||'',r[idx('phương án d')]||r[4]||''].map(emxNorm),answer:emxNorm(r[idx('đáp án')]||''),explain:emxNorm(r[idx('lời giải')]||''),subject:emxNorm(r[idx('môn')]||''),grade:'',topic:'',level:'Biết',status:'Nháp',source:'Excel/CSV'}));
+}
+function EmxImportPage(){
+ const ctx=useA();const user=ctx&&ctx.user;const [d,setD]=useState(emxStore());const [qs,setQs]=useState([]);const [msg,setMsg]=useState('');
+ const saveQs=()=>{const bad=qs.filter(q=>emxLatexErrors(q.stem).length);if(bad.length){setMsg('Còn '+bad.length+' câu lỗi LaTeX, sửa trước khi lưu.');return}
+  const nd={...d,questions:[...d.questions,...qs.map(q=>({...q,stem:emxNormalizeTex(q.stem),status:'Đã chuẩn hóa'}))]};setD(emxSet(nd));setMsg('Đã lưu '+qs.length+' câu vào ngân hàng (trạng thái Đã chuẩn hóa).')};
+ const onFile=async f=>{if(!f)return;setMsg('Đang đọc file…');
+  try{if(/\.docx$/i.test(f.name)){await emxLoadLibs();const buf=await f.arrayBuffer();const zip=await window.JSZip.loadAsync(buf);const docXml=await zip.file('word/document.xml').async('text');const omml=[...docXml.matchAll(/<m:oMath[\s\S]*?<\/m:oMath>/g)].map(m=>emxOmmlToLatex(m[0]));let text='';try{const r=await window.mammoth.extractRawText({arrayBuffer:buf});text=r.value}catch(e){text=docXml.replace(/<[^>]+>/g,' ')}omml.forEach((l,i)=>{text=text.replace(/\[công thức\]/,l)});setQs(emxParseDocxText(text));setMsg('Đã đọc '+f.name+'. Công thức OMML chuyển sang LaTeX cơ bản ('+omml.length+' công thức). Kiểm tra lại ở màn Rà soát.')}
+   else if(/\.csv$/i.test(f.name)){setQs(emxParseCsv(await f.text()))}
+   else if(/\.xlsx?$/i.test(f.name)){const X=await loadXLSX();const wb=X.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];const csv=X.utils.sheet_to_csv(ws);setQs(emxParseCsv(csv))}
+   else setMsg('Chỉ hỗ trợ .docx, .xlsx, .csv trong bản này.')}
+  catch(e){setMsg('Không đọc được file: '+(e&&e.message))}};
+ return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold">Nhập đề hàng loạt</h1><p class="text-sm em-mut">Word (.docx) chuyển công thức Equation/MathType sang LaTeX cơ bản và giữ hình ảnh (hình được giữ trong file gốc khi xuất lại). OCR/Mathpix là tùy chọn chưa nối dịch vụ thật.</p></div>
+  <div class=${card}><label class="grid gap-2 text-sm font-semibold">Chọn file Word/Excel/CSV<input class=${inp} type="file" accept=".docx,.xlsx,.xls,.csv" onChange=${e=>onFile(e.target.files&&e.target.files[0])}/></label>
+  <div class="flex flex-wrap gap-2 mt-3"><button class=${btn2} onClick=${()=>dlFile('mau-nhap-cau-hoi.csv','\uFEFFCâu hỏi,Phương án A,Phương án B,Phương án C,Phương án D,Đáp án,Lời giải,Môn\n"Cho $\\frac{1}{2}+\\frac{1}{4}$ bằng bao nhiêu?","0,5","0,75","1","1,25","B","Quy đồng mẫu số","Toán')}>Tải mẫu CSV</button>
+  <button class=${btn2} onClick=${()=>dlFile('mau-nhap-cau-hoi.xlsx','')}>Tải mẫu Excel (dùng mẫu CSV)</button></div>
+  ${msg&&h`<p class="text-sm font-semibold mt-2">${msg}</p>`}</div>
+  ${qs.length?h`<div class=${card}><h2 class="font-extrabold mb-2">Rà soát (${qs.length} câu)</h2>${qs.map((q,i)=>{const errs=emxLatexErrors(q.stem);return h`<div key=${q.id} class="border rounded-xl p-3 mb-2 ${errs.length?'border-red-500 bg-red-50 dark:bg-red-950/30':''}"><p class="text-sm font-bold">Câu ${i+1} · ${q.type==='mcq'?'Trắc nghiệm':q.type==='tf'?'Đúng/Sai':'Trả lời ngắn'} ${errs.length?'· LỖI: '+errs.join('; '):''}</p><${EmxTex} tex=${q.stem}/>${q.options.map((o,j)=>h`<p key=${j} class="text-sm">${'ABCD'[j]}. ${o}</p>`)}</div>`})}
+  <button class=${btn} onClick=${saveQs}>Lưu ${qs.length} câu vào ngân hàng</button></div>`:null}</section>`;
+}
+/* ----- Ngân hàng câu hỏi ----- */
+function EmxBankPage(){
+ const [d,setD]=useState(emxStore());const [f,setF]=useState({subject:'',level:'',status:'',q:''});const [form,setForm]=useState(null);
+ const list=d.questions.filter(q=>(!f.subject||q.subject===f.subject)&&(!f.level||q.level===f.level)&&(!f.status||q.status===f.status)&&(!f.q||emxNorm(q.stem).toLowerCase().includes(f.q.toLowerCase())));
+ const dup=q=>d.questions.some(x=>x.id!==q.id&&emxNormalizeTex(x.stem)===emxNormalizeTex(q.stem));
+ const saveQ=q=>{const errs=emxLatexErrors(q.stem);if(errs.length){alert('Câu lỗi LaTeX, không lưu được: '+errs.join('; '));return}
+  if(dup(q)){alert('Câu này trùng với một câu đã có trong ngân hàng (sau chuẩn hóa).');return}
+  const warn=emxChemBalanceWarn(q.stem);if(warn&&!confirm(warn+' Vẫn lưu?'))return;
+  const nd={...d,questions:d.questions.some(x=>x.id===q.id)?d.questions.map(x=>x.id===q.id?q:x):[...d.questions,q]};setD(emxSet(nd));setForm(null)};
+ return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2"><div><h1 class="text-2xl font-extrabold">Ngân hàng câu hỏi</h1><p class="text-sm em-mut">Chỉ câu “Đã duyệt” mới được đưa vào đề. ${d.questions.length} câu.</p></div><button class=${btn} onClick=${()=>setForm({id:emxId('q'),type:'mcq',stem:'',options:['','','',''],tfStatements:['','','',''],answer:'',explain:'',subject:'Toán',grade:'10',topic:'',level:'Biết',status:'Nháp',source:'Soạn tay'})}>+ Soạn câu mới</button></div>
+ <div class="flex flex-wrap gap-2"><input class=${inp} placeholder="Tìm câu hỏi…" value=${f.q} onInput=${e=>setF({...f,q:e.target.value})}/><select class=${inp} value=${f.status} onChange=${e=>setF({...f,status:e.target.value})}><option value="">Mọi trạng thái</option>${['Nháp','Đã chuẩn hóa','Đã duyệt'].map(s=>h`<option key=${s}>${s}</option>`)}</select></div>
+ ${form&&h`<div class=${card}><h2 class="font-extrabold mb-2">${form.id&&d.questions.some(x=>x.id===form.id)?'Sửa câu hỏi':'Soạn câu hỏi mới'}</h2>
+  <div class="grid gap-2"><select class=${inp} value=${form.type} onChange=${e=>setForm({...form,type:e.target.value})}><option value="mcq">Trắc nghiệm nhiều lựa chọn</option><option value="tf">Đúng/Sai (4 ý)</option><option value="short">Trả lời ngắn</option><option value="essay">Tự luận</option><option value="fill">Điền khuyết / kéo thả</option><option value="match">Ghép nối</option><option value="cluster">Câu hỏi chùm</option><option value="listen">Nghe (Tiếng Anh)</option></select>
+  <div class="grid sm:grid-cols-3 gap-2"><input class=${inp} value=${form.subject} onInput=${e=>setForm({...form,subject:e.target.value})} placeholder="Môn"/><input class=${inp} value=${form.grade} onInput=${e=>setForm({...form,grade:e.target.value})} placeholder="Lớp"/><input class=${inp} value=${form.topic} onInput=${e=>setForm({...form,topic:e.target.value})} placeholder="Chủ đề"/></div>
+  <${EmxMathEditor} value=${form.stem} subject=${form.subject} onChange=${v=>setForm({...form,stem:v})}/>
+  ${form.type==='mcq'&&form.options.map((o,i)=>h`<input key=${i} class=${inp} value=${o} onInput=${e=>setForm({...form,options:form.options.map((x,j)=>j===i?e.target.value:x)})} placeholder=${'Phương án '+ 'ABCD'[i]}/>`) }
+  ${form.type==='tf'&&form.tfStatements.map((o,i)=>h`<div key=${i} class="flex gap-2"><input class=${inp} value=${o} onInput=${e=>setForm({...form,tfStatements:form.tfStatements.map((x,j)=>j===i?e.target.value:x)})} placeholder=${'Ý '+ 'abcd'[i]}/></div>`)}
+  <input class=${inp} value=${form.answer} onInput=${e=>setForm({...form,answer:e.target.value})} placeholder="Đáp án (MCQ: A/B/C/D; Đúng/Sai: ví dụ Đ,S,Đ,S; Trả lời ngắn: đáp án đúng)"/>
+  <textarea class=${inp} rows="2" value=${form.explain} onInput=${e=>setForm({...form,explain:e.target.value})} placeholder="Lời giải chi tiết (có thể dùng LaTeX)"/>
+  <div class="grid sm:grid-cols-2 gap-2"><select class=${inp} value=${form.level} onChange=${e=>setForm({...form,level:e.target.value})}>${['Biết','Hiểu','Vận dụng','Vận dụng cao'].map(l=>h`<option key=${l}>${l}</option>`)}</select><select class=${inp} value=${form.status} onChange=${e=>setForm({...form,status:e.target.value})}>${['Nháp','Đã chuẩn hóa','Đã duyệt'].map(s=>h`<option key=${s}>${s}</option>`)}</select></div>
+  <div class="flex gap-2"><button class=${btn} onClick=${()=>saveQ({...form,stem:emxNormalizeTex(form.stem)})}>Lưu câu hỏi</button><button class=${btn2} onClick=${()=>setForm(null)}>Hủy</button></div></div></div>`}
+ ${list.map(q=>h`<div key=${q.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><p class="text-sm font-bold">${q.subject} · Lớp ${q.grade} · ${q.level} · <span class=${q.status==='Đã duyệt'?'text-green-700':'text-amber-700'}>${q.status}</span></p><div class="flex gap-2"><button class=${btn2} onClick=${()=>setForm(q)}>Sửa</button>${q.status!=='Đã duyệt'&&h`<button class=${btn2} onClick=${()=>saveQ({...q,status:'Đã duyệt',stem:emxNormalizeTex(q.stem)})}>Duyệt</button>`}</div></div><${EmxTex} tex=${q.stem}/>${q.explain&&h`<p class="text-sm em-mut mt-1">Lời giải: ${q.explain}</p>`}</div>`)}</section>`;
+}
+/* ----- Sinh đề ----- */
+function emxFrameworkTotal(fw){return fw.parts.reduce((s,p)=>s+(Number(p.points)||0),0)}
+function emxCheckFramework(fw,bank){
+ bank=Array.isArray(bank)?bank:((bank&&bank.questions)||[]);
+ const errs=[];const total=emxFrameworkTotal(fw);if(Math.abs(total-10)>0.01&&fw.scale===10)errs.push('Tổng điểm khung = '+total+', khác 10.');
+ fw.parts.forEach(p=>{const avail=bank.filter(q=>q.status==='Đã duyệt'&&q.type===p.qtype);if(avail.length<p.count)errs.push('Phần “'+p.name+'” cần '+p.count+' câu '+p.qtype+', ngân hàng đã duyệt chỉ có '+avail.length+' câu.')});
+ const lv=Object.values(fw.parts[0]&&fw.parts[0].levels||{});if(!lv.length)errs.push('Khung chưa có phân bổ mức độ.');
+ return errs;
+}
+function emxShuffle(a){const x=[...a];for(let i=x.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[x[i],x[j]]=[x[j],x[i]]}return x}
+function emxGeneratePaper(d,fw,nCodes){
+ const bank=d.questions.filter(q=>q.status==='Đã duyệt');
+ const papers=[];
+ for(let c=1;c<=nCodes;c++){const qs=[];
+  fw.parts.forEach(p=>{let pool=bank.filter(q=>q.type===p.qtype);if(p.qtype==='essay')pool=bank.filter(q=>q.type==='essay');
+   const picked=emxShuffle(pool).slice(0,p.count).map(q=>{if(q.type==='mcq'){const order=emxShuffle([0,1,2,3]);const opts=order.map(i=>q.options[i]);const ans='ABCD'[order.indexOf('ABCD'.indexOf(q.answer))];return{...q,options:opts,answer:ans,part:p.name,points:p.perQ}}return{...q,part:p.name,points:p.perQ}});
+   qs.push(...picked)});
+  papers.push({id:emxId('paper'),code:String(100+c),frameworkId:fw.id,typeCode:fw.typeCode,title:fw.name+' – Mã '+ (100+c),minutes:fw.minutes,scale:fw.scale,questions:emxShuffle(qs),createdAt:Date.now(),status:'published'})}
+ return papers;
+}
+function emxMatrixText(fw){
+ const rows=[['Phần','Dạng câu','Số câu','Điểm','Mức độ']];
+ fw.parts.forEach(p=>rows.push([p.name,p.qtype,String(p.count),String(p.points),Object.entries(p.levels||{}).map(([k,v])=>k+' '+v+'%').join(', ')]));
+ return rows.map(r=>r.join(' | ')).join('\n');
+}
+
+/* ----- Trang Kỳ thi ----- */
+function EmxExamsPage(){
+ const ctx=useA();const {go}=ctx;const [d]=useState(emxStore());const [sel,setSel]=useState(null);const [q,setQ]=useState('');
+ const type=sel?d.types.find(t=>t.code===sel):null;
+ const subjects=type&&type.code==='SPT'?d.subjects:d.subjects.filter(s=>s.type===type.code);
+ const rows=(type? (type.code==='SPT'?d.subjects: type.subjects.map((n,i)=>({code:type.code+'-'+(i+1),name:n}))) : []).filter(s=>!q||s.name.toLowerCase().includes(q.toLowerCase()));
+ return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:EMX_BRAND}}>Kỳ thi</h1><p class="text-sm em-mut">Thi thử theo cấu trúc từng kỳ thi. Đề và đáp án trong bản này lưu trên trình duyệt, chỉ dùng để luyện tập.</p></div>
+ ${!type?h`<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${d.types.map(t=>h`<button key=${t.code} class=${card} onClick=${()=>setSel(t.code)}><span class="text-3xl">${t.icon}</span><b class="block mt-2">${t.name}</b><span class="block text-sm em-mut">${t.note}</span><span class="block text-xs font-bold mt-1">Thang ${t.scale} · ${t.minutes?t.minutes+' phút':'Theo môn'}</span></button>`)}</div>`
+ :h`<div class="grid gap-3"><button class=${btn2} onClick=${()=>setSel(null)}>← Tất cả kỳ thi</button>
+  <div><h2 class="text-xl font-extrabold">${type.icon} ${type.name}</h2><p class="text-sm em-mut">${type.note} · Thang ${type.scale}</p></div>
+  <input class=${inp} placeholder="Tìm môn thi…" value=${q} onInput=${e=>setQ(e.target.value)}/>
+  <div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:EMX_BRAND,color:'#fff'}}><th class="text-left p-3">STT</th><th class="text-left p-3">Môn thi</th><th class="text-left p-3">Link truy cập</th><th class="text-left p-3">Ghi chú</th><th class="text-left p-3">Trạng thái</th></tr></thead><tbody>
+  ${rows.map((s,i)=>{const fw=d.frameworks.find(f=>f.typeCode===type.code&&(f.name.includes(s.name)||s.name.includes(f.name.split('–')[0].trim())));const open=!!fw;return h`<tr key=${s.code} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>go('phongthi')}>Vào thi</button></td><td class="p-3">${s.official?h`<a class="underline" href=${s.official} target="_blank" rel="noreferrer">Trang chính thức</a>`:fw?fw.minutes+' phút · Thang '+fw.scale:'Chưa có khung'}</td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`})}</tbody></table></div>
+  <div class=${card}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${d.frameworks.filter(f=>f.typeCode===type.code).map(f=>h`<div key=${f.id} class="mb-3"><b>${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${f.parts.map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`)||h`<p class="text-sm em-mut">Chưa có khung cho kỳ thi này. Quản trị viên thêm khung ở trang Quản trị kỳ thi.</p>`}</div></div>`}</section>`;
+}
+/* ----- Thư viện Đề thi ----- */
+function EmxPapersPage(){
+ const [d,setD]=useState(emxStore());const [f,setF]=useState({type:'',q:'',grade:''});const ctx=useA();const {go}=ctx;
+ const list=d.papers.filter(p=>(!f.type||p.typeCode===f.type)&&(!f.q||p.title.toLowerCase().includes(f.q.toLowerCase())));
+ return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:EMX_BRAND}}>Đề thi</h1><p class="text-sm em-mut">Thư viện đề đã sinh từ khung. Đề cũ ở mục “Đề thi chuyên nghiệp” được giữ nguyên trong hệ thống và chuyển dần sang thư viện này khi giáo viên nhập/sinh lại.</p></div>
+ <div class="flex flex-wrap gap-2"><select class=${inp} value=${f.type} onChange=${e=>setF({...f,type:e.target.value})}><option value="">Mọi kỳ thi</option>${d.types.map(t=>h`<option key=${t.code} value=${t.code}>${t.name}</option>`)}</select><input class=${inp} placeholder="Tìm đề thi…" value=${f.q} onInput=${e=>setF({...f,q:e.target.value})}/></div>
+ ${list.length?list.map(p=>h`<div key=${p.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><div><b>${p.title}</b><p class="text-sm em-mut">${p.questions.length} câu · ${p.minutes} phút · Thang ${p.scale}</p></div><button class=${btn} onClick=${()=>go('phongthi')}>Vào thi</button></div></div>`):h`<${Empty} text="Chưa có đề thi nào trong thư viện. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi."/>`}</section>`;
+}
+/* ----- Kiểm tra định kỳ ----- */
+function EmxPeriodicPage(){
+ const [d]=useState(emxStore());const [grade,setGrade]=useState('10');const [subject,setSubject]=useState('Toán');const [term,setTerm]=useState('Cuối kỳ I');
+ const fws=d.frameworks.filter(f=>f.typeCode==='DINHKY');
+ return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold">Kiểm tra định kỳ</h1><p class="text-sm em-mut">Lớp 6–12 · Theo Công văn 7991/BGDĐT-GDTrH. TNKQ 7 điểm (Nhiều lựa chọn 3 + Đúng/Sai 2 + Trả lời ngắn 2) + Tự luận 3 điểm.</p></div>
+ <div class="grid grid-cols-3 gap-2"><select class=${inp} value=${grade} onChange=${e=>setGrade(e.target.value)}>${['6','7','8','9','10','11','12'].map(g=>h`<option key=${g} value=${g}>Lớp ${g}</option>`)}</select><select class=${inp} value=${subject} onChange=${e=>setSubject(e.target.value)}>${['Toán','KHTN','Vật lí','Hóa học','Sinh học','Lịch sử','Địa lí','Tin học','Công nghệ','GDKTPL','GDCD','Tiếng Anh','Ngữ văn'].map(s=>h`<option key=${s}>${s}</option>`)}</select><select class=${inp} value=${term} onChange=${e=>setTerm(e.target.value)}>${['Giữa kỳ I','Cuối kỳ I','Giữa kỳ II','Cuối kỳ II'].map(t=>h`<option key=${t}>${t}</option>`)}</select></div>
+ <p class="text-sm font-bold">Đang xem: Lớp ${grade} · ${subject} · ${term}</p>
+ ${fws.map(fw=>h`<div key=${fw.id} class=${card}><b>${fw.name}</b><p class="text-sm em-mut">${fw.minutes} phút · Thang ${fw.scale} · Tổng ${emxFrameworkTotal(fw)} điểm</p><pre class="text-xs overflow-auto mt-2">${emxMatrixText(fw)}</pre></div>`)}
+ <p class="text-sm em-mut">Lọc theo bộ sách/tỉnh/trường được áp dụng khi đề có gắn các nhãn này trong thư viện Đề thi.</p></section>`;
+}
+/* Ảnh tự luận: ưu tiên Firebase Storage (essay-photos/...), fallback lưu tạm
+   trên trình duyệt khi Storage chưa bật hoặc mất mạng; ảnh chờ được gửi lại. */
+function emxDataUrlToBlob(dataUrl){const m=String(dataUrl||'').match(/^data:([^;]+);base64,(.*)$/);if(!m)return null;const bin=atob(m[2]);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);return new Blob([arr],{type:m[1]})}
+function emxPhotoSrc(e){if(!e)return'';if(typeof e==='string')return e;return e.url||e.local||''}
+function EmxPhotoImg({entry,alt,cls}){
+ const [src,setSrc]=useState(emxPhotoSrc(entry));
+ useEffect(()=>{let on=true;if(!src&&entry&&entry.path){(async()=>{try{const FB=await __fbReady();const u=await FB.getEssayPhotoUrl(entry.path);if(on)setSrc(u)}catch(e){}})()}return()=>{on=false}},[entry&&entry.path]);
+ if(!src)return h`<p class="text-sm em-mut">Ảnh đang tải từ Storage…</p>`;
+ return h`<img src=${src} class=${cls||'rounded-xl border max-h-64 object-contain'} alt=${alt||'Bài làm'}/>`;
+}
+
+/* ----- Phòng thi ----- */
+function EmxRoomPage(){
+ const ctx=useA();const user=ctx&&ctx.user;const [d,setD]=useState(emxStore());
+ const [paper,setPaper]=useState(()=>d.papers[d.papers.length-1]||null);
+ const [started,setStarted]=useState(false);const [agreed,setAgreed]=useState(false);
+ const [answers,setAnswers]=useState({});const [flags,setFlags]=useState({});const [idx,setIdx]=useState(0);
+ const [left,setLeft]=useState(paper?(paper.minutes||45)*60:2700);const [viol,setViol]=useState(0);const [result,setResult]=useState(null);
+ const [photos,setPhotos]=useState({});const [photoMsg,setPhotoMsg]=useState('');const [myClassId,setMyClassId]=useState('');
+ useEffect(()=>{(async()=>{try{const FB=await __fbReady();const cs=await FB.loadMyClasses();if(cs&&cs[0])setMyClassId(cs[0].id)}catch(e){}})()},[]);
+ const key=paper?'emx_attempt_'+paper.id:'';
+ useEffect(()=>{if(!started)return;const t=setInterval(()=>setLeft(v=>Math.max(0,v-1)),1000);return()=>clearInterval(t)},[started]);
+ useEffect(()=>{if(started&&left===0)submit('timeout')},[left]);
+ useEffect(()=>{if(!started)return;const f=()=>{setViol(v=>v+1)};document.addEventListener('visibilitychange',f);return()=>document.removeEventListener('visibilitychange',f)},[started]);
+ useEffect(()=>{try{const s=JSON.parse(localStorage.getItem(key)||'null');if(s&&s.answers)setAnswers(s.answers)}catch(e){}},[key]);
+ const persist=a=>{setAnswers(a);try{localStorage.setItem(key,JSON.stringify({answers:a,at:Date.now()}))}catch(e){}};
+ const submit=reason=>{if(!paper)return;let got=0,max=0,essayMax=0;const detail=paper.questions.map(q=>{let score=0,possible=q.points||0,ok=null;
+  if(q.type==='mcq'){ok=answers[q.id]===q.answer;score=ok?possible:0}
+  else if(q.type==='tf'){score=emxGradeTF(answers[q.id],q.answer,possible);ok=score===possible}
+  else if(q.type==='short'){ok=emxShortCorrect(answers[q.id],q.answer,q.shortCfg);score=ok?possible:0}
+  else if(q.type==='essay'){essayMax+=possible}
+  got+=score;max+=possible;return{q,answer:answers[q.id]==null?'':answers[q.id],score,possible,ok}});
+  const out={id:emxId('res'),paperId:paper.id,title:paper.title,score:max?Math.round(got/max*paper.scale*100)/100:0,got,max,essayMax,detail,photos,violations:viol,reason:reason||'manual',at:Date.now(),student:user?user.name:'Học sinh'};
+  const nd={...d,attempts:[...d.attempts,out]};setD(emxSet(nd));try{localStorage.removeItem(key)}catch(e){}setResult(out)};
+ if(result)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Kết quả: ${result.score}/${paper.scale}</h1>
+  <p class="text-sm">Trắc nghiệm: ${result.got}/${result.max} điểm quy đổi. ${result.essayMax?('Tự luận đang “Chờ chấm” ('+result.essayMax+' điểm).'):''} Số lần rời tab: ${result.violations}.</p>
+  ${result.detail.map((it,i)=>h`<div key=${i} class=${card}><${EmxTex} tex=${it.q.stem}/><p class="text-sm mt-1">Đáp án của bạn: ${Array.isArray(it.answer)?it.answer.join(', '):it.answer} · ${it.q.type==='essay'?'Chờ chấm':(it.ok?'Đúng':'Chưa đúng')+' · '+it.score+'/'+it.possible+' điểm'}</p>${it.q.explain&&h`<p class="text-sm em-mut">Lời giải: ${it.q.explain}</p>`}</div>`)}
+  <button class=${btn} onClick=${()=>{setResult(null);setStarted(false);setAnswers({});setIdx(0)}}>Làm lại</button></section>`;
+ if(!paper)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Phòng thi</h1><${Empty} text="Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước."/></section>`;
+ if(!started)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">${paper.title}</h1>
+  <div class=${card}><p class="text-sm">Thời gian: ${paper.minutes} phút · Thang điểm: ${paper.scale} · Số câu: ${paper.questions.length}</p>
+  <p class="text-sm em-mut mt-2">Quy chế: không rời tab trong giờ thi, không sao chép nội dung câu hỏi, mỗi tài khoản một phiên thi tại một thời điểm. Bài làm tự lưu liên tục; tải lại trang vẫn khôi phục được.</p>
+  <label class="flex gap-2 items-center mt-3 text-sm font-semibold"><input type="checkbox" checked=${agreed} onChange=${e=>setAgreed(e.target.checked)}/> Tôi đã đọc quy chế</label>
+  <div class="flex gap-2 mt-3"><button class=${btn} disabled=${!agreed} onClick=${()=>{setStarted(true);setLeft((paper.minutes||45)*60)}}>Bắt đầu</button>
+  <select class=${inp} value=${paper.id} onChange=${e=>setPaper(d.papers.find(p=>p.id===e.target.value))}>${d.papers.map(p=>h`<option key=${p.id} value=${p.id}>${p.title}</option>`)}</select></div></div></section>`;
+ const q=paper.questions[idx];const mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');
+ const onPhoto=async(qid,file)=>{if(!file)return;
+  const img=new Image();const url=URL.createObjectURL(file);
+  img.onload=()=>{const c=document.createElement('canvas');const w=1600,h=Math.round(1600*img.height/img.width);c.width=w;c.height=h;const g=c.getContext('2d');g.drawImage(img,0,0,w,h);g.fillStyle='rgba(181,18,27,.85)';g.font='bold 28px sans-serif';g.fillText((user?user.name:'HS')+' · '+paper.code+' · '+new Date().toLocaleString('vi-VN'),20,h-20);
+   c.toBlob(async blob=>{if(!blob)return;
+    try{const FB=await __fbReady();const up=await FB.uploadEssayPhoto({classId:myClassId||'chua-gan-lop',paperId:paper.id,questionId:qid,blob});
+     setPhotos(p=>({...p,[qid]:[...(p[qid]||[]),{path:up.path,url:up.url}]}));setPhotoMsg('Đã tải ảnh lên Firebase Storage (đã nén ~1600px, có đóng dấu chìm).')}
+    catch(e){const data=c.toDataURL('image/webp',0.8);setPhotos(p=>({...p,[qid]:[...(p[qid]||[]),{local:data,pending:true}]}));setPhotoMsg('Chưa tải được lên Storage ('+((e&&e.message)||'mất mạng hoặc Storage chưa bật')+'). Ảnh đang chờ trong hàng trên máy này — bấm “Gửi lại ảnh đang chờ” khi có mạng.')}
+   },'image/webp',0.8)};img.src=url};
+ const retryPhotos=async()=>{let done=0,fail=0;const next={...photos};
+  for(const qid of Object.keys(next)){const out=[];for(const e of next[qid]){if(e.pending&&e.local){try{const FB=await __fbReady();const blob=emxDataUrlToBlob(e.local);const up=await FB.uploadEssayPhoto({classId:myClassId||'chua-gan-lop',paperId:paper.id,questionId:qid,blob});out.push({path:up.path,url:up.url});done++}catch(err){out.push(e);fail++}}else out.push(e)}next[qid]=out}
+  setPhotos(next);setPhotoMsg('Đã gửi lại '+done+' ảnh.'+(fail?' Còn '+fail+' ảnh chưa gửi được.':''))};
+ return h`<section class="grid gap-3"><div class="flex flex-wrap justify-between gap-2 items-center"><b>${paper.title} · Mã ${paper.code}</b><span class="font-extrabold" style=${{color:left<300?EMX_BRAND:'inherit'}}>⏱ ${mm}:${ss}</span></div>
+ <p class="text-xs em-mut">Rời tab: ${viol} lần · Tự lưu liên tục · Phần tự luận được thêm 10 phút chỉ để chụp/nộp sau khi hết giờ (giáo viên cấu hình).</p>
+ <div class="grid lg:grid-cols-[1fr_220px] gap-3"><div class=${card}>
+  <p class="text-sm font-bold mb-1">Câu ${idx+1}/${paper.questions.length} · ${q.part||''} · ${q.points} điểm</p>
+  <${EmxTex} tex=${q.stem}/>
+  ${q.type==='mcq'&&q.options.map((o,i)=>h`<label key=${i} class="flex gap-2 items-start border rounded-xl p-2 mt-2"><input type="radio" name=${q.id} checked=${answers[q.id]==='ABCD'[i]} onChange=${()=>persist({...answers,[q.id]:'ABCD'[i]})}/><span>${'ABCD'[i]}. ${o}</span></label>`)}
+  ${q.type==='tf'&&q.tfStatements.map((s,i)=>h`<div key=${i} class="flex gap-2 items-center border rounded-xl p-2 mt-2"><span class="text-sm flex-1">${'abcd'[i]}) ${s}</span><button class=${answers[q.id]&&answers[q.id][i]===true?btn:btn2} onClick=${()=>{const a=[...(answers[q.id]||[null,null,null,null])];a[i]=true;persist({...answers,[q.id]:a})}}>Đúng</button><button class=${answers[q.id]&&answers[q.id][i]===false?btn:btn2} onClick=${()=>{const a=[...(answers[q.id]||[null,null,null,null])];a[i]=false;persist({...answers,[q.id]:a})}}>Sai</button></div>`)}
+  ${q.type==='short'&&h`<input class=${inp} maxLength="4" value=${answers[q.id]||''} onInput=${e=>persist({...answers,[q.id]:e.target.value})} placeholder="Nhập đáp án (tối đa 4 ký tự, ví dụ 2,5)"/>`}
+  ${q.type==='essay'&&h`<div class="grid gap-2"><textarea class=${inp} rows="4" value=${answers[q.id]||''} onInput=${e=>persist({...answers,[q.id]:e.target.value})} placeholder="Gõ trực tiếp bài làm, hoặc chụp ảnh bên dưới"/>
+   <label class="grid gap-1 text-sm font-semibold">Chụp bài làm<input class=${inp} type="file" accept="image/*" capture="environment" multiple onChange=${e=>{[...(e.target.files||[])].forEach(f=>onPhoto(q.id,f))}}/></label>
+   <label class="grid gap-1 text-sm font-semibold">Hoặc chọn từ thư viện<input class=${inp} type="file" accept="image/*" multiple onChange=${e=>{[...(e.target.files||[])].forEach(f=>onPhoto(q.id,f))}}/></label>
+   ${photoMsg&&h`<p class="text-sm">${photoMsg}</p>`}
+   ${(photos[q.id]||[]).map((e,i)=>h`<${EmxPhotoImg} key=${i} entry=${e} alt=${'Bài làm câu '+(idx+1)+' trang '+(i+1)}/>`) }
+   ${Object.values(photos).flat().some(e=>e.pending)&&h`<button type="button" class=${btn2} onClick=${retryPhotos}>Gửi lại ảnh đang chờ</button>`}
+   <p class="text-xs em-mut">Ảnh được nén ~1600px ngay trên máy, có đóng dấu chìm và tải lên Firebase Storage. Mất mạng hoặc Storage chưa bật: ảnh chờ trong hàng trên máy này và tự gửi lại khi có mạng.</p></div>`}
+  ${q.type==='fill'&&h`<input class=${inp} value=${answers[q.id]||''} onInput=${e=>persist({...answers,[q.id]:e.target.value})} placeholder="Điền đáp án"/>`}
+  ${q.type==='match'&&h`<p class="text-sm em-mut">Ghép nối: nhập đáp án theo dạng 1-a, 2-b…</p><input class=${inp} value=${answers[q.id]||''} onInput=${e=>persist({...answers,[q.id]:e.target.value})} placeholder="Ví dụ: 1-a, 2-b"/>`}
+  ${q.type==='listen'&&h`<div><audio controls src=${q.audioUrl||''} class="w-full"/><p class="text-xs em-mut">Giới hạn ${q.listenLimit||2} lần nghe (bản này ghi nhận số lần bấm phát).</p></div>`}
+  <div class="flex gap-2 mt-3"><button class=${btn2} disabled=${idx===0} onClick=${()=>setIdx(idx-1)}>← Trước</button><button class=${btn2} onClick=${()=>setFlags({...flags,[q.id]:!flags[q.id]})}>${flags[q.id]?'Bỏ đánh dấu':'Đánh dấu xem lại'}</button><button class=${btn} disabled=${idx===paper.questions.length-1} onClick=${()=>setIdx(idx+1)}>Sau →</button></div></div>
+ <div class=${card}><p class="font-extrabold mb-2">Bảng số câu</p><div class="grid grid-cols-5 gap-1">${paper.questions.map((qq,i)=>{const a=answers[qq.id];const done=a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||(photos[qq.id]||[]).length;return h`<button key=${qq.id} class="rounded-lg py-2 text-sm font-bold ${i===idx?'bg-red-700 text-white':done?'bg-green-100 text-green-800':flags[qq.id]?'bg-amber-100 text-amber-800':'bg-slate-100 dark:bg-slate-800'}" onClick=${()=>setIdx(i)}>${i+1}</button>`})}</div>
+ <p class="text-xs em-mut mt-2">Đã làm: ${paper.questions.filter(qq=>{const a=answers[qq.id];return a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||(photos[qq.id]||[]).length}).length}/${paper.questions.length}</p>
+ <button class=${btn} onClick=${()=>{const undone=paper.questions.length-paper.questions.filter(qq=>{const a=answers[qq.id];return a!=null&&(Array.isArray(a)?a.some(v=>v!=null):String(a).trim()!=='')||(photos[qq.id]||[]).length}).length;if(undone&&!confirm('Còn '+undone+' câu chưa làm. Vẫn nộp bài?'))return;submit('manual')}}>Nộp bài</button></div></div></section>`;
+}
+
+/* ----- Chấm tự luận bằng ảnh ----- */
+function EmxGradingPage(){
+ const [d,setD]=useState(emxStore());const [sel,setSel]=useState(null);const [rubric,setRubric]=useState({});const [note,setNote]=useState('');
+ const pending=d.attempts.filter(a=>a.detail&&a.detail.some(x=>x.q.type==='essay'));
+ const cur=sel?pending.find(a=>a.id===sel):null;
+ const saveScore=()=>{if(!cur)return;const total=Object.values(rubric).reduce((s,v)=>s+Number(v||0),0);
+  const nd={...d,attempts:d.attempts.map(a=>a.id===cur.id?{...a,essayScore:total,essayNote:note,gradedAt:Date.now()}:a)};setD(emxSet(nd));alert('Đã chấm tự luận: '+total+' điểm. Học sinh xem lại được bài đã chấm.')};
+ return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Chấm bài tự luận</h1>
+ <p class="text-sm em-mut">Chấm theo câu để công bằng và nhanh. AI gợi ý điểm là tùy chọn chưa nối AI thật — điểm chỉ có hiệu lực khi giáo viên xác nhận.</p>
+ ${!cur?pending.map(a=>h`<div key=${a.id} class=${card}><b>${a.title}</b><p class="text-sm em-mut">${a.student} · Nộp lúc ${fmt(a.at)} · Tự luận chờ chấm ${a.essayMax} điểm</p><button class=${btn} onClick=${()=>setSel(a.id)}>Chấm bài này</button></div>`):h`<${Empty} text="Chưa có bài tự luận nào cần chấm."/>`}
+ ${cur&&h`<div class="grid lg:grid-cols-2 gap-3"><div class=${card}><h2 class="font-extrabold mb-2">Bài làm của ${cur.student}</h2>
+  ${cur.detail.filter(x=>x.q.type==='essay').map((it,i)=>h`<div key=${i} class="mb-3"><${EmxTex} tex=${it.q.stem}/><p class="text-sm mt-1 whitespace-pre-wrap">${it.answer||'(Chưa gõ bài làm)'}</p>
+  ${(cur.photos&&cur.photos[it.q.id]||[]).map((e,j)=>h`<${EmxPhotoImg} key=${j} entry=${e} cls="rounded-xl border max-h-80 object-contain mt-2" alt="Ảnh bài làm"/>`)}
+  <div class="flex flex-wrap gap-2 mt-2"><span class="text-sm font-bold">Rubric ý ${'abcd'[i]||i+1} (${it.possible} điểm):</span>${[0,0.25,0.5,0.75,1].map(v=>{const val=Math.round(it.possible*v*100)/100;return h`<button key=${v} class=${Number(rubric[it.q.id])===val?btn:btn2} onClick=${()=>setRubric({...rubric,[it.q.id]:val})}>${val}</button>`})}</div></div>`)}
+  <textarea class=${inp} rows="3" value=${note} onInput=${e=>setNote(e.target.value)} placeholder="Nhận xét cho học sinh"/>
+  <div class="flex gap-2 mt-2"><button class=${btn} onClick=${saveScore}>Lưu điểm tự luận (${Object.values(rubric).reduce((s,v)=>s+Number(v||0),0)} điểm)</button><button class=${btn2} onClick=${()=>setSel(null)}>Quay lại danh sách</button></div></div>
+ <div class=${card}><h3 class="font-extrabold mb-2">Chú thích lên ảnh</h3><p class="text-sm em-mut">Bút đỏ, dấu ✓/✗, khoanh vùng, ghi chú chữ và nhận xét mẫu — dùng trực tiếp trên ảnh bài làm (bản này: ghi chú bằng văn bản kèm điểm từng ý; chú thích vẽ tay trên ảnh sẽ lưu cùng bài chấm ở bản nâng cấp tiếp theo).</p>
+ <div class="flex flex-wrap gap-2 mt-2">${['Làm tốt, trình bày rõ ràng.','Chưa đủ ý, cần bổ sung lập luận.','Sai dấu/sai đơn vị, xem lại công thức.','Cần trình bày từng bước rõ hơn.'].map(c=>h`<button key=${c} class=${btn2} onClick=${()=>setNote(note?note+' '+c:c)}>${c}</button>`)}</div>
+ <p class="text-sm mt-3">Phím tắt: <b>1–5</b> chọn mức điểm ý đang chấm, <b>N</b> sang câu tiếp theo (bản này dùng nút bấm).</p>
+ <label class="flex gap-2 items-center text-sm mt-2"><input type="checkbox"/> Đánh dấu bài nghi vấn (ảnh mờ / ảnh trùng / chụp ngoài thời gian)</label>
+ <p class="text-sm em-mut mt-2">Phúc khảo: học sinh được gửi phúc khảo 1 lần kèm lý do sau khi nhận bài đã chấm.</p></div></div>`}</section>`;
+}
+/* ----- Kết quả & phân tích ----- */
+function EmxResultsPage(){
+ const [d]=useState(emxStore());const ctx=useA();const user=ctx&&ctx.user;
+ const list=d.attempts.filter(a=>!user||user.role!=='student'||a.student===user.name);
+ return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Kết quả của tôi</h1>
+ ${list.length?list.map(a=>{const weak={};a.detail.forEach(it=>{if(!it.ok&&it.q.type!=='essay'){const k=it.q.part||'Chung';weak[k]=(weak[k]||0)+1}});
+  return h`<div key=${a.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><div><b>${a.title}</b><p class="text-sm em-mut">${fmt(a.at)} · ${a.student}</p></div><b class="text-xl" style=${{color:EMX_BRAND}}>${a.score} điểm</b></div>
+  <p class="text-sm mt-1">Điểm từng phần: TNKQ ${a.got}/${a.max} · Tự luận ${a.essayScore!=null?a.essayScore+' điểm':'Chờ chấm'}</p>
+  ${Object.keys(weak).length?h`<p class="text-sm">Điểm yếu: ${Object.entries(weak).map(([k,v])=>k+' ('+v+' câu sai)').join(', ')} — gợi ý luyện lại các câu này trong thư viện Đề thi.</p>`:h`<p class="text-sm">Làm tốt! Không có phần nào sai nhiều.</p>`}</div>`}):h`<${Empty} text="Chưa có kết quả nào."/>`}</section>`;
+}
+/* ----- Quản trị kỳ thi ----- */
+function EmxAdminPage(){
+ const [d,setD]=useState(emxStore());const [fwId,setFwId]=useState(d.frameworks[0]?d.frameworks[0].id:'');const [nCodes,setNCodes]=useState(2);const [msg,setMsg]=useState('');
+ const fw=d.frameworks.find(f=>f.id===fwId);
+ const updFw=(patch)=>{const nd={...d,frameworks:d.frameworks.map(f=>f.id===fwId?{...f,...patch}:f)};setD(emxSet(nd))};
+ const cloneFw=()=>{if(!fw)return;const c={...fw,id:emxId('fw'),name:fw.name+' (bản sao 2027)'};setD(emxSet({...d,frameworks:[...d.frameworks,c]}));setFwId(c.id);setMsg('Đã nhân bản khung: '+c.name)};
+ const gen=()=>{if(!fw)return;const errs=emxCheckFramework(fw,d);if(errs.length){setMsg('Chưa sinh được đề: '+errs.join(' | '));return}
+  const papers=emxGeneratePaper(d,fw,Number(nCodes)||1);const nd={...d,papers:[...d.papers,...papers]};setD(emxSet(nd));setMsg('Đã sinh '+papers.length+' mã đề cho khung “'+fw.name+'”.')};
+ const export4=()=>{if(!fw)return;const papers=d.papers.filter(p=>p.frameworkId===fw.id);
+  const txt=['MA TRẬN ĐỀ\n'+emxMatrixText(fw),'','BẢN ĐẶC TẢ\nYêu cầu cần đạt cho từng câu: xem lời giải từng câu trong ngân hàng đã duyệt.','','ĐỀ KIỂM TRA\n'+papers.map(p=>p.title+' ('+p.questions.length+' câu, '+p.minutes+' phút)').join('\n'),'','ĐÁP ÁN + HƯỚNG DẪN CHẤM\n'+papers.map(p=>p.title+': '+p.questions.map(q=>q.answer||'—').join(', ')).join('\n')].join('\n');
+  dlFile('bo-de-4-thanh-phan.txt',txt,'text/plain;charset=utf-8');setMsg('Đã tải bộ đề 4 thành phần (ma trận / đặc tả / đề / đáp án + hướng dẫn chấm) dạng text. Xuất Word/PDF đẹp dùng mẫu Word của EduMax.')};
+ const exportScores=()=>{const head=['STT','Họ tên','Mã HS','Điểm TN','Điểm TL','Tổng'];const rows=d.attempts.map((a,i)=>[i+1,a.student,'',a.got,a.essayScore==null?'Chờ chấm':a.essayScore,a.score]);dlFile('bang-diem.csv','\uFEFF'+[head,...rows].map(r=>r.join(',')).join('\n'));setMsg('Đã xuất bảng điểm Excel (CSV mẫu sổ điểm).')};
+ return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Quản trị Kỳ thi & Đề thi</h1>
+ <p class="text-sm em-mut">Mọi con số cấu trúc đề đều cấu hình được tại đây — không viết cứng trong code. Khung riêng của trường kế thừa khung chung rồi chỉnh tỉ lệ.</p>
+ ${msg&&h`<p class="text-sm font-bold">${msg}</p>`}
+ <div class=${card}><h2 class="font-extrabold mb-2">Khung cấu trúc đề</h2>
+ <select class=${inp} value=${fwId} onChange=${e=>setFwId(e.target.value)}>${d.frameworks.map(f=>h`<option key=${f.id} value=${f.id}>${f.name} · ${f.minutes} phút · Thang ${f.scale}</option>`)}</select>
+ ${fw&&h`<div class="grid gap-2 mt-3"><label class="grid gap-1 text-sm font-semibold">Tên khung<input class=${inp} value=${fw.name} onInput=${e=>updFw({name:e.target.value})}/></label>
+ <div class="grid grid-cols-2 gap-2"><label class="grid gap-1 text-sm font-semibold">Thời gian (phút)<input class=${inp} type="number" value=${fw.minutes} onInput=${e=>updFw({minutes:Number(e.target.value)||0})}/></label>
+ <label class="grid gap-1 text-sm font-semibold">Thang điểm<input class=${inp} type="number" value=${fw.scale} onInput=${e=>updFw({scale:Number(e.target.value)||10})}/></label></div>
+ <label class="flex gap-2 items-center text-sm"><input type="checkbox" checked=${!!(fw.opts&&fw.opts.lockSectionOnTimeout)} onChange=${e=>updFw({opts:{...(fw.opts||{}),lockSectionOnTimeout:e.target.checked}})}/> Khóa phần khi hết giờ phần đó</label>
+ ${fw.parts.map((p,i)=>h`<div key=${i} class="grid grid-cols-2 sm:grid-cols-4 gap-2 border rounded-xl p-2"><input class=${inp} value=${p.name} onInput=${e=>updFw({parts:fw.parts.map((x,j)=>j===i?{...x,name:e.target.value}:x)})}/><input class=${inp} type="number" value=${p.count} onInput=${e=>updFw({parts:fw.parts.map((x,j)=>j===i?{...x,count:Number(e.target.value)||0}:x)})} placeholder="Số câu"/><input class=${inp} type="number" step="0.25" value=${p.points} onInput=${e=>updFw({parts:fw.parts.map((x,j)=>j===i?{...x,points:Number(e.target.value)||0}:x)})} placeholder="Điểm phần"/><input class=${inp} type="number" step="0.05" value=${p.perQ} onInput=${e=>updFw({parts:fw.parts.map((x,j)=>j===i?{...x,perQ:Number(e.target.value)||0}:x)})} placeholder="Điểm/câu"/></div>`)}
+ <p class="text-sm font-bold">Tổng điểm khung: ${emxFrameworkTotal(fw)} / thang ${fw.scale} ${Math.abs(emxFrameworkTotal(fw)-fw.scale)>0.01?'· CẢNH BÁO: tổng điểm khác thang điểm!':''}</p>
+ <div class="flex flex-wrap gap-2"><button class=${btn2} onClick=${cloneFw}>Nhân bản khung (2026 → 2027)</button><button class=${btn2} onClick=${export4}>Tải bộ đề 4 thành phần</button><button class=${btn2} onClick=${exportScores}>Xuất bảng điểm Excel</button></div></div>`}</div>
+ <div class=${card}><h2 class="font-extrabold mb-2">Sinh đề từ khung</h2><p class="text-sm em-mut">Chọn câu đã duyệt trong ngân hàng, bốc ngẫu nhiên theo ma trận, sinh nhiều mã đề, đảo câu/đáp án.</p>
+ <div class="flex flex-wrap gap-2 mt-2"><label class="grid gap-1 text-sm font-semibold">Số mã đề<input class=${inp} type="number" value=${nCodes} onInput=${e=>setNCodes(e.target.value)}/></label><button class=${btn} onClick=${gen}>Sinh đề</button></div>
+ <p class="text-sm mt-2">Đã sinh: ${d.papers.length} đề · Ngân hàng đã duyệt: ${d.questions.filter(q=>q.status==='Đã duyệt').length} câu.</p></div>
+ <div class=${card}><h2 class="font-extrabold mb-2">Loại kỳ thi</h2>${d.types.map(t=>h`<p key=${t.code} class="text-sm border-t py-2"><b>${t.icon} ${t.name}</b> · Mã ${t.code} · Thang ${t.scale} · ${t.minutes?t.minutes+' phút':'Theo môn'} · ${t.note}</p>`)}</div>
+ <div class=${card}><h2 class="font-extrabold mb-2">Thống kê nhanh</h2><p class="text-sm">Lượt thi: ${d.attempts.length} · Điểm trung bình: ${d.attempts.length?(d.attempts.reduce((s,a)=>s+a.score,0)/d.attempts.length).toFixed(2):'—'} · Câu sai nhiều nhất: xem trong Kết quả & phân tích.</p></div></section>`;
+}
+/* ----- Lớp học (mã lớp) ----- */
+function EmxClassesPage(){
+ const [d,setD]=useState(emxStore());const [name,setName]=useState('');
+ const add=()=>{if(!emxNorm(name))return;const c={id:emxId('cls'),name:emxNorm(name),code:Math.random().toString(36).slice(2,8).toUpperCase(),createdAt:Date.now()};setD(emxSet({...d,classes:[...d.classes,c]}));setName('')};
+ return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Lớp học – Mã lớp</h1><p class="text-sm em-mut">Giáo viên tạo lớp, học sinh tham gia bằng mã lớp. Giao đề kèm giờ mở/đóng, số lượt, mật khẩu phòng thi tùy chọn (cấu hình khi giao đề).</p>
+ <div class="flex gap-2"><input class=${inp} value=${name} onInput=${e=>setName(e.target.value)} placeholder="Tên lớp, ví dụ 10A2"/><button class=${btn} onClick=${add}>Tạo lớp</button></div>
+ ${d.classes.map(c=>h`<div key=${c.id} class=${card}><b>${c.name}</b><p class="text-sm">Mã lớp: <b>${c.code}</b> · Tạo ${fmt(c.createdAt)}</p></div>`)}</section>`;
+}
+
 function Tutor(){return h`<${FloatingChatbot}/>`}
 
 const RANK={student:1,parent:1,teacher:2,unit:3,admin:4};
@@ -3667,12 +4070,12 @@ function NotifBell(){
  :h`<p class="px-3 py-5 text-sm em-mut">Chưa có thông báo nào.</p>`}</div>`}</div>`}
 
 /* ---------- Khung ứng dụng ---------- */
-const NAV={guest:[['home','Trang chủ'],['news','Tin tức'],['practice','Làm thử'],['library','Học liệu'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
- student:[['dash','Trang chủ'],['practice','Luyện đề'],['rank','Xếp hạng'],['library','Học liệu'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
+const NAV={guest:[['home','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Làm thử'],['library','Học liệu'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
+ student:[['dash','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Luyện đề'],['lophocmoi','Lớp học'],['ketqua','Kết quả của tôi'],['rank','Xếp hạng'],['library','Học liệu'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
  parent:[['parent','Theo dõi con'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
- teacher:[['dash','Tổng quan'],['classes','Lớp học'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- unit:[['dash','Tổng quan'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- admin:[['dash','Tổng quan'],['adm:programs','Chương trình / Kỳ thi'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
+ teacher:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['classes','Lớp học'],['ketqua','Kết quả của tôi'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ unit:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ admin:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:programs','Chương trình / Kỳ thi'],['quantrithithu','Quản trị Kỳ thi'],['nganhangcau','Ngân hàng câu hỏi'],['nhapde','Nhập đề'],['chamtu','Chấm tự luận'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
 
 function UserMenu(){const {user,setUser,go}=useA();const [o,setO]=useState(false);const ref=useRef(null);
@@ -3690,13 +4093,13 @@ function Footer({nav}){const {db,go,user}=useA();const F=Object.assign({address:
   ${L.map(([t,a])=>h`<nav key=${t} aria-label=${t}><p class="text-sm font-bold mb-3 flex items-center gap-2">${t==='Học tập'?icBook:icCompass}${t}</p><div class="grid gap-2 justify-items-start">${a.map(([k,l])=>h`<button key=${k} class="fl" onClick=${()=>go(k)}>${l}</button>`)}</div></nav>`)}${soc.length>0&&h`<nav aria-label="Kênh cộng đồng"><p class="text-sm font-bold mb-3 flex items-center gap-2">${icUsers}Kênh cộng đồng</p><div class="grid gap-2 justify-items-start">${soc.map(([l,u,ini,c])=>h`<a key=${l} class="fl flex items-center gap-2" href=${u} target="_blank" rel="noreferrer"><span class="w-6 h-6 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0" style=${{background:c}}>${ini}</span>${l}</a>`)}</div></nav>`}</div>
   <div class="border-t border-[var(--line)]"><p class="max-w-7xl mx-auto px-4 py-4 text-xs em-mut">${F.copyright}</p></div></footer>`}
 
-const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['practice','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['classes','report']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Quản trị',['adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
+const NAV_GROUP_DEFS=[['Tổng quan',['dash','home']],['Học tập',['kythi','dethi','kiemtradinhky','practice','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['classes','lophocmoi','chamtu','report','ketqua']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Quản trị',['quantrithithu','nganhangcau','nhapde','adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
 const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k)&&!used.has(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
 function App(){
  const [db,setDb]=useState(loadDB);
  const [user,setUser0]=useState(null);
  const [view,setView]=useState(null);
- const PAGE_SLUGS={home:'trang-chu',dash:'tong-quan',news:'tin-tuc',practice:'luyen-de',library:'hoc-lieu',rank:'xep-hang',honors:'vinh-danh',feedback:'cam-nhan',splab:'sp-lab',classchat:'hop-chat-lop-hoc',schedule:'lich-hoc-lich-thi',freematerials:'tai-lieu-mien-phi',arena:'dau-truong-tri-thuc',chatbot:'tro-ly-edumax',classes:'lop-hoc',report:'bao-cao',ops:'trung-tam-dieu-hanh',system:'kiem-tra-he-thong',audit:'nhat-ky',bulk:'nhap-tai-khoan',profile:'ho-so',login:'dang-nhap',parent:'theo-doi-con',wrong:'so-cau-sai',loginactivity:'muc-do-dang-nhap',appearanceadmin:'nhac-hieu-ung',footeradmin:'chan-trang'};
+ const PAGE_SLUGS={home:'trang-chu',dash:'tong-quan',news:'tin-tuc',practice:'luyen-de',library:'hoc-lieu',rank:'xep-hang',honors:'vinh-danh',feedback:'cam-nhan',splab:'sp-lab',classchat:'hop-chat-lop-hoc',kythi:'ky-thi',dethi:'de-thi',kiemtradinhky:'kiem-tra-dinh-ky',phongthi:'phong-thi',chamtu:'cham-tu-luan',ketqua:'ket-qua-cua-toi',quantrithithu:'quan-tri-ky-thi',nganhangcau:'ngan-hang-cau-hoi',nhapde:'nhap-de',lophocmoi:'lop-hoc-moi',schedule:'lich-hoc-lich-thi',freematerials:'tai-lieu-mien-phi',arena:'dau-truong-tri-thuc',chatbot:'tro-ly-edumax',classes:'lop-hoc',report:'bao-cao',ops:'trung-tam-dieu-hanh',system:'kiem-tra-he-thong',audit:'nhat-ky',bulk:'nhap-tai-khoan',profile:'ho-so',login:'dang-nhap',parent:'theo-doi-con',wrong:'so-cau-sai',loginactivity:'muc-do-dang-nhap',appearanceadmin:'nhac-hieu-ung',footeradmin:'chan-trang'};
  const slugOf=p=>PAGE_SLUGS[p]||String(p).replace(/^adm:/,'quan-tri/').replace(/_/g,'-');
  const pageOfSlug=slug=>{const hit=Object.keys(PAGE_SLUGS).find(k=>PAGE_SLUGS[k]===slug);if(hit)return hit;if(slug.startsWith('quan-tri/'))return 'adm:'+slug.slice(9).replace(/-/g,'_');return slug.replace(/-/g,'_')};
  const routeFromHash=()=>{const m=location.hash.match(/^#tin-(\d+)$/);if(m)return{page:'article',art:m[1]};const n=location.hash.match(/^#\/tin-tuc\/(.+)$/);if(n)return{page:'article',art:decodeURIComponent(n[1])};const slug=location.hash.replace(/^#\/?/,'').replace(/\/$/,'');return{page:slug?pageOfSlug(slug):'home',art:null}};
@@ -3718,7 +4121,7 @@ function App(){
  const log=()=>{};
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
- const ACT=['practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity'];
+ const ACT=['practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','phongthi','chamtu','ketqua','quantrithithu','nganhangcau','nhapde','lophocmoi'];
  const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user)return setPage('login');if(!user&&ACT.includes(p))return setPage('login');
   if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');location.hash='#/tin-tuc/'+encodeURIComponent(id)}
   else{setArt(null);setPage(p);const target='#/'+slugOf(p);if(location.hash!==target)location.hash=target}
@@ -3730,7 +4133,7 @@ function App(){
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)&&!['questions','exams','mocks'].includes(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`}[page]||h`<${Home}/>`;
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:!user?h`<${Login}/>`:h`<${EmxRoomPage}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;

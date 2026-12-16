@@ -1,0 +1,64 @@
+rules_version = '2';
+
+// EduMax — Firebase Storage Rules cho ảnh bài tự luận.
+// Bucket: edumax-44cf9.firebasestorage.app
+// Đường dẫn: essay-photos/{classId}/{paperId}/{uid}/{questionId}/{fileName}
+// Chỉ học sinh đó, giáo viên của lớp và admin được xem/tải.
+// Link tải (getDownloadURL) có token riêng của file; thu hồi token sẽ làm link cũ hết hiệu lực.
+// Mặc định từ chối mọi đường dẫn khác.
+//
+// BẬT STORAGE (làm sau, cần đăng nhập quản trị):
+//   Firebase Console > Build > Storage > Get started > chọn vị trí asia-southeast1
+//   rồi deploy file này: firebase deploy --only storage --project edumax-44cf9
+// Xem chi tiết trong HUONG_DAN_BAT_STORAGE.md.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['binhdo1104.gv@gmail.com'];
+    }
+
+    function classDoc(classId) {
+      return firestore.get(/databases/(default)/documents/classes/$(classId));
+    }
+
+    function isTeacherOf(classId) {
+      return isSignedIn()
+        && classDoc(classId) != null
+        && request.auth.uid in classDoc(classId).data.get('teacherIds', []);
+    }
+
+    function canView(classId, uid) {
+      return isSignedIn()
+        && (request.auth.uid == uid || isTeacherOf(classId) || isAdmin());
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/(webp|jpeg|png)')
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    match /essay-photos/{classId}/{paperId}/{uid}/{questionId}/{fileName} {
+      // Chỉ đúng học sinh đó, giáo viên của lớp, hoặc admin được đọc.
+      allow read: if canView(classId, uid);
+      // Chỉ đúng học sinh đó được tải lên ảnh của chính mình, đúng lớp/đề/câu.
+      allow write: if isSignedIn()
+        && request.auth.uid == uid
+        && isImage();
+      // Chỉ học sinh đó hoặc admin được xóa.
+      allow delete: if isSignedIn()
+        && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Mọi đường dẫn khác đều bị từ chối.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
