@@ -7675,7 +7675,7 @@ function EmxRoomNew(){
  return h`<div><input ref=${fileRef} type="file" accept="image/*" multiple style=${{display:'none'}} onChange=${e=>{const q=photoQ;const fs=[...(e.target.files||[])];e.target.value='';if(q)fs.forEach(f=>onPhotoFile(q.id,f))}}/>
  ${photoMsg?h`<p class="text-sm" style=${{margin:'8px 0'}}>${photoMsg} ${Object.values(photos).flat().some(e=>e&&e.pending)?'':''}</p>`:''}
  ${Object.values(photos).flat().some(e=>e&&e.pending)?h`<button type="button" class=${btn2} style=${{margin:'0 0 8px'}} onClick=${retryPhotos}>Gửi lại ảnh đang chờ</button>`:''}
- <${EmxExamRoom} paper=${paper} framework=${framework} user=${user} mode=${user?'official':'trial'} onPhoto=${onPhoto} onExit=${()=>go('kythi')} onSubmitted=${onSubmitted}/></div>`;
+ <${EmxExamRoom} paper=${paper} framework=${framework} user=${user} mode=${user?'official':'trial'} onPhoto=${onPhoto} onExit=${()=>{if(ctx&&ctx.go)ctx.go('kythi');else location.hash='#/ky-thi';}} onSubmitted=${onSubmitted}/></div>`;
 }
 
 /* ============================================================================
@@ -7688,16 +7688,7 @@ function EmxRoomNew(){
 
    --- CÁCH TÍCH HỢP (dành cho build_firebase_package.py, KHÔNG sửa file đó) ---
    1. Đọc file này và chèn NGUYÊN VĂN vào index.html ngay TRƯỚC dòng
-      `function DsRoleDash(){
- const a=useA();const role=a&&a.role;
- if(role==='teacher')return h`<${DsTeacherDash}/>`;
- if(role==='admin')return h`<${DsAdminDash}/>`;
- if(role==='unit')return h`<${DsPrincipalDash}/>`;
- if(role==='parent')return h`<${DsParentDash}/>`;
- return h`<${DsStudentDash}/>`;
-}
-
-function Tutor(){...}` (cùng vị trí các file *-ui.js khác được chèn),
+      `function Tutor(){...}` (cùng vị trí các file *-ui.js khác được chèn),
       tức là sau các component trang và trước Tutor().
    2. Nạp dict i18n: build script đọc files/i18n/vi.json và en.json rồi chèn
       NGAY TRƯỚC file này một dòng:
@@ -10162,6 +10153,15 @@ DsSetDicts({
   }
 }
 );
+function DsRoleDash(){
+ const a=useA();const role=a&&a.role;
+ if(role==='teacher')return h`<${DsTeacherDash}/>`;
+ if(role==='admin')return h`<${DsAdminDash}/>`;
+ if(role==='unit')return h`<${DsPrincipalDash}/>`;
+ if(role==='parent')return h`<${DsParentDash}/>`;
+ return h`<${DsStudentDash}/>`;
+}
+
 function Tutor(){return h`<${FloatingChatbot}/>`}
 
 const RANK={student:1,parent:1,teacher:2,unit:3,admin:4};
