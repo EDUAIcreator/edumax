@@ -3388,7 +3388,12 @@ function emxDefault(){
   {code:'CNNN',type:'SPT',name:'Công nghệ (Định hướng nông nghiệp)',official:'https://spt.hnue.edu.vn?code=CNNN'},{code:'GDKTPL',type:'SPT',name:'Giáo dục Kinh tế và Pháp luật',official:'https://spt.hnue.edu.vn?code=GDKTPL'}],
  questions:[],papers:[],attempts:[],classes:[],conversions:[{from:'HSA',to:'Thang 30',note:'Admin nhập bảng quy đổi'}]};
 }
-function emxStore(){let d=emxLoad();if(!d){d=emxDefault();emxSave(d)}return d}
+function emxStore(){let d=emxLoad();if(!d){d=emxDefault();emxSave(d);return d}
+ /* Dữ liệu lưu trước đây có thể thiếu mảng (types/frameworks/subjects…);
+    bù bằng mặc định để trang không crash khi đọc .code/.parts của null. */
+ const def=emxDefault();let fixed=false;
+ ['types','frameworks','subjects','questions','papers','attempts','classes','conversions'].forEach(k=>{if(!Array.isArray(d[k])){d[k]=def[k];fixed=true}});
+ if(fixed)emxSave(d);return d}
 function emxSet(d){emxSave(d);return d}
 /* ----- LaTeX ----- */
 function emxLatexErrors(tex){
@@ -3534,7 +3539,7 @@ function EmxBankPage(){
  ${list.map(q=>h`<div key=${q.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><p class="text-sm font-bold">${q.subject} · Lớp ${q.grade} · ${q.level} · <span class=${q.status==='Đã duyệt'?'text-green-700':'text-amber-700'}>${q.status}</span></p><div class="flex gap-2"><button class=${btn2} onClick=${()=>setForm(q)}>Sửa</button>${q.status!=='Đã duyệt'&&h`<button class=${btn2} onClick=${()=>saveQ({...q,status:'Đã duyệt',stem:emxNormalizeTex(q.stem)})}>Duyệt</button>`}</div></div><${EmxTex} tex=${q.stem}/>${q.explain&&h`<p class="text-sm em-mut mt-1">Lời giải: ${q.explain}</p>`}</div>`)}</section>`;
 }
 /* ----- Sinh đề ----- */
-function emxFrameworkTotal(fw){return fw.parts.reduce((s,p)=>s+(Number(p.points)||0),0)}
+function emxFrameworkTotal(fw){return (fw&&fw.parts||[]).reduce((s,p)=>s+(Number(p.points)||0),0)}
 function emxCheckFramework(fw,bank){
  bank=Array.isArray(bank)?bank:((bank&&bank.questions)||[]);
  const errs=[];const total=emxFrameworkTotal(fw);if(Math.abs(total-10)>0.01&&fw.scale===10)errs.push('Tổng điểm khung = '+total+', khác 10.');
@@ -3562,17 +3567,21 @@ function emxMatrixText(fw){
 /* ----- Trang Kỳ thi ----- */
 function EmxExamsPage(){
  const ctx=useA();const {go}=ctx;const [d]=useState(emxStore());const [sel,setSel]=useState(null);const [q,setQ]=useState('');
- const type=sel?d.types.find(t=>t.code===sel):null;
- const subjects=type&&type.code==='SPT'?d.subjects:d.subjects.filter(s=>s.type===type.code);
- const rows=(type? (type.code==='SPT'?d.subjects: type.subjects.map((n,i)=>({code:type.code+'-'+(i+1),name:n}))) : []).filter(s=>!q||s.name.toLowerCase().includes(q.toLowerCase()));
+ const types=Array.isArray(d.types)?d.types:[];const allSubjects=Array.isArray(d.subjects)?d.subjects:[];const frameworks=Array.isArray(d.frameworks)?d.frameworks:[];
+ const type=sel?types.find(t=>t&&t.code===sel):null;
+ /* Lỗi cũ: khi chưa chọn kỳ thi (type=null, trang mở lần đầu/khách chưa
+    đăng nhập) dòng dưới vẫn đọc type.code trong filter nên crash trắng
+    trang. Guard null: chưa chọn thì danh sách môn rỗng. */
+ const subjects=!type?[]:(type.code==='SPT'?allSubjects:allSubjects.filter(s=>s&&s.type===type.code));
+ const rows=(type? (type.code==='SPT'?allSubjects: (type.subjects||[]).map((n,i)=>({code:type.code+'-'+(i+1),name:n}))) : []).filter(s=>!q||s.name.toLowerCase().includes(q.toLowerCase()));
  return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:EMX_BRAND}}>Kỳ thi</h1><p class="text-sm em-mut">Thi thử theo cấu trúc từng kỳ thi. Đề và đáp án trong bản này lưu trên trình duyệt, chỉ dùng để luyện tập.</p></div>
- ${!type?h`<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${d.types.map(t=>h`<button key=${t.code} class=${card} onClick=${()=>setSel(t.code)}><span class="text-3xl">${t.icon}</span><b class="block mt-2">${t.name}</b><span class="block text-sm em-mut">${t.note}</span><span class="block text-xs font-bold mt-1">Thang ${t.scale} · ${t.minutes?t.minutes+' phút':'Theo môn'}</span></button>`)}</div>`
+ ${!type?(types.length?h`<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${types.map(t=>h`<button key=${t.code} class=${card} onClick=${()=>setSel(t.code)}><span class="text-3xl">${t.icon}</span><b class="block mt-2">${t.name}</b><span class="block text-sm em-mut">${t.note}</span><span class="block text-xs font-bold mt-1">Thang ${t.scale} · ${t.minutes?t.minutes+' phút':'Theo môn'}</span></button>`)}</div>`:h`<${Empty} text="Chưa có kỳ thi nào. Quản trị viên thêm loại kỳ thi và khung cấu trúc ở trang Quản trị Kỳ thi."/>`)
  :h`<div class="grid gap-3"><button class=${btn2} onClick=${()=>setSel(null)}>← Tất cả kỳ thi</button>
   <div><h2 class="text-xl font-extrabold">${type.icon} ${type.name}</h2><p class="text-sm em-mut">${type.note} · Thang ${type.scale}</p></div>
   <input class=${inp} placeholder="Tìm môn thi…" value=${q} onInput=${e=>setQ(e.target.value)}/>
   <div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:EMX_BRAND,color:'#fff'}}><th class="text-left p-3">STT</th><th class="text-left p-3">Môn thi</th><th class="text-left p-3">Link truy cập</th><th class="text-left p-3">Ghi chú</th><th class="text-left p-3">Trạng thái</th></tr></thead><tbody>
-  ${rows.map((s,i)=>{const fw=d.frameworks.find(f=>f.typeCode===type.code&&(f.name.includes(s.name)||s.name.includes(f.name.split('–')[0].trim())));const open=!!fw;return h`<tr key=${s.code} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>go('phongthi')}>Vào thi</button></td><td class="p-3">${s.official?h`<a class="underline" href=${s.official} target="_blank" rel="noreferrer">Trang chính thức</a>`:fw?fw.minutes+' phút · Thang '+fw.scale:'Chưa có khung'}</td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`})}</tbody></table></div>
-  <div class=${card}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${d.frameworks.filter(f=>f.typeCode===type.code).map(f=>h`<div key=${f.id} class="mb-3"><b>${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${f.parts.map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`)||h`<p class="text-sm em-mut">Chưa có khung cho kỳ thi này. Quản trị viên thêm khung ở trang Quản trị kỳ thi.</p>`}</div></div>`}</section>`;
+  ${rows.map((s,i)=>{const fw=frameworks.find(f=>f.typeCode===type.code&&(f.name.includes(s.name)||s.name.includes(f.name.split('–')[0].trim())));const open=!!fw;return h`<tr key=${s.code} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>go('phongthi')}>Vào thi</button></td><td class="p-3">${s.official?h`<a class="underline" href=${s.official} target="_blank" rel="noreferrer">Trang chính thức</a>`:fw?fw.minutes+' phút · Thang '+fw.scale:'Chưa có khung'}</td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`})}</tbody></table></div>
+  <div class=${card}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${frameworks.filter(f=>f.typeCode===type.code).map(f=>h`<div key=${f.id} class="mb-3"><b>${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${(f.parts||[]).map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`)||h`<p class="text-sm em-mut">Chưa có khung cho kỳ thi này. Quản trị viên thêm khung ở trang Quản trị kỳ thi.</p>`}</div></div>`}</section>`;
 }
 /* ----- Thư viện Đề thi ----- */
 function EmxPapersPage(){
