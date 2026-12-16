@@ -242,7 +242,8 @@ main table{font-size:.98rem}
 .em-out{white-space:pre-wrap;word-break:break-word;padding:.9rem 1rem;min-height:5rem}
 .em-out.err{color:#c62828}:root.dark .em-out.err{color:#ff8a80}
 .em-pane-h{display:flex;align-items:center;gap:.5rem;padding:.6rem 1rem;font-size:.8125rem;font-weight:700;border-bottom:1px solid var(--line);background:var(--sf)}
-.em-code-demo{background:#14171d;color:#e6e8ee;border-radius:14px;padding:1rem 1.2rem;font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:auto}
+.em-code-demo{background:#14171d;color:#e6e8ee;border-radius:14px;padding:1rem 1.2rem;font:13px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto;overflow-y:hidden;min-width:0;max-width:100%;box-sizing:border-box}
+.em-login-notice{background:var(--brand-soft);border:1px solid color-mix(in srgb,var(--brand) 30%,transparent);color:var(--brand);border-radius:12px;padding:.7rem .9rem;font-weight:700;margin-bottom:1rem}
 .em-code-demo .tk-c{color:#8d9a7a}.em-code-demo .tk-k{color:#c49bf0}.em-code-demo .tk-s{color:#f0a36b}.em-code-demo .tk-n{color:#62d0d4}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css"><script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script><script src="https://cdn.jsdelivr.net/npm/mathlive@0.105.0/dist/mathlive.min.js"></script>
@@ -1701,6 +1702,7 @@ function HomeV2(){
  const {db,go,user,prog,setProg}=useA();
  const b0=db.banners[0],meta=db.meta||{};
  const [now,setNow]=useState(()=>Date.now());
+ const [loginNote,setLoginNote]=useState('');
  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[]);
  const examCount=db.exams.filter(e=>inProg(e,prog)).length;
  const stats=[['Đề thi',examCount],['Câu hỏi',db.questions.length],['Học sinh',meta.students||0],['Học liệu',db.docs.filter(d=>inProg(d,prog)).length]].filter(s=>s[1]>0);
@@ -1723,7 +1725,8 @@ function HomeV2(){
     <div class="mt-4 flex flex-wrap gap-2"><span class="em-sticker"><${Ic} n="flame" s=${14}/> Học vui mỗi ngày</span><span class="em-sticker"><${Ic} n="trophy" s=${14}/> Leo rank cùng bạn bè</span><span class="em-sticker"><${Ic} n="star" s=${14}/> Nhận huy hiệu</span></div>
     <div class="em-color-strip mt-5" aria-hidden="true"></div>
     <div class="mt-4 flex flex-wrap gap-2"><span class="em-age-chip">Học sinh</span><span class="em-age-chip">Giáo viên</span><span class="em-age-chip">Phụ huynh</span><span class="em-age-chip">Nhà trường</span></div>
-    <div class="mt-5 flex flex-wrap gap-3">${user?h`<button class=${btn} onClick=${()=>go('dash')}>Vào trang học tập</button>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập / Đăng ký</button>`}<button class=${btn2} onClick=${()=>go('practice')}>Làm thử đề</button></div>
+    <div class="mt-5 flex flex-wrap gap-3">${user?h`<button class=${btn} onClick=${()=>go('dash')}>Vào trang học tập</button>`:h`<button class=${btn} onClick=${()=>go('login')}>Đăng nhập / Đăng ký</button>`}<button class=${btn2} onClick=${()=>{if(!user){setLoginNote('Bạn cần đăng nhập để làm đề.');return}go('practice')}}>Làm thử đề</button></div>
+    ${!user&&loginNote&&h`<div class="em-login-notice mt-3" role="alert">${loginNote} <button class="underline font-extrabold" onClick=${()=>go('login')}>Đăng nhập ngay</button></div>`}
     ${stats.length>0&&h`<dl class="mt-10 flex flex-wrap gap-x-10 gap-y-4">${stats.map(([l,v])=>h`<div key=${l} class="em-stat"><b>${v}${v>=100?'+':''}</b><span>${l}</span></div>`)}</dl>`}
     <div class="mt-6 em-wiggle inline-block"><${VietnamClock}/></div>
    </div>
@@ -10485,13 +10488,14 @@ function NotifBell(){
  :h`<p class="px-3 py-5 text-sm em-mut">Chưa có thông báo nào.</p>`}</div>`}</div>`}
 
 /* ---------- Khung ứng dụng ---------- */
-const NAV={guest:[['home','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Làm thử'],['library','Học liệu'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
+const NAV={guest:[['home','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Làm thử'],['arena','Đấu trường tri thức'],['donvi','Đơn vị'],['library','Học liệu'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
  student:[['dash','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Luyện đề'],['lophocmoi','Lớp học'],['ketqua','Kết quả của tôi'],['uudash','Đơn vị của tôi'],['thongbao','Thông báo'],['hosocanhan','Hồ sơ của tôi'],['rank','Xếp hạng'],['library','Học liệu'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
  parent:[['parent','Theo dõi con'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
  teacher:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['classes','Lớp học'],['ketqua','Kết quả của tôi'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taikhoanhs','Tài khoản HS'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
  unit:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taikhoanhs','Tài khoản HS'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
  admin:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:programs','Chương trình / Kỳ thi'],['quantrithithu','Quản trị Kỳ thi'],['nganhangcau','Ngân hàng câu hỏi'],['nhapde','Nhập đề'],['chamtu','Chấm tự luận'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taikhoanhs','Tài khoản HS'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['uudash','Tổng quan đơn vị'],['thongbao','Thông báo'],['duyet','Duyệt yêu cầu'],['matkhau','Cấp lại mật khẩu'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
+const EM_LOGIN_NOTICE={arena:'Bạn cần đăng nhập để tham gia Đấu trường tri thức.',donvi:'Bạn cần đăng nhập để xem Đơn vị.',vaitro:'Bạn cần đăng nhập để xem Đơn vị.',uudash:'Bạn cần đăng nhập để xem Đơn vị.',thongbao:'Bạn cần đăng nhập để xem Đơn vị.',duyet:'Bạn cần đăng nhập để xem Đơn vị.',taikhoanhs:'Bạn cần đăng nhập để xem Đơn vị.',matkhau:'Bạn cần đăng nhập để xem Đơn vị.',taolop:'Bạn cần đăng nhập để xem Đơn vị.',lopchitiet:'Bạn cần đăng nhập để xem Đơn vị.',phancong:'Bạn cần đăng nhập để xem Đơn vị.',giaobai:'Bạn cần đăng nhập để xem Đơn vị.',sodiem:'Bạn cần đăng nhập để xem Đơn vị.',banglop:'Bạn cần đăng nhập để xem Đơn vị.',hosohs:'Bạn cần đăng nhập để xem Đơn vị.',nganhangto:'Bạn cần đăng nhập để xem Đơn vị.',ketchuyen:'Bạn cần đăng nhập để xem Đơn vị.',nhatkyuu:'Bạn cần đăng nhập để xem Đơn vị.',hosocanhan:'Bạn cần đăng nhập để xem Đơn vị.',practice:'Bạn cần đăng nhập để làm đề.',phongthi:'Bạn cần đăng nhập để vào thi.',kiemtradinhky:'Bạn cần đăng nhập để xem Kiểm tra định kỳ.'};
 
 function UserMenu(){const {user,setUser,go}=useA();const [o,setO]=useState(false);const ref=useRef(null);
  useEffect(()=>{if(!o)return;const f=e=>{if(ref.current&&!ref.current.contains(e.target))setO(false)},k=e=>{if(e.key==='Escape')setO(false)};document.addEventListener('mousedown',f);document.addEventListener('keydown',k);return()=>{document.removeEventListener('mousedown',f);document.removeEventListener('keydown',k)}},[o]);
@@ -10521,7 +10525,7 @@ function App(){
  const [art,setArt]=useState(()=>routeFromHash().art);
  const [page,setPage]=useState(()=>routeFromHash().page);
  const [dark,setDark]=useState(()=>localStorage.getItem('em_dark')?localStorage.getItem('em_dark')==='1':matchMedia('(prefers-color-scheme: dark)').matches);
- const [menu,setMenu]=useState(false);const [ready,setReady]=useState(false);const [effectsOn,setEffectsOn]=useState(false);useEffect(()=>{if(!ready)return;const t=setTimeout(()=>setEffectsOn(true),1200);return()=>clearTimeout(t)},[ready]);
+ const [menu,setMenu]=useState(false);const [ready,setReady]=useState(false);const [loginNotice,setLoginNotice]=useState('');const [effectsOn,setEffectsOn]=useState(false);useEffect(()=>{if(!ready)return;const t=setTimeout(()=>setEffectsOn(true),1200);return()=>clearTimeout(t)},[ready]);
  const [prog,setProg0]=useState(()=>localStorage.getItem('em_prog')||'');
  const setProg=v=>{setProg0(v);try{localStorage.setItem('em_prog',v)}catch(e){}};
  const first=useRef(true);
@@ -10537,12 +10541,13 @@ function App(){
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
  const ACT=['practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','phongthi','chamtu','ketqua','quantrithithu','nganhangcau','nhapde','lophocmoi','donvi','vaitro','taikhoanhs','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau','lopchitiet','giaobai','banglop','hosohs','hosocanhan','dsdash','translations','caidat'];
- const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user)return setPage('login');if(!user&&ACT.includes(p))return setPage('login');
+ const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user){setLoginNotice('Bạn cần đăng nhập để xem trang quản trị.');return setPage('login')}if(!user&&ACT.includes(p)){setLoginNotice(EM_LOGIN_NOTICE[p]||'Bạn cần đăng nhập để tiếp tục.');return setPage('login')}
   if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');location.hash='#/tin-tuc/'+encodeURIComponent(id)}
   else{setArt(null);setPage(p);const target='#/'+slugOf(p);if(location.hash!==target)location.hash=target}
   setMenu(false)};
  useEffect(()=>{if(first.current){first.current=false;return}if(location.hash&&location.hash!=='#/trang-chu'&&location.hash!=='#/tong-quan')return;const p=user?'dash':'home';setPage(p);location.hash='#/'+slugOf(p)},[role]);
  useEffect(()=>{window.scrollTo(0,0)},[page,art]);
+ useEffect(()=>{if(page!=='login')setLoginNotice('')},[page]);
  useEffect(()=>{const f=()=>{const r=routeFromHash();setArt(r.art);setPage(r.page)};window.addEventListener('hashchange',f);return()=>window.removeEventListener('hashchange',f)},[]);
  const nav=user&&['pending','deleted'].includes(user.status)?[]:(NAV[role]||NAV.guest);
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
@@ -10553,7 +10558,7 @@ function App(){
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
  const side=nav.length>0&&page!=='login';
- const cur=PAGE_NAV[page]||page;
+ const cur=(()=>{const _m=PAGE_NAV[page]||page;return nav.some(([k])=>k===_m)?_m:null})();
  const NavBtn=([k,l],mob)=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)} class="em-nav ${mob?'em-nav-m':''}"><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-4 w-4"/>${l}</button>`;
  return h`<${Ctx.Provider} value=${{db,save,log,user,setUser,go,prog,setProg,refresh}}><div class="min-h-screen flex flex-col pb-20 lg:pb-0">
  <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
@@ -10568,7 +10573,7 @@ function App(){
  </header>
  <div class="max-w-7xl mx-auto w-full px-3 sm:px-4 py-6 flex-1 ${side?'lg:grid lg:grid-cols-[230px_1fr] gap-6':''}">
   ${side&&h`<nav class="${menu?'block':'hidden'} lg:block mb-4 lg:mb-0 lg:sticky lg:top-24 self-start" aria-label="Điều hướng chính"><div class="em-side-panel"><div class="em-side-head"><span class="em-side-avatar">${user?ini(user.name):'E'}</span><span class="min-w-0"><b class="block truncate">${user?user.name:'EduMax'}</b><span class="block text-xs em-mut truncate">${user?ROLES[role]:'Ôn luyện cho mọi kỳ thi'}</span></span></div>${(db.programs||[]).length>0&&h`<select class="${inp} lg:hidden" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}${groupedNav(nav).map(([gt,items])=>h`<div key=${gt} class="em-nav-group"><p class="em-nav-group-title">${gt}</p>${items.map(n=>NavBtn(n,true))}</div>`)}</div></nav>`}
-  <main class="min-w-0">${body}</main></div>
+  <main class="min-w-0">${!user&&page!=='phongthi'&&(EM_LOGIN_NOTICE[page]||(page==='login'&&loginNotice))?h`<div class="em-login-notice" role="alert">${EM_LOGIN_NOTICE[page]||loginNotice}</div>`:""}${body}</main></div>
  ${side&&h`<nav class="em-mobile-nav" aria-label="Điều hướng nhanh">${nav.slice(0,4).map(([k,l])=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)}><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-5 w-5"/><span>${l}</span></button>`)}<button onClick=${()=>setMenu(true)} aria-label="Mở toàn bộ menu"><${Ic} n="menu" cls="h-5 w-5"/><span>Menu</span></button></nav>`}
  <${Footer}/>
  ${effectsOn?h`<${AppearanceEffects}/>`:''}${h`<${Tutor}/>`}</div><//>`}
