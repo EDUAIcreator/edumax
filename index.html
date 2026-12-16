@@ -6391,6 +6391,806 @@ function UuShell({page}){
  return h`<${Empty} text="Trang đơn vị không tồn tại."/>`;
 }
 
+/* ---------- Giao diện Phòng thi mới — phong cách thi trên máy (16/12/2026) ----------
+   File độc lập, chưa tích hợp vào gói: xem files/EXAM_ROOM_INTEGRATION.md.
+   - Bố cục 3 vùng: thanh trên 64px | cột trái 360px | vùng câu hỏi giữa
+     (tối đa 1100px) | thanh đáy cố định. 100vh, các vùng cuộn riêng.
+   - Đọc cấu trúc từ khung đề (phần / phần con / nhóm tự chọn), không viết
+     cứng cho môn nào. Áp dụng mọi kỳ thi/môn đã có.
+   - Chỉ dùng logo EduMax; không dùng logo/tên/nhận diện của trường hay tổ
+     chức thi nào.
+   - Biến CSS: --primary (navy #1E3A6E mặc định, đỏ #b5121b ở theme EduMax),
+     --primary-soft, --answered, --unanswered, --flag, --badge-trial,
+     --text, --muted, --border. Cỡ chữ 16/18/20/22, nhớ lại sau tải lại.
+   - Lưu ý bảo mật: đáp án trong bản này vẫn lưu cục bộ để luyện tập/thi
+     thử; thi chính thức tính điểm cần API chấm phía server (như P0).
+   Dùng các global của app: h, useState, useEffect, useRef, escHtml,
+   window.katex (nếu có). Các helper thuần túy cũng export qua
+   window.EmxExamRoomLib và module.exports (để kiểm thử bằng Node). */
+(function(){
+'use strict';
+var LS_FONT='emx_room_fontsize', LS_THEME='emx_room_theme', LS_LANG='emx_room_lang';
+function esc(s){ if(typeof escHtml==='function') return escHtml(String(s==null?'':s));
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function norm(s){ return String(s==null?'':s).normalize('NFC').trim(); }
+
+/* ----- Helper thuần túy ----- */
+function formatTime(sec){
+  sec=Math.max(0,Math.round(sec||0));
+  var hh=Math.floor(sec/3600), mm=Math.floor(sec%3600/60), ss=sec%60;
+  var p=function(n){ return String(n).padStart(2,'0'); };
+  return hh>0 ? p(hh)+':'+p(mm)+':'+p(ss) : p(mm)+':'+p(ss);
+}
+function timerState(sec){ if(sec<=60) return 'danger'; if(sec<=300) return 'warn'; return 'ok'; }
+
+/* Xây nhóm câu hỏi từ khung đề.
+   Khung hỗ trợ 2 dạng phần:
+   - phẳng: {name,qtype,count,points,perQ,instruction}
+   - có phần con: {name,points,instruction,subparts:[{name,qtype,count,points,perQ,
+     choiceGroup,branch,branchDesc}]}
+   Nhóm tự chọn: các phần con cùng choiceGroup, mỗi phần con là một nhánh.
+   Trả về {groups, total, count}. Câu hỏi được gán số thứ tự toàn cục theo
+   thứ tự phần/phần con; câu thiếu (khung cần nhiều hơn số câu có sẵn) được
+   bù bằng câu mẫu đánh dấu để phòng thi không crash. */
+function buildGroups(framework, questions){
+  var qs=Array.isArray(questions)?questions:[];
+  var parts=(framework&&framework.parts)||[];
+  var groups=[]; var qi=0; var total=0;
+  parts.forEach(function(p,pi){
+    var subs=[];
+    if(Array.isArray(p.subparts)&&p.subparts.length){
+      p.subparts.forEach(function(sp,si){
+        subs.push({id:'p'+pi+'s'+si, name:sp.name||('Phần con '+(si+1)), qtype:sp.qtype||'mcq',
+          count:sp.count||0, points:sp.points||0, perQ:sp.perQ||0,
+          choiceGroup:sp.choiceGroup||null, branch:sp.branch||null,
+          branchDesc:sp.branchDesc||'', instruction:sp.instruction||p.instruction||''});
+      });
+    } else {
+      subs.push({id:'p'+pi, name:p.name||('Phần '+(pi+1)), qtype:p.qtype||'mcq',
+        count:p.count||0, points:p.points||0, perQ:p.perQ||0,
+        choiceGroup:null, branch:null, branchDesc:'', instruction:p.instruction||''});
+    }
+    var g={id:'g'+pi, name:p.name||('Phần '+(pi+1)), points:p.points||0,
+      instruction:p.instruction||'', subparts:subs};
+    subs.forEach(function(sp){
+      sp.questions=[];
+      for(var i=0;i<sp.count;i++){
+        var q=qs[qi]||null; qi++;
+        if(!q){
+          q={id:'stub-'+sp.id+'-'+i, type:sp.qtype, stem:'[Câu mẫu] Câu hỏi cho phần “'+sp.name+'” chưa có trong ngân hàng. Giáo viên thay bằng câu thật đã duyệt.',
+            options:sp.qtype==='mcq'?['Phương án A','Phương án B','Phương án C','Phương án D']:[],
+            tfStatements:sp.qtype==='tf'?['Ý a','Ý b','Ý c','Ý d']:[], answer:'', explain:'', points:sp.perQ||0,
+            part:sp.name, stub:true};
+        }
+        sp.questions.push({q:q, num:sp.questions.length+1, global:0});
+        total+=1;
+      }
+    });
+    groups.push(g);
+  });
+  var n=0;
+  groups.forEach(function(g){ g.subparts.forEach(function(sp){ sp.questions.forEach(function(it){ n++; it.global=n; }); }); });
+  return {groups:groups, total:n, count:n};
+}
+function flatQuestions(groups){
+  var out=[];
+  groups.forEach(function(g){ g.subparts.forEach(function(sp){
+    sp.questions.forEach(function(it){ out.push({q:it.q, num:it.global, part:g, subpart:sp}); });
+  }); });
+  return out;
+}
+function choiceGroupsOf(groups){
+  var map={};
+  groups.forEach(function(g){ g.subparts.forEach(function(sp){
+    if(sp.choiceGroup){ (map[sp.choiceGroup]=map[sp.choiceGroup]||[]).push(sp); }
+  }); });
+  return map;
+}
+/* Trạng thái câu: answered | partial (Đúng/Sai mới chọn 1–3/4 ý) | unanswered */
+function questionStatus(q, ans){
+  if(!q) return 'unanswered';
+  if(q.type==='mcq'){ return (ans!==undefined&&ans!==null&&ans!=='') ? 'answered' : 'unanswered'; }
+  if(q.type==='tf'){
+    if(!Array.isArray(ans)) return 'unanswered';
+    var filled=ans.filter(function(v){ return v===true||v===false; }).length;
+    if(filled===0) return 'unanswered';
+    if(filled<4) return 'partial';
+    return 'answered';
+  }
+  if(q.type==='short'||q.type==='essay'){ return (ans!==undefined&&ans!==null&&String(ans).trim()!=='') ? 'answered' : 'unanswered'; }
+  return (ans!==undefined&&ans!==null&&ans!=='') ? 'answered' : 'unanswered';
+}
+/* Chấm Đúng/Sai lũy tiến: 1 ý 0,1 · 2 ý 0,25 · 3 ý 0,5 · 4 ý 1,0 (nhân điểm câu) */
+function gradeTF(ans, correct, possible){
+  if(!Array.isArray(ans)||!Array.isArray(correct)) return 0;
+  var ok=0; for(var i=0;i<4;i++) if(ans[i]===correct[i]) ok++;
+  var frac=[0,0.1,0.25,0.5,1][ok]||0;
+  return Math.round(frac*(possible||0)*100)/100;
+}
+function shortCorrect(ans, correct){
+  if(ans==null||correct==null) return false;
+  var a=norm(ans).replace(/\s+/g,'').replace('.',',');
+  var cs=String(correct).split('|').map(function(c){ return norm(c).replace(/\s+/g,'').replace('.',','); });
+  if(cs.indexOf(a)>=0) return true;
+  var an=parseFloat(a.replace(',','.')), cn;
+  for(var i=0;i<cs.length;i++){ cn=parseFloat(cs[i].replace(',','.')); if(!isNaN(an)&&!isNaN(cn)&&Math.abs(an-cn)<1e-9) return true; }
+  return false;
+}
+/* Chỉ chấm nhánh đã chọn của mỗi nhóm tự chọn (nhánh còn lại không tính
+   điểm); nếu chưa chọn nhánh nào thì tạm tính nhánh đầu tiên của nhóm để
+   tổng điểm tối đa vẫn đúng thang (ví dụ đề Tin 28 câu: 5 + 2 + 2 = 10). */
+function gradePaper(groups, answers, orientations){
+  var got=0, max=0, essayMax=0, detail=[];
+  orientations=orientations||{};
+  var seenChoice={};
+  flatQuestions(groups).forEach(function(it){
+    if(it.subpart.choiceGroup){
+      var chosen=orientations[it.subpart.choiceGroup];
+      if(chosen){ if(it.subpart.branch!==chosen) return; }
+      else { if(seenChoice[it.subpart.choiceGroup]) return; seenChoice[it.subpart.choiceGroup]=1; }
+    }
+    var q=it.q, ans=answers[q.id], possible=q.points||it.subpart.perQ||0, score=0, ok=null;
+    if(q.type==='mcq'){ ok=ans===q.answer; score=ok?possible:0; }
+    else if(q.type==='tf'){ score=gradeTF(ans,q.answer,possible); ok=score===possible; }
+    else if(q.type==='short'){ ok=shortCorrect(ans,q.answer); score=ok?possible:0; }
+    else if(q.type==='essay'){ essayMax+=possible; }
+    got+=score; max+=possible;
+    detail.push({q:q, num:it.num, answer:ans==null?'':ans, score:score, possible:possible, ok:ok});
+  });
+  return {got:Math.round(got*100)/100, max:Math.round(max*100)/100, essayMax:essayMax, detail:detail};
+}
+function reviewSummary(groups, answers, flags){
+  var per=[];
+  groups.forEach(function(g){
+    var done=0, flagged=0, total=0, undone=[], flaggedNums=[];
+    g.subparts.forEach(function(sp){ sp.questions.forEach(function(it){
+      total++;
+      if(questionStatus(it.q, answers[it.q.id])!=='unanswered') done++; else undone.push(it.global);
+      if(flags[it.q.id]){ flagged++; flaggedNums.push(it.global); }
+    }); });
+    per.push({name:g.name, total:total, done:done, undone:undone, flagged:flagged, flaggedNums:flaggedNums});
+  });
+  var totalDone=per.reduce(function(s,p){ return s+p.done; },0);
+  var totalFlag=per.reduce(function(s,p){ return s+p.flagged; },0);
+  return {per:per, totalDone:totalDone, totalFlag:totalFlag};
+}
+
+/* Tô màu cú pháp nhẹ (không phụ thuộc Prism/Shiki): từ khóa, chuỗi, số, chú thích.
+   Tokenizer một lượt trên mã nguồn thô rồi mới escape từng token — tránh lỗi
+   cũ: quét từ khóa trên chuỗi HTML đã chèn thẻ <span> làm hỏng thẻ. */
+var KW={python:['def','return','if','elif','else','for','while','import','from','class','print','in','not','and','or','True','False','None','lambda','range','len'],
+  cpp:['int','float','double','char','void','return','if','else','for','while','include','using','namespace','std','cout','cin','endl','bool','string','vector'],
+  pascal:['begin','end','program','var','function','procedure','if','then','else','for','while','do','writeln','readln','integer','real'],
+  java:['public','private','class','static','void','int','return','if','else','for','while','new','String','System','out','println']};
+function highlightCode(code, lang){
+  code=String(code||'');
+  var kwSet={}; (KW[lang]||KW.python).forEach(function(k){ kwSet[k]=1; });
+  var comment = (lang==='python') ? '#[^\\n]*' : (lang==='pascal' ? '\\{[^}]*\\}|\\(\\*[\\s\\S]*?\\*\\)' : '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/');
+  var re=new RegExp('('+comment+')|("(?:[^"\\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\\n]|\\\\.)*\')|\\b(\\d+(?:\\.\\d+)?)\\b|\\b([A-Za-z_][A-Za-z0-9_]*)\\b','g');
+  var out='', last=0, m;
+  while((m=re.exec(code))){
+    out+=esc(code.slice(last,m.index));
+    if(m[1]) out+='<span class="er-tok-com">'+esc(m[1])+'</span>';
+    else if(m[2]) out+='<span class="er-tok-str">'+esc(m[2])+'</span>';
+    else if(m[3]) out+='<span class="er-tok-num">'+esc(m[3])+'</span>';
+    else if(m[4]&&kwSet[m[4]]) out+='<span class="er-tok-kw">'+esc(m[4])+'</span>';
+    else out+=esc(m[4]||m[0]);
+    last=m.index+m[0].length;
+  }
+  out+=esc(code.slice(last));
+  return out;
+}
+
+/* ----- Đề Tin học 28 câu mẫu đúng tiêu chí nghiệm thu mục 11 ----- */
+function sampleTinPaper(){
+  var fw={id:'fw-tin28', typeCode:'THPT', name:'Tin học – Tốt nghiệp THPT (mẫu 28 câu)', scale:10, minutes:50, parts:[
+    {name:'Phần I – Trắc nghiệm nhiều lựa chọn', points:5, perQ:0.25, instruction:'Thí sinh trả lời từ câu 1 đến câu 20. Đối với mỗi câu, thí sinh chỉ chọn một phương án.',
+     subparts:[{name:'Phần I – Trắc nghiệm nhiều lựa chọn', qtype:'mcq', count:20, points:5, perQ:0.25}]},
+    {name:'Phần II – Đúng/Sai', points:3, instruction:'Thí sinh trả lời từ câu 21 đến câu 23. Trong mỗi ý a), b), c), d) ở mỗi câu, thí sinh chọn đúng hoặc sai.',
+     subparts:[
+       {name:'II.1. Phần chung cho tất cả thí sinh', qtype:'tf', count:1, points:1.5, perQ:1.5},
+       {name:'II.2. Phần riêng – Khoa học máy tính', qtype:'tf', count:1, points:1.5, perQ:1.5, choiceGroup:'ii2', branch:'Khoa học máy tính', branchDesc:'Dành cho thí sinh chọn định hướng Khoa học máy tính.'},
+       {name:'II.2. Phần riêng – Tin học ứng dụng', qtype:'tf', count:1, points:1.5, perQ:1.5, choiceGroup:'ii2', branch:'Tin học ứng dụng', branchDesc:'Dành cho thí sinh chọn định hướng Tin học ứng dụng.'}]},
+    {name:'Phần III – Trả lời ngắn', points:2, instruction:'Thí sinh trả lời từ câu 24 đến câu 28. Điền đáp án ngắn vào ô trả lời.',
+     subparts:[
+       {name:'III.1. Phần chung cho tất cả thí sinh', qtype:'short', count:3, points:1.5, perQ:0.5},
+       {name:'III.2. Phần riêng – Khoa học máy tính', qtype:'short', count:1, points:0.5, perQ:0.5, choiceGroup:'iii2', branch:'Khoa học máy tính', branchDesc:'Dành cho thí sinh chọn định hướng Khoa học máy tính.'},
+       {name:'III.2. Phần riêng – Tin học ứng dụng', qtype:'short', count:1, points:0.5, perQ:0.5, choiceGroup:'iii2', branch:'Tin học ứng dụng', branchDesc:'Dành cho thí sinh chọn định hướng Tin học ứng dụng.'}]}
+  ]};
+  var qs=[], n=0;
+  var mcq=function(stem,opts,ans,code){ n++; return {id:'q'+n, type:'mcq', stem:stem, options:opts, answer:ans, explain:'Đáp án đúng là '+ans+'.', points:0.25, code:code||null}; };
+  var tf=function(stem,ans){ n++; return {id:'q'+n, type:'tf', stem:stem, tfStatements:['Ý a) mẫu','Ý b) mẫu','Ý c) mẫu','Ý d) mẫu'], answer:ans, explain:'Chấm lũy tiến theo số ý đúng.', points:1.5}; };
+  var sh=function(stem,ans){ n++; return {id:'q'+n, type:'short', stem:stem, answer:ans, explain:'Đáp án: '+ans+'.', points:0.5}; };
+  var codeQ={python:'def tong(a, b):\n    return a + b\n\nprint(tong(2, 3))', cpp:'#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    cout << 2 + 3;\n    return 0;\n}'};
+  for(var i=1;i<=20;i++){
+    if(i===5) qs.push(mcq('Cho đoạn chương trình sau. Kết quả in ra màn hình là bao nhiêu?', ['A. 2','B. 3','C. 5','D. 23'], 'C', codeQ));
+    else qs.push(mcq('[Đề mẫu] Câu '+i+' Tin học: chọn đáp án đúng.', ['Phương án A','Phương án B','Phương án C','Phương án D'], 'A'));
+  }
+  qs.push(tf('Xét tính đúng/sai của các ý sau về mạng máy tính.', [true,false,true,false]));
+  qs.push(tf('Xét tính đúng/sai của các ý sau về Khoa học máy tính.', [true,true,false,false]));
+  qs.push(tf('Xét tính đúng/sai của các ý sau về Tin học ứng dụng.', [false,true,true,false]));
+  qs.push(sh('Tính 1 + 1,5 (nhập số, dùng dấu phẩy cho phần thập phân).', '2,5'));
+  qs.push(sh('Số bit của 1 byte là bao nhiêu?', '8'));
+  qs.push(sh('Kết quả của 2 × 3 là bao nhiêu?', '6'));
+  qs.push(sh('Thuật toán sắp xếp nổi bọt cần tối đa bao nhiêu lần đổi chỗ cho dãy 4 phần tử?', '6'));
+  qs.push(sh('Trong Excel, hàm tính tổng là hàm nào? (ghi tên hàm, ví dụ SUM)', 'SUM'));
+  return {framework:fw, paper:{id:'paper-tin28', code:'101', frameworkId:fw.id, typeCode:'THPT',
+    title:'[Đề mẫu] Tin học – Tốt nghiệp THPT – Mã 101', minutes:50, scale:10, questions:qs, status:'published'}};
+}
+var Lib={formatTime:formatTime, timerState:timerState, buildGroups:buildGroups, flatQuestions:flatQuestions,
+  choiceGroupsOf:choiceGroupsOf, questionStatus:questionStatus, gradeTF:gradeTF, shortCorrect:shortCorrect,
+  gradePaper:gradePaper, reviewSummary:reviewSummary, highlightCode:highlightCode, sampleTinPaper:sampleTinPaper};
+if(typeof window!=='undefined') window.EmxExamRoomLib=Lib;
+if(typeof module!=='undefined'&&module.exports) module.exports=Lib;
+
+/* ----- CSS phòng thi (biến CSS, 2 theme, responsive, trợ năng) ----- */
+var ER_CSS=[
+'.er-root{--primary:#1E3A6E;--primary-soft:#EEF2FA;--answered:#FCE3CF;--answered-bd:#F2B27A;--unanswered:#F1F3F6;--flag:#E8711A;--badge-trial-bg:#EDEBFF;--badge-trial-tx:#4B3FD1;--text:#1F2937;--muted:#6B7280;--border:#E5E7EB;--er-font:18px;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#fff;color:var(--text);font-family:"Be Vietnam Pro",Inter,system-ui,sans-serif;overflow:hidden}',
+'.er-root.er-theme-edumax{--primary:#b5121b;--primary-soft:#FDECEC}',
+'.er-top{height:64px;flex:0 0 64px;display:flex;align-items:center;gap:16px;padding:0 16px;background:#fff;border-bottom:1px solid var(--border);z-index:20}',
+'.er-who{display:flex;align-items:center;gap:10px;min-width:0}',
+'.er-avatar{width:40px;height:40px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:800;flex:0 0 40px}',
+'.er-who b{display:block;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}',
+'.er-who small{color:var(--muted);font-size:12px;font-family:"JetBrains Mono",ui-monospace,monospace}',
+'.er-subject{font-size:20px;font-weight:800;white-space:nowrap}',
+'.er-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}',
+'.er-pill-trial{background:var(--badge-trial-bg);color:var(--badge-trial-tx)}',
+'.er-pill-official{background:var(--primary);color:#fff}',
+'.er-pill-practice{background:var(--primary-soft);color:var(--primary)}',
+'.er-top-right{margin-left:auto;display:flex;align-items:center;gap:12px}',
+'.er-top-right label{font-size:13px;color:var(--muted);white-space:nowrap}',
+'.er-top-right select{min-height:40px;border:1px solid var(--border);border-radius:8px;padding:6px 8px;background:#fff;font-size:14px}',
+'.er-clock{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border);border-radius:999px;font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:700;font-variant-numeric:tabular-nums;font-size:15px;background:#fff}',
+'.er-clock.warn{color:var(--flag);border-color:var(--flag)}',
+'.er-clock.danger{color:#DC2626;border-color:#DC2626;animation:er-blink 1s ease-in-out infinite}',
+'@keyframes er-blink{50%{opacity:.55}}',
+'.er-iconbtn{min-width:44px;min-height:44px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0 10px}',
+'.er-btn-outline{min-height:44px;border:1px solid var(--border);border-radius:10px;background:#fff;padding:0 14px;font-weight:700;cursor:pointer;color:var(--text)}',
+'.er-btn-outline:disabled{opacity:.45;cursor:not-allowed}',
+'.er-main{flex:1;display:flex;min-height:0}',
+'.er-nav{width:360px;flex:0 0 360px;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;background:#fff}',
+'.er-nav-scroll{flex:1;overflow-y:auto;padding:14px}',
+'.er-part{font-size:13px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;color:var(--primary);margin:14px 0 8px}',
+'.er-part:first-child{margin-top:0}',
+'.er-subpart{font-size:13px;font-weight:700;color:var(--text);margin:10px 0 6px;padding-left:8px}',
+'.er-subpart .er-arrow{color:var(--muted);margin-right:4px}',
+'.er-choice-tag{display:inline-block;background:#FEF3C7;border:1px solid var(--flag);color:#92400E;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px}',
+'.er-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}',
+'.er-cell{position:relative;height:48px;border-radius:8px;border:1px solid transparent;background:var(--unanswered);color:#374151;font-weight:700;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;min-width:0}',
+'.er-cell:hover{filter:brightness(.94)}',
+'.er-cell.current{background:var(--primary);color:#fff}',
+'.er-cell.answered{background:var(--answered);border-color:var(--answered-bd);color:#7C2D12}',
+'.er-cell.partial{background:var(--answered);border-color:var(--answered-bd);color:#7C2D12;border-bottom:3px dotted var(--flag)}',
+'.er-cell .er-flag{position:absolute;top:2px;right:4px;font-size:11px;color:var(--flag)}',
+'.er-cell.dim{opacity:.4;cursor:not-allowed}',
+'.er-cell:focus-visible,.er-btn-outline:focus-visible,.er-iconbtn:focus-visible,.er-opt:focus-visible,.er-tfbtn:focus-visible{outline:3px solid rgba(30,58,110,.5);outline-offset:2px}',
+'.er-nav-sep{border-top:1px solid var(--border);margin:12px 0}',
+'.er-nav-foot{flex:0 0 auto;border-top:1px solid var(--border);padding:12px 14px;background:#fff}',
+'.er-legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:12px;color:var(--muted);margin-bottom:8px}',
+'.er-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}',
+'.er-count{font-size:13px;font-weight:700;margin-bottom:10px}',
+'.er-submit{width:100%;height:52px;border:none;border-radius:12px;background:var(--primary);color:#fff;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}',
+'.er-qwrap{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}',
+'.er-qscroll{flex:1;overflow-y:auto;padding:28px 20px 20px}',
+'.er-qinner{max-width:1100px;margin:0 auto;font-size:var(--er-font);line-height:1.6}',
+'.er-guide{background:#F6F7F9;border-radius:12px;padding:14px 16px;font-style:italic;color:#374151;margin-bottom:18px;font-size:.92em}',
+'.er-qhead{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:12px}',
+'.er-qnum{font-weight:800;color:var(--primary)}',
+'.er-qpts{font-size:.85em;color:var(--muted)}',
+'.er-stem{margin-bottom:16px;overflow-x:auto}',
+'.er-stem img{max-width:100%;cursor:zoom-in}',
+'.er-passage{border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:16px;background:#fff}',
+'.er-passage summary{cursor:pointer;font-weight:700}',
+'.er-codes{display:flex;gap:12px;align-items:stretch}',
+'.er-codes.side-by-side>*{flex:1;min-width:0}',
+'.er-code{border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:16px;background:#fff}',
+'.er-code-head{display:flex;align-items:center;gap:8px;background:#F6F7F9;padding:8px 12px;border-bottom:1px solid var(--border)}',
+'.er-lang{font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;color:#fff}',
+'.er-lang-python{background:#2563EB}.er-lang-cpp{background:#7C3AED}.er-lang-pascal{background:#059669}.er-lang-java{background:#EA580C}',
+'.er-code pre{margin:0;padding:12px 14px;font-family:"JetBrains Mono","Fira Code",ui-monospace,monospace;font-size:.85em;line-height:1.55;white-space:pre-wrap;word-break:break-word;user-select:none;overflow-x:auto}',
+'.er-code .er-ln{display:inline-block;width:2em;color:#9CA3AF;user-select:none}',
+'.er-tok-kw{color:#7C3AED;font-weight:700}.er-tok-str{color:#15803D}.er-tok-num{color:#2563EB}.er-tok-com{color:#6B7280;font-style:italic}',
+'.er-tabs{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}',
+'.er-tab{border:1px solid var(--border);background:#fff;border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;min-height:40px}',
+'.er-tab.on{background:var(--primary);color:#fff;border-color:var(--primary)}',
+'.er-opt{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:12px;min-height:64px;padding:14px;cursor:pointer;margin-bottom:10px;font-size:1em;line-height:1.5;color:var(--text)}',
+'.er-opt:hover{border-color:#9CA3AF}',
+'.er-opt.sel{border:2px solid var(--primary);background:var(--primary-soft);padding:13px}',
+'.er-opt .er-letter{flex:0 0 28px;width:28px;height:28px;border-radius:8px;background:var(--unanswered);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px}',
+'.er-opt.sel .er-letter{background:var(--primary);color:#fff}',
+'.er-opt input{margin-top:4px;accent-color:var(--primary)}',
+'.er-tfrow{display:flex;gap:10px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border)}',
+'.er-tfrow .er-st{flex:1}',
+'.er-tfbtn{min-height:44px;border-radius:999px;border:1px solid var(--border);background:#fff;padding:8px 16px;font-weight:700;cursor:pointer}',
+'.er-tfbtn.on{background:var(--primary);color:#fff;border-color:var(--primary)}',
+'.er-short{width:100%;max-width:420px;display:block;margin:8px auto;text-align:center;font-size:1.1em;padding:14px;border:2px solid var(--border);border-radius:12px}',
+'.er-short4{display:flex;gap:8px;justify-content:center;margin:8px 0}',
+'.er-short4 input{width:52px;height:56px;text-align:center;font-size:22px;font-family:"JetBrains Mono",monospace;border:2px solid var(--border);border-radius:10px}',
+'.er-hint{font-size:.85em;color:var(--muted);text-align:center}',
+'.er-essay{width:100%;min-height:160px;border:1px solid var(--border);border-radius:12px;padding:14px;font-size:1em;line-height:1.6;font-family:inherit}',
+'.er-bottom{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--border);background:#fff}',
+'.er-flagbtn{margin:0 auto;border:1px solid var(--flag);color:var(--flag);background:#fff;border-radius:10px;min-height:44px;padding:0 16px;font-weight:700;cursor:pointer}',
+'.er-flagbtn.on{background:#FFF7ED}',
+'.er-modal{position:fixed;inset:0;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}',
+'.er-modal-card{background:#fff;border-radius:16px;max-width:560px;width:100%;max-height:85vh;overflow-y:auto;padding:22px}',
+'.er-modal-card h3{margin:0 0 10px;font-size:19px}',
+'.er-branch{display:block;width:100%;text-align:left;border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:10px;cursor:pointer;background:#fff}',
+'.er-branch:hover{border-color:var(--primary)}',
+'.er-branch b{font-size:16px}.er-branch p{margin:4px 0 0;color:var(--muted);font-size:14px}',
+'.er-toast{position:fixed;top:76px;right:16px;background:#111827;color:#fff;border-radius:10px;padding:10px 14px;font-size:14px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.2)}',
+'.er-save{font-size:12px;color:var(--muted);white-space:nowrap}',
+'.er-result{max-width:760px;margin:0 auto;padding:28px 16px}',
+'.er-drawer-btn{display:none}',
+'.er-kbd-help{font-size:14px;line-height:1.8}',
+'.er-kbd-help kbd{background:var(--unanswered);border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-family:"JetBrains Mono",monospace}',
+'@media (max-width:1279px){.er-nav{width:280px;flex-basis:280px}.er-grid{grid-template-columns:repeat(4,1fr)}.er-codes{flex-direction:column}.er-codes>*{width:100%}}',
+'@media (max-width:767px){.er-top{height:56px;flex-basis:56px;gap:8px;padding:0 10px}.er-who small,.er-hide-m{display:none}.er-subject{font-size:16px}.er-drawer-btn{display:inline-flex}.er-nav{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:72vh;z-index:40;border-right:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);transform:translateY(105%);transition:transform .25s ease}.er-nav.open{transform:translateY(0)}.er-grid{grid-template-columns:repeat(5,1fr)}.er-flagbtn span{display:none}.er-qscroll{padding:18px 14px}.er-bottom{padding:10px}.er-codes{flex-direction:column}}',
+'@media (prefers-reduced-motion:reduce){.er-clock.danger{animation:none}.er-nav{transition:none}}'
+].join('\n');
+
+/* ----- Thành phần hiển thị công thức (KaTeX nếu có, fallback text) ----- */
+function ErTex(props){
+  var t=String(props.tex||'');
+  var out=t;
+  if(typeof window!=='undefined'&&window.katex){
+    try{
+      var parts=[], last=0, m, re=/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+      while((m=re.exec(t))){
+        parts.push(esc(t.slice(last,m.index)));
+        var body=m[1]||m[2];
+        try{ parts.push(window.katex.renderToString(body,{throwOnError:false,displayMode:!!m[1]})); }
+        catch(e){ parts.push('<span>'+esc(body)+'</span>'); }
+        last=m.index+m[0].length;
+      }
+      parts.push(esc(t.slice(last)));
+      out=parts.join('');
+    }catch(e){ out=esc(t); }
+  } else out=esc(t);
+  return h`<span style=${{overflowX:'auto',display:'inline-block',maxWidth:'100%'}} dangerouslySetInnerHTML=${{__html:out}}/>`;
+}
+
+/* ----- Phòng thi ----- */
+function EmxExamRoom(props){
+  props=props||{};
+  var paper=props.paper||null;
+  var framework=props.framework||null;
+  var user=props.user||null;
+  var mode=props.mode||(user?'official':'trial'); /* trial | official | practice */
+  var cfg=props.config||{};
+  var theme0=props.theme||null;
+  var built=framework&&paper?buildGroups(framework,paper.questions):{groups:[],total:0};
+  var flat=flatQuestions(built.groups);
+  var choiceMap=choiceGroupsOf(built.groups);
+  var attemptKey=paper?('emx_room_'+paper.id):'emx_room_none';
+  var stored=null;
+  try{ stored=JSON.parse(localStorage.getItem(attemptKey)||'null'); }catch(e){}
+  var minutes=(paper&&paper.minutes)||(framework&&framework.minutes)||45;
+  var deadlineMs=(stored&&stored.deadlineMs)||(Date.now()+minutes*60000);
+  var _ref=useRef?useRef(null):{current:null};
+  var _s=function(init){ return (typeof useState==='function')?useState(init):[init,function(){}]; };
+  var _e=useEffect||function(){};
+  var stIdx=_s(stored?stored.idx||0:0), idx=stIdx[0], setIdx=stIdx[1];
+  var stAns=_s((stored?stored.answers:{})), answers=stAns[0], setAnswers=stAns[1];
+  var stFl=_s((stored?stored.flags:{})), flags=stFl[0], setFlags=stFl[1];
+  var stOr=_s((stored?stored.orientations:{})), orientations=stOr[0], setOrientations=stOr[1];
+  var stFs=_s(16), fontSize=stFs[0], setFontSize=stFs[1];
+  try{ var fs0=parseInt(localStorage.getItem(LS_FONT)||'18',10); if([16,18,20,22].indexOf(fs0)>=0&&fontSize===16) fontSize=fs0; }catch(e){}
+  var stTh=_s('standard'), theme=stTh[0], setTheme=stTh[1];
+  try{ var th0=localStorage.getItem(LS_THEME); if(th0&&theme==='standard') theme=th0; }catch(e){}
+  if(theme0) theme=theme0;
+  var stLeft=_s(0), left=stLeft[0], setLeft=stLeft[1];
+  var stSave=_s('Đã lưu ✓'), saveState=stSave[0], setSave=stSave[1];
+  var stRev=_s(false), showReview=stRev[0], setShowReview=stRev[1];
+  var stRes=_s(null), result=stRes[0], setResult=stRes[1];
+  var stDr=_s(false), drawer=stDr[0], setDrawer=stDr[1];
+  var stCh=_s(null), pendingChoice=stCh[0], setPendingChoice=stCh[1];
+  var stEx=_s(false), showExit=stEx[0], setShowExit=stEx[1];
+  var stKb=_s(false), showKeys=stKb[0], setShowKeys=stKb[1];
+  var stToast=_s(''), toast=stToast[0], setToast=stToast[1];
+  var stLang=_s(''), pinnedLang=stLang[0], setPinnedLang=stLang[1];
+  var stLn=_s(false), showLineNums=stLn[0], setShowLineNums=stLn[1];
+  var stViol=_s(0), viol=stViol[0], setViol=stViol[1];
+  var warnedRef=_ref; warnedRef.current=warnedRef.current||{};
+  /* Ref giữ trạng thái mới nhất cho interval đồng hồ (tránh stale closure
+     khi tự nộp hết giờ). */
+  var latestRef=(typeof useRef==='function')?useRef(null):{current:null};
+  latestRef.current={answers:answers, flags:flags, idx:idx, orientations:orientations, viol:viol};
+  var saveTimer=null;
+
+  function persist(next){
+    try{
+      localStorage.setItem(attemptKey, JSON.stringify({answers:next.answers, flags:next.flags, idx:next.idx,
+        orientations:next.orientations, deadlineMs:deadlineMs, at:Date.now()}));
+    }catch(e){}
+  }
+  function saveAll(a,f,i,o){
+    setSave('Đang lưu…');
+    persist({answers:a,flags:f,idx:i,orientations:o});
+    /* Lưu lên máy chủ khi có API (không chặn UI nếu API chưa deploy). */
+    if(typeof fetch==='function'&&paper&&paper.attemptId){
+      fetch('/api/exam-center',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'save',attemptId:paper.attemptId,answers:a})})
+        .then(function(r){ setSave(r&&r.ok?'Đã lưu ✓':'Mất kết nối – sẽ tự đồng bộ'); })
+        .catch(function(){ setSave('Mất kết nối – sẽ tự đồng bộ'); });
+    } else setSave('Đã lưu ✓');
+  }
+  function setAns(qid,val){
+    var a={}; Object.keys(answers).forEach(function(k){ a[k]=answers[k]; }); a[qid]=val;
+    setAnswers(a); saveAll(a,flags,idx,orientations);
+  }
+  function toggleFlag(qid){
+    var f={}; Object.keys(flags).forEach(function(k){ f[k]=flags[k]; }); f[qid]=!f[qid];
+    setFlags(f); saveAll(answers,f,idx,orientations);
+  }
+  function goTo(i, force){
+    if(i<0||i>=flat.length) return;
+    var it=flat[i];
+    if(it.subpart.choiceGroup&&!orientations[it.subpart.choiceGroup]&&!force){
+      setPendingChoice({group:it.subpart.choiceGroup, target:i});
+      return;
+    }
+    setIdx(i); saveAll(answers,flags,i,orientations); setDrawer(false);
+  }
+  function chooseBranch(groupId, branchName, target){
+    var o={}; Object.keys(orientations).forEach(function(k){ o[k]=orientations[k]; });
+    var prev=o[groupId];
+    o[groupId]=branchName;
+    if(cfg.sameBranchAllParts){
+      Object.keys(choiceMap).forEach(function(g){ o[g]=branchName; });
+    }
+    var a={}; Object.keys(answers).forEach(function(k){ a[k]=answers[k]; });
+    if(prev&&prev!==branchName){
+      /* Đổi nhánh: xóa đáp án của nhánh cũ trong nhóm đó. */
+      (choiceMap[groupId]||[]).forEach(function(sp){
+        if(sp.branch&&sp.branch!==branchName) sp.questions.forEach(function(it){ delete a[it.q.id]; });
+      });
+    }
+    setOrientations(o); setAnswers(a); setPendingChoice(null);
+    saveAll(a,flags,target==null?idx:target,o);
+    if(target!=null) setIdx(target);
+  }
+  function submit(reason){
+    var curAns=(latestRef.current&&latestRef.current.answers)||answers;
+    var curOr=(latestRef.current&&latestRef.current.orientations)||orientations;
+    var g=gradePaper(built.groups, curAns, curOr);
+    var scale=(paper&&paper.scale)||10;
+    var score=scale?(Math.round(g.got/g.max*scale*100)/100):0;
+    var out={score:score, got:g.got, max:g.max, essayMax:g.essayMax, detail:g.detail,
+      violations:(latestRef.current&&latestRef.current.viol)||viol, reason:reason||'manual', at:Date.now(), mode:mode};
+    if(mode!=='trial'){
+      try{
+        var d=null;
+        try{ d=JSON.parse(localStorage.getItem('edumax_exam_system_v1')||'null'); }catch(e){}
+        if(d){ d.attempts=d.attempts||[]; d.attempts.push({id:'res_'+Date.now(), paperId:paper.id, title:paper.title, score:score, got:g.got, max:g.max, essayMax:g.essayMax, detail:g.detail, violations:viol, reason:out.reason, at:out.at, student:user?user.name:'Học sinh'}); localStorage.setItem('edumax_exam_system_v1', JSON.stringify(d)); }
+      }catch(e){}
+    }
+    try{ localStorage.removeItem(attemptKey); }catch(e){}
+    setResult(out);
+    if(props.onSubmitted) props.onSubmitted(out);
+  }
+  _e(function(){
+    function tick(){
+      var now=Date.now();
+      var remain=Math.max(0, Math.floor((deadlineMs-now)/1000));
+      setLeft(remain);
+      if(remain===600&&!warnedRef.current.w600){ warnedRef.current.w600=1; setToast('Còn 10 phút làm bài.'); setTimeout(function(){ setToast(''); },4000); }
+      if(remain===300&&!warnedRef.current.w300){ warnedRef.current.w300=1; setToast('Còn 5 phút làm bài.'); setTimeout(function(){ setToast(''); },4000); }
+      if(remain<=0&&!warnedRef.current.done){ warnedRef.current.done=1; submit('timeout'); }
+    }
+    tick();
+    var t=setInterval(tick,1000);
+    return function(){ clearInterval(t); };
+  },[paper?paper.id:'']);
+  _e(function(){
+    function onVis(){ if(document.hidden){ setViol(function(v){ return v+1; }); setToast('Đã ghi nhận bạn rời khỏi phòng thi.'); setTimeout(function(){ setToast(''); },3000); } }
+    function onFs(){ if(!document.fullscreenElement){ setViol(function(v){ return v+1; }); } }
+    document.addEventListener('visibilitychange', onVis);
+    document.addEventListener('fullscreenchange', onFs);
+    return function(){ document.removeEventListener('visibilitychange', onVis); document.removeEventListener('fullscreenchange', onFs); };
+  },[]);
+  _e(function(){
+    function onKey(e){
+      var tag=(e.target&&e.target.tagName)||'';
+      if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT') return;
+      if(e.key==='ArrowLeft'){ goTo(idx-1); e.preventDefault(); }
+      else if(e.key==='ArrowRight'){ goTo(idx+1); e.preventDefault(); }
+      else if(e.key==='f'||e.key==='F'){ var cur=flat[idx]; if(cur) toggleFlag(cur.q.id); }
+      else if(e.key==='?'){ setShowKeys(true); }
+      else if(/^[1-4]$/.test(e.key)||/^[a-dA-D]$/.test(e.key)){
+        var cur2=flat[idx];
+        if(cur2&&cur2.q.type==='mcq'){
+          var n=/^[1-4]$/.test(e.key)?parseInt(e.key,10)-1:'abcd'.indexOf(e.key.toLowerCase());
+          var letter='ABCD'[n];
+          if(cur2.q.options&&cur2.q.options[n]) setAns(cur2.q.id, cfg.allowDeselect===false?letter:(answers[cur2.q.id]===letter?'':letter));
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return function(){ window.removeEventListener('keydown', onKey); };
+  },[idx, answers, flags, orientations]);
+  function onTouch(startEnd){
+    var x0=null;
+    return {
+      onTouchStart:function(e){ if(e.touches&&e.touches[0]) x0=e.touches[0].clientX; },
+      onTouchEnd:function(e){
+        if(x0==null||!e.changedTouches||!e.changedTouches[0]) return;
+        var dx=e.changedTouches[0].clientX-x0;
+        if(dx<-60) goTo(idx+1);
+        else if(dx>60) goTo(idx-1);
+      }
+    };
+  }
+  var touchHandlers=onTouch();
+  function changeFont(v){
+    var n=parseInt(v,10); setFontSize(n);
+    try{ localStorage.setItem(LS_FONT, String(n)); }catch(e){}
+  }
+  function changeTheme(v){
+    setTheme(v);
+    try{ localStorage.setItem(LS_THEME, v); }catch(e){}
+  }
+  function toggleFs(){
+    try{
+      if(document.fullscreenElement) document.exitFullscreen();
+      else if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+    }catch(e){}
+  }
+  function exitRoom(){
+    if(props.onExit) props.onExit({mode:mode, saved:true});
+    else if(typeof window!=='undefined'&&window.history) window.history.back();
+  }
+  if(!paper||!flat.length){
+    return h`<div class="er-root"><style>${ER_CSS}</style><div class="er-result"><h1>Phòng thi</h1><p>Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước.</p></div></div>`;
+  }
+  var cur=flat[idx]||flat[0];
+  var q=cur.q;
+  var qStatus=questionStatus(q, answers[q.id]);
+  var summary=reviewSummary(built.groups, answers, flags);
+  var modeLabel=mode==='official'?'Thi chính thức':(mode==='practice'?'Luyện tập':'Thi thử • Không lưu kết quả');
+  var modeCls=mode==='official'?'er-pill-official':(mode==='practice'?'er-pill-practice':'er-pill-trial');
+  var subjectName=(framework&&framework.name)||paper.title;
+  var codeMap=q.code||null;
+  var codeLangs=codeMap?Object.keys(codeMap):[];
+  var activeLang=pinnedLang&&codeLangs.indexOf(pinnedLang)>=0?pinnedLang:(codeLangs[0]||'');
+  var wide=typeof window!=='undefined'?window.innerWidth>=1280:true;
+  var showTabs=!wide||codeLangs.length>2;
+  var tState=timerState(left);
+  var sub=cur.subpart;
+  var isDimmed=sub.choiceGroup&&orientations[sub.choiceGroup]&&orientations[sub.choiceGroup]!==sub.branch;
+  var chosenBranch=sub.choiceGroup?orientations[sub.choiceGroup]:null;
+  /* Lỗi cũ: hộp chọn nhánh lấy nhánh từ câu đang xem (chưa nhảy tới câu đích)
+     nên hiện "0 nhánh". Lấy theo nhóm của câu đích trong pendingChoice. */
+  var groupQs=pendingChoice?(choiceMap[pendingChoice.group]||[]):(choiceMap[sub.choiceGroup]||[]);
+
+  if(result){
+    return h`<div class="er-root er-theme-${theme}"><style>${ER_CSS}</style>
+    <div class="er-result">
+      <h1>Kết quả: ${result.score}/${paper.scale}</h1>
+      <p>Trắc nghiệm và trả lời ngắn: ${result.got}/${result.max} điểm quy đổi.${result.essayMax?(' Tự luận đang “Chờ chấm” ('+result.essayMax+' điểm).'):''} Số lần rời tab/thoát toàn màn hình: ${result.violations}.</p>
+      ${mode==='trial'?h`<p><b>Thi thử • Không lưu kết quả.</b> Kết quả này không được lưu lên hệ thống.</p><p><a href="#/dang-nhap">Đăng nhập để lưu kết quả và theo dõi tiến bộ</a>.</p>`:''}
+      ${result.detail.map(function(it){ return h`<div key=${it.num} style=${{border:'1px solid var(--border)',borderRadius:'12px',padding:'12px',marginBottom:'10px'}}>
+        <b>Câu ${it.num}.</b> <${ErTex} tex=${it.q.stem}/>
+        <p style=${{fontSize:'14px',margin:'6px 0 0'}}>Đáp án của bạn: ${Array.isArray(it.answer)?it.answer.map(function(v){return v===true?'Đúng':(v===false?'Sai':'—');}).join(', '):(it.answer||'—')} · ${it.q.type==='essay'?'Chờ chấm':(it.ok?'Đúng':'Chưa đúng')+' · '+it.score+'/'+it.possible+' điểm'}</p>
+        ${it.q.explain?h`<p style=${{fontSize:'14px',color:'var(--muted)'}}>Lời giải: ${it.q.explain}</p>`:''}</div>`; })}
+      <button class="er-btn-outline" onClick=${function(){ setResult(null); }}>Xem lại bài làm</button>
+      <button class="er-btn-outline" style=${{marginLeft:'8px'}} onClick=${exitRoom}>Thoát</button>
+    </div></div>`;
+  }
+
+  var navCells=function(g){
+    return g.subparts.map(function(sp){
+      var dimmed=sp.choiceGroup&&orientations[sp.choiceGroup]&&orientations[sp.choiceGroup]!==sp.branch;
+      var label=sp.choiceGroup?('Đã chọn: '+orientations[sp.choiceGroup]):null;
+      return h`<div key=${sp.id}>
+        ${sp.name!==g.name?h`<div class="er-subpart"><span class="er-arrow">↳</span>${sp.name}${sp.choiceGroup?h`<span class="er-choice-tag">${orientations[sp.choiceGroup]?'Đã chọn: '+orientations[sp.choiceGroup]:'Chọn 1/'+(choiceMap[sp.choiceGroup]||[]).length}</span>`:''}</div>`:''}
+        <div class="er-grid">${sp.questions.map(function(it){
+          var st=questionStatus(it.q, answers[it.q.id]);
+          var cls='er-cell '+st+(it.global-1===idx?' current':'')+(dimmed?' dim':'');
+          var aria='Câu '+it.global+', '+(st==='answered'?'đã trả lời':(st==='partial'?'làm dở':'chưa trả lời'))+(flags[it.q.id]?', đã gắn cờ':'');
+          return h`<button key=${it.q.id} type="button" class=${cls} aria-label=${aria} disabled=${dimmed} onClick=${function(){ goTo(it.global-1); }}>${it.global}${flags[it.q.id]?h`<span class="er-flag">⚑</span>`:''}</button>`;
+        })}</div>
+      </div>`;
+    });
+  };
+
+  return h`<div class="er-root er-theme-${theme}" style=${{'--er-font':fontSize+'px'}} role="main" aria-label="Phòng thi">
+    <style>${ER_CSS}</style>
+    ${toast?h`<div class="er-toast" role="status">${toast}</div>`:''}
+    <header class="er-top">
+      <div class="er-who"><div class="er-avatar" aria-hidden="true">${user?(String(user.name||'HS').charAt(0)||'H'):'👤'}</div>
+        <div><b>${user?user.name:'Tài khoản khách'}</b><small>Phiên: ${paper.code||'—'}</small></div></div>
+      <div class="er-subject">${subjectName}</div>
+      <span class="er-pill ${modeCls}">${modeLabel}</span>
+      <div class="er-top-right">
+        <span class="er-save er-hide-m">${saveState}</span>
+        <label class="er-hide-m" for="er-font">Cỡ chữ:</label>
+        <select id="er-font" class="er-hide-m" value=${fontSize} onChange=${function(e){ changeFont(e.target.value); }} aria-label="Cỡ chữ">
+          <option value="16">Nhỏ 16</option><option value="18">Vừa 18</option><option value="20">Lớn 20</option><option value="22">Rất lớn 22</option>
+        </select>
+        <select class="er-hide-m" value=${theme} onChange=${function(e){ changeTheme(e.target.value); }} aria-label="Giao diện phòng thi">
+          <option value="standard">Chuẩn thi trên máy</option><option value="edumax">EduMax</option>
+        </select>
+        <span class="er-clock ${tState}" role="timer" aria-label="Thời gian còn lại">${formatTime(left)}</span>
+        <button type="button" class="er-iconbtn" title="Toàn màn hình" aria-label="Toàn màn hình" onClick=${toggleFs}>⛶</button>
+        <button type="button" class="er-iconbtn" title="Phím tắt (?)" aria-label="Xem phím tắt" onClick=${function(){ setShowKeys(true); }}>?</button>
+        <button type="button" class="er-btn-outline" onClick=${function(){ setShowExit(true); }}>⇥ Thoát</button>
+        <button type="button" class="er-iconbtn er-drawer-btn" aria-label="Danh sách câu" onClick=${function(){ setDrawer(true); }}>☰</button>
+        <button type="button" class="er-iconbtn er-drawer-btn" aria-label="Menu" onClick=${function(){ setDrawer(true); }}>⋯</button>
+      </div>
+    </header>
+    <div class="er-main">
+      <aside class="er-nav ${drawer?'open':''}" aria-label="Bảng điều hướng câu hỏi">
+        <div class="er-nav-scroll">
+          ${built.groups.map(function(g){
+            return h`<div key=${g.id}>
+              <div class="er-part">${g.name} (${g.points} điểm)</div>
+              ${navCells(g)}
+              <div class="er-nav-sep"></div>
+            </div>`;
+          })}
+          <div class="er-legend">
+            <span><i style=${{background:'var(--primary)'}}></i>Đang xem</span>
+            <span><i style=${{background:'var(--answered)',border:'1px solid var(--answered-bd)'}}></i>Đã chọn</span>
+            <span><i style=${{background:'var(--unanswered)'}}></i>Chưa chọn</span>
+            <span>⚑ Gắn cờ</span>
+          </div>
+        </div>
+        <div class="er-nav-foot">
+          <div class="er-count">Đã làm ${summary.totalDone}/${built.total} • Gắn cờ ${summary.totalFlag}</div>
+          <button type="button" class="er-submit" onClick=${function(){ setShowReview(true); }}>✈ Nộp bài</button>
+        </div>
+      </aside>
+      <div class="er-qwrap">
+        <div class="er-qscroll" onTouchStart=${touchHandlers.onTouchStart} onTouchEnd=${touchHandlers.onTouchEnd}
+             onContextMenu=${cfg.blockCopy===false?null:function(e){ e.preventDefault(); }}
+             onCopy=${cfg.blockCopy===false?null:function(e){ e.preventDefault(); }}>
+          <div class="er-qinner">
+            ${cur.part.instruction||sub.instruction?h`<div class="er-guide">${cur.part.instruction||sub.instruction}</div>`:''}
+            <div class="er-qhead"><span class="er-qnum">Câu ${cur.num}.</span><span class="er-qpts">${q.points||sub.perQ||0} điểm · ${sub.name}</span>
+              ${sub.choiceGroup?h`<span class="er-choice-tag">${chosenBranch?'Đã chọn: '+chosenBranch:'Chưa chọn nhánh'}</span>`:''}</div>
+            ${q.passage?h`<details class="er-passage"><summary>Ngữ liệu chung (bấm để xem)</summary><div style=${{marginTop:'8px'}}><${ErTex} tex=${q.passage}/></div></details>`:''}
+            <div class="er-stem"><${ErTex} tex=${q.stem}/></div>
+            ${q.image?h`<img src=${q.image} alt="Hình minh họa câu ${cur.num}" style=${{maxWidth:'100%',borderRadius:'12px',marginBottom:'16px'}} onClick=${function(e){ if(e.target.requestFullscreen) e.target.requestFullscreen(); }}/>`:''}
+            ${codeLangs.length?h`<div>
+              ${showTabs?h`<div class="er-tabs" role="tablist">${codeLangs.map(function(l){ return h`<button key=${l} type="button" role="tab" aria-selected=${l===activeLang} class=${'er-tab'+(l===activeLang?' on':'')} onClick=${function(){ setPinnedLang(l); try{ localStorage.setItem(LS_LANG,l); }catch(e){} }}>${l.toUpperCase()}</button>`; })}
+                <button type="button" class="er-tab" onClick=${function(){ setPinnedLang(''); try{ localStorage.removeItem(LS_LANG); }catch(e){} }}>Hiện tất cả</button></div>`:''}
+              <div class=${'er-codes'+(showTabs?'':' side-by-side')}>
+              ${codeLangs.filter(function(l){ return showTabs?l===activeLang:true; }).map(function(l){
+                return h`<div key=${l} class="er-code"><div class="er-code-head"><span class=${'er-lang er-lang-'+l.toLowerCase()}>${l.toUpperCase()}</span><span style=${{fontSize:'12px',color:'var(--muted)'}}>${l==='python'?'Python 3':(l==='cpp'?'C++17':l)}</span>
+                  <span style=${{marginLeft:'auto',fontSize:'12px'}}><label><input type="checkbox" checked=${showLineNums} onChange=${function(e){ setShowLineNums(e.target.checked); }}/> Số dòng</label></span></div>
+                  <pre dangerouslySetInnerHTML=${{__html:(function(){
+                    var lines=String(codeMap[l]||'').split('\n');
+                    return lines.map(function(ln,i){ return (showLineNums?'<span class="er-ln">'+(i+1)+'</span>':'')+highlightCode(ln,l); }).join('\n');
+                  })()}}></pre></div>`;
+              })}
+              </div></div>`:''}
+            ${q.type==='mcq'?h`<div role="radiogroup" aria-label="Phương án trả lời">${(q.options||[]).map(function(opt,i){
+              var letter='ABCD'[i];
+              var sel=answers[q.id]===letter;
+              return h`<button key=${i} type="button" role="radio" aria-checked=${sel} class=${'er-opt'+(sel?' sel':'')} onClick=${function(){
+                if(sel&&cfg.allowDeselect!==false){ setAns(q.id,''); } else setAns(q.id,letter);
+              }}><input type="radio" tabIndex="-1" checked=${sel} readOnly aria-hidden="true"/><span class="er-letter">${letter}</span><span><${ErTex} tex=${String(opt).replace(/^[A-D][\.\)]\s*/,'')}/></span></button>`;
+            })}</div>`:''}
+            ${q.type==='tf'?h`<div>${(q.tfStatements||[]).map(function(st,i){
+              var v=Array.isArray(answers[q.id])?answers[q.id][i]:undefined;
+              return h`<div key=${i} class="er-tfrow"><span style=${{fontWeight:700}}>${'abcd'[i]})</span><span class="er-st"><${ErTex} tex=${st}/></span>
+                <button type="button" class=${'er-tfbtn'+(v===true?' on':'')} aria-pressed=${v===true} onClick=${function(){ var a=Array.isArray(answers[q.id])?answers[q.id].slice():[undefined,undefined,undefined,undefined]; a[i]=true; setAns(q.id,a); }}>Đúng</button>
+                <button type="button" class=${'er-tfbtn'+(v===false?' on':'')} aria-pressed=${v===false} onClick=${function(){ var a=Array.isArray(answers[q.id])?answers[q.id].slice():[undefined,undefined,undefined,undefined]; a[i]=false; setAns(q.id,a); }}>Sai</button></div>`;
+            })}</div>`:''}
+            ${q.type==='short'?h`<div>
+              ${cfg.fourChar?h`<div class="er-short4">${[0,1,2,3].map(function(i){
+                var val=String(answers[q.id]||'');
+                return h`<input key=${i} type="text" maxLength="1" inputMode="decimal" aria-label=${'Kí tự '+(i+1)} value=${val[i]||''} onInput=${function(e){
+                  var v=String(answers[q.id]||'').split('');
+                  v[i]=e.target.value.slice(-1); setAns(q.id, v.join('').replace(/[^0-9,\-]/g,''));
+                }}/>`;
+              })}</div>`:h`<input class="er-short" type="text" inputMode="decimal" placeholder="Nhập số, dùng dấu phẩy cho phần thập phân" value=${answers[q.id]||''} onInput=${function(e){ setAns(q.id, e.target.value); }}/>`}
+              <p class="er-hint">Nhập số, dùng dấu phẩy cho phần thập phân. Chấp nhận cả dấu chấm và dấu phẩy.</p></div>`:''}
+            ${q.type==='essay'?h`<div>
+              <textarea class="er-essay" placeholder="Gõ bài làm trực tiếp, hoặc làm ra giấy rồi chụp ảnh nộp." value=${answers[q.id]||''} onInput=${function(e){ setAns(q.id, e.target.value); }}></textarea>
+              <div style=${{display:'flex',gap:'8px',marginTop:'10px',flexWrap:'wrap'}}>
+                <button type="button" class="er-btn-outline" onClick=${function(){ if(props.onPhoto) props.onPhoto(q); else setToast('Chụp bài làm: dùng nút “Chụp bài làm” ở phòng thi hiện tại để tải ảnh lên Storage.'); setTimeout(function(){ setToast(''); },4000); }}>📷 Chụp bài làm</button>
+                <span class="er-hint" style=${{textAlign:'left'}}>Ảnh được nén ~1600px, đóng dấu chìm và tải lên Firebase Storage.</span>
+              </div></div>`:''}
+            ${qStatus==='partial'?h`<p class="er-hint" style=${{textAlign:'left'}}>⚠ Câu Đúng/Sai đang làm dở — còn ý chưa chọn.</p>`:''}
+          </div>
+        </div>
+        <div class="er-bottom">
+          <button type="button" class="er-btn-outline" disabled=${idx===0} onClick=${function(){ goTo(idx-1); }}>‹ Câu trước</button>
+          <button type="button" class=${'er-flagbtn'+(flags[q.id]?' on':'')} aria-pressed=${!!flags[q.id]} onClick=${function(){ toggleFlag(q.id); }}>⚑ <span>${flags[q.id]?'Bỏ gắn cờ':'Gắn cờ câu hỏi nếu còn phân vân về đáp án'}</span></button>
+          ${idx<flat.length-1
+            ?h`<button type="button" class="er-btn-outline" onClick=${function(){ goTo(idx+1); }}>Câu sau ›</button>`
+            :h`<button type="button" class="er-btn-outline" onClick=${function(){ setShowReview(true); }}>Xem lại &amp; Nộp bài</button>`}
+        </div>
+      </div>
+    </div>
+    ${pendingChoice?h`<div class="er-modal" role="dialog" aria-modal="true" aria-label="Chọn định hướng">
+      <div class="er-modal-card"><h3>Chọn định hướng cho phần này</h3>
+        <p style=${{color:'var(--muted)'}}>Phần riêng có ${groupQs.length} nhánh. Bạn phải chọn 1 nhánh mới làm tiếp; chỉ nhánh đã chọn được chấm điểm.</p>
+        ${groupQs.map(function(sp){
+          return h`<button key=${sp.id} type="button" class="er-branch" onClick=${function(){ chooseBranch(pendingChoice.group, sp.branch, pendingChoice.target); }}>
+            <b>${sp.branch}</b><p>${sp.branchDesc||sp.name}</p><p>${sp.questions.length} câu · ${sp.points} điểm</p></button>`;
+        })}
+      </div></div>`:''}
+    ${showReview?h`<div class="er-modal" role="dialog" aria-modal="true" aria-label="Xem lại trước khi nộp">
+      <div class="er-modal-card"><h3>Xem lại trước khi nộp bài</h3>
+        ${summary.per.map(function(p){
+          return h`<div key=${p.name} style=${{marginBottom:'10px'}}><b>${p.name}</b> — Đã làm ${p.done}/${p.total} · Gắn cờ ${p.flagged}
+            ${p.undone.length?h`<p style=${{fontSize:'14px'}}>Chưa làm: ${p.undone.map(function(n){ return h`<button key=${n} type="button" class="er-btn-outline" style=${{minHeight:'36px',margin:'2px',padding:'0 10px'}} onClick=${function(){ setShowReview(false); goTo(n-1,true); }}>${n}</button>`; })}</p>`:''}
+            ${p.flaggedNums.length?h`<p style=${{fontSize:'14px'}}>Gắn cờ: ${p.flaggedNums.map(function(n){ return h`<button key=${n} type="button" class="er-btn-outline" style=${{minHeight:'36px',margin:'2px',padding:'0 10px'}} onClick=${function(){ setShowReview(false); goTo(n-1,true); }}>${n}</button>`; })}</p>`:''}
+          </div>`;
+        })}
+        <p style=${{color:'var(--muted)',fontSize:'14px'}}>Thời gian còn lại: ${formatTime(left)}. Hết giờ bài sẽ tự nộp.</p>
+        <div style=${{display:'flex',gap:'8px',justifyContent:'flex-end',flexWrap:'wrap'}}>
+          <button type="button" class="er-btn-outline" onClick=${function(){ setShowReview(false); }}>Tiếp tục làm bài</button>
+          <button type="button" class="er-submit" style=${{width:'auto',padding:'0 20px'}} onClick=${function(){ setShowReview(false); submit('manual'); }}>✈ Xác nhận nộp bài</button>
+        </div>
+      </div></div>`:''}
+    ${showExit?h`<div class="er-modal" role="dialog" aria-modal="true" aria-label="Xác nhận thoát">
+      <div class="er-modal-card"><h3>Thoát phòng thi?</h3>
+        <p>Bài làm đã được lưu tự động. Bạn có chắc muốn thoát?${mode==='official'?' Ở chế độ thi chính thức, thoát không làm dừng đồng hồ.':''}</p>
+        <div style=${{display:'flex',gap:'8px',justifyContent:'flex-end'}}>
+          <button type="button" class="er-btn-outline" onClick=${function(){ setShowExit(false); }}>Ở lại làm bài</button>
+          <button type="button" class="er-submit" style=${{width:'auto',padding:'0 20px'}} onClick=${function(){ setShowExit(false); exitRoom(); }}>Thoát</button>
+        </div>
+      </div></div>`:''}
+    ${showKeys?h`<div class="er-modal" role="dialog" aria-modal="true" aria-label="Phím tắt">
+      <div class="er-modal-card"><h3>Phím tắt</h3>
+        <div class="er-kbd-help">
+          <p><kbd>←</kbd> <kbd>→</kbd> Chuyển câu trước / câu sau</p>
+          <p><kbd>1</kbd>–<kbd>4</kbd> hoặc <kbd>A</kbd>–<kbd>D</kbd> Chọn đáp án trắc nghiệm</p>
+          <p><kbd>F</kbd> Gắn cờ / bỏ gắn cờ câu đang xem</p>
+          <p><kbd>?</kbd> Mở bảng phím tắt này</p>
+          <p>Vuốt trái / phải (điện thoại) để chuyển câu.</p>
+        </div>
+        <div style=${{textAlign:'right'}}><button type="button" class="er-btn-outline" onClick=${function(){ setShowKeys(false); }}>Đóng</button></div>
+      </div></div>`:''}
+  </div>`;
+}
+if(typeof window!=='undefined'){ window.EmxExamRoom=EmxExamRoom; window.ER_CSS=ER_CSS; }
+if(typeof module!=='undefined'&&module.exports){ module.exports.EmxExamRoom=EmxExamRoom; module.exports.ER_CSS=ER_CSS; }
+})();
+
+function EmxRoomNew(){
+ const ctx=useA();const user=ctx&&ctx.user;
+ const [d,setD]=useState(emxStore());
+ const [paper,setPaper]=useState(()=>{let id=null;try{id=localStorage.getItem(EMX_PAPER_KEY)}catch(e){}return (id&&d.papers.find(p=>p.id===id))||d.papers[d.papers.length-1]||null});
+ const [started,setStarted]=useState(false);const [agreed,setAgreed]=useState(false);
+ const [photos,setPhotos]=useState({});const [photoMsg,setPhotoMsg]=useState('');const [myClassId,setMyClassId]=useState('');
+ const [photoQ,setPhotoQ]=useState(null);
+ const fileRef=(typeof useRef==='function')?useRef(null):{current:null};
+ useEffect(()=>{(async()=>{try{const FB=await __fbReady();const cs=await FB.loadMyClasses();if(cs&&cs[0])setMyClassId(cs[0].id)}catch(e){}})()},[]);
+ const framework=paper?((d.frameworks||[]).find(f=>f.id===paper.frameworkId)||null):null;
+ if(typeof EmxExamRoom==='undefined'||!framework){
+  if(!user)return h`<${Login}/>`;
+  return h`<${EmxRoomPage}/>`;
+ }
+ if(!paper)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Phòng thi</h1><${Empty} text="Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước."/></section>`;
+ if(!started)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">${paper.title}</h1>
+  <div class=${card}><p class="text-sm">Thời gian: ${paper.minutes} phút · Thang điểm: ${paper.scale} · Số câu: ${paper.questions.length}</p>
+  <p class="text-sm em-mut mt-2">Quy chế: không rời tab trong giờ thi, không sao chép nội dung câu hỏi, mỗi tài khoản một phiên thi tại một thời điểm. Bài làm tự lưu liên tục; tải lại trang vẫn khôi phục được.</p>
+  <label class="flex gap-2 items-center mt-3 text-sm font-semibold"><input type="checkbox" checked=${agreed} onChange=${e=>setAgreed(e.target.checked)}/> Tôi đã đọc quy chế</label>
+  <div class="flex gap-2 mt-3"><button class=${btn} disabled=${!agreed} onClick=${()=>setStarted(true)}>Bắt đầu</button>
+  <select class=${inp} value=${paper.id} onChange=${e=>setPaper(d.papers.find(p=>p.id===e.target.value))}>${d.papers.map(p=>h`<option key=${p.id} value=${p.id}>${p.title}</option>`)}</select></div></div></section>`;
+ const onPhotoFile=async(qid,file)=>{if(!file)return;
+  const img=new Image();const url=URL.createObjectURL(file);
+  img.onload=()=>{const c=document.createElement('canvas');const w=1600,h=Math.round(1600*img.height/img.width);c.width=w;c.height=h;const g=c.getContext('2d');g.drawImage(img,0,0,w,h);g.fillStyle='rgba(181,18,27,.85)';g.font='bold 28px sans-serif';g.fillText((user?user.name:'HS')+' · '+paper.code+' · '+new Date().toLocaleString('vi-VN'),20,h-20);
+   c.toBlob(async blob=>{if(!blob)return;
+    try{const FB=await __fbReady();const up=await FB.uploadEssayPhoto({classId:myClassId||'chua-gan-lop',paperId:paper.id,questionId:qid,blob});
+     setPhotos(p=>({...p,[qid]:[...(p[qid]||[]),{path:up.path,url:up.url}]}));setPhotoMsg('Đã tải ảnh lên Firebase Storage (đã nén ~1600px, có đóng dấu chìm).')}
+    catch(e){const data=c.toDataURL('image/webp',0.8);setPhotos(p=>({...p,[qid]:[...(p[qid]||[]),{local:data,pending:true}]}));setPhotoMsg('Chưa tải được lên Storage. Ảnh đang chờ trong hàng trên máy này — bấm “Gửi lại ảnh đang chờ” khi có mạng.')}
+   },'image/webp',0.8)};img.src=url};
+ const retryPhotos=async()=>{let done=0,fail=0;const next={...photos};
+  for(const qid of Object.keys(next)){const out=[];for(const e of next[qid]){if(e.pending&&e.local){try{const FB=await __fbReady();const blob=emxDataUrlToBlob(e.local);const up=await FB.uploadEssayPhoto({classId:myClassId||'chua-gan-lop',paperId:paper.id,questionId:qid,blob});out.push({path:up.path,url:up.url});done++}catch(err){out.push(e);fail++}}else out.push(e)}next[qid]=out}
+  setPhotos(next);setPhotoMsg('Đã gửi lại '+done+' ảnh.'+(fail?' Còn '+fail+' ảnh chưa gửi được.':''))};
+ const onPhoto=q=>{setPhotoQ(q);if(fileRef.current)fileRef.current.click()};
+ const onSubmitted=out=>{if(!user)return;try{const dd=emxStore();const att=(dd.attempts||[]).find(a=>a.paperId===paper.id&&a.at===out.at);if(att&&photos&&Object.keys(photos).length){att.photos=photos;emxSet(dd)}}catch(e){}};
+ return h`<div><input ref=${fileRef} type="file" accept="image/*" multiple style=${{display:'none'}} onChange=${e=>{const q=photoQ;const fs=[...(e.target.files||[])];e.target.value='';if(q)fs.forEach(f=>onPhotoFile(q.id,f))}}/>
+ ${photoMsg?h`<p class="text-sm" style=${{margin:'8px 0'}}>${photoMsg} ${Object.values(photos).flat().some(e=>e&&e.pending)?'':''}</p>`:''}
+ ${Object.values(photos).flat().some(e=>e&&e.pending)?h`<button type="button" class=${btn2} style=${{margin:'0 0 8px'}} onClick=${retryPhotos}>Gửi lại ảnh đang chờ</button>`:''}
+ <${EmxExamRoom} paper=${paper} framework=${framework} user=${user} mode=${user?'official':'trial'} onPhoto=${onPhoto} onExit=${()=>go('kythi')} onSubmitted=${onSubmitted}/></div>`;
+}
+
 function Tutor(){return h`<${FloatingChatbot}/>`}
 
 const RANK={student:1,parent:1,teacher:2,unit:3,admin:4};
@@ -6780,7 +7580,7 @@ function App(){
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)&&!['questions','exams','mocks'].includes(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:!user?h`<${Login}/>`:h`<${EmxRoomPage}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`,donvi:!user?h`<${Login}/>`:h`<${UuShell} page="donvi"/>`,vaitro:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="vaitro"/>`:h`<${Empty} text="Vai trò & Quyền dành cho quản trị và đơn vị."/>`,uudash:!user?h`<${Login}/>`:h`<${UuShell} page="uudash"/>`,thongbao:!user?h`<${Login}/>`:h`<${UuShell} page="thongbao"/>`,duyet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="duyet"/>`:h`<${Empty} text="Duyệt yêu cầu dành cho giáo viên, đơn vị và quản trị."/>`,taikhoanhs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taikhoanhs"/>`:h`<${Empty} text="Tài khoản học sinh dành cho giáo viên, đơn vị và quản trị."/>`,matkhau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="matkhau"/>`:h`<${Empty} text="Yêu cầu cấp lại mật khẩu dành cho giáo viên, đơn vị và quản trị."/>`,taolop:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taolop"/>`:h`<${Empty} text="Tạo lớp dành cho giáo viên, đơn vị và quản trị."/>`,lopchitiet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="lopchitiet"/>`:h`<${Empty} text="Chi tiết lớp dành cho giáo viên, đơn vị và quản trị."/>`,phancong:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="phancong"/>`:h`<${Empty} text="Phân công giảng dạy dành cho quản trị và đơn vị."/>`,giaobai:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="giaobai"/>`:h`<${Empty} text="Giao bài dành cho giáo viên, đơn vị và quản trị."/>`,sodiem:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="sodiem"/>`:h`<${Empty} text="Sổ điểm dành cho giáo viên, đơn vị và quản trị."/>`,banglop:!user?h`<${Login}/>`:h`<${UuShell} page="banglop"/>`,hosohs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="hosohs"/>`:h`<${Empty} text="Hồ sơ học sinh dành cho giáo viên, đơn vị và quản trị."/>`,nganhangto:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="nganhangto"/>`:h`<${Empty} text="Ngân hàng tổ dành cho giáo viên, đơn vị và quản trị."/>`,ketchuyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="ketchuyen"/>`:h`<${Empty} text="Kết chuyển năm học dành cho quản trị và đơn vị."/>`,nhatkyuu:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="nhatkyuu"/>`:h`<${Empty} text="Nhật ký kiểm toán dành cho quản trị và đơn vị."/>`,hosocanhan:!user?h`<${Login}/>`:h`<${UuShell} page="hosocanhan"/>`}[page]||h`<${Home}/>`;
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:h`<${EmxRoomNew}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`,donvi:!user?h`<${Login}/>`:h`<${UuShell} page="donvi"/>`,vaitro:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="vaitro"/>`:h`<${Empty} text="Vai trò & Quyền dành cho quản trị và đơn vị."/>`,uudash:!user?h`<${Login}/>`:h`<${UuShell} page="uudash"/>`,thongbao:!user?h`<${Login}/>`:h`<${UuShell} page="thongbao"/>`,duyet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="duyet"/>`:h`<${Empty} text="Duyệt yêu cầu dành cho giáo viên, đơn vị và quản trị."/>`,taikhoanhs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taikhoanhs"/>`:h`<${Empty} text="Tài khoản học sinh dành cho giáo viên, đơn vị và quản trị."/>`,matkhau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="matkhau"/>`:h`<${Empty} text="Yêu cầu cấp lại mật khẩu dành cho giáo viên, đơn vị và quản trị."/>`,taolop:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taolop"/>`:h`<${Empty} text="Tạo lớp dành cho giáo viên, đơn vị và quản trị."/>`,lopchitiet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="lopchitiet"/>`:h`<${Empty} text="Chi tiết lớp dành cho giáo viên, đơn vị và quản trị."/>`,phancong:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="phancong"/>`:h`<${Empty} text="Phân công giảng dạy dành cho quản trị và đơn vị."/>`,giaobai:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="giaobai"/>`:h`<${Empty} text="Giao bài dành cho giáo viên, đơn vị và quản trị."/>`,sodiem:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="sodiem"/>`:h`<${Empty} text="Sổ điểm dành cho giáo viên, đơn vị và quản trị."/>`,banglop:!user?h`<${Login}/>`:h`<${UuShell} page="banglop"/>`,hosohs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="hosohs"/>`:h`<${Empty} text="Hồ sơ học sinh dành cho giáo viên, đơn vị và quản trị."/>`,nganhangto:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="nganhangto"/>`:h`<${Empty} text="Ngân hàng tổ dành cho giáo viên, đơn vị và quản trị."/>`,ketchuyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="ketchuyen"/>`:h`<${Empty} text="Kết chuyển năm học dành cho quản trị và đơn vị."/>`,nhatkyuu:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="nhatkyuu"/>`:h`<${Empty} text="Nhật ký kiểm toán dành cho quản trị và đơn vị."/>`,hosocanhan:!user?h`<${Login}/>`:h`<${UuShell} page="hosocanhan"/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
