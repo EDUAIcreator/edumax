@@ -3348,6 +3348,7 @@ function ClassChatPage(){
    Ảnh bài tự luận tải lên Firebase Storage (essay-photos/...), quyền xem do
    storage.rules kiểm soát; OCR Mathpix và AI chấm chữ viết tay để đợt sau. */
 const EMX_KEY='edumax_exam_system_v1';
+const EMX_PAPER_KEY='edumax_exam_system_paper';
 const EMX_BRAND='#b5121b';
 function emxLoad(){try{const d=JSON.parse(localStorage.getItem(EMX_KEY)||'null');if(d&&d.types)return d}catch(e){}return null}
 function emxSave(d){try{localStorage.setItem(EMX_KEY,JSON.stringify(d))}catch(e){}}
@@ -3371,14 +3372,66 @@ function emxDefault(){
   F('fw-thpt-toan','THPT','Toán – Tốt nghiệp THPT',10,90,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,3,0.5)]),
   F('fw-thpt-toan12-100mcq','THPT','Toán 12 – 100% trắc nghiệm (phương án)',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',40,10,0.25)]),
   F('fw-thpt-ly','THPT','Vật lí – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-thpt-hoa','THPT','Hóa học – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-thpt-sinh','THPT','Sinh học – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-thpt-dia','THPT','Địa lí – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Phần II – Đúng/Sai','tf',4,4,1),P('Phần III – Trả lời ngắn','short',6,1.5,0.25)]),
   F('fw-thpt-su','THPT','Lịch sử – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Phần II – Đúng/Sai','tf',4,4,1)]),
+  F('fw-thpt-gdktpl','THPT','GDKTPL – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Phần II – Đúng/Sai','tf',4,4,1)]),
+  F('fw-thpt-tin','THPT','Tin học – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Phần II – Đúng/Sai','tf',4,4,1)]),
+  F('fw-thpt-cn','THPT','Công nghệ – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Phần II – Đúng/Sai','tf',4,4,1)]),
   F('fw-thpt-anh','THPT','Tiếng Anh – Tốt nghiệp THPT',10,50,[P('Phần I – Trắc nghiệm nhiều lựa chọn','mcq',40,10,0.25)]),
   F('fw-thpt-van','THPT','Ngữ văn – Tốt nghiệp THPT',10,120,[P('Phần I – Đọc hiểu (tự luận)','essay',1,4,4),P('Phần II – Viết (tự luận)','essay',1,6,6)]),
-  F('fw-hsa','HSA','ĐGNL HSA',150,195,[P('Phần 1 – Toán học và xử lý số liệu','mcq',50,50,1),P('Phần 2 – Văn học – Ngôn ngữ','mcq',50,50,1),P('Phần 3 – Khoa học / Tiếng Anh','mcq',50,50,1)],{lockSectionOnTimeout:true}),
-  F('fw-vact','VACT','ĐGNL V-ACT',1200,150,[P('Phần 1 – Ngôn ngữ','mcq',40,400,10),P('Phần 2 – Toán học','mcq',40,400,10),P('Phần 3 – Tư duy khoa học','mcq',40,400,10)]),
-  F('fw-tsa','TSA','Đánh giá tư duy TSA',100,150,[P('Tư duy Toán học','mcq',40,40,1),P('Tư duy Đọc hiểu','mcq',20,20,1),P('Tư duy Khoa học/Giải quyết vấn đề','mcq',40,40,1)],{lockSectionOnTimeout:true}),
+  F('fw-hsa','HSA','ĐGNL HSA',150,195,[P('Phần 1 – Toán học và xử lý số liệu','mcq',50,50,1),P('Phần 2 – Văn học – Ngôn ngữ','mcq',50,50,1),P('Phần 3 – Khoa học / Tiếng Anh','mcq',50,50,1)],{lockSectionOnTimeout:true,subjects:['Toán học và xử lý số liệu','Văn học – Ngôn ngữ','Khoa học','Tiếng Anh']}),
+  F('fw-vact','VACT','ĐGNL V-ACT',1200,150,[P('Phần 1 – Ngôn ngữ','mcq',40,400,10),P('Phần 2 – Toán học','mcq',40,400,10),P('Phần 3 – Tư duy khoa học','mcq',40,400,10)],{subjects:['Ngôn ngữ','Toán học','Tư duy khoa học']}),
+  F('fw-tsa','TSA','Đánh giá tư duy TSA',100,150,[P('Tư duy Toán học','mcq',40,40,1),P('Tư duy Đọc hiểu','mcq',20,20,1),P('Tư duy Khoa học/Giải quyết vấn đề','mcq',40,40,1)],{lockSectionOnTimeout:true,subjects:['Tư duy Toán học','Tư duy Đọc hiểu','Tư duy Khoa học/Giải quyết vấn đề']}),
+  F('fw-spt-toan','SPT','Toán – ĐGNL SPT',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,4,1),P('Trả lời ngắn','short',4,1,0.25),P('Tự luận','essay',1,2,2)]),
+  F('fw-spt-van','SPT','Ngữ văn – ĐGNL SPT',10,120,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đọc hiểu (tự luận)','essay',1,2,2),P('Viết (tự luận)','essay',1,5,5)]),
+  F('fw-spt-ly','SPT','Vật lí – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Đúng/Sai','tf',4,4,1),P('Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-spt-hoa','SPT','Hóa học – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Đúng/Sai','tf',4,4,1),P('Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-spt-sinh','SPT','Sinh học – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',18,4.5,0.25),P('Đúng/Sai','tf',4,4,1),P('Trả lời ngắn','short',6,1.5,0.25)]),
+  F('fw-spt-su','SPT','Lịch sử – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)]),
+  F('fw-spt-dia','SPT','Địa lí – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)]),
+  F('fw-spt-tin','SPT','Tin học – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)]),
+  F('fw-spt-anh','SPT','Tiếng Anh – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',40,10,0.25)]),
+  F('fw-spt-cncn','SPT','Công nghệ CN – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)],{subjects:['Công nghệ (Định hướng công nghiệp)']}),
+  F('fw-spt-cnnn','SPT','Công nghệ NN – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)],{subjects:['Công nghệ (Định hướng nông nghiệp)']}),
+  F('fw-spt-gdktpl','SPT','GDKTPL – ĐGNL SPT',10,50,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)],{subjects:['Giáo dục Kinh tế và Pháp luật']}),
+  F('fw-vao10-toan','VAO10','Toán – Tuyển sinh vào lớp 10 (tự luận)',10,120,[P('Tự luận','essay',5,10,2)]),
+  F('fw-vao10-van','VAO10','Ngữ văn – Tuyển sinh vào lớp 10 (tự luận)',10,120,[P('Đọc hiểu (tự luận)','essay',1,4,4),P('Viết (tự luận)','essay',1,6,6)]),
+  F('fw-vao10-anh','VAO10','Tiếng Anh – Tuyển sinh vào lớp 10',10,60,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Tự luận','essay',2,4,2)]),
+  F('fw-vao10-tohop','VAO10','Môn thứ tư / Tổ hợp – Tuyển sinh vào lớp 10',10,60,[P('Trắc nghiệm nhiều lựa chọn','mcq',24,6,0.25),P('Đúng/Sai','tf',4,4,1)],{subjects:['Môn thứ tư / Tổ hợp']}),
+  F('fw-dinhky-toan','DINHKY','Toán – Kiểm tra định kỳ (CV 7991)',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
   F('fw-dinhky-toan10','DINHKY','Toán 10 – Cuối kỳ I (CV 7991)',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:10,term:'Cuối kỳ I'}),
-  F('fw-hsg-toan','HSG','Toán – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true})],
+  F('fw-dinhky-khtn','DINHKY','KHTN – Kiểm tra định kỳ (CV 7991)',10,90,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-ly','DINHKY','Vật lí – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-hoa','DINHKY','Hóa học – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-sinh','DINHKY','Sinh học – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-su','DINHKY','Lịch sử – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-dia','DINHKY','Địa lí – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-tin','DINHKY','Tin học – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-cn','DINHKY','Công nghệ – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-gdktpl','DINHKY','GDKTPL – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-gdcd','DINHKY','GDCD – Kiểm tra định kỳ (CV 7991)',10,45,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-anh','DINHKY','Tiếng Anh – Kiểm tra định kỳ (CV 7991)',10,60,[P('Trắc nghiệm nhiều lựa chọn','mcq',12,3,0.25),P('Đúng/Sai','tf',4,2,0.5),P('Trả lời ngắn','short',4,2,0.5),P('Tự luận','essay',3,3,1)],{periodic:true,grade:'6–12'}),
+  F('fw-dinhky-van','DINHKY','Ngữ văn – Kiểm tra định kỳ (CV 7991)',10,90,[P('Đọc hiểu (tự luận)','essay',1,4,4),P('Viết (tự luận)','essay',1,6,6)],{periodic:true,grade:'6–12'}),
+  F('fw-hsg-toan','HSG','Toán – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-ly','HSG','Vật lí – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-hoa','HSG','Hóa học – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-sinh','HSG','Sinh học – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-van','HSG','Ngữ văn – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-su','HSG','Lịch sử – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-dia','HSG','Địa lí – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-anh','HSG','Tiếng Anh – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-hsg-tin','HSG','Tin học – Học sinh giỏi',10,180,[P('Tự luận','essay',5,10,2)],{essayOnly:true}),
+  F('fw-luyentap-toan','LUYENTAP','Toán – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-ly','LUYENTAP','Vật lí – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-hoa','LUYENTAP','Hóa học – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-sinh','LUYENTAP','Sinh học – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-su','LUYENTAP','Lịch sử – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-dia','LUYENTAP','Địa lí – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-anh','LUYENTAP','Tiếng Anh – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-van','LUYENTAP','Ngữ văn – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)]),
+  F('fw-luyentap-tin','LUYENTAP','Tin học – Luyện tập nhanh',10,30,[P('Trắc nghiệm nhiều lựa chọn','mcq',20,10,0.5)])],
  subjects:[
   {code:'MATH',type:'SPT',name:'Toán',official:'https://spt.hnue.edu.vn?code=MATH'},{code:'LITE',type:'SPT',name:'Ngữ văn',official:'https://spt.hnue.edu.vn?code=LITE'},
   {code:'PHYS',type:'SPT',name:'Vật lí',official:'https://spt.hnue.edu.vn?code=PHYS'},{code:'CHEM',type:'SPT',name:'Hóa học',official:'https://spt.hnue.edu.vn?code=CHEM'},
@@ -3388,11 +3441,29 @@ function emxDefault(){
   {code:'CNNN',type:'SPT',name:'Công nghệ (Định hướng nông nghiệp)',official:'https://spt.hnue.edu.vn?code=CNNN'},{code:'GDKTPL',type:'SPT',name:'Giáo dục Kinh tế và Pháp luật',official:'https://spt.hnue.edu.vn?code=GDKTPL'}],
  questions:[],papers:[],attempts:[],classes:[],conversions:[{from:'HSA',to:'Thang 30',note:'Admin nhập bảng quy đổi'}]};
 }
-function emxStore(){let d=emxLoad();if(!d){d=emxDefault();emxSave(d);return d}
+function emxStore(){let d=emxLoad();const def=emxDefault();let fixed=false;
+ /* Lỗi cũ: khi localStorage trống thì trả về emxDefault() ngay, bỏ qua khối
+    hợp nhất khung + seed đề mẫu bên dưới nên thư viện luôn trống. Giờ dữ
+    liệu mới cũng đi qua hợp nhất/seed như dữ liệu cũ. */
+ if(!d){d=def;fixed=true}
  /* Dữ liệu lưu trước đây có thể thiếu mảng (types/frameworks/subjects…);
     bù bằng mặc định để trang không crash khi đọc .code/.parts của null. */
- const def=emxDefault();let fixed=false;
  ['types','frameworks','subjects','questions','papers','attempts','classes','conversions'].forEach(k=>{if(!Array.isArray(d[k])){d[k]=def[k];fixed=true}});
+ /* Hợp nhất khung/loại/môn mặc định còn thiếu theo id/code: người dùng đã
+    mở bản cũ (chỉ có 11 khung) sẽ tự nhận đủ khung mới mà không mất dữ
+    liệu đã tạo; khung do người dùng tạo/sửa không bị ghi đè. */
+ def.types.forEach(t=>{if(!d.types.some(x=>x.code===t.code)){d.types.push(t);fixed=true}});
+ def.subjects.forEach(sb=>{if(!d.subjects.some(x=>x.code===sb.code)){d.subjects.push(sb);fixed=true}});
+ def.frameworks.forEach(fw=>{if(!d.frameworks.some(x=>x.id===fw.id)){d.frameworks.push(fw);fixed=true}});
+ /* Seed đề mẫu 1 lần duy nhất khi thư viện đang trống: thư viện không còn
+    trống hoàn toàn ngay từ lần mở đầu. Đề mẫu ghi rõ là đề mẫu, câu mẫu
+    theo đúng khung để phòng thi mở được; giáo viên thay bằng câu thật
+    trong ngân hàng đã duyệt. Nếu quản trị xóa hết đề mẫu, không tự sinh
+    lại (cờ _sampleSeeded). */
+ if(!d._sampleSeeded&&(!Array.isArray(d.papers)||!d.papers.length)){
+  const seedIds=['fw-thpt-toan','fw-thpt-ly','fw-thpt-hoa','fw-thpt-sinh','fw-thpt-dia','fw-thpt-su','fw-thpt-gdktpl','fw-thpt-tin','fw-thpt-cn','fw-thpt-anh','fw-thpt-van','fw-hsa','fw-vact','fw-tsa','fw-spt-toan','fw-spt-van','fw-spt-ly','fw-spt-hoa','fw-spt-sinh','fw-spt-su','fw-spt-dia','fw-spt-tin','fw-spt-anh','fw-spt-cncn','fw-spt-cnnn','fw-spt-gdktpl','fw-vao10-toan','fw-vao10-van','fw-vao10-anh','fw-dinhky-toan10','fw-hsg-toan','fw-luyentap-toan'];
+  d.papers=seedIds.map(id=>{const fw=d.frameworks.find(f=>f.id===id);return fw?emxSamplePaperForFramework(fw):null}).filter(Boolean);
+  d._sampleSeeded=true;fixed=true}
  if(fixed)emxSave(d);return d}
 function emxSet(d){emxSave(d);return d}
 /* ----- LaTeX ----- */
@@ -3538,6 +3609,30 @@ function EmxBankPage(){
   <div class="flex gap-2"><button class=${btn} onClick=${()=>saveQ({...form,stem:emxNormalizeTex(form.stem)})}>Lưu câu hỏi</button><button class=${btn2} onClick=${()=>setForm(null)}>Hủy</button></div></div></div>`}
  ${list.map(q=>h`<div key=${q.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><p class="text-sm font-bold">${q.subject} · Lớp ${q.grade} · ${q.level} · <span class=${q.status==='Đã duyệt'?'text-green-700':'text-amber-700'}>${q.status}</span></p><div class="flex gap-2"><button class=${btn2} onClick=${()=>setForm(q)}>Sửa</button>${q.status!=='Đã duyệt'&&h`<button class=${btn2} onClick=${()=>saveQ({...q,status:'Đã duyệt',stem:emxNormalizeTex(q.stem)})}>Duyệt</button>`}</div></div><${EmxTex} tex=${q.stem}/>${q.explain&&h`<p class="text-sm em-mut mt-1">Lời giải: ${q.explain}</p>`}</div>`)}</section>`;
 }
+/* ----- Tìm khung theo môn + sinh đề mẫu ----- */
+function emxFrameworkForSubject(frameworks,typeCode,name){
+ const list=(frameworks||[]).filter(f=>f&&f.typeCode===typeCode);
+ if(!list.length)return null;
+ const bySubject=list.find(f=>f.opts&&Array.isArray(f.opts.subjects)&&f.opts.subjects.includes(name));
+ if(bySubject)return bySubject;
+ const base=String(name||'').split('–')[0].trim();
+ const byName=list.find(f=>f.name&&f.name.split('–')[0].trim()===base);
+ if(byName)return byName;
+ if(list.length===1)return list[0];
+ return null;
+}
+function emxSamplePaperForFramework(fw){
+ const qs=[];let n=0;
+ (fw.parts||[]).forEach(p=>{for(let i=0;i<(p.count||0);i++){n++;
+  const base={id:emxId('q'),type:p.qtype,stem:'',options:[],tfStatements:[],answer:'',explain:'Câu mẫu theo khung “'+fw.name+'” — giáo viên thay bằng câu thật trong ngân hàng đã duyệt.',subject:fw.name,grade:'',topic:'',level:'Biết',status:'Đã duyệt',source:'Đề mẫu EduMax',part:p.name,points:p.perQ||0};
+  if(p.qtype==='mcq'){base.stem='[Đề mẫu EduMax] Câu '+n+' ('+p.name+'): chọn đáp án đúng.';base.options=['Phương án A','Phương án B','Phương án C','Phương án D'];base.answer='A'}
+  else if(p.qtype==='tf'){base.stem='[Đề mẫu EduMax] Câu '+n+' ('+p.name+'): xét tính đúng/sai của các ý sau.';base.tfStatements=['Ý a mẫu','Ý b mẫu','Ý c mẫu','Ý d mẫu'];base.answer=[true,false,true,false]}
+  else if(p.qtype==='short'){base.stem='[Đề mẫu EduMax] Câu '+n+' ('+p.name+'): nhập đáp án (ví dụ 2,5).';base.answer='2,5'}
+  else if(p.qtype==='essay'){base.stem='[Đề mẫu EduMax] Câu '+n+' ('+p.name+'): trình bày lời giải ra giấy rồi chụp ảnh nộp, hoặc gõ trực tiếp.';base.answer=''}
+  else{base.stem='[Đề mẫu EduMax] Câu '+n+' ('+p.name+').';base.answer=''}
+  qs.push(base)}});
+ return{id:emxId('paper'),code:'101',frameworkId:fw.id,typeCode:fw.typeCode,title:'[Đề mẫu EduMax] '+fw.name+' – Mã 101',minutes:fw.minutes,scale:fw.scale,questions:qs,createdAt:Date.now(),status:'published'};
+}
 /* ----- Sinh đề ----- */
 function emxFrameworkTotal(fw){return (fw&&fw.parts||[]).reduce((s,p)=>s+(Number(p.points)||0),0)}
 function emxCheckFramework(fw,bank){
@@ -3566,7 +3661,8 @@ function emxMatrixText(fw){
 
 /* ----- Trang Kỳ thi ----- */
 function EmxExamsPage(){
- const ctx=useA();const {go}=ctx;const [d]=useState(emxStore());const [sel,setSel]=useState(null);const [q,setQ]=useState('');
+ const ctx=useA();const {go}=ctx;const [d,setD]=useState(emxStore());const [sel,setSel]=useState(null);const [q,setQ]=useState('');
+ const openExam=(sname)=>{const fw=emxFrameworkForSubject(frameworks,type.code,sname);if(!fw)return;let paper=d.papers.find(p=>p.frameworkId===fw.id);let nd=d;if(!paper){paper=emxSamplePaperForFramework(fw);nd={...d,papers:[...d.papers,paper]};setD(emxSet(nd))}try{localStorage.setItem(EMX_PAPER_KEY,paper.id)}catch(e){}go('phongthi')};
  const types=Array.isArray(d.types)?d.types:[];const allSubjects=Array.isArray(d.subjects)?d.subjects:[];const frameworks=Array.isArray(d.frameworks)?d.frameworks:[];
  const type=sel?types.find(t=>t&&t.code===sel):null;
  /* Lỗi cũ: khi chưa chọn kỳ thi (type=null, trang mở lần đầu/khách chưa
@@ -3580,7 +3676,7 @@ function EmxExamsPage(){
   <div><h2 class="text-xl font-extrabold">${type.icon} ${type.name}</h2><p class="text-sm em-mut">${type.note} · Thang ${type.scale}</p></div>
   <input class=${inp} placeholder="Tìm môn thi…" value=${q} onInput=${e=>setQ(e.target.value)}/>
   <div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:EMX_BRAND,color:'#fff'}}><th class="text-left p-3">STT</th><th class="text-left p-3">Môn thi</th><th class="text-left p-3">Link truy cập</th><th class="text-left p-3">Ghi chú</th><th class="text-left p-3">Trạng thái</th></tr></thead><tbody>
-  ${rows.map((s,i)=>{const fw=frameworks.find(f=>f.typeCode===type.code&&(f.name.includes(s.name)||s.name.includes(f.name.split('–')[0].trim())));const open=!!fw;return h`<tr key=${s.code} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>go('phongthi')}>Vào thi</button></td><td class="p-3">${s.official?h`<a class="underline" href=${s.official} target="_blank" rel="noreferrer">Trang chính thức</a>`:fw?fw.minutes+' phút · Thang '+fw.scale:'Chưa có khung'}</td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`})}</tbody></table></div>
+  ${rows.map((s,i)=>{const fw=emxFrameworkForSubject(frameworks,type.code,s.name);const open=!!fw;return h`<tr key=${s.code} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>openExam(s.name)}>Vào thi</button></td><td class="p-3">${s.official?h`<a class="underline" href=${s.official} target="_blank" rel="noreferrer">Trang chính thức</a>`:fw?fw.minutes+' phút · Thang '+fw.scale:'Chưa có khung'}</td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`})}</tbody></table></div>
   <div class=${card}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${frameworks.filter(f=>f.typeCode===type.code).map(f=>h`<div key=${f.id} class="mb-3"><b>${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${(f.parts||[]).map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`)||h`<p class="text-sm em-mut">Chưa có khung cho kỳ thi này. Quản trị viên thêm khung ở trang Quản trị kỳ thi.</p>`}</div></div>`}</section>`;
 }
 /* ----- Thư viện Đề thi ----- */
@@ -3589,7 +3685,7 @@ function EmxPapersPage(){
  const list=d.papers.filter(p=>(!f.type||p.typeCode===f.type)&&(!f.q||p.title.toLowerCase().includes(f.q.toLowerCase())));
  return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:EMX_BRAND}}>Đề thi</h1><p class="text-sm em-mut">Thư viện đề đã sinh từ khung. Đề cũ ở mục “Đề thi chuyên nghiệp” được giữ nguyên trong hệ thống và chuyển dần sang thư viện này khi giáo viên nhập/sinh lại.</p></div>
  <div class="flex flex-wrap gap-2"><select class=${inp} value=${f.type} onChange=${e=>setF({...f,type:e.target.value})}><option value="">Mọi kỳ thi</option>${d.types.map(t=>h`<option key=${t.code} value=${t.code}>${t.name}</option>`)}</select><input class=${inp} placeholder="Tìm đề thi…" value=${f.q} onInput=${e=>setF({...f,q:e.target.value})}/></div>
- ${list.length?list.map(p=>h`<div key=${p.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><div><b>${p.title}</b><p class="text-sm em-mut">${p.questions.length} câu · ${p.minutes} phút · Thang ${p.scale}</p></div><button class=${btn} onClick=${()=>go('phongthi')}>Vào thi</button></div></div>`):h`<${Empty} text="Chưa có đề thi nào trong thư viện. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi."/>`}</section>`;
+ ${list.length?list.map(p=>h`<div key=${p.id} class=${card}><div class="flex flex-wrap justify-between gap-2"><div><b>${p.title}</b><p class="text-sm em-mut">${p.questions.length} câu · ${p.minutes} phút · Thang ${p.scale}</p></div><button class=${btn} onClick=${()=>{try{localStorage.setItem(EMX_PAPER_KEY,p.id)}catch(e){}go('phongthi')}}>Vào thi</button></div></div>`):h`<${Empty} text="Chưa có đề thi nào trong thư viện. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi."/>`}</section>`;
 }
 /* ----- Kiểm tra định kỳ ----- */
 function EmxPeriodicPage(){
@@ -3615,7 +3711,7 @@ function EmxPhotoImg({entry,alt,cls}){
 /* ----- Phòng thi ----- */
 function EmxRoomPage(){
  const ctx=useA();const user=ctx&&ctx.user;const [d,setD]=useState(emxStore());
- const [paper,setPaper]=useState(()=>d.papers[d.papers.length-1]||null);
+ const [paper,setPaper]=useState(()=>{let id=null;try{id=localStorage.getItem(EMX_PAPER_KEY)}catch(e){}return (id&&d.papers.find(p=>p.id===id))||d.papers[d.papers.length-1]||null});
  const [started,setStarted]=useState(false);const [agreed,setAgreed]=useState(false);
  const [answers,setAnswers]=useState({});const [flags,setFlags]=useState({});const [idx,setIdx]=useState(0);
  const [left,setLeft]=useState(paper?(paper.minutes||45)*60:2700);const [viol,setViol]=useState(0);const [result,setResult]=useState(null);
