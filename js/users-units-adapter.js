@@ -65,6 +65,34 @@
     return callApi('createClass', { class: cls });
   }
 
+  // Tạo tài khoản học sinh của lớp mình (giáo viên/quản trị; server kiểm tra
+  // phạm vi + lớp phụ trách). Trả mật khẩu tạm 1 lần (lưu sessionStorage).
+  async function createStudent(student) {
+    var out = await callApi('createStudent', { student: student });
+    if (out && out.ok && out.tempPassword) {
+      try {
+        if (typeof uuTempPwSave === 'function') uuTempPwSave(out.student.username || student.username, out.tempPassword);
+      } catch (e) { /* bỏ qua */ }
+    }
+    return out;
+  }
+
+  // Tạo tài khoản giáo viên (chỉ quản trị; server bắt buộc chọn đơn vị thật).
+  async function createTeacher(teacher) {
+    var out = await callApi('createTeacher', { teacher: teacher });
+    if (out && out.ok && out.tempPassword) {
+      try {
+        if (typeof uuTempPwSave === 'function') uuTempPwSave(out.teacher.username || teacher.username, out.tempPassword);
+      } catch (e) { /* bỏ qua */ }
+    }
+    return out;
+  }
+
+  // Tạo đơn vị (chỉ quản trị; server kiểm tra quyền).
+  async function createOrg(org) {
+    return callApi('createOrg', { org: org });
+  }
+
   async function listClassStudents(classId) {
     return callApi('listClassStudents', { classId: classId });
   }
@@ -101,6 +129,9 @@
     checkScope: checkScope,
     listClasses: listClasses,
     createClass: createClass,
+    createStudent: createStudent,
+    createTeacher: createTeacher,
+    createOrg: createOrg,
     listClassStudents: listClassStudents,
     assignTeacher: assignTeacher,
     saveGradebook: saveGradebook,
