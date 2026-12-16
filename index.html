@@ -4387,10 +4387,15 @@ function uuDefault() {
   const R = (id, name, desc) => ({ id, name, desc: desc || '' });
   return {
     version: 1,
-    orgs: [
-      { id: 'org-root', code: 'EDUMAX', name: 'Hệ thống EduMax', type: 'system', parentId: null, path: 'EDUMAX', level: 0, status: 'active' },
-      { id: 'org-unassigned', code: 'CHUA-PHAN', name: 'Chưa phân đơn vị', type: 'unassigned', parentId: 'org-root', path: 'EDUMAX/CHUA-PHAN', level: 1, status: 'active' },
-    ],
+    // RỖNG TỪ ĐẦU (16/12/2026, theo yêu cầu của Chloe): không seed sẵn đơn
+    // vị nào — quản trị tự thêm đơn vị đầu tiên ở trang Cây đơn vị, rồi
+    // thêm con / sửa / xóa khi cần. Dữ liệu đơn vị đã lưu trước đây trong
+    // localStorage của người dùng vẫn giữ nguyên (không tự xóa); người dùng
+    // tự xóa bằng nút Xóa trong trang Cây đơn vị. Hai id 'org-root' và
+    // 'org-unassigned' chỉ còn là sentinel cho dữ liệu cũ và cầu nối
+    // membership (xem UU_UNASSIGNED_ORG và uuEffectiveMemberships), không
+    // còn là đơn vị hiển thị trong cây.
+    orgs: [],
     schoolYears: [
       { id: 'sy-2026-2027', name: '2026–2027', terms: ['Học kỳ I', 'Học kỳ II'], status: 'active' },
     ],
@@ -4704,7 +4709,7 @@ function uuCanManageClassStudents(d, user, cls, db) {
   if (!user || !cls) return { ok: false, reason: 'Chưa chọn lớp.', via: '' };
   const role = uuEffectiveRole(d, user, db);
   if (uuIsAdminRole(role) && uuInEffectiveScope(d, user, cls.orgId, db)) return { ok: true, reason: '', via: 'admin' };
-  if (!uuIsAdminRole(role) && !uuHasRealOrg(d, user, db)) return { ok: false, reason: 'Bạn đang ở “Chưa phân đơn vị” — liên hệ quản trị để được gán đơn vị.', via: '' };
+  if (!uuIsAdminRole(role) && !uuHasRealOrg(d, user, db)) return { ok: false, reason: uuEffectiveMemberships(d, user, db).length ? 'Bạn đang ở “Chưa phân đơn vị” — liên hệ quản trị để được gán đơn vị.' : 'Bạn chưa được gán đơn vị nào — liên hệ quản trị để được gán vào trường/tổ của bạn.', via: '' };
   const teachers = uuClassTeacherUids(d, cls, db);
   if (teachers.indexOf(user.id) >= 0) {
     if (cls.homeroomUid === user.id || cls.ownerId === user.id) return { ok: true, reason: '', via: 'homeroom' };
@@ -4918,6 +4923,7 @@ if (typeof module !== 'undefined' && module.exports) {
     uuClassTeacherUids, uuTeacherClassIds, uuCanCreateClass,
     uuCanManageClassStudents, uuCanCreateTeacherAccount, uuValidateTeacherAccount,
     uuGradeRows, uuDisplayName,
+    uuSearchOrgs, uuCanDeleteOrg, uuOrgHistory,
     uuCClassStudents, uuStuBuildAccount, uuStuSaveNewAccounts,
     uuAOrgStats, uuAStudentAvg,
     uuNorm, uuRemoveDiacritics,
@@ -4991,6 +4997,48 @@ function uuAMyMemberships(d,user){try{return uuUserMemberships(d,user&&user.id)|
 function uuAActiveMembership(d,user,ctx){const ms=uuAMyMemberships(d,user);if(!ms.length)return null;const c=ctx||(function(){try{return uuActiveContext()}catch(e){return{membershipId:null}}})();if(c&&c.membershipId){const f=ms.find(m=>m.id===c.membershipId);if(f)return f}return ms[0]}
 function uuAScopeIds(d,user,ctx){try{const ids=uuScopeOrgIds(d,user&&user.id,ctx);if(Array.isArray(ids)&&ids.length)return ids}catch(e){}const ids=[];uuAMyMemberships(d,user).forEach(m=>{uuADescIds(d,m.orgId).forEach(x=>ids.push(x))});return [...new Set(ids)]}
 function uuARepath(orgs){const byId={};orgs.forEach(o=>{byId[o.id]=o});const pathOf=o=>{const parts=[];let cur=o;let g=0;while(cur&&g<30){parts.unshift(cur.code||cur.name);cur=cur.parentId?byId[cur.parentId]:null;g++}return parts.join('/')};return orgs.map(o=>Object.assign({},o,{path:pathOf(o)}))}
+/* Nhãn tiếng Việt cho lịch sử thay đổi đơn vị (đọc từ auditLogs). */
+const UU_A_ORG_AUDIT_LABEL={'org.create':'Thêm đơn vị','org.update':'Sửa đơn vị','org.move':'Di chuyển đơn vị','org.merge':'Gộp đơn vị','org.split':'Tách đơn vị','org.delete':'Xóa đơn vị','org.import':'Nhập đơn vị từ Excel/CSV'};
+/* ----- Truy xuất dữ liệu đơn vị (16/12/2026) ----- */
+// Tìm đơn vị theo tên, mã, đường dẫn phân cấp hoặc loại — không phân biệt
+// hoa/thường và không phân biệt dấu tiếng Việt (gõ "toan" vẫn tìm ra "Toán").
+// Truy vấn rỗng trả toàn bộ đơn vị.
+function uuSearchOrgs(d,q){
+  const list=uuAArr(d&&d.orgs);
+  const norm=s=>{try{return uuRemoveDiacritics(uuANorm(s)).toLowerCase()}catch(e){return uuANorm(s).toLowerCase()}};
+  const needle=norm(q);
+  if(!needle)return list.slice();
+  return list.filter(o=>{
+    const hay=[o.name,o.code,uuAPath(d,o.id),UU_A_ORG_TYPES[o.type]||o.type].map(norm).join(' ');
+    return hay.indexOf(needle)>=0;
+  });
+}
+// Đơn vị có xóa được không? Chặn khi còn đơn vị con, thành viên đang hoạt
+// động, tài khoản UU gán vào đơn vị, hoặc lớp trực thuộc (kể cả lớp chính
+// trong db). Trả {ok, reason} — reason nêu rõ lý do chặn để UI báo cho
+// quản trị thay vì xóa im lặng. db là tùy chọn (db chính của app).
+function uuCanDeleteOrg(d,orgId,db){
+  const org=uuAOrg(d,orgId);
+  if(!org)return {ok:false,reason:'Không tìm thấy đơn vị này.'};
+  const kids=uuAChildren(d,orgId);
+  if(kids.length)return {ok:false,reason:'Không xóa được "'+org.name+'" vì còn '+kids.length+' đơn vị con. Xóa hoặc di chuyển các đơn vị con trước.'};
+  const members=uuAArr(d.memberships).filter(m=>m.orgId===orgId&&m.status==='active');
+  if(members.length)return {ok:false,reason:'Không xóa được "'+org.name+'" vì còn '+members.length+' thành viên đang thuộc đơn vị này. Gán các thành viên sang đơn vị khác trước.'};
+  const accounts=uuAArr(d.users).filter(u=>(u.unitId===orgId||u.orgId===orgId)&&u.status!=='deleted');
+  if(accounts.length)return {ok:false,reason:'Không xóa được "'+org.name+'" vì còn '+accounts.length+' tài khoản gán vào đơn vị này. Gán các tài khoản sang đơn vị khác trước.'};
+  const classes=uuAArr(d.classes).filter(c=>c.orgId===orgId);
+  const mainClasses=uuAArr(db&&db.classes).filter(c=>c.orgId===orgId);
+  if(classes.length+mainClasses.length)return {ok:false,reason:'Không xóa được "'+org.name+'" vì còn '+(classes.length+mainClasses.length)+' lớp trực thuộc đơn vị này. Xóa hoặc chuyển các lớp sang đơn vị khác trước.'};
+  return {ok:true,reason:''};
+}
+// Lịch sử thay đổi của một đơn vị, lấy từ auditLogs: thêm/sửa/di chuyển/
+// gộp/tách/xóa/nhập. Một thao tác được tính vào lịch sử của đơn vị khi
+// orgId hoặc target của bản ghi là đơn vị đó (ví dụ tạo đơn vị con thì
+// orgId là đơn vị cha, nên cũng hiện trong lịch sử của cha). Mới nhất trước.
+function uuOrgHistory(d,orgId){
+  if(!orgId)return [];
+  return uuAArr(d&&d.auditLogs).filter(e=>e&&(e.orgId===orgId||e.target===orgId)).slice().sort((a,b)=>((b&&b.at)||0)-((a&&a.at)||0));
+}
 /* Thống kê một đơn vị (gồm các đơn vị con): GV = membership role
    teacher/homeroom/assistant/dept_head; HS = enrollment trong các lớp;
    lượt thi = số dòng sổ điểm (gradebook rows); điểm TB = trung bình các
@@ -5028,7 +5076,7 @@ function UuContextSwitcher({user,d}){
   const [tick,setTick]=useState(0);
   const mems=useMemo(()=>uuAMyMemberships(d,user),[d,user,tick]);
   const ctx=useMemo(()=>{try{return uuActiveContext()}catch(e){return{membershipId:null}}},[tick]);
-  if(!mems.length)return h`<div class="rounded-xl border px-3 py-2 text-sm font-semibold em-mut">Chưa phân đơn vị</div>`;
+  if(!mems.length)return h`<div class="rounded-xl border px-3 py-2 text-sm font-semibold em-mut">Chưa được gán đơn vị</div>`;
   const label=m=>uuAOrgName(d,m.orgId)+' – '+uuARoleName(d,m.role)+(m.schoolYearId?' · '+uuASchoolYearName(d,m.schoolYearId):'');
   const cur=(ctx&&ctx.membershipId)?(mems.find(m=>m.id===ctx.membershipId)||mems[0]):mems[0];
   const pick=m=>{
@@ -5063,6 +5111,7 @@ function UuOrgTreePage({user,d,setD}){
   const [move,setMove]=useState(null);
   const [merge,setMerge]=useState(null);
   const [split,setSplit]=useState(null);
+  const [del,setDel]=useState(null);
   const [imp,setImp]=useState({msg:'',errors:[],ok:0});
   const [msg,setMsg]=useState('');
   // Yêu cầu 1: chỉ Quản trị viên (sysadmin/Sở/trung gian/BGH) được tạo/sửa/
@@ -5092,7 +5141,7 @@ function UuOrgTreePage({user,d,setD}){
     }
     const id=uuId('org');
     const parent=form.parentId?uuAOrg(d,form.parentId):null;
-    const neo={id,code,name,type:form.type,level:form.level,parentId:form.parentId||null,path:'',address:form.address,province:form.province,ward:form.ward,manager:form.manager,status:form.status||'active'};
+    const neo={id,code,name,type:form.type,level:form.level,parentId:form.parentId||null,path:'',address:form.address,province:form.province,ward:form.ward,manager:form.manager,status:form.status||'active',createdAt:uuNow(),createdBy:user&&user.id};
     neo.path=parent?((parent.path||parent.code||'')+'/'+code):code;
     uuACommit(Object.assign({},d,{orgs:[...uuAArr(d.orgs),neo]}),setD,user,'org.create',id,form.parentId||null,null,neo);
     setForm(null);setMsg('Đã thêm đơn vị "'+name+'".');
@@ -5122,6 +5171,23 @@ function UuOrgTreePage({user,d,setD}){
     uuACommit(Object.assign({},d,{orgs,memberships}),setD,user,'org.merge',merge.sourceId,merge.targetId,{name:src.name,children:kids.map(k=>k.id)},{target:tgt.name,childrenMoved:kids.length,membershipsMoved:uuAArr(d.memberships).filter(m=>m.orgId===merge.sourceId).length});
     setMerge(null);setMsg('Đã gộp "'+src.name+'" vào "'+tgt.name+'": chuyển '+kids.length+' đơn vị con và các thành viên sang đơn vị đích.');
   };
+  // Xóa đơn vị (16/12/2026): chỉ quản trị, có xác nhận, chặn khi còn đơn
+  // vị con / thành viên / tài khoản / lớp trực thuộc — lý do chặn hiện rõ
+  // trong thông báo thay vì xóa im lặng. Các membership trỏ tới đơn vị
+  // (kể cả đã ngưng) được dọn cùng để không còn liên kết treo.
+  const doDelete=()=>{
+    if(!canManageOrgs)return needAdminMsg();
+    if(!del)return;
+    const org=uuAOrg(d,del);if(!org){setDel(null);return}
+    const chk=uuCanDeleteOrg(d,del,db);
+    if(!chk.ok){setMsg(chk.reason);return}
+    const before=Object.assign({},org);
+    const orgs=uuARepath(uuAArr(d.orgs).filter(o=>o.id!==del));
+    const memberships=uuAArr(d.memberships).filter(m=>m.orgId!==del);
+    uuACommit(Object.assign({},d,{orgs,memberships}),setD,user,'org.delete',del,del,before,null);
+    if(selId===del)setSelId(null);
+    setDel(null);setMsg('Đã xóa đơn vị "'+org.name+'".');
+  };
   const doSplit=()=>{
     if(!canManageOrgs)return needAdminMsg();
     const name=uuANorm(split.name),code=uuANorm(split.code);
@@ -5130,7 +5196,7 @@ function UuOrgTreePage({user,d,setD}){
     if(dup){setMsg('Mã "'+code+'" đã dùng cho "'+dup.name+'". Chọn mã khác.');return}
     const src=uuAOrg(d,split.orgId);if(!src)return;
     const id=uuId('org');
-    const neo={id,code,name,type:split.type||src.type,level:src.level||'',parentId:src.parentId||null,path:'',address:'',province:src.province||'',ward:src.ward||'',manager:'',status:'active'};
+    const neo={id,code,name,type:split.type||src.type,level:src.level||'',parentId:src.parentId||null,path:'',address:'',province:src.province||'',ward:src.ward||'',manager:'',status:'active',createdAt:uuNow(),createdBy:user&&user.id};
     let orgs=[...uuAArr(d.orgs),neo];
     orgs=orgs.map(o=>split.childIds.includes(o.id)?Object.assign({},o,{parentId:id}):o);
     orgs=uuARepath(orgs);
@@ -5153,7 +5219,7 @@ function UuOrgTreePage({user,d,setD}){
       let parentId=null;
       if(parentCode){const p=uuAArr(d.orgs).find(o=>uuANorm(o.code).toLowerCase()===parentCode.toLowerCase());if(!p){errs.push('Dòng '+line+': không tìm thấy đơn vị cha có mã "'+parentCode+'".');return}parentId=p.id}
       seen.add(code.toLowerCase());
-      news.push({id:uuId('org'),code,name,type,level:uuANorm(r['Cấp học']||r.level||''),parentId,path:'',address:uuANorm(r['Địa chỉ']||''),province:uuANorm(r['Tỉnh']||''),ward:uuANorm(r['Xã']||''),manager:uuANorm(r['Người phụ trách']||''),status:'active'});
+      news.push({id:uuId('org'),code,name,type,level:uuANorm(r['Cấp học']||r.level||''),parentId,path:'',address:uuANorm(r['Địa chỉ']||''),province:uuANorm(r['Tỉnh']||''),ward:uuANorm(r['Xã']||''),manager:uuANorm(r['Người phụ trách']||''),status:'active',createdAt:uuNow(),createdBy:user&&user.id});
     });
     if(!news.length){setImp({msg:'Không nhập được dòng nào.',errors:errs,ok:0});return}
     const orgs=uuARepath([...uuAArr(d.orgs),...news]);
@@ -5191,8 +5257,17 @@ function UuOrgTreePage({user,d,setD}){
       ${kids.map(k=>nodeHtml(k,depth+1))}
     </div>`;
   };
-  const qn=uuANorm(q).toLowerCase();
-  const hits=qn?uuAArr(d.orgs).filter(o=>(uuANorm(o.name)+' '+uuANorm(o.code)).toLowerCase().includes(qn)):[];
+  const qn=uuANorm(q);
+  // Truy xuất: tìm theo tên, mã, đường dẫn phân cấp hoặc loại; gõ không dấu
+  // vẫn tìm ra (uuSearchOrgs). Truy vấn rỗng trả toàn bộ đơn vị.
+  const hits=uuSearchOrgs(d,q);
+  // Số liệu truy xuất cho đơn vị đang chọn: con trực tiếp, toàn bộ con,
+  // thành viên, đơn vị cha, lịch sử thay đổi từ auditLogs.
+  const kids=sel?uuAChildren(d,sel.id):[];
+  const descIds=sel?uuADescIds(d,sel.id):[];
+  const members=sel?uuAArr(d.memberships).filter(m=>descIds.includes(m.orgId)&&m.status==='active').length:0;
+  const parent=sel&&sel.parentId?uuAOrg(d,sel.parentId):null;
+  const hist=sel?uuOrgHistory(d,sel.id):[];
   return h`<section class="grid gap-4">
     <div><h1 class="text-2xl font-extrabold">Cây đơn vị</h1><p class="text-sm em-mut">Sở → cấp trung gian → Trường → Tổ/Khối → Lớp. Bấm vào một đơn vị để xem tổng quan.</p></div>
     <${UuAccountLinksCard} user=${user} d=${d} db=${db}/>
@@ -5205,7 +5280,7 @@ function UuOrgTreePage({user,d,setD}){
     <div class="grid gap-4 lg:grid-cols-2">
       <div class=${UU_A_CARD}>
         <h2 class="font-extrabold mb-2">Cây phân cấp</h2>
-        ${roots.length?roots.map(o=>nodeHtml(o,0)):h`<${UU_A_EMPTY} text="Chưa có đơn vị nào."/>`}
+        ${roots.length?roots.map(o=>nodeHtml(o,0)):h`<div class="rounded-xl border border-dashed p-6 text-center"><p class="font-bold">Chưa có đơn vị nào.</p><p class="text-sm em-mut mt-1">Cây đơn vị bắt đầu rỗng — quản trị thêm đơn vị đầu tiên, rồi thêm đơn vị con, sửa hoặc xóa khi cần.</p>${canManageOrgs?h`<button type="button" class=${UU_A_BTN} onClick=${()=>openForm('add',null,null)}>+ Thêm đơn vị đầu tiên</button>`:h`<p class="text-sm em-mut mt-2">Liên hệ quản trị viên để tạo đơn vị.</p>`}</div>`}
       </div>
       <div class="grid gap-4 content-start">
         ${sel?h`<div class=${UU_A_CARD}><h2 class="font-extrabold text-lg break-words">${sel.name}</h2><p class="text-sm em-mut">${uuAPath(d,sel.id)}</p>
@@ -5216,13 +5291,22 @@ function UuOrgTreePage({user,d,setD}){
           <p class="text-sm mt-2 break-words">Mã: ${sel.code||'—'} · Loại: ${UU_A_ORG_TYPES[sel.type]||sel.type||'—'} · Cấp học: ${sel.level||'—'} · Trạng thái: ${sel.status||'—'}</p>
           <p class="text-sm break-words">Địa chỉ: ${sel.address||'—'}${sel.ward?' · '+sel.ward:''}${sel.province?' · '+sel.province:''}</p>
           <p class="text-sm break-words">Người phụ trách: ${sel.manager||'—'}</p>
+          <p class="text-sm break-words">Đơn vị cha: ${parent?parent.name:'— (đơn vị gốc)'} · Đơn vị con trực tiếp: ${kids.length} · Tổng đơn vị con: ${Math.max(0,descIds.length-1)} · Thành viên: ${members}</p>
+          <p class="text-sm break-words">Người tạo: ${sel.createdBy?uuAUserName(db,sel.createdBy,d.users):'— (dữ liệu cũ chưa ghi)'} · Ngày tạo: ${sel.createdAt?uuAFmtDateTime(sel.createdAt):'—'}</p>
+          <div class="mt-3"><h3 class="font-extrabold mb-1">Lịch sử thay đổi</h3>
+          ${hist.length?hist.slice(0,10).map(e=>h`<p key=${e.id} class="text-sm py-1 border-b last:border-0 break-words"><b>${uuAFmtDateTime(e.at)}</b> · ${uuAUserName(db,e.actorUid,d.users)} · ${UU_A_ORG_AUDIT_LABEL[e.action]||e.action}${e.target&&e.target!==sel.id?' · '+uuAOrgName(d,e.target):''}</p>`):h`<p class="text-sm em-mut">Chưa có lịch sử thay đổi được ghi lại cho đơn vị này.</p>`}</div>
           ${canManageOrgs?h`<div class="flex flex-wrap gap-2 mt-3"><button type="button" class=${UU_A_BTN2} onClick=${()=>openForm('add',null,sel.id)}>+ Con</button>
           <button type="button" class=${UU_A_BTN2} onClick=${()=>openForm('edit',sel.id,null)}>Sửa</button>
           <button type="button" class=${UU_A_BTN2} onClick=${()=>setMove({orgId:sel.id,newParentId:''})}>Di chuyển</button>
           <button type="button" class=${UU_A_BTN2} onClick=${()=>setMerge({sourceId:sel.id,targetId:''})}>Gộp</button>
-          <button type="button" class=${UU_A_BTN2} onClick=${()=>setSplit({orgId:sel.id,name:'',code:'',type:sel.type,childIds:[]})}>Tách</button></div>`:null}
+          <button type="button" class=${UU_A_BTN2} onClick=${()=>setSplit({orgId:sel.id,name:'',code:'',type:sel.type,childIds:[]})}>Tách</button>
+          <button type="button" class=${UU_A_BTN2} onClick=${()=>setDel(sel.id)}>Xóa</button></div>`:null}
         </div>`:h`<div class=${UU_A_CARD}><p class="text-sm em-mut">Bấm vào một đơn vị trong cây để xem tổng quan.</p></div>`}
-        ${form&&canManageOrgs?h`<div class=${UU_A_CARD}><h3 class="font-extrabold">${form.mode==='edit'?'Sửa đơn vị':'Thêm đơn vị con'}${form.parentId?' — cha: '+uuAOrgName(d,form.parentId):''}</h3>
+        ${del&&canManageOrgs?h`<div class=${UU_A_CARD}><h3 class="font-extrabold text-red-700">Xóa đơn vị: ${uuAOrgName(d,del)}</h3>
+          <p class="text-sm mt-1">Xóa xong không khôi phục được. Chỉ xóa được khi đơn vị không còn đơn vị con, thành viên, tài khoản hay lớp trực thuộc — nếu còn, hệ thống sẽ báo rõ lý do và không xóa.</p>
+          <div class="flex flex-wrap gap-2 mt-3"><button type="button" class=${UU_A_BTN} onClick=${doDelete}>Xóa đơn vị</button><button type="button" class=${UU_A_BTN2} onClick=${()=>setDel(null)}>Hủy</button></div>
+        </div>`:null}
+        ${form&&canManageOrgs?h`<div class=${UU_A_CARD}><h3 class="font-extrabold">${form.mode==='edit'?'Sửa đơn vị':(form.parentId?'Thêm đơn vị con':'Thêm đơn vị gốc')}${form.parentId?' — cha: '+uuAOrgName(d,form.parentId):''}</h3>
           <div class="grid gap-2 mt-2">
             <label class="grid gap-1 text-sm font-semibold">Mã duy nhất<input class=${UU_A_INP} value=${form.code} onInput=${e=>setForm(Object.assign({},form,{code:e.target.value}))} placeholder="Ví dụ: TR-A"/></label>
             <label class="grid gap-1 text-sm font-semibold">Tên đơn vị<input class=${UU_A_INP} value=${form.name} onInput=${e=>setForm(Object.assign({},form,{name:e.target.value}))} placeholder="Ví dụ: Trường THPT A"/></label>
@@ -6412,7 +6496,7 @@ function UuCreateTeacherPage({user,d,setD}){
   setMsg('Đã tạo tài khoản giáo viên “'+finalName+'” ở đơn vị “'+(org?org.name:'')+'”. Mật khẩu tạm chỉ hiện 1 lần, hết hạn sau 30 phút.');
  }
  if(!gate.ok)return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo tài khoản giáo viên</h1></div><div class=${uuCard}><p class="text-sm font-bold text-red-700">${gate.reason}</p></div></section>`;
- return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo tài khoản giáo viên</h1><p class="text-sm text-slate-500">Chỉ quản trị viên tạo tài khoản giáo viên. Bắt buộc chọn đơn vị — giáo viên chưa có đơn vị sẽ vào “Chưa phân đơn vị” và không tạo được lớp/tài khoản HS cho tới khi được gán đơn vị.</p></div>
+ return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo tài khoản giáo viên</h1><p class="text-sm text-slate-500">Chỉ quản trị viên tạo tài khoản giáo viên. Bắt buộc chọn một đơn vị thật — giáo viên phải thuộc một trường/tổ thì mới tạo được lớp và tài khoản học sinh.</p></div>
  <div class=${uuCard}><div class="grid gap-3">
  <div class="flex flex-wrap gap-2">${[['existing','Giáo viên đã có trong hệ thống'],['new','Tạo giáo viên mới']].map(x=>h`<button key=${x[0]} type="button" class=${mode===x[0]?uuBtn:uuBtn2} style=${mode===x[0]?{background:UU_BRAND}:{}} onClick=${()=>setMode(x[0])}>${x[1]}</button>`)}</div>
  ${mode==='existing'?h`<label class="text-sm font-bold">Giáo viên<select class=${uuInp} value=${selTeacherId} onChange=${e=>setSelTeacherId(e.target.value)}><option value="">— Chọn giáo viên —</option>${existingTeachers.map(t=>h`<option key=${t.id} value=${t.id}>${t.name||t.username} · ${t.email||''}</option>`)}</select></label>`:h`<span><label class="text-sm font-bold">Họ tên<input class=${uuInp} value=${name} onInput=${e=>setName(e.target.value)} placeholder="Ví dụ: Nguyễn Văn An"/></label><label class="text-sm font-bold">Email<input class=${uuInp} value=${email} onInput=${e=>setEmail(e.target.value)} placeholder="giaovien@truong.edu.vn"/></label><label class="text-sm font-bold">Số điện thoại<input class=${uuInp} value=${phone} onInput=${e=>setPhone(e.target.value)}/></label></span>`}
@@ -6661,7 +6745,7 @@ function UuCreateClassForm({user,d,setD}){
   }catch(e){}
   setMsg('Đã tạo lớp “'+cls.name+'” · Mã lớp: '+code+(cls.status==='pending'?' · Đang chờ BGH duyệt (xem ở trang Duyệt).':' · Đã kích hoạt.')+' Link mời: '+cls.inviteLink);
  }
- if(noRealOrg)return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo lớp mới</h1></div><div class=${uuCard}><p class="text-sm font-bold text-red-700">Bạn đang ở “Chưa phân đơn vị” — chưa được gán đơn vị nên chưa tạo được lớp. Liên hệ quản trị để được gán vào trường/tổ của bạn, sau đó quay lại đây.</p></div></section>`;
+ if(noRealOrg)return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo lớp mới</h1></div><div class=${uuCard}><p class="text-sm font-bold text-red-700">${uuEffectiveMemberships(d,user,dbA).length?'Bạn đang ở “Chưa phân đơn vị” — chưa được gán đơn vị thật nên chưa tạo được lớp.':'Bạn chưa được gán đơn vị nào nên chưa tạo được lớp.'} Liên hệ quản trị để được gán vào trường/tổ của bạn, sau đó quay lại đây.</p></div></section>`;
  return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo lớp mới</h1><p class="text-sm text-slate-500">Giáo viên tự tạo lớp trong đơn vị mình là thành viên. Lớp bộ môn tạo ngay, không cần duyệt; lớp chính khóa chờ duyệt nếu đơn vị bật. Mã lớp 6 ký tự được sinh tự động sau khi tạo.</p></div>
  ${!gate.ok?h`<p class="text-sm font-bold text-red-700">${gate.reason}</p>`:null}
  <div class=${uuCard}><div class="grid sm:grid-cols-2 gap-3">
