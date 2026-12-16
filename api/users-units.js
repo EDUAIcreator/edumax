@@ -28,7 +28,32 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 // Vai trò được gọi API này (học sinh/phụ huynh không gọi trực tiếp).
 const UU_STAFF_ROLES = new Set(['sysadmin', 'so_admin', 'mid_admin', 'principal', 'dept_head', 'homeroom', 'teacher', 'assistant']);
+const UU_ADMIN_ROLE_SET = new Set(['sysadmin', 'so_admin', 'mid_admin', 'principal']);
 const TEMP_PW_TTL_MS = 30 * 60 * 1000;
+
+// Vai trò tài khoản app chính (users.role: admin/unit/teacher/student/parent)
+// khác tập role của phân hệ UU. Ánh xạ để API không chặn nhầm tài khoản thật:
+// admin -> sysadmin, unit -> principal. Đây là một phần nguyên nhân gốc khiến
+// giáo viên/quản trị bị chặn ở phía server (requireApprovedUser trước đây chỉ
+// chấp nhận đúng role UU).
+function mapMainRole(role) {
+  if (role === 'admin') return 'sysadmin';
+  if (role === 'unit') return 'principal';
+  return role || '';
+}
+
+// Bảng quyền phía server (dùng trong handler và test). Quyền thật kiểm tra ở
+// đây, không chỉ ẩn nút ở client.
+function canServerAction(action, role) {
+  const r = mapMainRole(role);
+  if (action === 'createOrg') return UU_ADMIN_ROLE_SET.has(r);
+  if (action === 'createTeacher') return UU_ADMIN_ROLE_SET.has(r);
+  if (action === 'createStudent') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
+  if (action === 'createClass') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
+  if (action === 'assignTeacher' || action === 'getAudit') return UU_ADMIN_ROLE_SET.has(r);
+  if (action === 'reissuePassword') return UU_ADMIN_ROLE_SET.has(r) || r === 'homeroom' || r === 'teacher';
+  return false;
+}
 
 let jwksCache = { at: 0, keys: [] };
 let adminTokenCache = { token: '', expiresAt: 0, projectId: '' };
@@ -403,6 +428,16 @@ async function myScope(admin, uid, profile) {
     ids.add(m.orgId);
     orgDescendantIds(orgs, m.orgId).forEach((x) => ids.add(x));
   });
+  // Cầu nối từ hồ sơ app chính (như phía client): quản trị app chính là
+  // sysadmin toàn hệ thống; tài khoản có unitId khớp một đơn vị trong kho
+  // thì được phạm vi của đơn vị đó. Không có cầu nối này, giáo viên/quản trị
+  // app chính chưa có membership sẽ có phạm vi rỗng và bị 403 ở mọi action.
+  const mainRole = mapMainRole(profile && profile.role);
+  if (mainRole === 'sysadmin') { roles.add('sysadmin'); return { orgs, memberships: mine, orgIds: orgs.map((o) => o.id), roles }; }
+  if (profile && profile.unitId) {
+    const unitOrg = orgs.find((o) => o.id === profile.unitId);
+    if (unitOrg) { roles.add(mainRole || 'teacher'); ids.add(unitOrg.id); orgDescendantIds(orgs, unitOrg.id).forEach((x) => ids.add(x)); }
+  }
   return { orgs, memberships: mine, orgIds: Array.from(ids), roles };
 }
 
@@ -416,8 +451,9 @@ function requireScope(scope, orgId) {
 async function requireApprovedUser(admin, uid) {
   const profile = await firestoreGet(admin, `users/${uid}`);
   if (!profile || profile.status !== 'approved') throw new ApiError(403, 'Tài khoản chưa được duyệt.', 'users-units/not-approved');
-  if (!UU_STAFF_ROLES.has(profile.role)) throw new ApiError(403, 'Vai trò của bạn không dùng được phân hệ này.', 'users-units/forbidden');
-  return profile;
+  const role = mapMainRole(profile.role);
+  if (!UU_STAFF_ROLES.has(role)) throw new ApiError(403, 'Vai trò của bạn không dùng được phân hệ này.', 'users-units/forbidden');
+  return Object.assign({}, profile, { role });
 }
 
 async function myClassIds(admin, uid, scope) {
@@ -427,7 +463,7 @@ async function myClassIds(admin, uid, scope) {
   classes.forEach((c) => {
     if (scope.roles.has('sysadmin') || scope.roles.has('so_admin') || scope.roles.has('mid_admin') || scope.roles.has('principal')) {
       if (scope.orgIds.includes(c.orgId)) mine.add(c.id);
-    } else if (c.homeroomUid === uid) mine.add(c.id);
+    } else if (c.homeroomUid === uid || c.ownerId === uid) mine.add(c.id);
   });
   assignments.forEach((a) => {
     if (a.teacherUid === uid && a.status === 'active') mine.add(a.classId);
@@ -469,6 +505,34 @@ function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }
 
+// Tên đăng nhập có dấu chấm (vd thpta.10a1.nguyenvanan) nên không dùng cleanId
+// (chỉ cho [A-Za-z0-9_-]). Trả '' nếu chứa / hoặc khoảng trắng.
+function cleanUsername(value) {
+  const s = cleanText(value, 80);
+  if (!s || /[/\s]/.test(s)) return '';
+  return s;
+}
+
+// Sinh mật khẩu tạm + ghi hash vào passwordResetRequests/{uid}. Trả
+// {tempPassword, expiresAt}. Dùng chung cho createStudent/createTeacher/
+// reissuePassword. Chỉ lưu SHA-256 hash + hạn dùng; KHÔNG lưu mật khẩu rõ.
+// GIỚI HẠN: bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).
+async function issueTempPassword(admin, uid, username, actorUid) {
+  const tempPassword = genTempPassword();
+  const resetDoc = {
+    uid,
+    username: username || '',
+    hash: sha256Hex(tempPassword),
+    expiresAt: Date.now() + TEMP_PW_TTL_MS,
+    createdBy: actorUid,
+    createdAt: Date.now(),
+    status: 'pending',
+    authApplied: false,
+  };
+  await firestoreCommit(admin, [updateWrite(admin, `passwordResetRequests/${uid}`, resetDoc)]);
+  return { tempPassword, expiresAt: resetDoc.expiresAt };
+}
+
 function cleanClass(raw, uid) {
   if (!isObject(raw)) throw new ApiError(400, 'Dữ liệu lớp chưa hợp lệ.', 'users-units/invalid');
   const id = cleanId(raw.id, 80) || ('class_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
@@ -476,14 +540,19 @@ function cleanClass(raw, uid) {
   const name = cleanText(raw.name, 80);
   const schoolYearId = cleanId(raw.schoolYearId, 80);
   if (!orgId || !name) throw new ApiError(400, 'Lớp cần đơn vị và tên lớp.', 'users-units/invalid');
+  const type = ['chinhkhoa', 'bomon', 'onthi'].includes(raw.type) ? raw.type : 'bomon';
   return {
     id,
     orgId,
     schoolYearId: schoolYearId || '',
     name,
     grade: cleanNumber(raw.grade, 0),
+    type,
+    subject: cleanText(raw.subject, 80),
+    ownerId: cleanId(raw.ownerId, 120) || uid,
+    joinCode: cleanText(raw.joinCode, 12),
     homeroomUid: cleanId(raw.homeroomUid, 120),
-    status: raw.status === 'inactive' ? 'inactive' : 'active',
+    status: raw.status === 'pending' ? 'pending' : (raw.status === 'inactive' ? 'inactive' : 'active'),
     createdBy: uid,
     updatedAt: Date.now(),
   };
@@ -542,14 +611,99 @@ async function handler(req, res) {
     } else if (action === 'createClass') {
       const item = cleanClass(body.class || {}, payload.sub);
       requireScope(scope, item.orgId);
-      if (!['sysadmin', 'so_admin', 'mid_admin', 'principal'].includes(profile.role)) {
-        throw new ApiError(403, 'Chỉ quản trị tạo được lớp.', 'users-units/forbidden');
+      // SỬA TẬN GỐC: trước đây chặn mọi role teacher/homeroom bằng 403 nên
+      // giáo viên không bao giờ tạo được lớp qua API. Giờ giáo viên trong
+      // phạm vi được tạo lớp; lớp chính khóa do giáo viên tạo chờ BGH duyệt
+      // (trừ khi người tạo là quản trị); lớp bộ môn tạo ngay.
+      if (!canServerAction('createClass', profile.role)) {
+        throw new ApiError(403, 'Chỉ giáo viên và quản trị tạo được lớp.', 'users-units/forbidden');
       }
       const existing = await firestoreGet(admin, `classes/${item.id}`);
       if (existing) throw new ApiError(400, 'Lớp đã tồn tại.', 'users-units/exists');
-      await firestoreCommit(admin, [updateWrite(admin, `classes/${item.id}`, item)]);
-      await writeAudit(admin, { actorUid: payload.sub, action: 'class.create', target: item.id, orgId: item.orgId, before: null, after: { name: item.name, grade: item.grade } });
-      result = { ok: true, class: item };
+      const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      const needsApproval = item.type === 'chinhkhoa' && !isManager;
+      const finalItem = needsApproval ? Object.assign({}, item, { status: 'pending' }) : item;
+      const writes = [updateWrite(admin, `classes/${item.id}`, finalItem)];
+      if (needsApproval) {
+        const apprId = 'appr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        writes.push(updateWrite(admin, `approvals/${apprId}`, { id: apprId, kind: 'create-class', type: 'class', targetId: item.id, orgId: item.orgId, requestedBy: payload.sub, reason: 'Lớp chính khóa cần BGH duyệt', status: 'pending', createdAt: Date.now() }));
+      }
+      await firestoreCommit(admin, writes);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'class.create', target: item.id, orgId: item.orgId, before: null, after: { name: item.name, grade: item.grade, type: item.type, status: finalItem.status } });
+      result = { ok: true, class: finalItem, pendingApproval: needsApproval };
+    } else if (action === 'createStudent') {
+      // Giáo viên tự tạo tài khoản HS của lớp mình (yêu cầu 3). Trước đây API
+      // không có action này nên tạo HS chỉ chạy ở client localStorage. Chỉ tạo
+      // được tài khoản role student, trong lớp thuộc phạm vi và do mình phụ
+      // trách; không tạo được tài khoản giáo viên/quản trị.
+      const data = isObject(body.student) ? body.student : {};
+      const classId = cleanId(data.classId, 80);
+      const cls = classId && await firestoreGet(admin, `classes/${classId}`);
+      if (!cls) throw new ApiError(404, 'Không tìm thấy lớp.', 'users-units/not-found');
+      requireScope(scope, cls.orgId);
+      if (!canServerAction('createStudent', profile.role)) throw new ApiError(403, 'Bạn không có quyền tạo tài khoản học sinh.', 'users-units/forbidden');
+      if (data.role && data.role !== 'student') throw new ApiError(400, 'Chỉ tạo được tài khoản học sinh ở đây.', 'users-units/invalid');
+      const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      if (!isManager) {
+        const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
+        if (!mine.includes(classId)) throw new ApiError(403, 'Bạn không phụ trách lớp này.', 'users-units/forbidden');
+      }
+      const username = cleanUsername(data.username);
+      const name = cleanText(data.name, 120);
+      if (!username || !name) throw new ApiError(400, 'Học sinh cần họ tên và tên đăng nhập.', 'users-units/invalid');
+      const alias = await firestoreGet(admin, `usernames/${username}`);
+      if (alias) throw new ApiError(400, 'Tên đăng nhập đã tồn tại.', 'users-units/exists');
+      const uid = cleanId(data.uid, 120) || ('u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      const item = { id: uid, uid, name, username, role: 'student', email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
+      const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await firestoreCommit(admin, [
+        updateWrite(admin, `users/${uid}`, item),
+        updateWrite(admin, `usernames/${username}`, { uid, username }),
+        updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId, studentUid: uid, status: 'active', joinedAt: Date.now(), by: payload.sub }),
+      ]);
+      const issued = await issueTempPassword(admin, uid, username, payload.sub);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'student.create', target: uid, orgId: cls.orgId, before: null, after: { username, classId } });
+      result = { ok: true, student: { uid, username, name }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+    } else if (action === 'createTeacher') {
+      // Yêu cầu 2: quản trị tạo tài khoản GV thì BẮT BUỘC chọn đơn vị thật.
+      const data = isObject(body.teacher) ? body.teacher : {};
+      if (!canServerAction('createTeacher', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được tạo tài khoản giáo viên.', 'users-units/forbidden');
+      const orgId = cleanId(data.orgId, 80);
+      if (!orgId || orgId === 'org-unassigned' || orgId === 'org-root') throw new ApiError(400, 'Bắt buộc chọn một đơn vị thật cho giáo viên.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const org = await firestoreGet(admin, `organizations/${orgId}`);
+      if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
+      const username = cleanUsername(data.username);
+      const name = cleanText(data.name, 120);
+      if (!username || !name) throw new ApiError(400, 'Giáo viên cần họ tên và tên đăng nhập.', 'users-units/invalid');
+      const alias = await firestoreGet(admin, `usernames/${username}`);
+      if (alias) throw new ApiError(400, 'Tên đăng nhập đã tồn tại.', 'users-units/exists');
+      const uid = cleanId(data.uid, 120) || ('u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      const role = ['teacher', 'homeroom', 'dept_head', 'assistant'].includes(data.role) ? data.role : 'teacher';
+      const item = { id: uid, uid, name, username, role, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId, unitId: orgId, subject: cleanText(data.subject, 80), status: 'approved', mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
+      const memId = 'mem_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await firestoreCommit(admin, [
+        updateWrite(admin, `users/${uid}`, item),
+        updateWrite(admin, `usernames/${username}`, { uid, username }),
+        updateWrite(admin, `memberships/${memId}`, { id: memId, uid, orgId, role, status: 'active', createdAt: Date.now() }),
+      ]);
+      const issued = await issueTempPassword(admin, uid, username, payload.sub);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'teacher.create', target: uid, orgId, before: null, after: { username, role } });
+      result = { ok: true, teacher: { uid, username, name, orgId, role }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+    } else if (action === 'createOrg') {
+      // Yêu cầu 1: chỉ quản trị tạo đơn vị (kiểm tra ở server, không chỉ ẩn nút).
+      const data = isObject(body.org) ? body.org : {};
+      if (!canServerAction('createOrg', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được tạo đơn vị.', 'users-units/forbidden');
+      const code = cleanText(data.code, 40);
+      const name = cleanText(data.name, 120);
+      if (!code || !name) throw new ApiError(400, 'Đơn vị cần mã và tên.', 'users-units/invalid');
+      const parentId = cleanId(data.parentId, 80);
+      if (parentId) requireScope(scope, parentId);
+      const id = cleanId(data.id, 80) || ('org_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      const item = { id, code, name, type: cleanText(data.type, 40) || 'truong', level: cleanText(data.level, 40), parentId: parentId || null, path: '', address: cleanText(data.address, 200), province: cleanText(data.province, 80), ward: cleanText(data.ward, 80), manager: cleanText(data.manager, 120), status: 'active', createdBy: payload.sub, createdAt: Date.now() };
+      await firestoreCommit(admin, [updateWrite(admin, `organizations/${id}`, item)]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'org.create', target: id, orgId: parentId || id, before: null, after: { code, name } });
+      result = { ok: true, org: item };
     } else if (action === 'listClassStudents') {
       const classId = cleanId(body.classId, 80);
       const cls = classId && await firestoreGet(admin, `classes/${classId}`);
@@ -611,23 +765,32 @@ async function handler(req, res) {
       if (target.role === 'sysadmin' && profile.role !== 'sysadmin') {
         throw new ApiError(403, 'Không cấp lại mật khẩu cho quản trị hệ thống.', 'users-units/forbidden');
       }
+      // Giáo viên chỉ cấp lại cho HS lớp mình phụ trách (trước đây chỉ kiểm
+      // tra phạm vi đơn vị nên GV trường A cấp lại được cho mọi HS trường A).
+      if ((profile.role === 'teacher' || profile.role === 'homeroom') && target.role === 'student') {
+        const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
+        const enrollments = (await firestoreList(admin, 'enrollments')).filter((e) => (e.studentUid || e.studentId) === targetUid && e.status === 'active');
+        if (!enrollments.some((e) => mine.includes(e.classId))) {
+          throw new ApiError(403, 'Bạn không phụ trách lớp của học sinh này.', 'users-units/forbidden');
+        }
+      }
       // Sinh mật khẩu tạm phía server, chỉ trả 1 lần trong response này.
       // Chỉ lưu hash SHA-256 + hạn dùng; KHÔNG lưu mật khẩu rõ.
       // GIỚI HẠN: Firestore REST không đặt được mật khẩu Firebase Auth.
       // Bước updateUser phải chạy bằng Admin SDK (đợt sau) hoặc người dùng
       // tự đổi qua link đặt lại mật khẩu. Xem ghi chú đầu file.
-      const tempPassword = genTempPassword();
+      const issued = await issueTempPassword(admin, targetUid, target.username || '', payload.sub);
+      const tempPassword = issued.tempPassword;
       const resetDoc = {
         uid: targetUid,
         username: target.username || '',
         hash: sha256Hex(tempPassword),
-        expiresAt: Date.now() + TEMP_PW_TTL_MS,
+        expiresAt: issued.expiresAt,
         createdBy: payload.sub,
         createdAt: Date.now(),
         status: 'pending',
         authApplied: false,
       };
-      await firestoreCommit(admin, [updateWrite(admin, `passwordResetRequests/${targetUid}`, resetDoc)]);
       await writeAudit(admin, {
         actorUid: payload.sub, action: 'password.reissue', target: targetUid, orgId: targetOrgId || '',
         before: null, after: { username: target.username || '', status: 'pending', authApplied: false },
@@ -670,3 +833,6 @@ module.exports = handler;
 module.exports.cleanClass = cleanClass;
 module.exports.cleanGradebook = cleanGradebook;
 module.exports.genTempPassword = genTempPassword;
+module.exports.mapMainRole = mapMainRole;
+module.exports.canServerAction = canServerAction;
+module.exports.cleanUsername = cleanUsername;
