@@ -18,20 +18,39 @@
     return { ok: false, code: 'api/not-deployed', local: true, message: 'API người dùng – đơn vị chưa triển khai. Đang dùng dữ liệu cục bộ.' };
   }
 
-  // Lấy ID token: ưu tiên hàm FB hiện có của EduMax (window.__fbGetToken),
-  // nếu không có thì trả chuỗi rỗng để API trả 401 thân thiện.
+  // Lấy ID token (17/12/2026 — sửa lỗi 401: trước đây chỉ đọc
+  // window.__fbGetToken mà hàm này không được định nghĩa ở đâu cả, nên mọi
+  // lệnh gọi server đều gửi token rỗng và bị 401).
+  // Ưu tiên window.__fbGetToken nếu app đã định nghĩa; nếu chưa có thì lấy
+  // trực tiếp từ Firebase Auth của app chính qua
+  // window.EduMaxFirebase.getSession().user.getIdToken() (user là đối tượng
+  // Firebase Auth thật, xem files/js/firebase-adapter.js).
   async function getIdToken() {
     try {
       if (typeof window !== 'undefined' && typeof window.__fbGetToken === 'function') {
         var t = await window.__fbGetToken();
         if (t) return String(t);
       }
-    } catch (e) { /* token lỗi/hết hạn: để API trả 401 */ }
+    } catch (e) { /* token lỗi/hết hạn: thử đường EduMaxFirebase bên dưới */ }
+    try {
+      if (typeof window !== 'undefined' && window.EduMaxFirebase && typeof window.EduMaxFirebase.getSession === 'function') {
+        var s = window.EduMaxFirebase.getSession();
+        var u = s && s.user;
+        if (u && typeof u.getIdToken === 'function') {
+          var t2 = await u.getIdToken();
+          if (t2) return String(t2);
+        }
+      }
+    } catch (e) { /* chưa đăng nhập hoặc token hết hạn */ }
     return '';
   }
 
   async function callApi(action, payload) {
     var token = await getIdToken();
+    // Chưa đăng nhập thì báo rõ ngay, không gửi token rỗng để server trả
+    // 401 chung chung — UI hiện đúng "Hãy đăng nhập lại" thay vì im lặng
+    // dùng dữ liệu cục bộ rồi tưởng đã lưu lên máy chủ.
+    if (!token) return { ok: false, code: 'users-units/not-signed-in', message: 'Bạn chưa đăng nhập. Hãy đăng nhập lại.' };
     var res;
     try {
       res = await fetch(API_URL, {
@@ -55,6 +74,22 @@
 
   async function checkScope(orgId) {
     return callApi('checkScope', { orgId: orgId });
+  }
+
+  // Trạng thái Đơn vị–Người dùng của người gọi (17/12/2026): đơn vị +
+  // membership của mình + phạm vi — dùng để đồng bộ kho local về máy
+  // giáo viên khi mở phân hệ.
+  async function myState() {
+    return callApi('myState', {});
+  }
+
+  // Sửa / xóa đơn vị trên server (17/12/2026, chỉ quản trị).
+  async function updateOrg(org) {
+    return callApi('updateOrg', { org: org });
+  }
+
+  async function deleteOrg(orgId) {
+    return callApi('deleteOrg', { orgId: orgId });
   }
 
   async function listClasses(orgId) {
@@ -122,6 +157,9 @@
     BRAND: BRAND,
     callApi: callApi,
     checkScope: checkScope,
+    myState: myState,
+    updateOrg: updateOrg,
+    deleteOrg: deleteOrg,
     listClasses: listClasses,
     createClass: createClass,
     createStudent: createStudent,
