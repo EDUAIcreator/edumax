@@ -1359,7 +1359,7 @@ function Crud({col,title,fields,canEdit=true}){
   if(f.type==='multi')return (v||[]).length+' mục';if(f.type==='checkbox')return v?'Có':'Không';if(f.type==='datetime')return fmt(v);return v||'–'};
  return h`<div><div class="flex items-center justify-between mb-3"><h2 class="text-lg font-bold">${title}</h2>
  ${canEdit&&h`<button class=${btn} onClick=${()=>setEd({})}>+ Thêm mới</button>`}</div>
- ${col==='users'&&h`<div class="flex flex-wrap gap-2 mb-3"><input class="${inp} flex-1 min-w-[220px]" value=${uq} onInput=${e=>setUq(e.target.value)} placeholder="Tìm theo họ tên, tên đăng nhập, email hoặc lớp..."/><select class=${inp} value=${uClass} onChange=${e=>setUClass(e.target.value)}><option value="">Tất cả lớp</option>${(db.classes||[]).map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><select class=${inp} value=${uRole} onChange=${e=>setURole(e.target.value)}><option value="">Tất cả vai trò</option>${Object.entries(ROLES).map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select><span class="text-sm em-mut self-center">${items.length}/${allItems.length} tài khoản</span></div>`}${col==='users'&&h`<div class="rounded-xl border p-3 mb-3 bg-white dark:bg-slate-800"><p class="text-sm font-extrabold mb-2">Liên kết nhanh — Đơn vị & Tài khoản</p><div class="flex flex-wrap gap-2"><button type="button" class=${btn} onClick=${()=>go('donvi')}>Đơn vị</button>${user.role==='admin'&&h`<button type="button" class=${btn} onClick=${()=>go('taikhoangv')}>Tài khoản Giáo viên</button>`}<button type="button" class=${btn} onClick=${()=>go('taikhoanhs')}>Tài khoản Học sinh</button></div><p class="text-xs em-mut mt-2">Tài khoản Giáo viên chỉ dành cho quản trị viên; Tài khoản Học sinh dành cho giáo viên, đơn vị và quản trị.</p></div>`}
+ ${col==='users'&&h`<div class="flex flex-wrap gap-2 mb-3"><input class="${inp} flex-1 min-w-[220px]" value=${uq} onInput=${e=>setUq(e.target.value)} placeholder="Tìm theo họ tên, tên đăng nhập, email hoặc lớp..."/><select class=${inp} value=${uClass} onChange=${e=>setUClass(e.target.value)}><option value="">Tất cả lớp</option>${(db.classes||[]).map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><select class=${inp} value=${uRole} onChange=${e=>setURole(e.target.value)}><option value="">Tất cả vai trò</option>${Object.entries(ROLES).map(([v,l])=>h`<option key=${v} value=${v}>${l}</option>`)}</select><span class="text-sm em-mut self-center">${items.length}/${allItems.length} tài khoản</span></div>`}
  ${ed&&h`<form onSubmit=${submit} class="${card} mb-4 grid gap-3 sm:grid-cols-2">
   ${fields.map(f=>h`<label key=${f.k} class="text-sm grid gap-1 ${f.type==='textarea'||f.type==='multi'?'sm:col-span-2':''}"><span class="font-medium">${f.label}</span>
   ${f.type==='textarea'?h`<textarea rows=${f.rows||4} class=${inp} value=${ed[f.k]||''} onChange=${e=>setEd({...ed,[f.k]:e.target.value})} required=${!f.opt}/>`
@@ -4733,6 +4733,198 @@ function uuValidateTeacherAccount(form) {
   if (form.orgId === 'org-root') return 'Không được gán giáo viên vào đơn vị gốc — hãy chọn trường/tổ cụ thể.';
   return '';
 }
+// ---------- Trang Người dùng & Tài khoản đã gộp (17/12/2026) ----------
+// Hai trang cũ — "Người dùng" (adm:users, Crud trên db.users chính) và
+// "Nhập tài khoản" (bulk, BulkPage: nhập Excel/CSV + thao tác hàng loạt) —
+// đã gộp thành MỘT trang "Người dùng & Tài khoản" (UuUsersAccountsPage,
+// xem cuối file). Các helper dưới đây là hàng rào quyền được kiểm chứng
+// bằng test logic cho trang đã gộp: trang chỉ dùng chúng để quyết định ai
+// được thấy/quản lý tài khoản nào, không chỉ ẩn nút. Phía server, action
+// 'list'/createStudent/createTeacher/reissuePassword trong
+// files/api/users-units.js kiểm tra lại cùng ma trận (trả 403 khi ngoài
+// phạm vi). Trang đã gộp chỉ làm việc trên db chính (db.users/db.classes);
+// lớp UU trong d.classes dùng id riêng nên không lẫn vào phạm vi ở đây.
+// Lớp GV dạy trong db chính: liên kết teacherClasses + trường teacherIds
+// trên lớp chính.
+function uuMainTeacherClassIds(db, user) {
+  const uid = user && user.id;
+  if (!uid || !db) return [];
+  const out = new Set();
+  ((db.teacherClasses) || []).forEach((t) => { if (t && t.teacherId === uid && t.classId) out.add(t.classId); });
+  ((db.classes) || []).forEach((c) => { if (c && Array.isArray(c.teacherIds) && c.teacherIds.indexOf(uid) >= 0) out.add(c.id); });
+  return Array.from(out);
+}
+// Đơn vị của một lớp chính: trường unit, rồi orgId (nếu có).
+function uuMainClassOrgId(db, classId) {
+  const c = ((db && db.classes) || []).find((x) => x && x.id === classId);
+  return (c && (c.unit || c.orgId)) || '';
+}
+// Lớp của một tài khoản trong db chính: u.classes + classMembers.
+function uuMainAccountClassIds(db, uid) {
+  if (!db || !uid) return [];
+  const out = new Set();
+  const u = ((db.users) || []).find((x) => x && (x.id === uid || x.uid === uid));
+  ((u && u.classes) || []).forEach((c) => out.add(c));
+  ((db.classMembers) || []).forEach((m) => { if (m && m.studentId === uid && m.classId) out.add(m.classId); });
+  return Array.from(out);
+}
+// Phạm vi của người đang xem trang đã gộp. Trả {role, orgIds, classIds,
+// canViewPage, canCreateStudent, canCreateTeacher, canDeleteAny, scopeLabel}.
+// - sysadmin: mọi tài khoản. so/mid/principal: đơn vị mình + đơn vị con.
+// - homeroom/teacher: chỉ HS trong lớp mình phụ trách.
+// - dept_head: chỉ xem HS trong phạm vi đơn vị; assistant: chỉ xem HS lớp
+//   mình hỗ trợ. student/parent: không vào được trang.
+function uuAccountScope(d, user, db) {
+  const empty = { role: '', orgIds: [], classIds: [], canViewPage: false, canCreateStudent: false, canCreateTeacher: false, canDeleteAny: false, scopeLabel: '' };
+  if (!user) return empty;
+  const role = uuEffectiveRole(d, user, db) || '';
+  const orgIds = uuEffectiveScopeOrgIds(d, user, null, db);
+  if (role === 'student' || role === 'parent' || !role) return Object.assign({}, empty, { role: role, orgIds: orgIds });
+  const classIds = (role === 'teacher' || role === 'homeroom' || role === 'assistant') ? uuMainTeacherClassIds(db, user) : [];
+  const isAdmin = uuIsAdminRole(role);
+  const scopeLabel = isAdmin ? 'Toàn bộ tài khoản trong phạm vi đơn vị của bạn' : ((role === 'teacher' || role === 'homeroom') ? 'Chỉ học sinh trong lớp bạn phụ trách' : 'Chỉ xem học sinh trong phạm vi của bạn');
+  return {
+    role: role, orgIds: orgIds, classIds: classIds, canViewPage: true,
+    canCreateStudent: isAdmin || role === 'teacher' || role === 'homeroom',
+    canCreateTeacher: uuCanCreateTeacherAccount(d, user, db).ok,
+    canDeleteAny: isAdmin, scopeLabel: scopeLabel,
+  };
+}
+// Tài khoản người này được thấy trên trang đã gộp (db chính).
+// - sysadmin: tất cả. Quản trị đơn vị: tài khoản có đơn vị trong phạm vi,
+//   hoặc HS có lớp thuộc đơn vị trong phạm vi; không thấy tài khoản
+//   sysadmin. GV: chỉ HS có lớp mình phụ trách. dept_head: HS trong phạm
+//   vi đơn vị (chỉ xem). assistant: HS trong lớp mình. HS/phụ huynh: rỗng.
+function uuVisibleAccounts(d, user, accounts, db) {
+  if (!user) return [];
+  const scope = uuAccountScope(d, user, db);
+  if (!scope.canViewPage) return [];
+  const list = Array.isArray(accounts) ? accounts : [];
+  const orgIds = scope.orgIds;
+  const inOrg = (u) => {
+    const uOrg = (u && (u.orgId || u.unitId)) || '';
+    if (uOrg && orgIds.indexOf(uOrg) >= 0) return true;
+    return uuMainAccountClassIds(db, u && (u.id || u.uid)).some((cid) => orgIds.indexOf(uuMainClassOrgId(db, cid)) >= 0);
+  };
+  if (scope.role === 'sysadmin') return list.slice();
+  if (uuIsAdminRole(scope.role)) {
+    // Tài khoản quản trị hệ thống mang role 'admin' trong db chính (hoặc
+    // 'sysadmin' trong kho UU) — quản trị đơn vị không được thấy.
+    return list.filter((u) => u && u.role !== 'sysadmin' && u.role !== 'admin' && inOrg(u));
+  }
+  if (scope.role === 'teacher' || scope.role === 'homeroom') {
+    return list.filter((u) => {
+      if (!u || u.role !== 'student') return false;
+      return uuMainAccountClassIds(db, u.id || u.uid).some((cid) => scope.classIds.indexOf(cid) >= 0);
+    });
+  }
+  if (scope.role === 'dept_head') {
+    return list.filter((u) => u && u.role === 'student' && inOrg(u));
+  }
+  if (scope.role === 'assistant') {
+    return list.filter((u) => {
+      if (!u || u.role !== 'student') return false;
+      return uuMainAccountClassIds(db, u.id || u.uid).some((cid) => scope.classIds.indexOf(cid) >= 0);
+    });
+  }
+  return [];
+}
+// Quyền trên TỪNG tài khoản đích. Trả {view, edit, del, reissue, reason}.
+// - Quản trị hệ thống: mọi quyền, trừ không xóa/sửa tài khoản gốc
+//   admin@edumax.vn và không tự xóa chính mình.
+// - Quản trị đơn vị: trong phạm vi thì sửa/xóa/cấp lại được cả GV lẫn HS,
+//   không chạm tới tài khoản sysadmin, không tự xóa chính mình.
+// - GVCN/GV bộ môn: chỉ HS lớp mình — xem, sửa (tên/lớp), cấp lại MK;
+//   KHÔNG xóa, KHÔNG chạm GV/quản trị.
+// - Tổ trưởng/trợ giảng: chỉ xem HS trong phạm vi. HS/phụ huynh: không gì.
+function uuCanManageAccount(d, user, target, db) {
+  const no = (reason) => ({ view: false, edit: false, del: false, reissue: false, reason: reason || '' });
+  if (!user) return no('Bạn cần đăng nhập.');
+  if (!target) return no('Không tìm thấy tài khoản.');
+  const scope = uuAccountScope(d, user, db);
+  if (!scope.canViewPage) return no('Học sinh và phụ huynh không vào được trang này.');
+  const visible = uuVisibleAccounts(d, user, [target], db).length > 0;
+  if (!visible) return no('Tài khoản này ngoài phạm vi của bạn.');
+  const isSelf = (target.id || target.uid) === user.id;
+  const isRoot = (target.email || '') === 'admin@edumax.vn';
+  if (scope.role === 'sysadmin') {
+    if (isSelf) return { view: true, edit: true, del: false, reissue: true, reason: 'Không tự xóa tài khoản của chính mình.' };
+    if (isRoot) return { view: true, edit: false, del: false, reissue: false, reason: 'Tài khoản gốc được bảo vệ.' };
+    return { view: true, edit: true, del: true, reissue: true, reason: '' };
+  }
+  if (uuIsAdminRole(scope.role)) {
+    if (isSelf) return { view: true, edit: true, del: false, reissue: false, reason: 'Không tự xóa tài khoản của chính mình.' };
+    return { view: true, edit: true, del: true, reissue: true, reason: '' };
+  }
+  if (scope.role === 'teacher' || scope.role === 'homeroom') {
+    if (target.role !== 'student') return no('Giáo viên chỉ quản lý tài khoản học sinh.');
+    return { view: true, edit: true, del: false, reissue: true, reason: '' };
+  }
+  return { view: true, edit: false, del: false, reissue: false, reason: 'Bạn chỉ được xem, không được sửa hay cấp lại mật khẩu.' };
+}
+// Kiểm tra form "Thêm 1 tài khoản" trên trang đã gộp.
+// form: {name, username, password, role, orgId, classId}.
+// existingUsernames: mảng tên đăng nhập đã có. Trả '' nếu hợp lệ.
+function uuValidateNewAccount(d, user, form, db, existingUsernames) {
+  if (!user) return 'Bạn cần đăng nhập.';
+  const scope = uuAccountScope(d, user, db);
+  if (!scope.canViewPage) return 'Học sinh và phụ huynh không được tạo tài khoản.';
+  const f = form || {};
+  if (!f.name || !String(f.name).trim()) return 'Nhập họ tên.';
+  const uname = String(f.username || '').trim();
+  if (!uname || /[/\s]/.test(uname)) return 'Tên đăng nhập chưa hợp lệ (không chứa khoảng trắng hay dấu /).';
+  const taken = new Set((existingUsernames || []).map((x) => String(x).toLowerCase()));
+  if (taken.has(uname.toLowerCase())) return 'Tên đăng nhập "' + uname + '" đã tồn tại.';
+  if (!f.password || String(f.password).length < 8) return 'Nhập mật khẩu tạm từ 8 ký tự trở lên.';
+  const role = f.role || 'student';
+  const isAdmin = uuIsAdminRole(scope.role);
+  if (scope.role === 'teacher' || scope.role === 'homeroom') {
+    if (role !== 'student') return 'Giáo viên chỉ tạo được tài khoản học sinh.';
+    if (!f.classId) return 'Chọn lớp cho học sinh.';
+    if (scope.classIds.indexOf(f.classId) < 0) return 'Lớp này không phải lớp bạn phụ trách.';
+    return '';
+  }
+  if (!isAdmin) return 'Vai trò của bạn không được tạo tài khoản.';
+  if (role === 'sysadmin' || role === 'so_admin' || role === 'mid_admin' || role === 'principal') return 'Không tạo tài khoản quản trị cấp cao ở đây — liên hệ quản trị hệ thống.';
+  if (role === 'teacher' || role === 'homeroom' || role === 'dept_head' || role === 'assistant') {
+    const orgErr = uuValidateTeacherAccount({ orgId: f.orgId, name: f.name });
+    if (orgErr) return orgErr;
+    if (scope.role !== 'sysadmin' && scope.orgIds.indexOf(f.orgId) < 0) return 'Đơn vị này ngoài phạm vi của bạn.';
+    return '';
+  }
+  if (role === 'student') {
+    if (f.classId) {
+      const cidOrg = uuMainClassOrgId(db, f.classId);
+      if (scope.role !== 'sysadmin' && cidOrg && scope.orgIds.indexOf(cidOrg) < 0) return 'Lớp này ngoài phạm vi của bạn.';
+    }
+    return '';
+  }
+  return 'Vai trò chưa hợp lệ.';
+}
+// Bộ lọc phạm vi cho BulkPage (trang Nhập hàng loạt, nay nhúng trong trang
+// đã gộp): tài khoản nào được hiện trong danh sách thao tác hàng loạt.
+// Giáo viên chỉ thấy HS lớp mình; quản trị đơn vị chỉ thấy tài khoản trong
+// phạm vi; quản trị hệ thống thấy tất cả. Tham số d tùy chọn: trình duyệt
+// tự tải kho UU từ localStorage, test truyền fixture vào.
+function uuBulkScopeFilter(u, kind, user, db, d) {
+  if (!user || !u) return false;
+  let dd = d;
+  if (!dd) { try { dd = uuLoad(); } catch (e) { dd = uuDefault(); } }
+  if (!uuVisibleAccounts(dd, user, [u], db).length) return false;
+  if (kind === 'student') return u.role === 'student';
+  return u.role === 'teacher';
+}
+// Lỗi lớp khi GV nhập HS hàng loạt: bắt buộc ghi lớp và lớp phải là lớp
+// mình phụ trách. Trả '' nếu hợp lệ.
+function uuBulkRowClassError(className, user, db) {
+  if (!user || user.role !== 'teacher') return '';
+  const name = String(className || '').trim();
+  if (!name) return 'Giáo viên cần ghi lớp cho học sinh (lớp bạn phụ trách).';
+  const ids = uuMainTeacherClassIds(db, user);
+  const names = ((db && db.classes) || []).filter((c) => c && ids.indexOf(c.id) >= 0).map((c) => c.name);
+  if (names.indexOf(name) < 0) return 'Lớp "' + name + '" không phải lớp bạn phụ trách.';
+  return '';
+}
 // Chuẩn hóa dòng sổ điểm: gradebook mới lưu rows dạng map {sid:{col:val}},
 // bản mẫu cũ lưu rows dạng mảng [{studentUid,scores}]. Trả [{studentUid,scores}].
 function uuGradeRows(g) {
@@ -4922,6 +5114,9 @@ if (typeof module !== 'undefined' && module.exports) {
     uuEffectiveScopeOrgIds, uuInEffectiveScope, uuHasRealOrg, uuCanManageOrgs,
     uuClassTeacherUids, uuTeacherClassIds, uuCanCreateClass,
     uuCanManageClassStudents, uuCanCreateTeacherAccount, uuValidateTeacherAccount,
+    uuMainTeacherClassIds, uuMainClassOrgId, uuMainAccountClassIds,
+    uuAccountScope, uuVisibleAccounts, uuCanManageAccount, uuValidateNewAccount,
+    uuBulkScopeFilter, uuBulkRowClassError,
     uuGradeRows, uuDisplayName,
     uuSearchOrgs, uuCanDeleteOrg, uuOrgHistory,
     uuCClassStudents, uuStuBuildAccount, uuStuSaveNewAccounts,
@@ -7174,6 +7369,148 @@ function UuProfilePage({user,d,setD}){
  <div class="flex flex-wrap gap-2"><button class=${uuBtn} style=${{background:UU_BRAND}} onClick=${save}>Lưu hồ sơ</button></div>${msg?h`<p class="text-sm font-semibold">${msg}</p>`:null}</section>`;
 }
 
+/* ----- Trang Người dùng & Tài khoản đã gộp (17/12/2026) ----- */
+// Gộp "Người dùng" (adm:users, Crud) + "Nhập tài khoản" (bulk, BulkPage)
+// thành MỘT trang: danh sách tài khoản theo phạm vi + thêm 1 tài khoản +
+// nhập hàng loạt (BulkPage nhúng ở tab thứ hai, đã lọc theo phạm vi) +
+// cấp lại MK từng tài khoản + xuất CSV (trong BulkPage, giữ cột Mật khẩu
+// và cảnh báo khi cột sẽ trống) + xóa tài khoản. Quyền kiểm tra bằng
+// uuAccountScope/uuVisibleAccounts/uuCanManageAccount/uuValidateNewAccount
+// (không chỉ ẩn nút); học sinh/phụ huynh không vào được trang này.
+// Lưu ý: tạo/sửa/xóa ở đây ghi qua save('users') của app chính (như Crud
+// cũ); cấp lại MK gọi api bulk_ops 'reissue' (như BulkPage cũ).
+function UuUsersAccountsPage(){
+  const a=useA()||{};const user=a.user||null;const db=a.db||{users:[],classes:[]};const save=a.save;const go=a.go;const refresh=a.refresh;
+  const [d]=useState(()=>{try{const x=uuLoad();return x&&Array.isArray(x.orgs)?x:uuDefault()}catch(e){return uuDefault()}});
+  const [tab,setTab]=useState('list');
+  const [q,setQ]=useState('');const [orgF,setOrgF]=useState('');const [clsF,setClsF]=useState('');const [roleF,setRoleF]=useState('');
+  const [addOpen,setAddOpen]=useState(false);
+  const [form,setForm]=useState({name:'',username:'',password:'',role:'student',orgId:'',classId:''});
+  const [editId,setEditId]=useState(null);
+  const [edit,setEdit]=useState(null);
+  const [msg,setMsg]=useState('');
+  const [reissued,setReissued]=useState(null);
+  const [reissueBusy,setReissueBusy]=useState('');
+  const scope=useMemo(()=>uuAccountScope(d,user,db),[d,user,db]);
+  const visible=useMemo(()=>uuVisibleAccounts(d,user,db.users||[],db),[d,user,db]);
+  const orgs=useMemo(()=>scope.orgIds.map(id=>uuAOrg(d,id)).filter(Boolean),[d,scope]);
+  const scopeClasses=useMemo(()=>{
+    if(!scope.canViewPage)return[];
+    if(scope.role==='teacher'||scope.role==='homeroom'||scope.role==='assistant')return (db.classes||[]).filter(c=>scope.classIds.indexOf(c.id)>=0);
+    if(scope.role==='sysadmin')return (db.classes||[]).slice();
+    const visCls=new Set();visible.forEach(u=>uuMainAccountClassIds(db,u.id||u.uid).forEach(cid=>visCls.add(cid)));
+    return (db.classes||[]).filter(c=>visCls.has(c.id)||(c.unit&&scope.orgIds.indexOf(c.unit)>=0));
+  },[db,scope,visible]);
+  const filtered=useMemo(()=>{
+    const needle=uuRemoveDiacritics(q).toLowerCase();
+    return visible.filter(u=>{
+      if(orgF){const uOrg=(u.orgId||u.unitId)||'';const okOrg=uOrg===orgF||uuMainAccountClassIds(db,u.id||u.uid).some(cid=>uuMainClassOrgId(db,cid)===orgF);if(!okOrg)return false;}
+      if(clsF&&uuMainAccountClassIds(db,u.id||u.uid).indexOf(clsF)<0)return false;
+      if(roleF&&u.role!==roleF)return false;
+      if(needle){const hay=uuRemoveDiacritics([u.name,u.username,u.email].join(' ')).toLowerCase();if(hay.indexOf(needle)<0)return false;}
+      return true;
+    });
+  },[visible,q,orgF,clsF,roleF,db]);
+  const roleLabel=r=>{try{if(typeof ROLES!=='undefined'&&ROLES[r])return ROLES[r]}catch(e){}return r||'—'};
+  const orgNameOf=u=>{const id=u.orgId||u.unitId||'';const o=(d.orgs||[]).find(x=>x.id===id);return o?o.name:'—'};
+  const classNamesOf=u=>uuMainAccountClassIds(db,u.id||u.uid).map(cid=>{const c=(db.classes||[]).find(x=>x.id===cid);return c?c.name:''}).filter(Boolean).join(', ')||'—';
+  const statusOf=u=>u.status==='pending'?'Chờ duyệt':u.locked?'Đã khóa':'Hoạt động';
+  const isTeacherScope=scope.role==='teacher'||scope.role==='homeroom';
+  const doSave=async list=>{try{await save('users',list);if(refresh)await refresh()}catch(ex){setMsg('Không lưu được: '+((ex&&ex.message)||ex));throw ex}};
+  const submitAdd=async e=>{
+    if(e&&e.preventDefault)e.preventDefault();
+    setMsg('');
+    const f=Object.assign({},form);
+    if(isTeacherScope){f.role='student';f.orgId=scope.orgIds[0]||'';}
+    const err=uuValidateNewAccount(d,user,f,db,(db.users||[]).map(u=>u.username));
+    if(err){setMsg(err);return;}
+    const rec={id:(typeof uid==='function'?uid():'u_'+Date.now().toString(36)),name:uuNorm(f.name),username:uuNorm(f.username),pass:f.password,role:f.role,unitId:f.orgId||'',orgId:f.orgId||'',classes:(f.role==='student'&&f.classId)?[f.classId]:[],status:'approved',mustChangePassword:true,createdAt:Date.now()};
+    try{await doSave([...(db.users||[]),rec]);setMsg('Đã tạo tài khoản '+rec.name+' ('+rec.username+'). Học sinh đổi mật khẩu ở lần đăng nhập đầu.');setAddOpen(false);setForm({name:'',username:'',password:'',role:'student',orgId:'',classId:''});}
+    catch(ex){/* doSave đã báo lỗi */}
+  };
+  const startEdit=u=>{setEditId(u.id);setEdit({name:u.name||'',role:u.role,status:u.status||'approved',classes:(u.classes||[]).slice()});setMsg('');};
+  const submitEdit=async e=>{
+    if(e&&e.preventDefault)e.preventDefault();
+    const u=(db.users||[]).find(x=>x.id===editId);if(!u||!edit)return;
+    const chk=uuCanManageAccount(d,user,u,db);if(!chk.edit){setMsg(chk.reason||'Bạn không được sửa tài khoản này.');return;}
+    if(!edit.name||!String(edit.name).trim()){setMsg('Nhập họ tên.');return;}
+    if(!uuIsAdminRole(scope.role)&&edit.role!==u.role){setMsg('Bạn không được đổi vai trò.');return;}
+    const next=(db.users||[]).map(x=>x.id===editId?Object.assign({},x,{name:uuNorm(edit.name),status:edit.status,role:uuIsAdminRole(scope.role)?edit.role:x.role,classes:edit.classes}):x);
+    try{await doSave(next);setEditId(null);setEdit(null);setMsg('Đã lưu tài khoản '+edit.name+'.');}
+    catch(ex){/* doSave đã báo lỗi */}
+  };
+  const delUser=u=>{
+    const chk=uuCanManageAccount(d,user,u,db);
+    if(!chk.del){setMsg(chk.reason||'Bạn không có quyền xóa tài khoản này.');return;}
+    if(!confirm('Xóa tài khoản '+u.name+' ('+(u.username||u.email||'')+')? Tài khoản sẽ mất quyền truy cập EduMax.'))return;
+    (async()=>{try{await doSave((db.users||[]).filter(x=>x.id!==u.id));setMsg('Đã xóa tài khoản '+u.name+'.');}catch(ex){/* doSave đã báo lỗi */}})();
+  };
+  const reissue=async u=>{
+    const chk=uuCanManageAccount(d,user,u,db);
+    if(!chk.reissue){setMsg(chk.reason||'Bạn không có quyền cấp lại mật khẩu cho tài khoản này.');return;}
+    if(!confirm('Cấp lại mật khẩu cho '+u.name+' ('+(u.username||u.email||'')+')?\n\nTên đăng nhập và lớp học được giữ nguyên. Mật khẩu cũ hết hiệu lực; mật khẩu tạm mới chỉ hiển thị một lần.'))return;
+    setReissueBusy(u.id);setReissued(null);setMsg('');
+    try{
+      const j=await api('bulk_ops',{action:'reissue',ids:[u.id]});
+      const cred=((j&&j.credentials)||[])[0];
+      if(!cred||!cred.password){setMsg('Không cấp lại được mật khẩu.'+(((j&&j.errors)||[]).length?' Lỗi: '+j.errors[0].error:''));return;}
+      setReissued({name:u.name,username:cred.username,password:cred.password});
+      if(refresh)await refresh();
+    }catch(ex){setMsg('Không cấp lại được mật khẩu. Lỗi: '+((ex&&ex.message)||ex));}
+    finally{setReissueBusy('');}
+  };
+  const dlReissued=()=>{
+    if(!reissued)return;
+    const esc=v=>'"'+String(v||'').replace(/"/g,'""')+'"';
+    uuDownload('mat-khau-tam.csv','﻿Họ tên,Tên đăng nhập,Mật khẩu tạm\n'+[reissued.name,reissued.username,reissued.password].map(esc).join(',')+'\n','text/csv;charset=utf-8');
+  };
+  if(!user)return h`<${Login}/>`;
+  if(!scope.canViewPage)return h`<${Empty} text="Trang Người dùng & Tài khoản dành cho giáo viên, đơn vị và quản trị. Học sinh và phụ huynh không vào được trang này."/>`;
+  const canAdd=scope.canCreateStudent||scope.canCreateTeacher;
+  const roleOpts=scope.role==='sysadmin'?['student','teacher','homeroom','dept_head','assistant']:isTeacherScope?['student']:['student','teacher','homeroom','dept_head','assistant'];
+  return h`<div class="grid gap-4"><div><h1 class="text-2xl font-extrabold">Người dùng & Tài khoản</h1><p class="text-sm em-mut mt-1">${scope.scopeLabel} · ${visible.length} tài khoản trong phạm vi của bạn.</p></div>
+  <div class=${UU_A_CARD}><p class="text-sm font-extrabold mb-2">Liên kết nhanh — Đơn vị & Tài khoản</p><div class="flex flex-wrap gap-2"><button type="button" class=${UU_A_BTN} onClick=${()=>go('donvi')}>Đơn vị</button>${scope.canCreateTeacher?h`<button type="button" class=${UU_A_BTN} onClick=${()=>go('taikhoangv')}>Tài khoản Giáo viên</button>`:null}<button type="button" class=${UU_A_BTN} onClick=${()=>go('taikhoanhs')}>Tài khoản Học sinh</button></div><p class="text-xs em-mut mt-2">Tài khoản Giáo viên chỉ dành cho quản trị viên; Tài khoản Học sinh dành cho giáo viên, đơn vị và quản trị.</p></div>
+  <div class="flex flex-wrap gap-2" role="tablist"><button type="button" role="tab" aria-selected=${tab==='list'} class=${tab==='list'?UU_A_BTN:UU_A_BTN2} onClick=${()=>setTab('list')}>Danh sách tài khoản</button><button type="button" role="tab" aria-selected=${tab==='import'} class=${tab==='import'?UU_A_BTN:UU_A_BTN2} onClick=${()=>setTab('import')}>Nhập hàng loạt (Excel/CSV)</button></div>
+  ${msg?h`<p class="text-sm font-semibold" role="status">${msg}</p>`:null}
+  ${reissued?h`<div class="rounded-xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950 p-3"><p class="font-bold">Đã cấp lại mật khẩu cho ${reissued.name}.</p><p class="text-sm mt-1">Tên đăng nhập: <span class="font-mono font-bold">${reissued.username}</span> · Mật khẩu tạm: <span class="font-mono font-bold">${reissued.password}</span></p><p class="text-xs em-mut mt-1">Mật khẩu tạm chỉ hiển thị một lần và hết hạn sau 30 phút. Học sinh phải đổi mật khẩu ở lần đăng nhập đầu.</p><button type="button" class=${UU_A_BTN2} onClick=${dlReissued}>Tải CSV mật khẩu tạm</button></div>`:null}
+  ${tab==='import'?h`<${BulkPage}/>`:
+  h`<div class="grid gap-4">
+  <div class=${UU_A_CARD}><div class="flex flex-wrap gap-2 items-center"><input class=${UU_A_INP} style=${{maxWidth:'280px'}} placeholder="Tìm theo tên, tên đăng nhập, email…" value=${q} onInput=${e=>setQ(e.target.value)}/>
+  <select class=${UU_A_INP} style=${{maxWidth:'220px'}} value=${orgF} onChange=${e=>setOrgF(e.target.value)} aria-label="Lọc theo đơn vị"><option value="">Mọi đơn vị</option>${orgs.map(o=>h`<option key=${o.id} value=${o.id}>${o.name}</option>`)}</select>
+  <select class=${UU_A_INP} style=${{maxWidth:'180px'}} value=${clsF} onChange=${e=>setClsF(e.target.value)} aria-label="Lọc theo lớp"><option value="">Mọi lớp</option>${scopeClasses.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select>
+  <select class=${UU_A_INP} style=${{maxWidth:'180px'}} value=${roleF} onChange=${e=>setRoleF(e.target.value)} aria-label="Lọc theo vai trò"><option value="">Mọi vai trò</option>${['student','teacher','homeroom','dept_head','assistant','unit','admin'].filter(r=>visible.some(u=>u.role===r)).map(r=>h`<option key=${r} value=${r}>${roleLabel(r)}</option>`)}</select>
+  <span class="text-xs em-mut">${filtered.length} tài khoản</span></div>
+  <p class="text-xs em-mut mt-2">Xuất danh sách CSV (kèm cột Mật khẩu và cảnh báo khi cột sẽ trống) ở tab “Nhập hàng loạt”.</p></div>
+  ${canAdd?h`<div><button type="button" class=${UU_A_BTN} onClick=${()=>setAddOpen(!addOpen)}>${addOpen?'Đóng form thêm tài khoản':'+ Thêm 1 tài khoản'}</button></div>`:null}
+  ${addOpen?h`<form class=${UU_A_CARD} onSubmit=${submitAdd}><h2 class="font-extrabold mb-2">Thêm 1 tài khoản</h2><div class="grid sm:grid-cols-2 gap-3">
+  <label class="text-sm font-bold">Họ tên<input class=${UU_A_INP} value=${form.name} onInput=${e=>setForm(Object.assign({},form,{name:e.target.value}))} required/></label>
+  <label class="text-sm font-bold">Tên đăng nhập<input class=${UU_A_INP} value=${form.username} onInput=${e=>setForm(Object.assign({},form,{username:e.target.value}))} required/></label>
+  <label class="text-sm font-bold">Mật khẩu tạm (≥ 8 ký tự)<input type="password" class=${UU_A_INP} value=${form.password} onInput=${e=>setForm(Object.assign({},form,{password:e.target.value}))} required/></label>
+  ${isTeacherScope?h`<p class="text-sm font-bold">Vai trò: Học sinh <span class="font-normal em-mut">(giáo viên chỉ tạo tài khoản học sinh)</span></p>`:h`<label class="text-sm font-bold">Vai trò<select class=${UU_A_INP} value=${form.role} onChange=${e=>setForm(Object.assign({},form,{role:e.target.value}))}>${roleOpts.map(r=>h`<option key=${r} value=${r}>${roleLabel(r)}</option>`)}</select></label>`}
+  ${isTeacherScope?h`<p class="text-sm font-bold">Đơn vị: ${orgs[0]?orgs[0].name:'—'}</p>`:h`<label class="text-sm font-bold">Đơn vị${form.role!=='student'?' (bắt buộc với tài khoản giáo viên)':''}<select class=${UU_A_INP} value=${form.orgId} onChange=${e=>setForm(Object.assign({},form,{orgId:e.target.value}))}><option value="">– Chọn đơn vị –</option>${orgs.map(o=>h`<option key=${o.id} value=${o.id}>${o.name}</option>`)}</select></label>`}
+  <label class="text-sm font-bold">Lớp${isTeacherScope?' (bắt buộc)':''}<select class=${UU_A_INP} value=${form.classId} onChange=${e=>setForm(Object.assign({},form,{classId:e.target.value}))}><option value="">– Chọn lớp –</option>${scopeClasses.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select></label>
+  </div><p class="text-xs em-mut mt-2">Tài khoản mới phải đổi mật khẩu ở lần đăng nhập đầu. Giáo viên chỉ tạo học sinh trong lớp mình phụ trách; tạo tài khoản giáo viên bắt buộc chọn đơn vị thật.</p><div class="flex gap-2 mt-3"><button class=${UU_A_BTN}>Tạo tài khoản</button><button type="button" class=${UU_A_BTN2} onClick=${()=>setAddOpen(false)}>Hủy</button></div></form>`:null}
+  <div class=${UU_A_CARD}><div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr><th class="p-2 text-left">Họ tên</th><th class="p-2 text-left">Tên đăng nhập</th><th class="p-2 text-left">Vai trò</th><th class="p-2 text-left">Đơn vị</th><th class="p-2 text-left">Lớp</th><th class="p-2 text-left">Trạng thái</th><th class="p-2 text-left">Thao tác</th></tr></thead>
+  <tbody>${filtered.length?filtered.slice(0,200).map(u=>{const chk=uuCanManageAccount(d,user,u,db);return h`<tr key=${u.id} class="border-t"><td class="p-2 font-semibold">${u.name||'—'}</td><td class="p-2 font-mono">${u.username||u.email||'—'}</td><td class="p-2">${roleLabel(u.role)}</td><td class="p-2">${orgNameOf(u)}</td><td class="p-2">${classNamesOf(u)}</td><td class="p-2">${statusOf(u)}</td><td class="p-2 whitespace-nowrap">${chk.edit?h`<button type="button" class=${UU_A_BTN2} onClick=${()=>startEdit(u)}>Sửa</button> `:null}${chk.reissue?h`<button type="button" class=${UU_A_BTN2} disabled=${!!reissueBusy} onClick=${()=>reissue(u)}>${reissueBusy===u.id?'Đang cấp…':'Cấp lại MK'}</button> `:null}${chk.del?h`<button type="button" class="${UU_A_BTN2} text-red-600" onClick=${()=>delUser(u)}>Xóa</button>`:null}${!chk.edit&&!chk.reissue&&!chk.del?h`<span class="text-xs em-mut">Chỉ xem</span>`:null}</td></tr>`}):h`<tr><td class="p-2" colspan="7">Không có tài khoản nào trong phạm vi của bạn khớp bộ lọc.</td></tr>`}</tbody></table></div>${filtered.length>200?h`<p class="text-xs em-mut mt-2">Đang hiển thị 200/${filtered.length} tài khoản — thu hẹp bộ lọc để xem tiếp.</p>`:null}</div>
+  ${editId&&edit?h`<form class=${UU_A_CARD} onSubmit=${submitEdit}><h2 class="font-extrabold mb-2">Sửa tài khoản</h2><div class="grid sm:grid-cols-2 gap-3">
+  <label class="text-sm font-bold">Họ tên<input class=${UU_A_INP} value=${edit.name} onInput=${e=>setEdit(Object.assign({},edit,{name:e.target.value}))} required/></label>
+  ${uuIsAdminRole(scope.role)?h`<label class="text-sm font-bold">Vai trò<select class=${UU_A_INP} value=${edit.role} onChange=${e=>setEdit(Object.assign({},edit,{role:e.target.value}))}>${['student','teacher','homeroom','dept_head','assistant'].map(r=>h`<option key=${r} value=${r}>${roleLabel(r)}</option>`)}</select></label>`:h`<p class="text-sm font-bold">Vai trò: ${roleLabel(edit.role)}</p>`}
+  <label class="text-sm font-bold">Trạng thái<select class=${UU_A_INP} value=${edit.status} onChange=${e=>setEdit(Object.assign({},edit,{status:e.target.value}))}><option value="approved">Đã duyệt</option><option value="pending">Chờ duyệt / khóa</option></select></label>
+  <div class="text-sm font-bold sm:col-span-2">Lớp<div class="max-h-40 overflow-auto rounded-lg border p-2 mt-1">${scopeClasses.length?scopeClasses.map(c=>h`<label key=${c.id} class="flex gap-2 py-0.5 font-normal"><input type="checkbox" checked=${edit.classes.indexOf(c.id)>=0} onChange=${e=>setEdit(Object.assign({},edit,{classes:e.target.checked?[...edit.classes,c.id]:edit.classes.filter(x=>x!==c.id)}))}/>${c.name}</label>`):h`<span class="font-normal em-mut">Chưa có lớp nào trong phạm vi của bạn.</span>`}</div></div>
+  </div><div class="flex gap-2 mt-3"><button class=${UU_A_BTN}>Lưu</button><button type="button" class=${UU_A_BTN2} onClick=${()=>{setEditId(null);setEdit(null)}}>Hủy</button></div></form>`:null}
+  </div>`}
+  </div>`;
+}
+
+/* ----- Chuyển hướng route cũ "Nhập tài khoản" về trang đã gộp ----- */
+// Route 'bulk' (slug #/nhap-tai-khoan) vẫn mở được nhưng không còn trang
+// riêng: mở là chuyển về trang Người dùng & Tài khoản (adm:users).
+function UuRedirectToUsers(){
+  const a=useA()||{};const go=a.go;
+  useEffect(()=>{if(go)go('adm:users');else location.hash='#/quan-tri/users';},[]);
+  return h`<div class="grid gap-2"><p class="text-sm em-mut">Trang Nhập tài khoản đã gộp vào trang Người dùng &amp; Tài khoản. Đang chuyển…</p><button type="button" class=${UU_A_BTN2} onClick=${()=>{if(go)go('adm:users');else location.hash='#/quan-tri/users';}}>Mở trang Người dùng &amp; Tài khoản</button></div>`;
+}
+
 function UuShell({page}){
  const {user,db}=useA();
  const [d,setD]=useState(()=>{try{const x=uuLoad();return x&&Array.isArray(x.orgs)?x:uuDefault()}catch(e){return uuDefault()}});
@@ -7228,6 +7565,17 @@ function UuShell({page}){
      --text, --muted, --border. Cỡ chữ 16/18/20/22, nhớ lại sau tải lại.
    - Lưu ý bảo mật: đáp án trong bản này vẫn lưu cục bộ để luyện tập/thi
      thử; thi chính thức tính điểm cần API chấm phía server (như P0).
+   - Chế độ TRANG RIÊNG (standalone, 17/12/2026): prop `standalone` (hoặc
+     `config.standalone`) render phòng thi thành một trang riêng, không còn
+     nằm trong khung app chung — root `.er-standalone` fixed phủ toàn màn
+     hình (z-index 9999) và class `emx-exam-standalone` trên <html> ẩn
+     sidebar/topbar (`.em-head`)/mobile-nav/footer của app trong lúc thi,
+     tự gỡ khi thoát. Vào thi tự xin toàn màn hình (Fullscreen API, có
+     thanh nhắc bật lại nếu học sinh thoát); chặn copy/cut/chuột phải trong
+     toàn phòng (paste vào ô trả lời vẫn cho phép), chặn paste vào vùng đề.
+     Vi phạm rời tab/mất focus/thoát fullscreen được đếm như phòng thi cũ;
+     ở đợt nghiêm ngặt (mode official, giám sát M3/M4) đủ 3 lần tự nộp —
+     đúng quy tắc đã có của Taker cũ, không đặt quy tắc mới.
    Dùng các global của app: h, useState, useEffect, useRef, escHtml,
    window.katex (nếu có). Các helper thuần túy cũng export qua
    window.EmxExamRoomLib và module.exports (để kiểm thử bằng Node). */
@@ -7378,6 +7726,12 @@ function reviewSummary(groups, answers, flags){
   var totalFlag=per.reduce(function(s,p){ return s+p.flagged; },0);
   return {per:per, totalDone:totalDone, totalFlag:totalFlag};
 }
+/* Tự nộp sau 3 vi phạm ở đợt nghiêm ngặt (giám sát M3/M4) — đúng quy tắc
+   đã có của phòng thi cũ (Taker: strict = mode==='exam'; viol>=3 &&
+   supervision M3/M4 thì submit). Không đặt quy tắc mới. */
+function autoSubmitAt(viol, supervision, strict){
+  return !!strict&&(supervision==='M3'||supervision==='M4')&&(viol||0)>=3;
+}
 
 /* Tô màu cú pháp nhẹ (không phụ thuộc Prism/Shiki): từ khóa, chuỗi, số, chú thích.
    Tokenizer một lượt trên mã nguồn thô rồi mới escape từng token — tránh lỗi
@@ -7443,7 +7797,7 @@ function sampleTinPaper(){
 }
 var Lib={formatTime:formatTime, timerState:timerState, buildGroups:buildGroups, flatQuestions:flatQuestions,
   choiceGroupsOf:choiceGroupsOf, questionStatus:questionStatus, gradeTF:gradeTF, shortCorrect:shortCorrect,
-  gradePaper:gradePaper, reviewSummary:reviewSummary, highlightCode:highlightCode, sampleTinPaper:sampleTinPaper};
+  gradePaper:gradePaper, reviewSummary:reviewSummary, autoSubmitAt:autoSubmitAt, highlightCode:highlightCode, sampleTinPaper:sampleTinPaper};
 if(typeof window!=='undefined') window.EmxExamRoomLib=Lib;
 if(typeof module!=='undefined'&&module.exports) module.exports=Lib;
 
@@ -7547,6 +7901,13 @@ var ER_CSS=[
 '.er-drawer-btn{display:none}',
 '.er-kbd-help{font-size:14px;line-height:1.8}',
 '.er-kbd-help kbd{background:var(--unanswered);border:1px solid var(--border);border-radius:6px;padding:2px 8px;font-family:"JetBrains Mono",monospace}',
+/* --- Chế độ trang riêng (standalone): phòng thi phủ toàn màn hình, ẩn khung app --- */
+'.er-root.er-standalone{position:fixed;inset:0;z-index:9999;width:100%}',
+'.emx-exam-standalone .em-head,.emx-exam-standalone .em-mobile-nav,.emx-exam-standalone footer,.emx-exam-standalone nav[aria-label="Quản trị"],.emx-exam-standalone .em-side-panel{display:none!important}',
+'.emx-exam-standalone body{overflow:hidden}',
+'.er-fsbar{display:flex;align-items:center;gap:10px;background:#FEF3C7;border-bottom:1px solid var(--flag);color:#92400E;padding:8px 16px;font-size:14px;font-weight:600;flex-wrap:wrap}',
+'.er-fsbtn{border:1px solid var(--flag);background:#fff;color:#92400E;border-radius:999px;padding:6px 14px;font-weight:800;cursor:pointer;min-height:36px}',
+'.er-violbar{background:#FEF2F2;color:#B91C1C;border-bottom:1px solid #FECACA;padding:8px 16px;font-size:14px;font-weight:700}',
 '@media (max-width:1279px){.er-nav{width:280px;flex-basis:280px}.er-grid{grid-template-columns:repeat(4,1fr)}.er-codes{flex-direction:column}.er-codes>*{width:100%}}',
 '@media (max-width:767px){.er-top{height:56px;flex-basis:56px;gap:8px;padding:0 10px}.er-who small,.er-hide-m{display:none}.er-subject{font-size:16px}.er-drawer-btn{display:inline-flex}.er-nav{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:72vh;z-index:40;border-right:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);transform:translateY(105%);transition:transform .25s ease}.er-nav.open{transform:translateY(0)}.er-grid{grid-template-columns:repeat(5,1fr)}.er-flagbtn span{display:none}.er-qscroll{padding:18px 14px}.er-bottom{padding:10px}.er-codes{flex-direction:column}}',
 '@media (prefers-reduced-motion:reduce){.er-clock.danger{animation:none}.er-nav{transition:none}}'
@@ -7582,6 +7943,13 @@ function EmxExamRoom(props){
   var mode=props.mode||(user?'official':'trial'); /* trial | official | practice */
   var cfg=props.config||{};
   var theme0=props.theme||null;
+  /* Trang riêng: prop `standalone` (hoặc config.standalone). Khi bật, phòng
+     thi render fixed phủ toàn màn hình và ẩn khung app chung (xem ER_CSS).
+     Đợt nghiêm ngặt = mode official (đúng Taker cũ: strict=mode==='exam');
+     mức giám sát lấy từ paper.supervision (M1..M4, mặc định M1). */
+  var standalone=props.standalone===true||cfg.standalone===true;
+  var strict=(mode==='official')||cfg.strict===true;
+  var supervision=(paper&&paper.supervision)||cfg.supervision||'M1';
   var built=framework&&paper?buildGroups(framework,paper.questions):{groups:[],total:0};
   var flat=flatQuestions(built.groups);
   var choiceMap=choiceGroupsOf(built.groups);
@@ -7614,6 +7982,7 @@ function EmxExamRoom(props){
   var stLang=_s(''), pinnedLang=stLang[0], setPinnedLang=stLang[1];
   var stLn=_s(false), showLineNums=stLn[0], setShowLineNums=stLn[1];
   var stViol=_s(0), viol=stViol[0], setViol=stViol[1];
+  var stFs2=_s(typeof document!=='undefined'&&!!document.fullscreenElement), isFs=stFs2[0], setIsFs=stFs2[1];
   var warnedRef=_ref; warnedRef.current=warnedRef.current||{};
   /* Ref giữ trạng thái mới nhất cho interval đồng hồ (tránh stale closure
      khi tự nộp hết giờ). */
@@ -7673,7 +8042,36 @@ function EmxExamRoom(props){
     saveAll(a,flags,target==null?idx:target,o);
     if(target!=null) setIdx(target);
   }
+  /* ----- Toàn màn hình + chặn copy/cut/paste/chuột phải (trang riêng) ----- */
+  function requestFs(){
+    try{
+      var el=document.documentElement;
+      if(!el||document.fullscreenElement) return;
+      var p=null;
+      if(el.requestFullscreen) p=el.requestFullscreen();
+      else if(el.webkitRequestFullscreen) p=el.webkitRequestFullscreen();
+      if(p&&p.catch) p.catch(function(){ /* Bị từ chối (chưa có user gesture):
+        thanh .er-fsbar hiện nút bật lại bằng tay. */ });
+    }catch(e){}
+  }
+  function exitFs(){
+    try{ if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen(); }catch(e){}
+  }
+  /* Chặn copy/cut/chuột phải trong toàn phòng thi (mặc định bật; tắt bằng
+     config.blockCopy===false). Paste vào vùng đề thì chặn, paste vào ô trả
+     lời (input/textarea) vẫn cho phép để học sinh nhập đáp án. Ghi nhận
+     chặn copy/chuột phải KHÔNG cộng vào số vi phạm — đúng Taker cũ
+     (copyBlocked/contextMenuBlocked chỉ ghi vào proctor summary). */
+  function blockExamEvent(e){
+    if(cfg.blockCopy===false) return;
+    var tag=(e.target&&e.target.tagName)||'';
+    if(e.type==='paste'&&(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')) return;
+    if(e.preventDefault) e.preventDefault();
+    if(e.stopPropagation) e.stopPropagation();
+    return false;
+  }
   function submit(reason){
+    exitFs(); /* Phòng thi cũ cũng thoát fullscreen khi nộp. */
     var curAns=(latestRef.current&&latestRef.current.answers)||answers;
     var curOr=(latestRef.current&&latestRef.current.orientations)||orientations;
     var g=gradePaper(built.groups, curAns, curOr);
@@ -7705,13 +8103,38 @@ function EmxExamRoom(props){
     var t=setInterval(tick,1000);
     return function(){ clearInterval(t); };
   },[paper?paper.id:'']);
+  /* Trang riêng: ẩn khung app chung trong lúc thi (tự gỡ khi thoát) và tự
+     xin toàn màn hình khi vào thi. Cú bấm "Bắt đầu" vẫn trong cửa sổ user
+     activation nên thường được chấp nhận; nếu bị từ chối, thanh .er-fsbar
+     hiện nút bật lại bằng tay. */
+  _e(function(){
+    if(!standalone) return;
+    var de=null;
+    try{
+      de=document.documentElement;
+      if(de&&de.classList) de.classList.add('emx-exam-standalone');
+      requestFs();
+    }catch(e){}
+    return function(){ try{ if(de&&de.classList) de.classList.remove('emx-exam-standalone'); }catch(e){} };
+  },[]);
   _e(function(){
     function onVis(){ if(document.hidden){ setViol(function(v){ return v+1; }); setToast('Đã ghi nhận bạn rời khỏi phòng thi.'); setTimeout(function(){ setToast(''); },3000); } }
-    function onFs(){ if(!document.fullscreenElement){ setViol(function(v){ return v+1; }); } }
+    function onFs(){ setIsFs(!!document.fullscreenElement); if(!document.fullscreenElement){ setViol(function(v){ return v+1; }); } }
+    /* Mất focus cửa sổ cũng tính là rời màn hình thi (đúng Taker cũ). Chỉ
+       đếm ở đợt nghiêm ngặt để tránh cộng dồn oan ở chế độ thi thử. */
+    function onBlur(){ if(strict) setViol(function(v){ return v+1; }); }
     document.addEventListener('visibilitychange', onVis);
     document.addEventListener('fullscreenchange', onFs);
-    return function(){ document.removeEventListener('visibilitychange', onVis); document.removeEventListener('fullscreenchange', onFs); };
+    window.addEventListener('blur', onBlur);
+    return function(){ document.removeEventListener('visibilitychange', onVis); document.removeEventListener('fullscreenchange', onFs); window.removeEventListener('blur', onBlur); };
   },[]);
+  /* Tự nộp sau 3 vi phạm ở đợt nghiêm ngặt giám sát M3/M4 — đúng quy tắc
+     đã có của Taker cũ, không đặt quy tắc mới (xem autoSubmitAt). */
+  _e(function(){
+    if(!result&&!warnedRef.current.autoSub&&autoSubmitAt(viol, supervision, strict)){
+      warnedRef.current.autoSub=1; submit('violations');
+    }
+  },[viol]);
   _e(function(){
     function onKey(e){
       var tag=(e.target&&e.target.tagName)||'';
@@ -7755,16 +8178,17 @@ function EmxExamRoom(props){
   }
   function toggleFs(){
     try{
-      if(document.fullscreenElement) document.exitFullscreen();
-      else if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+      if(document.fullscreenElement) exitFs();
+      else requestFs();
     }catch(e){}
   }
   function exitRoom(){
+    exitFs();
     if(props.onExit) props.onExit({mode:mode, saved:true});
     else if(typeof window!=='undefined'&&window.history) window.history.back();
   }
   if(!paper||!flat.length){
-    return h`<div class="er-root"><style>${ER_CSS}</style><div class="er-result"><h1>Phòng thi</h1><p>Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước.</p></div></div>`;
+    return h`<div class=${'er-root'+(standalone?' er-standalone':'')}><style>${ER_CSS}</style><div class="er-result"><h1>Phòng thi</h1><p>Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước.</p></div></div>`;
   }
   var cur=flat[idx]||flat[0];
   var q=cur.q;
@@ -7787,7 +8211,7 @@ function EmxExamRoom(props){
   var groupQs=pendingChoice?(choiceMap[pendingChoice.group]||[]):(choiceMap[sub.choiceGroup]||[]);
 
   if(result){
-    return h`<div class="er-root er-theme-${theme}"><style>${ER_CSS}</style>
+    return h`<div class=${'er-root er-theme-'+theme+(standalone?' er-standalone':'')}><style>${ER_CSS}</style>
     <div class="er-result">
       <h1>Kết quả: ${result.score}/${paper.scale}</h1>
       <p>Trắc nghiệm và trả lời ngắn: ${result.got}/${result.max} điểm quy đổi.${result.essayMax?(' Tự luận đang “Chờ chấm” ('+result.essayMax+' điểm).'):''} Số lần rời tab/thoát toàn màn hình: ${result.violations}.</p>
@@ -7817,7 +8241,8 @@ function EmxExamRoom(props){
     });
   };
 
-  return h`<div class="er-root er-theme-${theme}" style=${{'--er-font':fontSize+'px'}} role="main" aria-label="Phòng thi">
+  return h`<div class=${'er-root er-theme-'+theme+(standalone?' er-standalone':'')} style=${{'--er-font':fontSize+'px'}} role="main" aria-label="Phòng thi"
+    onCopy=${blockExamEvent} onCut=${blockExamEvent} onPaste=${blockExamEvent} onContextMenu=${blockExamEvent}>
     <style>${ER_CSS}</style>
     ${toast?h`<div class="er-toast" role="status">${toast}</div>`:''}
     <header class="er-top">
@@ -7842,6 +8267,8 @@ function EmxExamRoom(props){
         <button type="button" class="er-iconbtn er-drawer-btn" aria-label="Menu" onClick=${function(){ setDrawer(true); }}>⋯</button>
       </div>
     </header>
+    ${standalone&&!isFs?h`<div class="er-fsbar" role="alert">⛶ Bạn đang không ở chế độ toàn màn hình. <button type="button" class="er-fsbtn" onClick=${requestFs}>Bật toàn màn hình</button></div>`:''}
+    ${strict&&viol>0?h`<div class="er-violbar" role="alert">⚠ Bạn đã rời khỏi màn hình thi ${viol} lần. Hệ thống đã ghi nhận${(supervision==='M3'||supervision==='M4')?'; đủ 3 lần bài sẽ tự nộp':''}.</div>`:''}
     <div class="er-main">
       <aside class="er-nav ${drawer?'open':''}" aria-label="Bảng điều hướng câu hỏi">
         <div class="er-nav-scroll">
@@ -8012,7 +8439,7 @@ function EmxRoomNew(){
  return h`<div><input ref=${fileRef} type="file" accept="image/*" multiple style=${{display:'none'}} onChange=${e=>{const q=photoQ;const fs=[...(e.target.files||[])];e.target.value='';if(q)fs.forEach(f=>onPhotoFile(q.id,f))}}/>
  ${photoMsg?h`<p class="text-sm" style=${{margin:'8px 0'}}>${photoMsg} ${Object.values(photos).flat().some(e=>e&&e.pending)?'':''}</p>`:''}
  ${Object.values(photos).flat().some(e=>e&&e.pending)?h`<button type="button" class=${btn2} style=${{margin:'0 0 8px'}} onClick=${retryPhotos}>Gửi lại ảnh đang chờ</button>`:''}
- <${EmxExamRoom} paper=${paper} framework=${framework} user=${user} mode=${user?'official':'trial'} onPhoto=${onPhoto} onExit=${()=>{if(ctx&&ctx.go)ctx.go('kythi');else location.hash='#/ky-thi';}} onSubmitted=${onSubmitted}/></div>`;
+ <${EmxExamRoom} paper=${paper} framework=${framework} user=${user} mode=${user?'official':'trial'} standalone=${true} onPhoto=${onPhoto} onExit=${()=>{if(ctx&&ctx.go)ctx.go('kythi');else location.hash='#/ky-thi';}} onSubmitted=${onSubmitted}/></div>`;
 }
 
 /* ============================================================================
@@ -10567,7 +10994,7 @@ function BulkPage(){
  const dupSet=useMemo(()=>{const s=new Set();db.users.forEach(u=>{if(u.email)s.add(u.email.toLowerCase());if(u.username)s.add(u.username.toLowerCase())});return s},[db.users]);
  const rowStat=(r,i)=>{if(!r.name.trim())return['err','Thiếu họ tên'];
   if(r.password&&r.password.trim().length<8)return['err','Mật khẩu tạm phải ≥ 8 ký tự'];
-  if(kind==='student'){if(r.birth&&!/^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}-\d{1,2}-\d{4})$/.test(r.birth.trim()))return['err','Ngày sinh sai định dạng'];
+  if(kind==='student'){const _clsErr=typeof uuBulkRowClassError==='function'?uuBulkRowClassError(r.className,user,db):'';if(_clsErr)return['err',_clsErr];if(r.birth&&!/^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}-\d{1,2}-\d{4})$/.test(r.birth.trim()))return['err','Ngày sinh sai định dạng'];
    const idv=(r.emailOrUser||'').trim().toLowerCase();if(idv&&dupSet.has(idv))return['dup','Đã tồn tại'];
    if(idv&&rows.slice(0,i).some(x=>(x.emailOrUser||'').trim().toLowerCase()===idv))return['dup','Trùng trong file'];
    }
@@ -10593,7 +11020,7 @@ function BulkPage(){
  const printCards=()=>{const w=window.open('','_blank');if(!w)return alert('Trình duyệt đã chặn cửa sổ in. Hãy cho phép cửa sổ bật lên.');
   const cards=credRows.map(r=>'<div style="border:1px solid #999;border-radius:10px;padding:14px;width:300px"><b style="color:#b5121b">EduMax</b><div style="font-size:18px;font-weight:700;margin:6px 0">'+escHtml(r.name)+'</div><div>Tên đăng nhập: <b>'+escHtml(r.username)+'</b></div><div>Mật khẩu tạm: <b>'+escHtml(r.password)+'</b></div>'+(r.parentUsername?'<div style="margin-top:6px">Phụ huynh: <b>'+escHtml(r.parentUsername)+'</b> / <b>'+escHtml(r.parentPassword)+'</b></div>':'')+'<div style="margin-top:6px;color:#555">Địa chỉ: '+escHtml(location.origin+location.pathname)+'</div><div style="color:#555">Đăng nhập lần đầu sẽ được yêu cầu đổi mật khẩu.</div></div>').join('');
   w.document.write('<html><head><title>Thẻ tài khoản EduMax</title></head><body style="font-family:sans-serif"><h2>Thẻ tài khoản EduMax</h2><div style="display:flex;flex-wrap:wrap;gap:12px">'+cards+'</div><script>window.print()<\/script></body></html>');w.document.close()};
- const opsUsers=db.users.filter(u=>{if(kind==='student'?u.role!=='student':u.role!=='teacher')return false;if(filterClass&&!(u.classes||[]).includes(filterClass))return false;if(!q)return true;const qq=q.toLowerCase();const classNames=(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join(' ').toLowerCase();return u.name.toLowerCase().includes(qq)||(u.username||'').toLowerCase().includes(qq)||(u.email||'').toLowerCase().includes(qq)||classNames.includes(qq)});
+ const opsUsers=db.users.filter(u=>{if(kind==='student'?u.role!=='student':u.role!=='teacher')return false;if(typeof uuBulkScopeFilter==='function'&&!uuBulkScopeFilter(u,kind,user,db))return false;if(filterClass&&!(u.classes||[]).includes(filterClass))return false;if(!q)return true;const qq=q.toLowerCase();const classNames=(u.classes||[]).map(id=>(db.classes.find(c=>c.id===id)||{}).name||'').join(' ').toLowerCase();return u.name.toLowerCase().includes(qq)||(u.username||'').toLowerCase().includes(qq)||(u.email||'').toLowerCase().includes(qq)||classNames.includes(qq)});
  const doOps=async action=>{const ids=Object.keys(sel).filter(k=>sel[k]);if(!ids.length)return alert('Hãy chọn ít nhất một tài khoản.');if(action==='move'&&!moveClass)return alert('Hãy chọn lớp đích chuyển đến.');
   if(action==='delete'&&!(await askCfm('Xóa '+ids.length+' tài khoản đã chọn? Tài khoản sẽ mất quyền truy cập EduMax và bị gỡ khỏi lớp.')))return;
   try{const j=await api('bulk_ops',{action,ids,classId:moveClass});setCreds(j.credentials&&j.credentials.length?j.credentials:null);setSel({});await refresh();alert(j.message||('Đã xử lý '+j.done+' tài khoản.'))}catch(x){alert(x.message)}};
@@ -10634,7 +11061,7 @@ function BulkPage(){
   <div class="flex flex-wrap gap-2 mt-3 items-center"><input class="${inp} !w-56" placeholder="Tìm theo tên / tên đăng nhập" value=${q} onInput=${e=>setQ(e.target.value)}/><select class="${inp} !w-auto" value=${filterClass} onChange=${e=>{setFilterClass(e.target.value);setSel({})}} aria-label="Lọc theo lớp"><option value="">Tất cả lớp</option>${db.classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><span class="text-xs em-mut">${opsUsers.length} tài khoản đang hiển thị</span>
   <button class=${btn2} onClick=${()=>doOps('reset')}>Đặt lại mật khẩu</button><button class=${btn2} onClick=${()=>doOps('lock')}>Khóa</button><button class=${btn2} onClick=${()=>doOps('unlock')}>Mở khóa</button>
   ${kind==='student'&&user.role!=='teacher'&&h`<span class="inline-flex gap-2 items-center"><select class="${inp} !w-auto" value=${moveClass} onChange=${e=>setMoveClass(e.target.value)}><option value="">– Lớp đích chuyển đến –</option>${db.classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name}</option>`)}</select><button class=${btn2} onClick=${()=>doOps('move')}>Chuyển lớp</button></span>`}
-  <button class="${btn2} text-red-600" onClick=${()=>doOps('delete')}>Xóa tài khoản</button>
+  ${['admin','unit'].includes(user.role)&&h`<button class="${btn2} text-red-600" onClick=${()=>doOps('delete')}>Xóa tài khoản</button>`}
   <button class=${btn2} onClick=${exportList}>Xuất danh sách CSV</button></div>
   <p class="text-xs em-mut mt-2">Ô lọc theo lớp chỉ lọc danh sách đang hiển thị. Ô lớp đích chỉ dùng khi bấm Chuyển lớp. “Xuất danh sách CSV” có cột Mật khẩu. Cột này chỉ điền được mật khẩu vừa tạo trong phiên nhập hiện tại, hoặc mật khẩu cố định chung bạn nhập lại ở ô Mật khẩu cố định trong mục 1 trước khi xuất. Mật khẩu gốc của tài khoản đã tạo trước đó không được lưu dạng rõ nên sẽ để trống; nếu một học sinh không đăng nhập được, bấm “Cấp lại mật khẩu” ngay ở dòng của học sinh đó, tên đăng nhập và lớp học được giữ nguyên.</p>
   ${creds&&h`<div class="mt-3 overflow-auto max-h-52"><div class="rounded-xl border border-emerald-300 bg-emerald-50 dark:bg-emerald-950 p-3"><p class="font-bold">Đã cấp lại mật khẩu cho ${creds[0].name}.</p><p class="text-sm mt-1">Tên đăng nhập được giữ nguyên. File CSV sẽ tự tải; nếu trình duyệt chặn tải tự động, bấm nút dưới đây. Mật khẩu chỉ hiển thị một lần, đừng tải lại trang trước khi lưu file.</p>${exportMsg&&h`<p class="text-sm mt-1">${exportMsg}</p>`}<button class="${btn} mt-2" onClick=${()=>credCsv(creds)}>Tải file CSV kèm mật khẩu</button></div><table class="w-full text-sm mt-1"><tbody>${creds.map(c=>h`<tr key=${c.id} class="border-t border-slate-200 dark:border-slate-800"><td class="p-1.5">${c.name}</td><td class="p-1.5 font-mono">${c.username}</td><td class="p-1.5 font-mono">${c.password}</td></tr>`)}</tbody></table></div>`}
@@ -10828,11 +11255,11 @@ function NotifBell(){
 const NAV={guest:[['home','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Làm thử'],['arena','Đấu trường tri thức'],['donvi','Đơn vị'],['library','Học liệu'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
  student:[['dash','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Luyện đề'],['lophocmoi','Lớp học'],['ketqua','Kết quả của tôi'],['uudash','Đơn vị của tôi'],['thongbao','Thông báo'],['hosocanhan','Hồ sơ của tôi'],['rank','Xếp hạng'],['library','Học liệu'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
  parent:[['parent','Theo dõi con'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
- teacher:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['classes','Lớp học'],['ketqua','Kết quả của tôi'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- unit:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:users','Giáo viên & học sinh'],['classes','Lớp học'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- admin:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:programs','Chương trình / Kỳ thi'],['quantrithithu','Quản trị Kỳ thi'],['nganhangcau','Ngân hàng câu hỏi'],['nhapde','Nhập đề'],['chamtu','Chấm tự luận'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['uudash','Tổng quan đơn vị'],['thongbao','Thông báo'],['duyet','Duyệt yêu cầu'],['matkhau','Cấp lại mật khẩu'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng'],['bulk','Nhập tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
+ teacher:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['classes','Lớp học'],['ketqua','Kết quả của tôi'],['donvi','Đơn vị'],['adm:users','Người dùng & Tài khoản'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ unit:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:users','Người dùng & Tài khoản'],['classes','Lớp học'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ admin:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:programs','Chương trình / Kỳ thi'],['quantrithithu','Quản trị Kỳ thi'],['nganhangcau','Ngân hàng câu hỏi'],['nhapde','Nhập đề'],['chamtu','Chấm tự luận'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['uudash','Tổng quan đơn vị'],['thongbao','Thông báo'],['duyet','Duyệt yêu cầu'],['matkhau','Cấp lại mật khẩu'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng & Tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
-const EM_LOGIN_NOTICE={arena:'Bạn cần đăng nhập để tham gia Đấu trường tri thức.',donvi:'Bạn cần đăng nhập để xem Đơn vị.',vaitro:'Bạn cần đăng nhập để xem Đơn vị.',uudash:'Bạn cần đăng nhập để xem Đơn vị.',thongbao:'Bạn cần đăng nhập để xem Đơn vị.',duyet:'Bạn cần đăng nhập để xem Đơn vị.',taikhoanhs:'Bạn cần đăng nhập để xem Đơn vị.',taikhoangv:'Bạn cần đăng nhập để xem Đơn vị.',matkhau:'Bạn cần đăng nhập để xem Đơn vị.',taolop:'Bạn cần đăng nhập để xem Đơn vị.',lopchitiet:'Bạn cần đăng nhập để xem Đơn vị.',phancong:'Bạn cần đăng nhập để xem Đơn vị.',giaobai:'Bạn cần đăng nhập để xem Đơn vị.',sodiem:'Bạn cần đăng nhập để xem Đơn vị.',banglop:'Bạn cần đăng nhập để xem Đơn vị.',hosohs:'Bạn cần đăng nhập để xem Đơn vị.',nganhangto:'Bạn cần đăng nhập để xem Đơn vị.',ketchuyen:'Bạn cần đăng nhập để xem Đơn vị.',nhatkyuu:'Bạn cần đăng nhập để xem Đơn vị.',hosocanhan:'Bạn cần đăng nhập để xem Đơn vị.',practice:'Bạn cần đăng nhập để làm đề.',phongthi:'Bạn cần đăng nhập để vào thi.',kiemtradinhky:'Bạn cần đăng nhập để xem Kiểm tra định kỳ.'};
+const EM_LOGIN_NOTICE={arena:'Bạn cần đăng nhập để tham gia Đấu trường tri thức.',donvi:'Bạn cần đăng nhập để xem Đơn vị.','adm:users':'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.',vaitro:'Bạn cần đăng nhập để xem Đơn vị.',uudash:'Bạn cần đăng nhập để xem Đơn vị.',thongbao:'Bạn cần đăng nhập để xem Đơn vị.',duyet:'Bạn cần đăng nhập để xem Đơn vị.',taikhoanhs:'Bạn cần đăng nhập để xem Đơn vị.',taikhoangv:'Bạn cần đăng nhập để xem Đơn vị.',matkhau:'Bạn cần đăng nhập để xem Đơn vị.',taolop:'Bạn cần đăng nhập để xem Đơn vị.',lopchitiet:'Bạn cần đăng nhập để xem Đơn vị.',phancong:'Bạn cần đăng nhập để xem Đơn vị.',giaobai:'Bạn cần đăng nhập để xem Đơn vị.',sodiem:'Bạn cần đăng nhập để xem Đơn vị.',banglop:'Bạn cần đăng nhập để xem Đơn vị.',hosohs:'Bạn cần đăng nhập để xem Đơn vị.',nganhangto:'Bạn cần đăng nhập để xem Đơn vị.',ketchuyen:'Bạn cần đăng nhập để xem Đơn vị.',nhatkyuu:'Bạn cần đăng nhập để xem Đơn vị.',hosocanhan:'Bạn cần đăng nhập để xem Đơn vị.',practice:'Bạn cần đăng nhập để làm đề.',bulk:'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.',phongthi:'Bạn cần đăng nhập để vào thi.',kiemtradinhky:'Bạn cần đăng nhập để xem Kiểm tra định kỳ.'};
 
 function UserMenu(){const {user,setUser,go}=useA();const [o,setO]=useState(false);const ref=useRef(null);
  useEffect(()=>{if(!o)return;const f=e=>{if(ref.current&&!ref.current.contains(e.target))setO(false)},k=e=>{if(e.key==='Escape')setO(false)};document.addEventListener('mousedown',f);document.addEventListener('keydown',k);return()=>{document.removeEventListener('mousedown',f);document.removeEventListener('keydown',k)}},[o]);
@@ -10849,7 +11276,7 @@ function Footer({nav}){const {db,go,user}=useA();const F=Object.assign({address:
   ${L.map(([t,a])=>h`<nav key=${t} aria-label=${t}><p class="text-sm font-bold mb-3 flex items-center gap-2">${t==='Học tập'?icBook:icCompass}${t}</p><div class="grid gap-2 justify-items-start">${a.map(([k,l])=>h`<button key=${k} class="fl" onClick=${()=>go(k)}>${l}</button>`)}</div></nav>`)}${soc.length>0&&h`<nav aria-label="Kênh cộng đồng"><p class="text-sm font-bold mb-3 flex items-center gap-2">${icUsers}Kênh cộng đồng</p><div class="grid gap-2 justify-items-start">${soc.map(([l,u,ini,c])=>h`<a key=${l} class="fl flex items-center gap-2" href=${u} target="_blank" rel="noreferrer"><span class="w-6 h-6 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0" style=${{background:c}}>${ini}</span>${l}</a>`)}</div></nav>`}</div>
   <div class="border-t border-[var(--line)]"><p class="max-w-7xl mx-auto px-4 py-4 text-xs em-mut">${F.copyright}</p></div></footer>`}
 
-const NAV_GROUP_DEFS=[['Tổng quan',['dash','dsdash','home']],['Học tập',['kythi','dethi','kiemtradinhky','practice','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['classes','lophocmoi','chamtu','report','ketqua']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Đơn vị & Người dùng',['donvi','vaitro','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau']],['Quản trị',['quantrithithu','translations','caidat','nganhangcau','nhapde','adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users','bulk']]];
+const NAV_GROUP_DEFS=[['Tổng quan',['dash','dsdash','home']],['Học tập',['kythi','dethi','kiemtradinhky','practice','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['classes','lophocmoi','chamtu','report','ketqua']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Đơn vị & Người dùng',['donvi','vaitro','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau']],['Quản trị',['quantrithithu','translations','caidat','nganhangcau','nhapde','adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users']]];
 const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k)&&!used.has(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
 function App(){
  const [db,setDb]=useState(loadDB);
@@ -10878,7 +11305,7 @@ function App(){
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
  const ACT=['practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','phongthi','chamtu','ketqua','quantrithithu','nganhangcau','nhapde','lophocmoi','donvi','vaitro','taikhoanhs','taikhoangv','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau','lopchitiet','giaobai','banglop','hosohs','hosocanhan','dsdash','translations','caidat'];
- const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user){setLoginNotice('Bạn cần đăng nhập để xem trang quản trị.');return setPage('login')}if(!user&&ACT.includes(p)){setLoginNotice(EM_LOGIN_NOTICE[p]||'Bạn cần đăng nhập để tiếp tục.');return setPage('login')}
+ const go=p=>{if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user){setLoginNotice(p==='adm:users'?'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.':'Bạn cần đăng nhập để xem trang quản trị.');return setPage('login')}if(!user&&ACT.includes(p)){setLoginNotice(EM_LOGIN_NOTICE[p]||'Bạn cần đăng nhập để tiếp tục.');return setPage('login')}
   if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');location.hash='#/tin-tuc/'+encodeURIComponent(id)}
   else{setArt(null);setPage(p);const target='#/'+slugOf(p);if(location.hash!==target)location.hash=target}
   setMenu(false)};
@@ -10889,8 +11316,8 @@ function App(){
  const nav=user&&['pending','deleted'].includes(user.status)?[]:(NAV[role]||NAV.guest);
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
  let body;
- if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:can(c)&&!['questions','exams','mocks'].includes(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:role==='admin'?h`<${BulkPage}/>`:h`<${Empty} text="Chỉ Quản trị viên mới cấp tài khoản học sinh và giáo viên."/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,dsdash:!user?h`<${Login}/>`:h`<${DsRoleDash}/>`,translations:!user?h`<${Login}/>`:role==='admin'?h`<${DsTranslationPage}/>`:h`<${Empty} text="Bản dịch dành cho quản trị viên."/>`,caidat:!user?h`<${Login}/>`:h`<${DsSettingsPanel}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:h`<${EmxRoomNew}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`,donvi:!user?h`<${Login}/>`:h`<${UuShell} page="donvi"/>`,vaitro:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="vaitro"/>`:h`<${Empty} text="Vai trò & Quyền dành cho quản trị và đơn vị."/>`,uudash:!user?h`<${Login}/>`:h`<${UuShell} page="uudash"/>`,thongbao:!user?h`<${Login}/>`:h`<${UuShell} page="thongbao"/>`,duyet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="duyet"/>`:h`<${Empty} text="Duyệt yêu cầu dành cho giáo viên, đơn vị và quản trị."/>`,taikhoanhs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taikhoanhs"/>`:h`<${Empty} text="Tài khoản học sinh dành cho giáo viên, đơn vị và quản trị."/>`,taikhoangv:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="taikhoangv"/>`:h`<${Empty} text="Tài khoản giáo viên dành cho quản trị và đơn vị."/>`,matkhau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="matkhau"/>`:h`<${Empty} text="Yêu cầu cấp lại mật khẩu dành cho giáo viên, đơn vị và quản trị."/>`,taolop:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taolop"/>`:h`<${Empty} text="Tạo lớp dành cho giáo viên, đơn vị và quản trị."/>`,lopchitiet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="lopchitiet"/>`:h`<${Empty} text="Chi tiết lớp dành cho giáo viên, đơn vị và quản trị."/>`,phancong:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="phancong"/>`:h`<${Empty} text="Phân công giảng dạy dành cho quản trị và đơn vị."/>`,giaobai:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="giaobai"/>`:h`<${Empty} text="Giao bài dành cho giáo viên, đơn vị và quản trị."/>`,sodiem:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="sodiem"/>`:h`<${Empty} text="Sổ điểm dành cho giáo viên, đơn vị và quản trị."/>`,banglop:!user?h`<${Login}/>`:h`<${UuShell} page="banglop"/>`,hosohs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="hosohs"/>`:h`<${Empty} text="Hồ sơ học sinh dành cho giáo viên, đơn vị và quản trị."/>`,nganhangto:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="nganhangto"/>`:h`<${Empty} text="Ngân hàng tổ dành cho giáo viên, đơn vị và quản trị."/>`,ketchuyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="ketchuyen"/>`:h`<${Empty} text="Kết chuyển năm học dành cho quản trị và đơn vị."/>`,nhatkyuu:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="nhatkyuu"/>`:h`<${Empty} text="Nhật ký kiểm toán dành cho quản trị và đơn vị."/>`,hosocanhan:!user?h`<${Login}/>`:h`<${UuShell} page="hosocanhan"/>`}[page]||h`<${Home}/>`;
+ if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:c==='users'?h`<${UuUsersAccountsPage}/>`:can(c)&&!['questions','exams','mocks'].includes(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${Practice}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:h`<${UuRedirectToUsers}/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${FreeMaterialsPage}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${ArenaPage}/>`,dsdash:!user?h`<${Login}/>`:h`<${DsRoleDash}/>`,translations:!user?h`<${Login}/>`:role==='admin'?h`<${DsTranslationPage}/>`:h`<${Empty} text="Bản dịch dành cho quản trị viên."/>`,caidat:!user?h`<${Login}/>`:h`<${DsSettingsPanel}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:h`<${EmxRoomNew}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`,donvi:!user?h`<${Login}/>`:h`<${UuShell} page="donvi"/>`,vaitro:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="vaitro"/>`:h`<${Empty} text="Vai trò & Quyền dành cho quản trị và đơn vị."/>`,uudash:!user?h`<${Login}/>`:h`<${UuShell} page="uudash"/>`,thongbao:!user?h`<${Login}/>`:h`<${UuShell} page="thongbao"/>`,duyet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="duyet"/>`:h`<${Empty} text="Duyệt yêu cầu dành cho giáo viên, đơn vị và quản trị."/>`,taikhoanhs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taikhoanhs"/>`:h`<${Empty} text="Tài khoản học sinh dành cho giáo viên, đơn vị và quản trị."/>`,taikhoangv:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="taikhoangv"/>`:h`<${Empty} text="Tài khoản giáo viên dành cho quản trị và đơn vị."/>`,matkhau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="matkhau"/>`:h`<${Empty} text="Yêu cầu cấp lại mật khẩu dành cho giáo viên, đơn vị và quản trị."/>`,taolop:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taolop"/>`:h`<${Empty} text="Tạo lớp dành cho giáo viên, đơn vị và quản trị."/>`,lopchitiet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="lopchitiet"/>`:h`<${Empty} text="Chi tiết lớp dành cho giáo viên, đơn vị và quản trị."/>`,phancong:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="phancong"/>`:h`<${Empty} text="Phân công giảng dạy dành cho quản trị và đơn vị."/>`,giaobai:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="giaobai"/>`:h`<${Empty} text="Giao bài dành cho giáo viên, đơn vị và quản trị."/>`,sodiem:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="sodiem"/>`:h`<${Empty} text="Sổ điểm dành cho giáo viên, đơn vị và quản trị."/>`,banglop:!user?h`<${Login}/>`:h`<${UuShell} page="banglop"/>`,hosohs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="hosohs"/>`:h`<${Empty} text="Hồ sơ học sinh dành cho giáo viên, đơn vị và quản trị."/>`,nganhangto:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="nganhangto"/>`:h`<${Empty} text="Ngân hàng tổ dành cho giáo viên, đơn vị và quản trị."/>`,ketchuyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="ketchuyen"/>`:h`<${Empty} text="Kết chuyển năm học dành cho quản trị và đơn vị."/>`,nhatkyuu:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="nhatkyuu"/>`:h`<${Empty} text="Nhật ký kiểm toán dành cho quản trị và đơn vị."/>`,hosocanhan:!user?h`<${Login}/>`:h`<${UuShell} page="hosocanhan"/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
