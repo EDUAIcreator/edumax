@@ -1595,7 +1595,7 @@ function Practice(){const {db,prog,user}=useA();const [sel,setSel]=useState(null
 /* ---------- Icon ---------- */
 const IC={dot:'M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0',home:'M3 11l9-8 9 8M5 10v10h14V10',book:'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 5v16',trophy:'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3',trend:'M3 17l6-6 4 4 8-8M15 7h6v6',flask:'M9 3h6M10 3v6L4 19a2 2 0 0 0 2 3h12a2 2 0 0 0 2-3l-6-10V3',lib:'M4 4h4v16H4zM10 4h4v16h-4zM16 6l4 1-3 13-4-1',cal:'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',out:'M9 21H5V3h4M16 17l5-5-5-5M21 12H9',flame:'M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z',check:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6',crown:'M3 8l4 4 5-7 5 7 4-4-2 11H5z',medal:'M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8.5 14L7 21l5-3 5 3-1.5-7',users:'M16 11a3 3 0 1 0 0-6M8 11a3 3 0 1 0 0-6M2 20c0-3 3-5 6-5s6 2 6 5M16 15c3 0 6 2 6 5',arrow:'M5 12h14M13 6l6 6-6 6',menu:'M4 6h16M4 12h16M4 18h16',tag:'M3 12V3h9l9 9-9 9z',cog:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4',list:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'};
 const Ic=({n,cls='h-4 w-4'})=>h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class=${cls} aria-hidden="true"><path d=${IC[n]||IC.dot}/></svg>`;
-const NAVIC={home:'home',dash:'home',practice:'book',rank:'trophy',wrong:'trend',lab:'flask',library:'lib',mocks:'cal',report:'trend',audit:'list',chatbot:'book',schedule:'cal',freematerials:'lib',homework:'book',ops:'trend',grading:'check',qquality:'search',system:'cog',arena:'trophy',classchat:'book',kythi:'cal',dethi:'book',kiemtradinhky:'cal',phongthi:'pen',chamtu:'pen',ketqua:'trend',quantrithithu:'cog',nganhangcau:'lib',nhapde:'upload',lophocmoi:'users',donvi:'users',vaitro:'cog',taikhoanhs:'users',taikhoangv:'users',taolop:'pen',phancong:'cal',sodiem:'trend',nganhangto:'lib',ketchuyen:'cal',nhatkyuu:'list',uudash:'trend',thongbao:'book',duyet:'check',matkhau:'pen',lopchitiet:'users',giaobai:'book',banglop:'book',hosohs:'users',chinhsachquyen:'cog',quyencuatoi:'check',hosocanhan:'users',dsdash:'trend',translations:'globe',caidat:'cog'};
+const NAVIC={home:'home',dash:'home',practice:'book',rank:'trophy',wrong:'trend',lab:'flask',library:'lib',mocks:'cal',report:'trend',audit:'list',chatbot:'book',schedule:'cal',freematerials:'lib',homework:'book',ops:'trend',grading:'check',qquality:'search',system:'cog',arena:'trophy',classchat:'book',kythi:'cal',dethi:'book',kiemtradinhky:'cal',phongthi:'pen',chamtu:'pen',ketqua:'trend',quantrithithu:'cog',nganhangcau:'lib',nhapde:'upload',lophocmoi:'users',quanlyde:'book',soande:'pen',donvi:'users',vaitro:'cog',taikhoanhs:'users',taikhoangv:'users',taolop:'pen',phancong:'cal',sodiem:'trend',nganhangto:'lib',ketchuyen:'cal',nhatkyuu:'list',uudash:'trend',thongbao:'book',duyet:'check',matkhau:'pen',lopchitiet:'users',giaobai:'book',banglop:'book',hosohs:'users',chinhsachquyen:'cog',quyencuatoi:'check',hosocanhan:'users',dsdash:'trend',translations:'globe',caidat:'cog'};
 /* ---------- Thành phần dùng chung (giao diện mới) ---------- */
 Object.assign(IC,{bell:'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0',search:'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',play:'M7 4l13 8-13 8z',stop:'M6 6h12v12H6z',star:'M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8l-5.8 3.1 1.1-6.5L2.6 9.8l6.5-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',down:'M12 3v12M7 10l5 5 5-5M4 20h16',reset:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',save:'M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7',left:'M19 12H5M11 6l-6 6 6 6',moon:'M21 13a8 8 0 1 1-9-10 6.5 6.5 0 0 0 9 10z',sun:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',chat:'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z',paper:'M4 5h13v14H6a2 2 0 0 1-2-2zM17 8h3v9a2 2 0 0 1-2 2M8 9h5M8 13h5',term:'M4 17l6-5-6-5M12 19h8',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',chev:'M6 9l6 6 6-6',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',db:'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',web:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',cpp:'M9 3H5v18h4M15 3h4v18h-4',x:'M6 6l12 12M18 6L6 18'});
 Object.assign(NAVIC,{examimport:'down',news:'paper',honors:'crown',splab:'term',lab:'term',rank:'trophy',wrong:'trend',bulk:'users',classes:'users',parent:'trend',profile:'user'});
@@ -4606,6 +4606,1491 @@ function EmxClassesPage(){
  <div class="flex gap-2"><input class=${inp} value=${name} onInput=${e=>setName(e.target.value)} placeholder="Tên lớp, ví dụ 10A2"/><button class=${btn} onClick=${add}>Tạo lớp</button></div>
  ${d.classes.map(c=>h`<div key=${c.id} class=${card}><b>${c.name}</b><p class="text-sm">Mã lớp: <b>${c.code}</b> · Tạo ${fmt(c.createdAt)}</p></div>`)}</section>`;
 }
+
+/* ============================================================================
+ * EduMax — Mô hình dữ liệu Đề thi v2 (exam-model.js)
+ * ----------------------------------------------------------------------------
+ * Mục đích: định nghĩa hình dạng dữ liệu + hàm thuần cho mục Đề thi xây lại
+ * (theo PROMPT_XAY_DUNG_LAI_DE_THI.md, mục 10 + mục 12 bước 1).
+ *
+ * RÀNG BUỘC P0 — KHÔNG gửi đáp án xuống trình duyệt học sinh; chấm điểm
+ * phía máy chủ:
+ *   - Các trường đáp án trong file này (options[].correct, tfStatements[].correct,
+ *     answers, rubric) chỉ nằm trong BẢN NHÁP LOCAL của giáo viên, dùng để
+ *     soạn đề và chấm thử. Đề nháp KHÔNG phải đề thi chính thức.
+ *   - Đề chính thức phải được TÁCH đáp án lên máy chủ ở đợt giao đề sau:
+ *     đáp án chuyển vào kho chỉ-server (kiểu examCenterKeys — xem
+ *     files/api/exam-center.js, Rules đã chặn client đọc examCenterKeys),
+ *     trình duyệt học sinh chỉ nhận đề đã lược đáp án qua API server.
+ *   - Hình dạng ExamQuestion được thiết kế để việc tách này KHÔNG đổi hình
+ *     dạng câu hỏi: khi tách, server chỉ việc lấy các trường đáp án
+ *     (correct/answers/rubric) ra khỏi object câu hỏi và lưu riêng theo
+ *     questionId; phần còn lại (stem/options text/tfStatements text/points/
+ *     rubric text không kèm điểm...) giữ nguyên id và thứ tự. Xem hàm
+ *     emx2StripAnswers() — hàm tiện ích tách đáp án khỏi một Exam v2.
+ *
+ * Phạm vi file này:
+ *   - JavaScript thuần, KHÔNG dùng React.
+ *   - KHÔNG đọc/ghi localStorage bên trong các hàm thuần; chỉ 2 hàm
+ *     emx2Store()/emx2Save() chạm localStorage.
+ *   - KHÔNG gọi mạng, KHÔNG chạm Firestore, KHÔNG đụng tài khoản/quyền.
+ *   - Chạy được cả trong trình duyệt (hàm global) và Node (module.exports).
+ * ========================================================================== */
+
+'use strict';
+
+/* ----- Hằng ----- */
+var EMX2_KEY = 'edumax_exam_v2';
+var EMX2_QTYPES = ['mcq', 'tf', 'short', 'fill', 'match', 'order', 'drag', 'cluster', 'listen', 'essay'];
+var EMX2_STATUSES = {
+  draft: 'Nháp',
+  ready: 'Sẵn sàng',
+  assigned: 'Đã giao',
+  live: 'Đang thi',
+  ended: 'Đã kết thúc'
+};
+var EMX2_LEVELS = ['Biết', 'Hiểu', 'Vận dụng', 'Vận dụng cao'];
+var EMX2_MAX_VERSIONS = 20;
+
+/* ----- Tiện ích nội bộ (không xuất ra ngoài cũng được, nhưng giữ global để test) ----- */
+function emx2Id(prefix) {
+  return (prefix || 'x') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function emx2Now() { return Date.now(); }
+function emx2Clone(obj) { return JSON.parse(JSON.stringify(obj == null ? null : obj)); }
+function emx2Norm(s) { return String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').trim(); }
+
+/* ----- Kiểm LaTeX gọn (viết lại, không copy emxLatexErrors) -----
+ * Chỉ kiểm: ngoặc { } lệch và lệnh \xxx không nằm trong danh sách cho phép.
+ * Đủ để chặn câu lỗi render ở màn rà soát; không thay bộ kiểm đầy đủ. */
+var EMX2_LATEX_OK = [
+  '\\frac', '\\sqrt', '\\cdot', '\\times', '\\overrightarrow', '\\text', '\\ce',
+  '\\sum', '\\int', '\\lim', '\\log', '\\sin', '\\cos', '\\tan', '\\pi',
+  '\\alpha', '\\beta', '\\gamma', '\\Delta', '\\lambda', '\\mu', '\\Omega',
+  '\\infty', '\\leq', '\\geq', '\\neq', '\\approx', '\\pm', '\\binom',
+  '\\vec', '\\hat', '\\bar', '\\to', '\\Rightarrow', '\\left', '\\right',
+  '\\begin', '\\end', '\\hline', '\\%', '\\,', '\\;'
+];
+function emx2LatexErrors(tex) {
+  var errs = [];
+  var s = String(tex || '');
+  var depth = 0;
+  for (var i = 0; i < s.length; i++) {
+    if (s[i] === '{') depth++;
+    if (s[i] === '}') { depth--; if (depth < 0) { errs.push('Dư dấu }'); depth = 0; } }
+  }
+  if (depth > 0) errs.push('Thiếu dấu } đóng');
+  var cmds = s.match(/\\[a-zA-Z]+/g) || [];
+  var bad = [];
+  cmds.forEach(function (c) { if (EMX2_LATEX_OK.indexOf(c) < 0 && bad.indexOf(c) < 0) bad.push(c); });
+  if (bad.length) errs.push('Lệnh chưa hỗ trợ: ' + bad.join(', '));
+  return errs;
+}
+
+/* ============================================================================
+ * HÌNH DẠNG DỮ LIỆU
+ * ----------------------------------------------------------------------------
+ * Exam:
+ *   { id, code, title, subject, grade, typeCode, frameworkId, status,
+ *     folderId, minutes, scale, sections: [ExamSection],
+ *     createdAt, updatedAt, ownerId, ownerName, orgId, version,
+ *     assignCount, submitCount, sharedWith: [], archived, variantOf,
+ *     source: 'manual'|'word'|'bank'|'legacy'|'matrix', sourceId }
+ *   - code: mã đề (vd '101'); null khi chưa sinh mã.
+ *   - variantOf: id đề gốc khi đây là bản đảo/bản sao từ đề khác, null nếu không.
+ *   - orgId: đơn vị sở hữu (phục vụ Rules phạm vi đơn vị); '' khi chưa gắn.
+ *   - sourceId: id gốc ở kho cũ (paper id khi chuyển từ legacy), null nếu không.
+ *   - sections NHÚNG trong exam (không tách subcollection) — xem
+ *     files/EXAM_V2_RULES_PATCH.md để biết lý do.
+ *
+ * ExamSection: { id, name, kind, questions: [ExamQuestion] }
+ *   - kind: dạng câu chủ đạo của phần ('mcq'|'tf'|'short'|'essay'|...|'mixed').
+ *
+ * ExamQuestion:
+ *   { id, type, stem, options: [{id,text,correct}],
+ *     tfStatements: [{text,correct}], answers: [chuỗi đáp án chấp nhận],
+ *     tolerance, round, rubric: [{text,points}],
+ *     explain, topic, level, points, shuffleOptions,
+ *     listenLimit, audioUrl, clusterPassage, matchPairs: [{left,right}],
+ *     orderItems: [{id,text}], code, media: [], bankId, part, legacyType }
+ *   - answers: dùng cho short (đáp án chấp nhận, ngăn cách khi nhập bằng |),
+ *     fill/drag (đáp án từng chỗ trống theo thứ tự).
+ *   - tolerance/round: chỉ dùng cho short (sai số cho phép / làm tròn).
+ *   - rubric: chỉ dùng cho essay; tổng điểm rubric nên bằng points của câu.
+ *   - matchPairs: dùng cho match (ghép nối).
+ *   - orderItems: dùng cho order (thứ tự đúng = thứ tự trong mảng) và drag
+ *     (các mảnh kéo được; đáp án đúng từng chỗ trống nằm ở answers).
+ *   - clusterPassage + questions[] (chỉ dùng cho cluster): ngữ liệu chung và
+ *     các câu con (mỗi câu con cũng là ExamQuestion, thường mcq/short).
+ *   - bankId: id câu trong ngân hàng nếu câu được lấy từ ngân hàng, null nếu
+ *     nội dung riêng của đề.
+ *   - legacyType: chỉ có khi chuyển từ kho cũ và type gốc khác type mới
+ *     (để truy vết); bình thường không có trường này.
+ * ========================================================================== */
+
+/* ----- Tạo mới ----- */
+
+/* Exam mới với 1 section mặc định. */
+function emx2NewExam(opts) {
+  opts = opts || {};
+  var now = emx2Now();
+  var exam = {
+    id: emx2Id('ex'),
+    code: null,
+    title: emx2Norm(opts.title) || 'Đề thi mới',
+    subject: emx2Norm(opts.subject) || '',
+    grade: opts.grade == null ? '' : String(opts.grade),
+    typeCode: emx2Norm(opts.typeCode) || '',
+    frameworkId: emx2Norm(opts.frameworkId) || '',
+    status: 'draft',
+    folderId: null,
+    minutes: 0,
+    scale: 10,
+    sections: [],
+    createdAt: now,
+    updatedAt: now,
+    ownerId: emx2Norm(opts.ownerId) || '',
+    ownerName: emx2Norm(opts.ownerName) || '',
+    orgId: emx2Norm(opts.orgId) || '',
+    version: 1,
+    assignCount: 0,
+    submitCount: 0,
+    sharedWith: [],
+    archived: false,
+    variantOf: null,
+    source: 'manual',
+    sourceId: null
+  };
+  exam.sections.push(emx2NewSection(exam, { name: 'Phần I', kind: 'mixed' }));
+  return exam;
+}
+
+/* Section mới. KHÔNG tự lưu — caller tự thêm vào exam.sections. */
+function emx2NewSection(exam, opts) {
+  opts = opts || {};
+  return {
+    id: emx2Id('sec'),
+    name: emx2Norm(opts.name) || 'Phần mới',
+    kind: emx2Norm(opts.kind) || 'mixed',
+    questions: []
+  };
+}
+
+/* Khung câu hỏi đúng dạng theo type. */
+function emx2NewQuestion(type) {
+  var t = EMX2_QTYPES.indexOf(type) >= 0 ? type : 'mcq';
+  var q = {
+    id: emx2Id('q'),
+    type: t,
+    stem: '',
+    options: [],
+    tfStatements: [],
+    answers: [],
+    tolerance: null,
+    round: null,
+    rubric: [],
+    explain: '',
+    topic: '',
+    level: 'Biết',
+    points: 0,
+    shuffleOptions: true,
+    listenLimit: null,
+    audioUrl: '',
+    clusterPassage: '',
+    matchPairs: [],
+    orderItems: [],
+    code: '',
+    media: [],
+    bankId: null,
+    part: ''
+  };
+  var i;
+  if (t === 'mcq') {
+    for (i = 0; i < 4; i++) q.options.push({ id: emx2Id('opt'), text: '', correct: false });
+  } else if (t === 'tf') {
+    for (i = 0; i < 4; i++) q.tfStatements.push({ text: '', correct: null });
+  } else if (t === 'short') {
+    q.answers = [''];
+  } else if (t === 'essay') {
+    q.rubric = [];
+  } else if (t === 'cluster') {
+    q.clusterPassage = '';
+    q.questions = [];
+  } else if (t === 'match') {
+    for (i = 0; i < 4; i++) q.matchPairs.push({ left: '', right: '' });
+  } else if (t === 'order') {
+    for (i = 0; i < 4; i++) q.orderItems.push({ id: emx2Id('ord'), text: '' });
+  } else if (t === 'listen') {
+    q.listenLimit = 2;
+    q.audioUrl = '';
+  } else if (t === 'fill' || t === 'drag') {
+    q.stem = 'Điền vào chỗ trống: ___ .';
+    q.answers = [''];
+    if (t === 'drag') {
+      for (i = 0; i < 4; i++) q.orderItems.push({ id: emx2Id('drg'), text: '' });
+    }
+  }
+  return q;
+}
+
+/* ----- Validate ----- */
+
+/* Validate 1 câu hỏi. Trả mảng lỗi [{level:'red'|'yellow', msg}].
+ * red: chặn lưu (thiếu đáp án, stem trống, LaTeX lỗi...).
+ * yellow: cảnh báo, vẫn cho lưu (essay chưa có rubric, điểm chưa đặt...). */
+function emx2ValidateQuestion(q) {
+  var errs = [];
+  if (!q || typeof q !== 'object') return [{ level: 'red', msg: 'Câu hỏi không hợp lệ.' }];
+  var red = function (msg) { errs.push({ level: 'red', msg: msg }); };
+  var yellow = function (msg) { errs.push({ level: 'yellow', msg: msg }); };
+
+  if (!emx2Norm(q.stem) && q.type !== 'cluster') red('Thiếu nội dung câu hỏi (stem trống).');
+  if (q.type === 'cluster' && !emx2Norm(q.stem) && !emx2Norm(q.clusterPassage)) {
+    red('Câu chùm thiếu cả ngữ liệu và nội dung câu hỏi.');
+  }
+  /* LaTeX: kiểm stem + ngữ liệu chùm + lời giải (nếu có). */
+  var latexErrs = emx2LatexErrors(q.stem || '');
+  if (q.type === 'cluster') latexErrs = latexErrs.concat(emx2LatexErrors(q.clusterPassage || ''));
+  latexErrs.forEach(function (e) { red('Lỗi công thức LaTeX: ' + e + '.'); });
+
+  if (!(Number(q.points) > 0)) yellow('Câu chưa đặt điểm (points = 0).');
+  if (EMX2_LEVELS.indexOf(q.level) < 0) yellow('Mức độ chưa chuẩn (Biết/Hiểu/Vận dụng/Vận dụng cao).');
+
+  var i;
+  if (q.type === 'mcq') {
+    var opts = Array.isArray(q.options) ? q.options : [];
+    if (opts.length < 2) red('Trắc nghiệm cần ít nhất 2 phương án (đang có ' + opts.length + ').');
+    if (!opts.some(function (o) { return o && o.correct === true; })) red('Trắc nghiệm chưa đánh dấu đáp án đúng.');
+    if (opts.some(function (o) { return !emx2Norm(o && o.text); })) yellow('Có phương án đang trống nội dung.');
+  } else if (q.type === 'tf') {
+    var st = Array.isArray(q.tfStatements) ? q.tfStatements : [];
+    if (!st.length) red('Câu Đúng/Sai thiếu các ý (chưa có ý nào).');
+    st.forEach(function (s, idx) {
+      if (!emx2Norm(s && s.text)) red('Câu Đúng/Sai thiếu nội dung ý ' + 'abcd'[idx] + '.');
+      if (!s || (s.correct !== true && s.correct !== false)) red('Câu Đúng/Sai chưa đánh dấu Đúng/Sai cho ý ' + 'abcd'[idx] + '.');
+    });
+  } else if (q.type === 'short') {
+    var ans = Array.isArray(q.answers) ? q.answers.filter(function (a) { return emx2Norm(a); }) : [];
+    if (!ans.length) red('Câu trả lời ngắn chưa có đáp án chấp nhận.');
+  } else if (q.type === 'essay') {
+    var rub = Array.isArray(q.rubric) ? q.rubric : [];
+    if (!rub.length) yellow('Câu tự luận chưa có rubric chấm (nên thêm hướng dẫn chấm theo ý).');
+    else {
+      var sum = rub.reduce(function (s, r) { return s + (Number(r && r.points) || 0); }, 0);
+      if (Number(q.points) > 0 && Math.abs(sum - Number(q.points)) > 0.001) {
+        yellow('Tổng điểm rubric (' + sum + ') khác điểm của câu (' + q.points + ').');
+      }
+    }
+  } else if (q.type === 'fill' || q.type === 'drag') {
+    if (String(q.stem || '').indexOf('___') < 0) red('Câu điền khuyết/kéo thả cần có chỗ trống dạng ___ trong nội dung.');
+    var fa = Array.isArray(q.answers) ? q.answers.filter(function (a) { return emx2Norm(a); }) : [];
+    if (!fa.length) red('Câu điền khuyết/kéo thả chưa có đáp án cho chỗ trống.');
+    if (q.type === 'drag') {
+      var items = Array.isArray(q.orderItems) ? q.orderItems.filter(function (o) { return emx2Norm(o && o.text); }) : [];
+      if (items.length < 2) red('Câu kéo thả cần ít nhất 2 mảnh để kéo.');
+    }
+  } else if (q.type === 'match') {
+    var pairs = Array.isArray(q.matchPairs) ? q.matchPairs : [];
+    if (pairs.length < 2) red('Câu ghép nối cần ít nhất 2 cặp.');
+    pairs.forEach(function (p, idx) {
+      if (!emx2Norm(p && p.left) || !emx2Norm(p && p.right)) red('Câu ghép nối thiếu nội dung ở cặp ' + (idx + 1) + '.');
+    });
+  } else if (q.type === 'order') {
+    var ord = Array.isArray(q.orderItems) ? q.orderItems.filter(function (o) { return emx2Norm(o && o.text); }) : [];
+    if (ord.length < 2) red('Câu sắp xếp thứ tự cần ít nhất 2 mục.');
+  } else if (q.type === 'cluster') {
+    if (!emx2Norm(q.clusterPassage)) yellow('Câu chùm chưa có ngữ liệu chung.');
+    var subs = Array.isArray(q.questions) ? q.questions : [];
+    if (!subs.length) red('Câu chùm chưa có câu con nào.');
+    subs.forEach(function (sub, idx) {
+      emx2ValidateQuestion(sub).forEach(function (e) {
+        errs.push({ level: e.level, msg: 'Câu con ' + (idx + 1) + ': ' + e.msg });
+      });
+    });
+  } else if (q.type === 'listen') {
+    if (!emx2Norm(q.audioUrl)) yellow('Câu nghe chưa đính kèm file audio.');
+    if (!(Number(q.listenLimit) >= 1)) red('Câu nghe cần giới hạn số lần nghe >= 1.');
+  }
+  return errs;
+}
+
+/* Tổng điểm và số câu của đề (câu chùm tính cả câu con). */
+function emx2TotalPoints(exam) {
+  var total = 0;
+  (exam && exam.sections || []).forEach(function (sec) {
+    (sec.questions || []).forEach(function (q) {
+      if (q.type === 'cluster' && Array.isArray(q.questions)) {
+        q.questions.forEach(function (sub) { total += Number(sub.points) || 0; });
+      } else {
+        total += Number(q.points) || 0;
+      }
+    });
+  });
+  return Math.round(total * 10000) / 10000;
+}
+function emx2QuestionCount(exam) {
+  var n = 0;
+  (exam && exam.sections || []).forEach(function (sec) {
+    (sec.questions || []).forEach(function (q) {
+      if (q.type === 'cluster' && Array.isArray(q.questions)) n += q.questions.length;
+      else n += 1;
+    });
+  });
+  return n;
+}
+
+/* Validate cả đề. Trả {errors, totalPoints, questionCount, byType, warnings}.
+ * errors: [{level, questionId, sectionId, msg}] — red chặn lưu, yellow cảnh báo.
+ * warnings: chuỗi tóm tắt (tổng điểm khác thang, đề chưa có câu...). */
+function emx2ValidateExam(exam) {
+  var errors = [];
+  var warnings = [];
+  var byType = {};
+  EMX2_QTYPES.forEach(function (t) { byType[t] = 0; });
+  if (!exam || typeof exam !== 'object') {
+    return { errors: [{ level: 'red', questionId: null, sectionId: null, msg: 'Đề thi không hợp lệ.' }], totalPoints: 0, questionCount: 0, byType: byType, warnings: ['Đề thi không hợp lệ.'] };
+  }
+  if (!emx2Norm(exam.title)) {
+    errors.push({ level: 'red', questionId: null, sectionId: null, msg: 'Đề chưa có tiêu đề.' });
+  }
+  if (!emx2Norm(exam.subject)) warnings.push('Đề chưa chọn môn.');
+  var sections = Array.isArray(exam.sections) ? exam.sections : [];
+  if (!sections.length) {
+    errors.push({ level: 'red', questionId: null, sectionId: null, msg: 'Đề chưa có phần nào.' });
+    warnings.push('Đề chưa có phần nào.');
+  }
+  sections.forEach(function (sec) {
+    var qs = Array.isArray(sec.questions) ? sec.questions : [];
+    if (!qs.length) {
+      errors.push({ level: 'red', questionId: null, sectionId: sec.id, msg: 'Phần "' + (sec.name || sec.id) + '" chưa có câu hỏi nào.' });
+      return;
+    }
+    qs.forEach(function (q) {
+      byType[q.type] = (byType[q.type] || 0) + 1;
+      if (q.type === 'cluster' && Array.isArray(q.questions)) {
+        q.questions.forEach(function (sub) { byType[sub.type] = (byType[sub.type] || 0) + 1; });
+      }
+      emx2ValidateQuestion(q).forEach(function (e) {
+        errors.push({ level: e.level, questionId: q.id, sectionId: sec.id, msg: e.msg });
+      });
+    });
+  });
+  var totalPoints = emx2TotalPoints(exam);
+  var questionCount = emx2QuestionCount(exam);
+  if (!questionCount) warnings.push('Đề chưa có câu hỏi nào.');
+  var scale = Number(exam.scale) || 10;
+  if (questionCount && Math.abs(totalPoints - scale) > 0.01) {
+    warnings.push('Tổng điểm (' + totalPoints + ') khác thang điểm (' + scale + ').');
+    errors.push({ level: 'yellow', questionId: null, sectionId: null, msg: 'Tổng điểm (' + totalPoints + ') khác thang điểm (' + scale + ').' });
+  }
+  return { errors: errors, totalPoints: totalPoints, questionCount: questionCount, byType: byType, warnings: warnings };
+}
+
+/* ----- Kho local (2 hàm duy nhất chạm localStorage) ----- */
+function emx2DefaultStore() {
+  return { exams: [], folders: [], versions: {}, _migratedFromLegacy: false, _migratedAt: null };
+}
+function emx2Store() {
+  var def = emx2DefaultStore();
+  try {
+    if (typeof localStorage === 'undefined') return def;
+    var raw = localStorage.getItem(EMX2_KEY);
+    if (!raw) return def;
+    var d = JSON.parse(raw);
+    if (!d || !Array.isArray(d.exams)) return def;
+    if (!Array.isArray(d.folders)) d.folders = [];
+    if (!d.versions || typeof d.versions !== 'object' || Array.isArray(d.versions)) d.versions = {};
+    return d;
+  } catch (e) { return def; }
+}
+function emx2Save(store) {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.setItem(EMX2_KEY, JSON.stringify(store || emx2DefaultStore()));
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ============================================================================
+ * CHUYỂN ĐỔI TỪ KHO CŨ (legacy: emxStore() — papers/questions/frameworks)
+ * ----------------------------------------------------------------------------
+ * Nguyên tắc:
+ *   - Hàm THUẦN: không đọc/ghi localStorage, không sửa object đầu vào.
+ *   - Chỉ chuyển papers (đề). KHÔNG chuyển attempts/kết quả.
+ *   - Giữ nguyên id câu nếu có; type lạ map về 'mcq' kèm cảnh báo.
+ *   - Đề chuyển xong ở trạng thái 'draft' để giáo viên rà soát trước khi dùng.
+ * ========================================================================== */
+
+/* Map type cũ -> type mới. Type không nhận ra -> 'mcq' + ghi legacyType. */
+var EMX2_LEGACY_TYPE_MAP = {
+  mcq: 'mcq', tf: 'tf', short: 'short', essay: 'essay', fill: 'fill',
+  match: 'match', listen: 'listen', cluster: 'cluster', order: 'order', drag: 'drag'
+};
+
+/* Chuyển 1 câu ngân hàng/paper cũ sang ExamQuestion v2. */
+function emx2QuestionToV2(q, partName) {
+  var src = q || {};
+  var rawType = String(src.type || 'mcq');
+  var type = EMX2_LEGACY_TYPE_MAP[rawType] || 'mcq';
+  var out = emx2NewQuestion(type);
+  out.id = emx2Norm(src.id) || out.id;
+  out.stem = String(src.stem == null ? '' : src.stem);
+  out.explain = String(src.explain == null ? '' : src.explain);
+  out.topic = emx2Norm(src.topic) || '';
+  out.level = EMX2_LEVELS.indexOf(src.level) >= 0 ? src.level : 'Biết';
+  out.points = Number(src.points) || 0;
+  out.part = emx2Norm(partName) || emx2Norm(src.part) || '';
+  out.bankId = src.bankId != null ? src.bankId : null;
+  if (type !== rawType) out.legacyType = rawType;
+  /* Đáp án cũ -> dạng mới. */
+  if (type === 'mcq') {
+    var opts = Array.isArray(src.options) ? src.options : [];
+    var ansLetter = emx2Norm(src.answer).toUpperCase();
+    var ansIdx = -1;
+    if (/^[A-Z]$/.test(ansLetter)) ansIdx = 'ABCDEFGHIJ'.indexOf(ansLetter);
+    if (ansIdx < 0 && ansLetter) {
+      /* Đáp án ghi bằng nội dung phương án, không phải chữ cái. */
+      ansIdx = opts.findIndex(function (o) { return emx2Norm(o) === ansLetter; });
+    }
+    out.options = opts.slice(0, 6).map(function (o, i) {
+      return { id: emx2Id('opt'), text: String(o == null ? '' : o), correct: i === ansIdx };
+    });
+    /* Nếu đáp án cũ không khớp phương án nào, giữ 4 ô trống để giáo viên sửa. */
+    if (!out.options.length) {
+      out.options = emx2NewQuestion('mcq').options;
+    }
+  } else if (type === 'tf') {
+    var stmts = Array.isArray(src.tfStatements) ? src.tfStatements : [];
+    var keys = Array.isArray(src.answer) ? src.answer : [];
+    out.tfStatements = stmts.map(function (s, i) {
+      var k = keys[i];
+      var correct = null;
+      if (k === true || k === false) correct = k;
+      else if (typeof k === 'string') {
+        var kl = k.trim().toLowerCase();
+        if (kl === 'đ' || kl === 'd' || kl === 'true' || kl === 't') correct = true;
+        if (kl === 's' || kl === 'false' || kl === 'f') correct = false;
+      }
+      return { text: String(s == null ? '' : s), correct: correct };
+    });
+    if (!out.tfStatements.length) out.tfStatements = emx2NewQuestion('tf').tfStatements;
+  } else if (type === 'short') {
+    var a = src.answer;
+    if (Array.isArray(a)) out.answers = a.map(function (x) { return String(x == null ? '' : x); }).filter(function (x) { return emx2Norm(x); });
+    else if (emx2Norm(a)) out.answers = String(a).split('|').map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+    else out.answers = [];
+    if (src.tolerance != null) out.tolerance = Number(src.tolerance);
+    if (src.round != null) out.round = Number(src.round);
+  } else if (type === 'essay') {
+    out.rubric = Array.isArray(src.rubric)
+      ? src.rubric.map(function (r) { return { text: String((r && r.text) || ''), points: Number((r && r.points) || 0) }; })
+      : [];
+  } else if (type === 'fill' || type === 'drag') {
+    if (emx2Norm(src.answer)) out.answers = [String(src.answer)];
+    if (type === 'drag' && Array.isArray(src.orderItems)) {
+      out.orderItems = src.orderItems.map(function (o) {
+        return { id: emx2Id('drg'), text: String((o && o.text) != null ? o.text : o) };
+      });
+    }
+  } else if (type === 'match') {
+    if (Array.isArray(src.matchPairs)) {
+      out.matchPairs = src.matchPairs.map(function (p) {
+        return { left: String((p && p.left) || ''), right: String((p && p.right) || '') };
+      });
+    } else if (Array.isArray(src.options)) {
+      /* Dạng cũ: options là chuỗi "trái | phải". */
+      out.matchPairs = src.options.map(function (o) {
+        var parts = String(o || '').split('|');
+        return { left: (parts[0] || '').trim(), right: (parts[1] || '').trim() };
+      }).filter(function (p) { return p.left || p.right; });
+    }
+  } else if (type === 'order') {
+    if (Array.isArray(src.orderItems)) {
+      out.orderItems = src.orderItems.map(function (o) {
+        return { id: emx2Id('ord'), text: String((o && o.text) != null ? o.text : o) };
+      });
+    }
+  } else if (type === 'cluster') {
+    out.clusterPassage = String(src.clusterPassage || src.passage || '');
+    out.questions = Array.isArray(src.questions)
+      ? src.questions.map(function (sub) { return emx2QuestionToV2(sub, out.part); })
+      : [];
+  } else if (type === 'listen') {
+    out.listenLimit = Number(src.listenLimit) || 2;
+    out.audioUrl = String(src.audioUrl || '');
+  }
+  return out;
+}
+
+/* Chuyển 1 paper cũ (questions[] phẳng, có trường part) sang Exam v2. */
+function emx2PaperToExam(paper, frameworks) {
+  var p = paper || {};
+  var fws = Array.isArray(frameworks) ? frameworks : [];
+  var fw = fws.find(function (f) { return f && f.id === p.frameworkId; }) || null;
+  var now = emx2Now();
+  var warnings = [];
+  var subject = emx2Norm(p.subject) || '';
+  if (!subject && fw) subject = emx2Norm(String(fw.name || '').split(/[–—-]/)[0]) || '';
+  var grade = p.grade != null ? String(p.grade) : (fw && fw.opts && fw.opts.grade != null ? String(fw.opts.grade) : '');
+  var exam = {
+    id: emx2Norm(p.id) || emx2Id('ex'),
+    code: emx2Norm(p.code) || null,
+    title: emx2Norm(p.title) || 'Đề thi (chuyển từ kho cũ)',
+    subject: subject,
+    grade: grade,
+    typeCode: emx2Norm(p.typeCode) || (fw ? emx2Norm(fw.typeCode) : ''),
+    frameworkId: emx2Norm(p.frameworkId) || '',
+    status: 'draft',
+    folderId: null,
+    minutes: Number(p.minutes) || (fw ? Number(fw.minutes) || 0 : 0),
+    scale: Number(p.scale) || (fw ? Number(fw.scale) || 10 : 10),
+    sections: [],
+    createdAt: Number(p.createdAt) || now,
+    updatedAt: now,
+    ownerId: '',
+    ownerName: '',
+    orgId: '',
+    version: 1,
+    assignCount: 0,
+    submitCount: 0,
+    sharedWith: [],
+    archived: false,
+    variantOf: null,
+    source: 'legacy',
+    sourceId: emx2Norm(p.id) || null
+  };
+  var qs = Array.isArray(p.questions) ? p.questions : [];
+  if (!qs.length) warnings.push('Đề "' + exam.title + '" không có câu hỏi nào.');
+  /* Gom câu theo part (giữ thứ tự xuất hiện đầu tiên của từng part). */
+  var order = [];
+  var byPart = {};
+  qs.forEach(function (q) {
+    var part = emx2Norm(q && q.part) || 'Phần chung';
+    if (!byPart[part]) { byPart[part] = []; order.push(part); }
+    byPart[part].push(q);
+  });
+  order.forEach(function (part) {
+    var list = byPart[part].map(function (q) {
+      var q2 = emx2QuestionToV2(q, part);
+      if (q2.legacyType) {
+        warnings.push('Câu "' + emx2Norm(q2.stem).slice(0, 40) + '…" có dạng cũ "' + q2.legacyType + '" không nhận ra, đã chuyển tạm thành trắc nghiệm — kiểm tra lại đáp án.');
+      }
+      return q2;
+    });
+    var types = [];
+    list.forEach(function (q) { if (types.indexOf(q.type) < 0) types.push(q.type); });
+    exam.sections.push({
+      id: emx2Id('sec'),
+      name: part,
+      kind: types.length === 1 ? types[0] : 'mixed',
+      questions: list
+    });
+  });
+  return { exam: exam, warnings: warnings };
+}
+
+/* Chuyển toàn bộ papers cũ. THUẦN — không chạm localStorage, không sửa input. */
+function emx2MigrateLegacy(legacyStore) {
+  var src = legacyStore || {};
+  var papers = Array.isArray(src.papers) ? src.papers : [];
+  var frameworks = Array.isArray(src.frameworks) ? src.frameworks : [];
+  var exams = [];
+  var warnings = [];
+  var seen = {};
+  var papersConverted = 0;
+  var papersSkipped = 0;
+  var questionsConverted = 0;
+  papers.forEach(function (paper) {
+    var key = String(paper && paper.title || '') + '|' + String(paper && paper.frameworkId || '');
+    if (seen[key]) {
+      papersSkipped++;
+      warnings.push('Bỏ qua đề trùng: "' + (paper.title || '') + '" (đã chuyển 1 lần, trùng tiêu đề + khung).');
+      return;
+    }
+    seen[key] = true;
+    /* Deep clone để chắc chắn không sửa object gốc của caller. */
+    var snap = emx2Clone(paper);
+    var r = emx2PaperToExam(snap, frameworks);
+    exams.push(r.exam);
+    questionsConverted += emx2QuestionCount(r.exam);
+    papersConverted++;
+    r.warnings.forEach(function (w) { warnings.push(w); });
+  });
+  warnings.push('Không chuyển lượt làm (attempts) và kết quả thi — dữ liệu cũ giữ nguyên tại kho cũ, không mất.');
+  return {
+    exams: exams,
+    report: {
+      totalPapers: papers.length,
+      papersConverted: papersConverted,
+      papersSkipped: papersSkipped,
+      questionsConverted: questionsConverted,
+      attemptsMigrated: 0,
+      warnings: warnings
+    }
+  };
+}
+
+/* ----- Nhân bản / đảo đề ----- */
+
+/* Bản sao: id mới, title + ' (bản sao)', status 'draft', version 1. */
+function emx2CloneExam(exam) {
+  var c = emx2Clone(exam);
+  c.id = emx2Id('ex');
+  c.title = (exam.title || 'Đề thi') + ' (bản sao)';
+  c.status = 'draft';
+  c.version = 1;
+  c.updatedAt = emx2Now();
+  c.createdAt = emx2Now();
+  c.assignCount = 0;
+  c.submitCount = 0;
+  c.code = null;
+  c.variantOf = exam.id;
+  /* Id mới cho mọi section/câu để bản sao không trùng id với bản gốc. */
+  (c.sections || []).forEach(function (sec) {
+    sec.id = emx2Id('sec');
+    (sec.questions || []).forEach(function (q) {
+      q.id = emx2Id('q');
+      (q.options || []).forEach(function (o) { o.id = emx2Id('opt'); });
+      (q.orderItems || []).forEach(function (o) { o.id = emx2Id('ord'); });
+      if (Array.isArray(q.questions)) q.questions.forEach(function (sub) { sub.id = emx2Id('q'); });
+    });
+  });
+  return c;
+}
+
+function emx2ShuffleArr(a) {
+  var x = a.slice();
+  for (var i = x.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var t = x[i]; x[i] = x[j]; x[j] = t;
+  }
+  return x;
+}
+
+/* Bản đảo: đảo câu trong từng section + đảo phương án MCQ.
+ * Đáp án đúng ĐI THEO phương án (correct nằm trong object option nên khi
+ * xáo mảng options, cờ correct vẫn gắn đúng phương án). */
+function emx2ShuffleVariant(exam, code) {
+  var v = emx2CloneExam(exam);
+  v.code = emx2Norm(code) || emx2Id('code').slice(0, 6).toUpperCase();
+  v.title = (exam.title || 'Đề thi') + ' – Mã ' + v.code;
+  v.variantOf = exam.id;
+  (v.sections || []).forEach(function (sec) {
+    sec.questions = emx2ShuffleArr(sec.questions || []);
+    sec.questions.forEach(function (q) {
+      if (q.type === 'mcq' && Array.isArray(q.options) && q.options.length > 1 && q.shuffleOptions !== false) {
+        q.options = emx2ShuffleArr(q.options);
+      }
+      if (q.type === 'cluster' && Array.isArray(q.questions)) {
+        q.questions = emx2ShuffleArr(q.questions);
+      }
+    });
+  });
+  return v;
+}
+
+/* ----- Tách đáp án (chuẩn bị cho đợt giao đề — server tách đáp án) -----
+ * Trả {publicExam, answerKey}: publicExam là bản đề đã lược đáp án (an toàn
+ * gửi xuống trình duyệt học sinh), answerKey map questionId -> đáp án để
+ * server giữ riêng (kiểu examCenterKeys) và chấm phía server.
+ * LƯU Ý: hàm này chỉ là tiện ích phía soạn đề; luồng chính thức vẫn do
+ * API server thực hiện khi giao đề, không tin client tự tách. */
+function emx2StripAnswers(exam) {
+  var pub = emx2Clone(exam);
+  var key = {};
+  function strip(q) {
+    var k = {};
+    if (q.type === 'mcq') {
+      k.correctOptionIds = (q.options || []).filter(function (o) { return o.correct; }).map(function (o) { return o.id; });
+      (q.options || []).forEach(function (o) { delete o.correct; });
+    } else if (q.type === 'tf') {
+      k.tf = (q.tfStatements || []).map(function (s) { return s.correct; });
+      (q.tfStatements || []).forEach(function (s) { delete s.correct; });
+    } else if (q.type === 'short' || q.type === 'fill' || q.type === 'drag') {
+      k.answers = (q.answers || []).slice();
+      k.tolerance = q.tolerance; k.round = q.round;
+      q.answers = [];
+    } else if (q.type === 'essay') {
+      k.rubric = (q.rubric || []).slice();
+      q.rubric = [];
+    } else if (q.type === 'match') {
+      k.matchPairs = (q.matchPairs || []).slice();
+      q.matchPairs = (q.matchPairs || []).map(function (p) { return { left: p.left, right: '' }; });
+    } else if (q.type === 'order') {
+      k.order = (q.orderItems || []).map(function (o) { return o.id; });
+    } else if (q.type === 'cluster') {
+      (q.questions || []).forEach(function (sub) { var sk = strip(sub); key[sub.id] = sk; });
+    }
+    if (q.explain) { k.explain = q.explain; q.explain = ''; }
+    return k;
+  }
+  (pub.sections || []).forEach(function (sec) {
+    (sec.questions || []).forEach(function (q) { key[q.id] = strip(q); });
+  });
+  return { publicExam: pub, answerKey: key };
+}
+
+/* ----- Xuất text ----- */
+
+/* Xuất đề dạng text: ma trận phần + câu hỏi + đáp án RIÊNG ở cuối.
+ * Ghi rõ đáp án chỉ để giáo viên in/chấm, KHÔNG gửi cho học sinh. */
+function emx2ExportText(exam) {
+  var lines = [];
+  var v = emx2ValidateExam(exam);
+  lines.push('ĐỀ THI: ' + (exam.title || ''));
+  lines.push('Môn: ' + (exam.subject || '—') + '  |  Khối: ' + (exam.grade || '—') + '  |  Loại: ' + (exam.typeCode || '—'));
+  lines.push('Thời gian: ' + (exam.minutes || 0) + ' phút  |  Thang điểm: ' + (exam.scale || 10) + '  |  Tổng điểm: ' + v.totalPoints + '  |  Số câu: ' + v.questionCount);
+  lines.push('');
+  lines.push('MA TRẬN:');
+  (exam.sections || []).forEach(function (sec) {
+    var pts = (sec.questions || []).reduce(function (s, q) {
+      if (q.type === 'cluster' && Array.isArray(q.questions)) return s + q.questions.reduce(function (a, sub) { return a + (Number(sub.points) || 0); }, 0);
+      return s + (Number(q.points) || 0);
+    }, 0);
+    lines.push('- ' + sec.name + ' (' + (sec.kind || '') + '): ' + (sec.questions || []).length + ' câu, ' + pts + ' điểm');
+  });
+  lines.push('');
+  var n = 0;
+  var answerLines = [];
+  function qText(q, num) {
+    var out = [];
+    out.push('Câu ' + num + ' (' + (q.points || 0) + ' điểm). ' + (q.stem || ''));
+    if (q.type === 'mcq') {
+      (q.options || []).forEach(function (o, i) { out.push('   ' + 'ABCD'[i] + '. ' + (o.text || '')); });
+      var correct = (q.options || []).map(function (o, i) { return o.correct ? 'ABCD'[i] : null; }).filter(Boolean);
+      answerLines.push('Câu ' + num + ': ' + (correct.join(', ') || '(chưa có đáp án)'));
+    } else if (q.type === 'tf') {
+      (q.tfStatements || []).forEach(function (s, i) { out.push('   ' + 'abcd'[i] + ') ' + (s.text || '')); });
+      answerLines.push('Câu ' + num + ': ' + (q.tfStatements || []).map(function (s, i) {
+        return 'abcd'[i] + ') ' + (s.correct === true ? 'Đ' : s.correct === false ? 'S' : '?');
+      }).join('  '));
+    } else if (q.type === 'short' || q.type === 'fill' || q.type === 'drag') {
+      answerLines.push('Câu ' + num + ': ' + ((q.answers || []).join(' | ') || '(chưa có đáp án)'));
+    } else if (q.type === 'essay') {
+      out.push('   (Tự luận — chấm theo rubric)');
+      answerLines.push('Câu ' + num + ': chấm theo rubric — ' + (q.rubric || []).map(function (r) { return r.text + ' (' + r.points + 'đ)'; }).join('; '));
+    } else if (q.type === 'match') {
+      (q.matchPairs || []).forEach(function (p, i) { out.push('   ' + (i + 1) + '. ' + (p.left || '') + '  —  ' + (p.right || '')); });
+      answerLines.push('Câu ' + num + ': ' + (q.matchPairs || []).map(function (p) { return p.left + ' → ' + p.right; }).join('; '));
+    } else if (q.type === 'order') {
+      (q.orderItems || []).forEach(function (o, i) { out.push('   ' + (i + 1) + '. ' + (o.text || '')); });
+      answerLines.push('Câu ' + num + ': thứ tự đúng: ' + (q.orderItems || []).map(function (o) { return o.text; }).join(' → '));
+    } else if (q.type === 'listen') {
+      out.push('   (Nghe — giới hạn ' + (q.listenLimit || 2) + ' lần)');
+      answerLines.push('Câu ' + num + ': ' + ((q.answers || []).join(' | ') || '(xem đáp án trong đề gốc)'));
+    } else if (q.type === 'cluster') {
+      if (q.clusterPassage) out.push('   [Ngữ liệu] ' + q.clusterPassage);
+      (q.questions || []).forEach(function (sub) {
+        n++;
+        out.push.apply(out, qText(sub, n));
+      });
+      return out;
+    }
+    if (q.explain) out.push('   (Lời giải: ' + q.explain + ')');
+    return out;
+  }
+  (exam.sections || []).forEach(function (sec) {
+    lines.push('--- ' + sec.name + ' ---');
+    (sec.questions || []).forEach(function (q) {
+      if (q.type === 'cluster') {
+        lines.push.apply(lines, qText(q, ''));
+      } else {
+        n++;
+        lines.push.apply(lines, qText(q, n));
+      }
+      lines.push('');
+    });
+  });
+  lines.push('==================================================');
+  lines.push('ĐÁP ÁN — CHỈ GIÁO VIÊN (in/chấm). KHÔNG gửi phần này cho học sinh.');
+  lines.push('==================================================');
+  lines.push.apply(lines, answerLines);
+  return lines.join('\n');
+}
+
+/* ----- Lịch sử phiên bản (snapshot) ----- */
+
+/* Lưu snapshot của đề vào store (tối đa 20 bản/đề, bản cũ nhất bị xóa).
+ * Trả store MỚI (không sửa store đầu vào). */
+function emx2SnapshotVersion(store, examId, label, by) {
+  var s = emx2Clone(store || emx2DefaultStore());
+  if (!Array.isArray(s.exams)) s.exams = [];
+  if (!s.versions || typeof s.versions !== 'object') s.versions = {};
+  var exam = s.exams.find(function (e) { return e && e.id === examId; });
+  if (!exam) return s;
+  var list = s.versions[examId] || [];
+  list.push({ at: emx2Now(), by: by || '', label: label || '', data: emx2Clone(exam) });
+  while (list.length > EMX2_MAX_VERSIONS) list.shift();
+  s.versions[examId] = list;
+  return s;
+}
+
+/* Khôi phục đề từ snapshot thứ idx. Trả {store, exam} — store mới, exam đã
+ * khôi phục (version tăng, updatedAt mới). */
+function emx2RestoreVersion(store, examId, idx) {
+  var s = emx2Clone(store || emx2DefaultStore());
+  if (!Array.isArray(s.exams)) s.exams = [];
+  if (!s.versions || typeof s.versions !== 'object') s.versions = {};
+  var list = s.versions[examId] || [];
+  var snap = list[idx];
+  if (!snap || !snap.data) return { store: s, exam: null };
+  var exam = emx2Clone(snap.data);
+  exam.version = (Number(exam.version) || 0) + 1;
+  exam.updatedAt = emx2Now();
+  var i = s.exams.findIndex(function (e) { return e && e.id === examId; });
+  if (i >= 0) s.exams[i] = exam;
+  else s.exams.push(exam);
+  return { store: s, exam: exam };
+}
+
+/* ----- Báo cáo chuyển đổi ----- */
+function emx2MigrateReportText(report) {
+  var r = report || {};
+  var lines = [];
+  lines.push('Đã chuyển ' + (r.papersConverted || 0) + '/' + (r.totalPapers || 0) + ' đề cũ sang Đề thi v2 (' + (r.questionsConverted || 0) + ' câu).');
+  if (r.papersSkipped) lines.push('Bỏ qua ' + r.papersSkipped + ' đề trùng (cùng tiêu đề + khung, đã chuyển 1 lần).');
+  lines.push('Lượt làm và kết quả thi cũ KHÔNG chuyển — dữ liệu gốc vẫn giữ nguyên tại kho cũ.');
+  lines.push('Đề sau chuyển ở trạng thái Nháp — giáo viên rà soát đáp án rồi mới giao đề.');
+  var warns = Array.isArray(r.warnings) ? r.warnings : [];
+  var real = warns.filter(function (w) { return w.indexOf('Không chuyển lượt làm') < 0; });
+  if (real.length) {
+    lines.push('Cần kiểm tra (' + real.length + '):');
+    real.slice(0, 10).forEach(function (w) { lines.push('- ' + w); });
+    if (real.length > 10) lines.push('- ... và ' + (real.length - 10) + ' cảnh báo khác.');
+  }
+  return lines.join('\n');
+}
+
+/* ----- Xuất cho cả trình duyệt (global) và Node ----- */
+var EMX2_API = {
+  EMX2_KEY: EMX2_KEY,
+  EMX2_QTYPES: EMX2_QTYPES,
+  EMX2_STATUSES: EMX2_STATUSES,
+  EMX2_LEVELS: EMX2_LEVELS,
+  EMX2_MAX_VERSIONS: EMX2_MAX_VERSIONS,
+  emx2Id: emx2Id,
+  emx2LatexErrors: emx2LatexErrors,
+  emx2NewExam: emx2NewExam,
+  emx2NewSection: emx2NewSection,
+  emx2NewQuestion: emx2NewQuestion,
+  emx2ValidateQuestion: emx2ValidateQuestion,
+  emx2ValidateExam: emx2ValidateExam,
+  emx2TotalPoints: emx2TotalPoints,
+  emx2QuestionCount: emx2QuestionCount,
+  emx2Store: emx2Store,
+  emx2Save: emx2Save,
+  emx2PaperToExam: emx2PaperToExam,
+  emx2QuestionToV2: emx2QuestionToV2,
+  emx2MigrateLegacy: emx2MigrateLegacy,
+  emx2CloneExam: emx2CloneExam,
+  emx2ShuffleVariant: emx2ShuffleVariant,
+  emx2StripAnswers: emx2StripAnswers,
+  emx2ExportText: emx2ExportText,
+  emx2SnapshotVersion: emx2SnapshotVersion,
+  emx2RestoreVersion: emx2RestoreVersion,
+  emx2MigrateReportText: emx2MigrateReportText
+};
+if (typeof globalThis !== 'undefined') {
+  Object.keys(EMX2_API).forEach(function (k) { globalThis[k] = EMX2_API[k]; });
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = EMX2_API;
+}
+
+/* ============================================================================
+   SOẠN ĐỀ THỦ CÔNG + TRANG ĐỀ THI CỦA GIÁO VIÊN — EduMax (17/12/2026)
+   ----------------------------------------------------------------------------
+   File UI mới, dùng chung với mô hình dữ liệu ở exam-model.js (agent khác
+   viết song song). File này CHỈ dùng đúng API model đã chốt, không tự đặt
+   tên hàm model khác:
+     EMX2_KEY, EMX2_QTYPES, EMX2_STATUSES,
+     emx2NewExam, emx2NewSection, emx2NewQuestion,
+     emx2ValidateQuestion, emx2ValidateExam, emx2TotalPoints,
+     emx2Store, emx2Save, emx2PaperToExam, emx2MigrateLegacy,
+     emx2CloneExam, emx2ShuffleVariant, emx2ExportText,
+     emx2SnapshotVersion, emx2RestoreVersion, emx2MigrateReportText.
+   Dùng lại từ exam-system-ui.js: EmxTex, EmxMathEditor, emxStore/emxSet,
+   emxLatexErrors, emxNormalizeTex, emxId, EmxBankPage (ngân hàng câu hỏi).
+   Dùng lại từ app chính: h, useState, useEffect, useRef, useA, btn, btn2,
+   card, inp, Empty, escHtml, fmt, dlFile.
+   RÀNG BUỘC P0: đợt này đáp án vẫn lưu trên trình duyệt, chưa tách lên
+   máy chủ — đề nháp KHÔNG dùng cho thi chính thức tính điểm (ghi rõ
+   trong giao diện). MathLive CDN đang 404 nên EmxMathEditor đã có
+   fallback nhập tay — file này không đổi URL CDN nào.
+   ============================================================================ */
+
+/* ----- Nhãn trạng thái / dạng câu ----- */
+const EMX2_STATUS_LABEL={draft:'Nháp',ready:'Sẵn sàng',assigned:'Đã giao',live:'Đang thi',ended:'Đã kết thúc'};
+const EMX2_QTYPE_LABEL={mcq:'Nhiều lựa chọn',tf:'Đúng/Sai',short:'Trả lời ngắn',fill:'Điền khuyết',match:'Ghép nối',order:'Sắp xếp thứ tự',drag:'Kéo thả',cluster:'Câu hỏi chùm',listen:'Nghe',essay:'Tự luận'};
+const EMX2_QTYPES_FALLBACK=['mcq','tf','short','fill','match','order','drag','cluster','listen','essay'];
+const EMX2_LEVELS_UI=(typeof EMX2_LEVELS!=='undefined')?EMX2_LEVELS:['Biết','Hiểu','Vận dụng','Vận dụng cao'];
+const EMX2_MANAGE_ROLES=['admin','unit','teacher','homeroom','dept_head'];
+/* Chỉ giáo viên / tổ trưởng / BGH / quản trị thấy trang quản lý đề. */
+function emx2CanManage(user,ctxRole){const r=(ctxRole)||(user&&user.role)||'';return EMX2_MANAGE_ROLES.indexOf(r)>=0}
+function emx2RoleLabel(r){return {admin:'Quản trị',unit:'Ban giám hiệu',teacher:'Giáo viên',homeroom:'Giáo viên chủ nhiệm',dept_head:'Tổ trưởng',student:'Học sinh',parent:'Phụ huynh',guest:'Khách'}[r]||r||'Khách'}
+
+/* ----- Đọc / ghi store v2 (phòng thủ khi file model chưa nạp xong) ----- */
+function emx2HasModel(){return typeof emx2Store==='function'&&typeof emx2Save==='function'}
+function emx2EmptyStore(){return{exams:[],folders:[],versions:{}}}
+function emx2LoadStore(){try{if(typeof emx2Store==='function'){const s=emx2Store()||{};if(!Array.isArray(s.exams))s.exams=[];if(!Array.isArray(s.folders))s.folders=[];if(!s.versions||typeof s.versions!=='object')s.versions={};return s}}catch(e){}return emx2EmptyStore()}
+function emx2Persist(s){try{if(typeof emx2Save==='function')emx2Save(s)}catch(e){}return s}
+function emx2Clock(ts){if(!ts)return'–';const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+
+/* ----- Câu hỏi của một đề (trải phẳng theo thứ tự phần → câu) ----- */
+/* Câu con của câu chùm là câu thường trong cùng phần, gắn part = id câu
+   chùm (đúng trường part đã có trong ExamQuestion). */
+function emx2AllQuestions(exam){const out=[];(exam.sections||[]).forEach(sec=>{(sec.questions||[]).forEach(q=>out.push(q))});return out}
+function emx2CountQuestions(exam){return emx2AllQuestions(exam).length}
+function emx2Total(exam){try{if(typeof emx2TotalPoints==='function')return emx2TotalPoints(exam)}catch(e){}return emx2AllQuestions(exam).reduce((s,q)=>s+(Number(q.points)||0),0)}
+function emx2FindQuestion(exam,qid){for(let si=0;si<(exam.sections||[]).length;si++){const sec=exam.sections[si];for(let qi=0;qi<(sec.questions||[]).length;qi++){if(sec.questions[qi].id===qid)return{sec,si,qi,q:sec.questions[qi]}}}return null}
+function emx2ClusterChildren(exam,clusterId){return emx2AllQuestions(exam).filter(q=>q.part===clusterId)}
+/* Chuẩn hoá kết quả emx2ValidateExam / emx2ValidateQuestion về dạng
+   [{qid,msg,level}] — model trả object hay chuỗi đều đọc được. */
+function emx2ErrList(v){const out=[];const push=(x,defLevel)=>{if(!x)return;if(typeof x==='string')out.push({qid:null,msg:x,level:defLevel||'error'});else if(x&&typeof x==='object')out.push({qid:x.questionId||x.qid||x.id||null,msg:x.message||x.msg||x.text||'',level:x.level||defLevel||'error'})};
+ if(!v)return out;if(Array.isArray(v))v.forEach(x=>push(x));else{if(Array.isArray(v.errors))v.errors.forEach(x=>push(x,'error'));if(Array.isArray(v.warnings))v.warnings.forEach(x=>push(x,'warn'))}return out}
+function emx2ValidateSafe(exam){try{if(typeof emx2ValidateExam==='function')return emx2ValidateExam(exam)}catch(e){}return{errors:[],warnings:[],totalPoints:emx2Total(exam),questionCount:emx2CountQuestions(exam),byType:{}}}
+function emx2ValidateQSafe(q){try{if(typeof emx2ValidateQuestion==='function')return emx2ValidateQuestion(q)}catch(e){}return[]}
+
+/* ----- Tổ / đơn vị trong kho Users–Units (để chia sẻ đề) ----- */
+/* Kho UU chỉ lưu orgs + memberships (tên giáo viên nằm ở tài khoản chính),
+   nên hộp Chia sẻ liệt kê tổ/đơn vị có sẵn và cho gõ tên giáo viên tay. */
+function emx2UuOrgs(){try{const d=JSON.parse(localStorage.getItem('edumax_users_units_v1')||'null');if(d&&Array.isArray(d.orgs))return d.orgs.map(o=>({id:o.id,name:o.name||o.code||o.id}))}catch(e){}return[]}
+
+/* ----- Chuyển câu ngân hàng cũ (emxStore().questions) sang ExamQuestion ----- */
+function emx2FromBank(bq){
+ const q=(typeof emx2NewQuestion==='function')?emx2NewQuestion(bq.type==='tf'?'tf':(bq.type||'mcq')):{id:emxId('q'),type:bq.type||'mcq',stem:'',options:[],tfStatements:[],answers:[],rubric:[],matchPairs:[],orderItems:[],media:[],points:0.25};
+ q.stem=bq.stem||'';q.topic=bq.topic||'';q.level=bq.level||'Biết';q.explain=bq.explain||'';q.bankId=bq.id;q.points=Number(bq.points)||0.25;
+ if(q.type==='mcq'){q.options=(bq.options||[]).map((t,i)=>({id:emxId('o'),text:t||'',correct:('ABCD'[i]===String(bq.answer||'').trim().toUpperCase())}));while(q.options.length<4)q.options.push({id:emxId('o'),text:'',correct:false})}
+ else if(q.type==='tf'){q.tfStatements=(bq.tfStatements||['','','','']).map((t,i)=>({text:t||'',correct:Array.isArray(bq.answer)?!!bq.answer[i]:String(bq.answer||'').split(',')[i]==='Đ'}))}
+ else if(q.type==='short'){q.answers=String(bq.answer||'').split('|').map(s=>s.trim()).filter(Boolean)}
+ else if(q.type==='essay'){q.rubric=[{text:'Trình bày đúng hướng',points:q.points}]}
+ return q;
+}
+
+/* ============================================================================
+   Emx2ExamPreview — xem trước đề đúng như học sinh thấy.
+   Không hiện đáp án / lời giải trừ khi giáo viên bật "Hiện đáp án khi xem
+   trước". Chỉ là xem trước, không chấm điểm, không nộp bài.
+   ============================================================================ */
+function emx2PreviewAnswerText(q){
+ if(!q)return'';
+ if(q.type==='mcq')return(q.options||[]).filter(o=>o.correct).map(o=>'ABCD'[(q.options||[]).indexOf(o)]).join(', ')||'(chưa đặt đáp án)';
+ if(q.type==='tf')return(q.tfStatements||[]).map((s,i)=>'abcd'[i]+') '+(s.correct?'Đúng':'Sai')).join(' · ');
+ if(q.type==='short'||q.type==='fill')return(q.answers||[]).join(' | ')||'(chưa đặt đáp án)';
+ if(q.type==='match')return(q.matchPairs||[]).map(p=>p.left+' → '+p.right).join(' · ');
+ if(q.type==='order')return(q.orderItems||[]).join(' → ');
+ if(q.type==='drag')return(q.matchPairs||[]).map(p=>p.left+' → '+p.right).join(' · ');
+ if(q.type==='cluster')return'(xem đáp án từng câu con)';
+ if(q.type==='listen')return(q.answers||[]).join(' | ')||'(chưa đặt đáp án)';
+ if(q.type==='essay')return(q.rubric||[]).map(r=>r.text+' ('+r.points+'đ)').join(' · ')||'(chưa có rubric)';
+ return'';
+}
+function Emx2ExamPreview(p){
+ p=p||{};const exam=p.exam;const [showAns,setShowAns]=useState(!!p.showAnswers);const [frame,setFrame]=useState(p.frame||'desktop');const [ans,setAns]=useState({});
+ if(!exam)return h`<${Empty} text="Chưa có đề để xem trước."/>`;
+ const qs=emx2AllQuestions(exam);const total=emx2Total(exam);
+ let n=0;
+ const qNum={};qs.forEach(q=>{qNum[q.id]=++n});
+ const frameStyle=frame==='phone'?{maxWidth:'390px',margin:'0 auto',border:'1px solid var(--sf3,#ddd)',borderRadius:'24px',padding:'12px'}:{maxWidth:'860px',margin:'0 auto'};
+ return h`<div class="grid gap-3">
+  <div class="flex flex-wrap items-center gap-2">
+   <button class=${frame==='desktop'?btn:btn2} onClick=${()=>setFrame('desktop')}>Khung máy tính</button>
+   <button class=${frame==='phone'?btn:btn2} onClick=${()=>setFrame('phone')}>Khung điện thoại</button>
+   <label class="flex gap-2 items-center text-sm font-semibold"><input type="checkbox" checked=${showAns} onChange=${e=>setShowAns(e.target.checked)}/> Hiện đáp án khi xem trước</label>
+   <span class="text-xs em-mut">Chỉ giáo viên xem được đáp án khi bật ô này; học sinh không bao giờ thấy đáp án trong phòng thi.</span>
+  </div>
+  <div style=${frameStyle}>
+   <div class=${card}>
+    <h2 class="text-xl font-extrabold">${exam.title||'(Chưa đặt tên đề)'}</h2>
+    <p class="text-sm em-mut">${exam.subject||''}${exam.grade?' · Lớp '+exam.grade:''} · ${qs.length} câu · ${exam.minutes||0} phút · Thang ${exam.scale||10} điểm · Tổng ${total} điểm</p>
+   </div>
+   ${(exam.sections||[]).map(sec=>h`<div key=${sec.id} class="grid gap-3 mt-4">
+    <h3 class="font-extrabold" style=${{color:'var(--brand,#b5121b)'}}>${sec.name||'Phần'}</h3>
+    ${(sec.questions||[]).filter(q=>!q.part).map(q=>{
+     const children=q.type==='cluster'?emx2ClusterChildren(exam,q.id):[];
+     return h`<div key=${q.id} class=${card}>
+      <p class="text-sm font-bold mb-1">Câu ${qNum[q.id]} · ${EMX2_QTYPE_LABEL[q.type]||q.type} · ${q.points||0} điểm</p>
+      ${q.clusterPassage?h`<div class="rounded-xl border p-3 mb-2 bg-[var(--sf1)]"><p class="text-xs font-bold em-mut mb-1">NGỮ LIỆU</p><${EmxTex} tex=${q.clusterPassage}/></div>`:''}
+      <${EmxTex} tex=${q.stem||'(Chưa nhập nội dung câu hỏi)'}/>
+      ${(q.media||[]).map((m,i)=>m.type==='image'&&m.url?h`<img key=${i} src=${m.url} alt=${m.name||'Hình minh họa'} class="rounded-xl border max-h-64 object-contain mt-2"/>`:m.type==='audio'&&m.url?h`<audio key=${i} controls src=${m.url} class="w-full mt-2"/>`:m.type==='video'&&m.url?h`<video key=${i} controls src=${m.url} class="w-full rounded-xl mt-2"/>`:null)}
+      ${q.type==='mcq'&&(q.options||[]).map((o,i)=>h`<label key=${o.id||i} class="flex gap-2 items-start border rounded-xl p-2 mt-2"><input type="checkbox" checked=${!!(ans[q.id]||[]).includes(i)} onChange=${e=>{const cur=[...(ans[q.id]||[])];const nx=e.target.checked?[...cur,i]:cur.filter(x=>x!==i);setAns({...ans,[q.id]:nx})}}/><span>${'ABCD'[i]}. ${o.text}</span></label>`)}
+      ${q.type==='tf'&&(q.tfStatements||[]).map((s,i)=>h`<div key=${i} class="flex gap-2 items-center border rounded-xl p-2 mt-2"><span class="text-sm flex-1">${'abcd'[i]}) ${s.text}</span><button class=${(ans[q.id]||[])[i]===true?btn:btn2} onClick=${()=>{const a=[...(ans[q.id]||[null,null,null,null])];a[i]=true;setAns({...ans,[q.id]:a})}}>Đúng</button><button class=${(ans[q.id]||[])[i]===false?btn:btn2} onClick=${()=>{const a=[...(ans[q.id]||[null,null,null,null])];a[i]=false;setAns({...ans,[q.id]:a})}}>Sai</button></div>`)}
+      ${(q.type==='short'||q.type==='fill')&&h`<input class=${inp} value=${ans[q.id]||''} onInput=${e=>setAns({...ans,[q.id]:e.target.value})} placeholder=${q.type==='fill'?'Điền đáp án vào chỗ trống':'Nhập đáp án'}/>`}
+      ${q.type==='match'&&h`<div class="grid gap-2 mt-2">${(q.matchPairs||[]).map((pr,i)=>h`<div key=${i} class="flex flex-wrap gap-2 items-center"><span class="text-sm flex-1">${i+1}. ${pr.left}</span><span class="text-sm em-mut">→</span><input class=${inp} style=${{maxWidth:'220px'}} value=${(ans[q.id]||[])[i]||''} onInput=${e=>{const a=[...(ans[q.id]||[])];a[i]=e.target.value;setAns({...ans,[q.id]:a})}} placeholder="Nhập vế phải"/></div>`)}</div>`}
+      ${q.type==='order'&&h`<p class="text-sm em-mut mt-2">Sắp xếp thứ tự: ${(q.orderItems||[]).join(' · ')||'(chưa có mục)'}</p>`}
+      ${q.type==='drag'&&h`<p class="text-sm em-mut mt-2">Kéo thả: kéo mỗi mục vào đúng ô — ${(q.matchPairs||[]).map(pr=>pr.left).join(', ')||'(chưa có mục)'}</p>`}
+      ${q.type==='listen'&&h`<div class="mt-2">${q.audioUrl?h`<audio controls src=${q.audioUrl}/>`:'(Chưa đính kèm file nghe)'}<p class="text-xs em-mut">Giới hạn ${q.listenLimit||2} lần nghe.</p></div>`}
+      ${q.type==='essay'&&h`<textarea class=${inp} rows="4" value=${ans[q.id]||''} onInput=${e=>setAns({...ans,[q.id]:e.target.value})} placeholder="Gõ bài làm tại đây, hoặc chụp ảnh nộp (khi thi thật)"/>`}
+      ${children.length?h`<div class="grid gap-3 mt-3 pl-3 border-l-2" style=${{borderColor:'var(--brand,#b5121b)'}}>${children.map(cq=>h`<div key=${cq.id}><p class="text-sm font-bold mb-1">Câu ${qNum[cq.id]} · ${EMX2_QTYPE_LABEL[cq.type]||cq.type} · ${cq.points||0} điểm</p><${EmxTex} tex=${cq.stem||'(Chưa nhập nội dung câu hỏi)'}/>${cq.type==='mcq'&&(cq.options||[]).map((o,i)=>h`<label key=${o.id||i} class="flex gap-2 items-start border rounded-xl p-2 mt-2"><input type="checkbox" checked=${!!(ans[cq.id]||[]).includes(i)} onChange=${e=>{const cur=[...(ans[cq.id]||[])];const nx=e.target.checked?[...cur,i]:cur.filter(x=>x!==i);setAns({...ans,[cq.id]:nx})}}/><span>${'ABCD'[i]}. ${o.text}</span></label>`)})${showAns&&h`<p class="text-sm mt-2 font-bold" style=${{color:'var(--brand,#b5121b)'}}>Đáp án: ${emx2PreviewAnswerText(cq)}</p>`}</div>`)}</div>`:''}
+      ${showAns&&h`<div class="rounded-xl border p-3 mt-3 bg-[var(--sf1)]"><p class="text-sm font-bold" style=${{color:'var(--brand,#b5121b)'}}>Đáp án: ${emx2PreviewAnswerText(q)}</p>${q.explain?h`<p class="text-sm mt-1"><b>Lời giải:</b> </p><${EmxTex} tex=${q.explain}/>` :''}</div>`}
+     </div>`})}
+   </div>`)}
+   <p class="text-xs em-mut text-center mt-3">Xem trước như học sinh — không chấm điểm, không nộp bài, không lưu kết quả.</p>
+  </div>
+ </div>`;
+}
+
+/* ============================================================================
+   Emx2ExamsPage — trang Đề thi của giáo viên (#/quanlyde).
+   Lần đầu mở: chuyển đề cũ từ kho emxStore() sang store v2 bằng
+   emx2MigrateLegacy (bản gốc vẫn giữ nguyên trong thư viện cũ).
+   ============================================================================ */
+function Emx2ExamsPage(){
+ const ctx=useA();const user=ctx&&ctx.user;const role=(ctx&&ctx.role)||(user&&user.role)||'guest';
+ const go=ctx&&ctx.go;const goHub=ctx&&ctx.goHub;
+ const [store,setStore]=useState(emx2LoadStore);
+ const [mig,setMig]=useState('');
+ const [migErr,setMigErr]=useState('');
+ const migRan=useRef(false);
+ const [view,setView]=useState('cards');
+ const [fSubject,setFSubject]=useState('');const [fGrade,setFGrade]=useState('');const [fType,setFType]=useState('');const [fStatus,setFStatus]=useState('');const [fQ,setFQ]=useState('');
+ const [folderId,setFolderId]=useState('');const [showArchived,setShowArchived]=useState(false);
+ const [showCreate,setShowCreate]=useState(false);const [createForm,setCreateForm]=useState({title:'',subject:'Toán',grade:'10',typeCode:'THPT',frameworkId:''});
+ const [newFolder,setNewFolder]=useState('');
+ const [menuId,setMenuId]=useState(null);
+ const [assignExam,setAssignExam]=useState(null);const [assignStep,setAssignStep]=useState(1);
+ const [assignForm,setAssignForm]=useState({audience:'',openAt:'',closeAt:'',minutes:45,late:15,link:false});
+ const [shareExam,setShareExam]=useState(null);const [shareName,setShareName]=useState('');const [shareOrgs,setShareOrgs]=useState([]);
+ const [shuffleExam,setShuffleExam]=useState(null);const [shuffleCode,setShuffleCode]=useState('');
+ const [msg,setMsg]=useState('');
+ const [dragId,setDragId]=useState(null);
+ let legacy=null;try{legacy=emxStore()}catch(e){legacy={types:[],frameworks:[],questions:[],papers:[],classes:[]}}
+ const types=legacy.types||[];const frameworks=legacy.frameworks||[];const classes=legacy.classes||[];
+ const subjects=[...new Set([...types.flatMap(t=>t.subjects||[]),...(frameworks.map(f=>String(f.name||'').split('–')[0].trim()).filter(Boolean))])];
+ const statuses=(typeof EMX2_STATUSES!=='undefined'&&Array.isArray(EMX2_STATUSES)&&EMX2_STATUSES.length)?EMX2_STATUSES:['draft','ready','assigned','live','ended'];
+ const orgs=emx2UuOrgs();
+
+ /* Chuyển đề cũ sang cấu trúc mới — chạy đúng 1 lần khi store v2 chưa có
+    cờ _migratedFromLegacy. Lỗi thì báo rõ, đề cũ vẫn mở được ở thư viện cũ. */
+ useEffect(()=>{if(migRan.current)return;migRan.current=true;
+  if(!emx2HasModel()){setMigErr('Mô hình đề v2 (exam-model.js) chưa tải được — trang đang hiển thị danh sách trống. Main agent cần gắn file model trước file này.');return}
+  try{const s=emx2LoadStore();if(!s._migratedFromLegacy&&typeof emx2MigrateLegacy==='function'){const r=emx2MigrateLegacy(legacy);const exams=(r&&r.exams)||[];const ns={...s,exams:[...s.exams,...exams.filter(e=>!s.exams.some(x=>x.id===e.id))],_migratedFromLegacy:true};emx2Persist(ns);setStore(ns);if(typeof emx2MigrateReportText==='function')setMig(emx2MigrateReportText(r&&r.report));else setMig('Đã chuyển '+exams.length+' đề cũ sang cấu trúc mới; bản gốc vẫn giữ nguyên trong thư viện cũ.')}}catch(e){setMigErr('Chuyển đề cũ thất bại: '+((e&&e.message)||e)+'. Đề cũ vẫn mở được ở thư viện cũ.')}
+ },[]);
+ const saveStore=ns=>{emx2Persist(ns);setStore({...ns})};
+ const patchExam=(id,patch)=>{const ns={...store,exams:store.exams.map(e=>e.id===id?{...e,...patch,updatedAt:Date.now()}:e)};saveStore(ns);return ns.exams.find(e=>e.id===id)};
+ const exams=(store.exams||[]).filter(e=>showArchived?!!e.archived:!e.archived)
+  .filter(e=>(!folderId||(e.folderId||'')===folderId)&&(!fSubject||e.subject===fSubject)&&(!fGrade||String(e.grade)===fGrade)&&(!fType||e.typeCode===fType)&&(!fStatus||e.status===fStatus)&&(!fQ||String(e.title||'').toLowerCase().includes(fQ.toLowerCase())));
+ const openAuthor=id=>{if(typeof goHub==='function')goHub('soande',{id});else if(go)go('soande')};
+ const createExam=()=>{if(!emx2HasModel()||typeof emx2NewExam!=='function'){setMsg('Chưa tạo được đề: mô hình đề v2 chưa tải.');return}
+  const t=createForm.title.trim()||('Đề '+(createForm.subject||'')+' mới');const ex=emx2NewExam({title:t,subject:createForm.subject,grade:createForm.grade,typeCode:createForm.typeCode,frameworkId:createForm.frameworkId});
+  ex.ownerId=user?user.uid||user.id||'':'';ex.ownerName=user?(user.name||user.email||''):'';ex.minutes=ex.minutes||45;
+  saveStore({...store,exams:[...store.exams,ex]});setShowCreate(false);setMsg('Đã tạo đề nháp “'+t+'”. Mở trang soạn để thêm câu hỏi.');openAuthor(ex.id)};
+ const cloneExam=ex=>{try{const c=emx2CloneExam(ex);saveStore({...store,exams:[...store.exams,c]});setMsg('Đã nhân bản “'+ex.title+'” thành “'+(c.title||'')+'”.')}catch(e){setMsg('Nhân bản thất bại: '+((e&&e.message)||e))}};
+ const shuffleExamDo=()=>{if(!shuffleExam)return;const code=shuffleCode.trim()||('B'+String(Math.floor(100+Math.random()*900)));try{const v=emx2ShuffleVariant(shuffleExam,code);saveStore({...store,exams:[...store.exams,v]});setMsg('Đã tạo phiên bản đảo mã '+code+' từ “'+shuffleExam.title+'”.')}catch(e){setMsg('Tạo phiên bản đảo thất bại: '+((e&&e.message)||e))}setShuffleExam(null);setShuffleCode('')};
+ const exportText=ex=>{try{dlFile((ex.title||'de-thi').replace(/[\\/:*?"<>|]/g,'-')+'.txt',emx2ExportText(ex),'text/plain;charset=utf-8');setMsg('Đã tải file text của “'+ex.title+'”. Xuất PDF đẹp sẽ có ở đợt sau.')}catch(e){setMsg('Xuất file thất bại: '+((e&&e.message)||e))}};
+ const addFolder=()=>{const n=newFolder.trim();if(!n)return;saveStore({...store,folders:[...(store.folders||[]),{id:emxId('fld'),name:n}]});setNewFolder('')};
+ const deleteFolder=id=>{if((store.exams||[]).some(e=>e.folderId===id)){setMsg('Thư mục còn đề bên trong — chuyển hết đề ra ngoài rồi mới xóa được.');return}if(!confirm('Xóa thư mục này?'))return;saveStore({...store,folders:(store.folders||[]).filter(f=>f.id!==id)})};
+ const renameFolder=id=>{const f=(store.folders||[]).find(x=>x.id===id);const n=prompt('Đổi tên thư mục',f?f.name:'');if(!n||!n.trim())return;saveStore({...store,folders:(store.folders||[]).map(x=>x.id===id?{...x,name:n.trim()}:x)})};
+ const moveExamToFolder=(exId,fid)=>{patchExam(exId,{folderId:fid||''});setMsg(fid?'Đã chuyển đề vào thư mục.':'Đã chuyển đề ra khỏi thư mục.')};
+ const saveShare=()=>{if(!shareExam)return;const items=[...shareOrgs.map(id=>{const o=orgs.find(x=>x.id===id);return{kind:'org',id,name:o?o.name:id}})];
+  if(shareName.trim())items.push({kind:'teacher',name:shareName.trim()});
+  if(!items.length){setMsg('Chọn ít nhất một tổ/đơn vị hoặc gõ tên một giáo viên để chia sẻ.');return}
+  patchExam(shareExam.id,{sharedWith:[...(shareExam.sharedWith||[]),...items.map(it=>({...it,at:Date.now()}))]});setShareExam(null);setShareName('');setShareOrgs([]);setMsg('Đã lưu chia sẻ (mới chỉ lưu lại, chưa gửi thông báo cho đồng nghiệp — thông báo sẽ có ở đợt sau).')};
+ const [previewExam,setPreviewExam]=useState(null);
+
+ if(!emx2CanManage(user,role))return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Đề thi</h1><div class=${card}><p class="font-bold">Trang này chỉ dành cho giáo viên.</p><p class="text-sm em-mut mt-1">Bạn đang xem với vai trò ${emx2RoleLabel(role)}${!user?' (chưa đăng nhập)':''}. Vui lòng đăng nhập bằng tài khoản giáo viên, tổ trưởng, ban giám hiệu hoặc quản trị để tạo và quản lý đề thi. Học sinh và phụ huynh xem đề ở mục Luyện đề / Kỳ thi.</p></div></section>`;
+ const examCard=ex=>{const n=emx2CountQuestions(ex);const total=emx2Total(ex);const folder=(store.folders||[]).find(f=>f.id===ex.folderId);
+  return h`<div key=${ex.id} class=${card} draggable="true" onDragStart=${()=>setDragId(ex.id)} onDragEnd=${()=>setDragId(null)}>
+   <div class="flex flex-wrap justify-between gap-2"><div class="min-w-0"><b class="block">${ex.title||'(Chưa đặt tên đề)'}</b><p class="text-sm em-mut">${ex.subject||''}${ex.grade?' · Lớp '+ex.grade:''}${ex.typeCode?' · '+ex.typeCode:''}${folder?' · Thư mục: '+folder.name:''}</p>
+   <p class="text-sm mt-1">${n} câu · ${ex.minutes||0} phút · Tổng ${total} điểm · Giao ${ex.assignCount||0} lượt · Đã nộp ${ex.submitCount||0} bài</p>
+   <p class="text-xs em-mut">Cập nhật: ${fmt(ex.updatedAt||ex.createdAt)} · <span class="font-bold">${EMX2_STATUS_LABEL[ex.status]||ex.status||'Nháp'}</span>${ex.archived?' · Đã lưu trữ':''}</p>
+   ${(ex.sharedWith||[]).length?h`<p class="text-xs em-mut">Đã chia sẻ với: ${(ex.sharedWith||[]).map(s=>s.name).join(', ')}</p>`:''}</div>
+   <div class="flex flex-wrap gap-2 items-start"><button class=${btn2} onClick=${()=>openAuthor(ex.id)}>Sửa</button><button class=${btn2} onClick=${()=>setPreviewExam(ex)}>Xem trước</button><button class=${btn2} onClick=${()=>{setMenuId(menuId===ex.id?null:ex.id)}}>${menuId===ex.id?'Đóng menu':'⋯'}</button></div></div>
+   ${menuId===ex.id?h`<div class="grid gap-2 mt-3 border-t pt-3">
+     <div class="flex flex-wrap gap-2">
+      <button class=${btn2} onClick=${()=>{setAssignExam(ex);setAssignStep(1);setMenuId(null)}}>Giao đề</button>
+      <button class=${btn2} onClick=${()=>{setMenuId(null);setMsg('“'+ex.title+'”: đã nộp '+(ex.submitCount||0)+' bài. Xem chi tiết ở trang Kết quả hiện có (menu Kết quả).')}}>Kết quả (${ex.submitCount||0} bài nộp)</button>
+      <button class=${btn2} onClick=${()=>{cloneExam(ex);setMenuId(null)}}>Nhân bản</button>
+      <button class=${btn2} onClick=${()=>{setShuffleExam(ex);setShuffleCode('');setMenuId(null)}}>Tạo phiên bản đảo</button>
+      <button class=${btn2} onClick=${()=>{exportText(ex);setMenuId(null)}}>Xuất file text</button>
+      <button class=${btn2} onClick=${()=>setMsg('Xuất PDF: sắp có — đợt này chỉ xuất được file text (nút “Xuất file text”).')}>Xuất PDF (sắp có)</button>
+      <button class=${btn2} onClick=${()=>{setShareExam(ex);setShareName('');setShareOrgs([]);setMenuId(null)}}>Chia sẻ</button>
+      <button class=${btn2} onClick=${()=>{patchExam(ex.id,{archived:!ex.archived});setMenuId(null);setMsg(ex.archived?'Đã khôi phục đề.':'Đã lưu trữ đề — xem lại ở mục “Đề đã lưu trữ”.')}}>${ex.archived?'Khôi phục':'Lưu trữ'}</button>
+     </div>
+     <label class="flex flex-wrap gap-2 items-center text-sm">Chuyển vào thư mục:
+      <select class=${inp} style=${{maxWidth:'240px'}} value=${ex.folderId||''} onChange=${e=>moveExamToFolder(ex.id,e.target.value)}>
+       <option value="">(Ngoài thư mục)</option>${(store.folders||[]).map(f=>h`<option key=${f.id} value=${f.id}>${f.name}</option>`)}
+      </select></label>
+    </div>`:''}
+  </div>`};
+ return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2 items-start"><div><h1 class="text-2xl font-extrabold" style=${{color:'var(--brand,#b5121b)'}}>Đề thi</h1><p class="text-sm em-mut">Đề của bạn (${(store.exams||[]).filter(e=>!e.archived).length} đề đang dùng · ${(store.exams||[]).filter(e=>e.archived).length} đề đã lưu trữ). Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p></div>
+  <div class="flex flex-wrap gap-2"><button class=${btn} onClick=${()=>setShowCreate(true)}>+ Tạo đề thi</button><button class=${btn2} onClick=${()=>setMsg('Tải file Word mẫu: sắp có — file mẫu làm cùng đợt trình nhận diện Word.')}>Tải file Word mẫu (sắp có)</button><button class=${btn2} onClick=${()=>setMsg('Hướng dẫn soạn đề: sắp có — bản hướng dẫn đầy đủ sẽ đi kèm trình nhận diện Word.')}>Hướng dẫn soạn đề (sắp có)</button></div></div>
+  ${!emx2HasModel()?h`<p class="rounded-xl border border-amber-500 p-3 text-sm font-bold bg-amber-50 dark:bg-amber-950/30">Mô hình đề v2 (exam-model.js) chưa tải được — danh sách dưới đây đang trống. Main agent cần gắn file model trước file này.</p>`:''}
+  ${mig?h`<p class="rounded-xl border p-3 text-sm bg-[var(--sf1)]">${mig}</p>`:''}
+  ${migErr?h`<p class="rounded-xl border border-red-500 p-3 text-sm font-bold">${migErr}</p>`:''}
+  ${msg?h`<p class="text-sm font-bold">${msg}</p>`:''}
+  ${showCreate?h`<div class=${card}><h2 class="font-extrabold mb-2">Tạo đề thi — chọn cách tạo</h2>
+   <div class="grid sm:grid-cols-2 gap-2">
+    <button class=${card} style=${{textAlign:'left'}} onClick=${()=>setMsg('Tải lên file Word (.docx): sắp có — đang làm trình nhận diện (gạch chân/tô đỏ/dấu * hoặc bảng đáp án). Dùng tạm mục Nhập đề cũ trong lúc chờ.')}>
+     <b>1. Tải lên file Word (.docx)</b><span class="block text-xs font-bold mt-1" style=${{color:'var(--brand,#b5121b)'}}>KHUYẾN NGHỊ · Sắp có</span><span class="block text-sm em-mut">Đang làm trình nhận diện. Dùng tạm Nhập đề cũ trong lúc chờ.</span></button>
+    <button class=${card} style=${{textAlign:'left'}} onClick=${()=>setMsg('Tải lên PDF/ảnh (OCR): sắp có — OCR chưa nối, độ chính xác thấp hơn Word nên cần kiểm tra kỹ từng câu khi có.')}>
+     <b>2. Tải lên PDF / ảnh (OCR)</b><span class="block text-xs font-bold mt-1">Sắp có</span><span class="block text-sm em-mut">Cần kiểm tra kỹ vì OCR chưa nối.</span></button>
+    <button class=${card} style=${{textAlign:'left',border:'2px solid var(--brand,#b5121b)'}} onClick=${()=>{}}>
+     <b>3. Soạn thủ công</b><span class="block text-xs font-bold mt-1" style=${{color:'var(--brand,#b5121b)'}}>LÀM ĐƯỢC NGAY</span><span class="block text-sm em-mut">Điền thông tin bên dưới rồi bấm “Bắt đầu soạn”.</span></button>
+    <button class=${card} style=${{textAlign:'left'}} onClick=${()=>setMsg('Tạo từ ngân hàng câu hỏi/ma trận: sắp có — đang làm (bốc câu đã duyệt theo ma trận, báo thiếu khi ngân hàng không đủ câu).')}>
+     <b>4. Tạo từ ngân hàng câu hỏi / ma trận</b><span class="block text-xs font-bold mt-1">Sắp có</span><span class="block text-sm em-mut">Đang làm — bốc câu đã duyệt theo ma trận.</span></button>
+   </div>
+   <div class="grid gap-2 mt-3">
+    <label class="grid gap-1 text-sm font-semibold">Tên đề<input class=${inp} value=${createForm.title} onInput=${e=>setCreateForm({...createForm,title:e.target.value})} placeholder="Ví dụ: Kiểm tra giữa kỳ I — Toán 10"/></label>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+     <label class="grid gap-1 text-sm font-semibold">Môn<select class=${inp} value=${createForm.subject} onChange=${e=>setCreateForm({...createForm,subject:e.target.value})}>${subjects.map(s=>h`<option key=${s}>${s}</option>`)}</select></label>
+     <label class="grid gap-1 text-sm font-semibold">Khối<select class=${inp} value=${createForm.grade} onChange=${e=>setCreateForm({...createForm,grade:e.target.value})}>${['6','7','8','9','10','11','12'].map(g=>h`<option key=${g} value=${g}>Lớp ${g}</option>`)}</select></label>
+     <label class="grid gap-1 text-sm font-semibold">Loại đề<select class=${inp} value=${createForm.typeCode} onChange=${e=>setCreateForm({...createForm,typeCode:e.target.value,frameworkId:''})}>${types.map(t=>h`<option key=${t.code} value=${t.code}>${t.name}</option>`)}</select></label>
+     <label class="grid gap-1 text-sm font-semibold">Khung cấu trúc<select class=${inp} value=${createForm.frameworkId} onChange=${e=>setCreateForm({...createForm,frameworkId:e.target.value})}><option value="">(Không theo khung)</option>${frameworks.filter(f=>f.typeCode===createForm.typeCode).map(f=>h`<option key=${f.id} value=${f.id}>${f.name}</option>`)}</select></label>
+    </div>
+    <div class="flex gap-2"><button class=${btn} onClick=${createExam}>Bắt đầu soạn thủ công</button><button class=${btn2} onClick=${()=>setShowCreate(false)}>Đóng</button></div>
+   </div></div>`:''}
+  <div class=${card}><div class="grid gap-3">
+   <div class="flex flex-wrap gap-2 items-center">
+    <button class=${view==='cards'?btn:btn2} onClick=${()=>setView('cards')}>Dạng thẻ</button>
+    <button class=${view==='table'?btn:btn2} onClick=${()=>setView('table')}>Dạng bảng</button>
+    <button class=${btn2} onClick=${()=>setShowArchived(!showArchived)}>${showArchived?'← Xem đề đang dùng':'Xem đề đã lưu trữ ('+(store.exams||[]).filter(e=>e.archived).length+')'}</button>
+    <input class=${inp} style=${{maxWidth:'260px'}} placeholder="Tìm theo tên đề…" value=${fQ} onInput=${e=>setFQ(e.target.value)}/>
+   </div>
+   <div class="flex flex-wrap gap-2">
+    <select class=${inp} style=${{maxWidth:'180px'}} value=${fSubject} onChange=${e=>setFSubject(e.target.value)}><option value="">Mọi môn</option>${subjects.map(s=>h`<option key=${s}>${s}</option>`)}</select>
+    <select class=${inp} style=${{maxWidth:'130px'}} value=${fGrade} onChange=${e=>setFGrade(e.target.value)}><option value="">Mọi khối</option>${['6','7','8','9','10','11','12'].map(g=>h`<option key=${g} value=${g}>Lớp ${g}</option>`)}</select>
+    <select class=${inp} style=${{maxWidth:'200px'}} value=${fType} onChange=${e=>setFType(e.target.value)}><option value="">Mọi loại đề</option>${types.map(t=>h`<option key=${t.code} value=${t.code}>${t.name}</option>`)}</select>
+    <select class=${inp} style=${{maxWidth:'160px'}} value=${fStatus} onChange=${e=>setFStatus(e.target.value)}><option value="">Mọi trạng thái</option>${statuses.map(s=>h`<option key=${s} value=${s}>${EMX2_STATUS_LABEL[s]||s}</option>`)}</select>
+   </div>
+   <div><p class="text-xs font-bold em-mut mb-1.5">THƯ MỤC (kéo đề vào thư mục, hoặc dùng ô chọn trong menu ⋯ của đề)</p>
+    <div class="flex flex-wrap gap-2 items-center">
+     <button class=${!folderId?btn:btn2} onClick=${()=>setFolderId('')} onDragOver=${e=>e.preventDefault()} onDrop=${e=>{e.preventDefault();if(dragId)moveExamToFolder(dragId,'')}}>Tất cả đề</button>
+     ${(store.folders||[]).map(f=>h`<span key=${f.id} class="flex gap-1 items-center"><button class=${folderId===f.id?btn:btn2} onClick=${()=>setFolderId(folderId===f.id?'':f.id)} onDragOver=${e=>e.preventDefault()} onDrop=${e=>{e.preventDefault();if(dragId)moveExamToFolder(dragId,f.id)}}>${f.name} (${(store.exams||[]).filter(e=>e.folderId===f.id&&!e.archived).length})</button><button class=${btn2} title="Đổi tên" onClick=${()=>renameFolder(f.id)}>✎</button><button class=${btn2} title="Xóa thư mục rỗng" onClick=${()=>deleteFolder(f.id)}>✕</button></span>`)}
+     <span class="flex gap-1"><input class=${inp} style=${{maxWidth:'180px'}} value=${newFolder} onInput=${e=>setNewFolder(e.target.value)} placeholder="Tên thư mục mới"/><button class=${btn2} onClick=${addFolder}>+ Tạo thư mục</button></span>
+    </div></div>
+  </div></div>
+  ${exams.length?(view==='table'
+   ?h`<div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:'var(--brand,#b5121b)',color:'#fff'}}><th class="text-left p-3">Tên đề</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Câu</th><th class="text-left p-3">Thời gian</th><th class="text-left p-3">Lượt giao</th><th class="text-left p-3">Bài nộp</th><th class="text-left p-3">Cập nhật</th><th class="text-left p-3">Trạng thái</th><th class="text-left p-3"></th></tr></thead><tbody>
+    ${exams.map((ex,i)=>h`<tr key=${ex.id} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''} draggable="true" onDragStart=${()=>setDragId(ex.id)} onDragEnd=${()=>setDragId(null)}><td class="p-3 font-bold">${ex.title||'(Chưa đặt tên)'}</td><td class="p-3">${ex.subject||''}${ex.grade?' · '+ex.grade:''}</td><td class="p-3">${emx2CountQuestions(ex)}</td><td class="p-3">${ex.minutes||0} phút</td><td class="p-3">${ex.assignCount||0}</td><td class="p-3">${ex.submitCount||0}</td><td class="p-3">${fmt(ex.updatedAt||ex.createdAt)}</td><td class="p-3">${EMX2_STATUS_LABEL[ex.status]||ex.status||'Nháp'}</td><td class="p-3"><div class="flex gap-2"><button class=${btn2} onClick=${()=>openAuthor(ex.id)}>Sửa</button><button class=${btn2} onClick=${()=>setPreviewExam(ex)}>Xem trước</button><button class=${btn2} onClick=${()=>setMenuId(menuId===ex.id?null:ex.id)}>⋯</button></div>${menuId===ex.id?h`<div class="flex flex-wrap gap-2 mt-2"><button class=${btn2} onClick=${()=>{setAssignExam(ex);setAssignStep(1);setMenuId(null)}}>Giao đề</button><button class=${btn2} onClick=${()=>{cloneExam(ex);setMenuId(null)}}>Nhân bản</button><button class=${btn2} onClick=${()=>{setShuffleExam(ex);setShuffleCode('');setMenuId(null)}}>Tạo phiên bản đảo</button><button class=${btn2} onClick=${()=>{exportText(ex);setMenuId(null)}}>Xuất file text</button><button class=${btn2} onClick=${()=>{setShareExam(ex);setMenuId(null)}}>Chia sẻ</button><button class=${btn2} onClick=${()=>{patchExam(ex.id,{archived:!ex.archived});setMenuId(null)}}>${ex.archived?'Khôi phục':'Lưu trữ'}</button></div>`:''}</td></tr>`)}</tbody></table></div>`
+   :h`<div class="grid gap-3">${exams.map(examCard)}</div>`)
+  :h`<${Empty} text=${showArchived?'Không có đề nào đã lưu trữ.':'Chưa có đề nào khớp bộ lọc. Bấm “+ Tạo đề thi” để soạn đề đầu tiên.'}/>`}
+  ${assignExam?h`<div class=${card}><h2 class="font-extrabold mb-1">Giao đề: ${assignExam.title}</h2><p class="text-sm font-bold" style=${{color:'var(--brand,#b5121b)'}}>Xem trước trình hướng dẫn — chưa giao thật. Trình giao đề đầy đủ (lưu lịch giao, gửi thông báo cho học sinh) làm ở đợt Giao đề.</p>
+   <div class="flex flex-wrap gap-2 mt-3">${[1,2,3,4].map(s=>h`<button key=${s} class=${assignStep===s?btn:btn2} onClick=${()=>setAssignStep(s)}>Bước ${s}: ${['Đối tượng','Thời gian','Quy định','Giám sát'][s-1]}</button>`)}</div>
+   ${assignStep===1?h`<div class="grid gap-2 mt-3"><label class="grid gap-1 text-sm font-semibold">Giao cho lớp / nhóm<select class=${inp} value=${assignForm.audience} onChange=${e=>setAssignForm({...assignForm,audience:e.target.value})}><option value="">(Chọn lớp)</option>${classes.map(c=>h`<option key=${c.id} value=${c.id}>${c.name} (mã ${c.code})</option>`)}</select></label>
+    <label class="flex gap-2 items-center text-sm"><input type="checkbox" checked=${assignForm.link} onChange=${e=>setAssignForm({...assignForm,link:e.target.checked})}/> Link công khai + mã đề (cho người ngoài lớp; có thể yêu cầu nhập họ tên, lớp, trường, số báo danh)</label>
+    <p class="text-xs em-mut">Bước này nhập được ở mức xem trước; bấm “Giao đề” thật sẽ lưu lịch giao và gửi thông báo — chưa có ở đợt này.</p></div>`:''}
+   ${assignStep===2?h`<div class="grid sm:grid-cols-2 gap-2 mt-3"><label class="grid gap-1 text-sm font-semibold">Giờ mở đề<input class=${inp} type="datetime-local" value=${assignForm.openAt} onInput=${e=>setAssignForm({...assignForm,openAt:e.target.value})}/></label><label class="grid gap-1 text-sm font-semibold">Giờ đóng đề<input class=${inp} type="datetime-local" value=${assignForm.closeAt} onInput=${e=>setAssignForm({...assignForm,closeAt:e.target.value})}/></label><label class="grid gap-1 text-sm font-semibold">Thời gian làm bài (phút)<input class=${inp} type="number" value=${assignForm.minutes} onInput=${e=>setAssignForm({...assignForm,minutes:Number(e.target.value)||45})}/></label><label class="grid gap-1 text-sm font-semibold">Cho vào muộn tối đa (phút)<input class=${inp} type="number" value=${assignForm.late} onInput=${e=>setAssignForm({...assignForm,late:Number(e.target.value)||0})}/></label><p class="text-xs em-mut sm:col-span-2">Giờ thi cố định cho cả lớp hoặc linh hoạt trong khoảng mở đề — chọn ở đợt Giao đề.</p></div>`:''}
+   ${assignStep===3?h`<div class="mt-3"><p class="text-sm font-bold">Bước 3 — Quy định làm bài: làm ở đợt Giao đề.</p><p class="text-sm em-mut">Số lượt làm, cách lấy điểm nhiều lượt, mật khẩu phòng thi, đảo câu/đảo phương án, hiển thị một câu mỗi trang hay toàn bộ đề, khóa phần khi chuyển phần, khi nào cho xem điểm/đáp án/lời giải.</p></div>`:''}
+   ${assignStep===4?h`<div class="mt-3"><p class="text-sm font-bold">Bước 4 — Giám sát: làm ở đợt Giao đề.</p><p class="text-sm em-mut">Chọn mức giám sát (Tắt / Cơ bản / Tiêu chuẩn / Nghiêm ngặt / Nghiêm ngặt + Camera — camera mặc định TẮT, chỉ bật khi nhà trường cho phép và có đồng ý rõ ràng) và ngưỡng xử lý vi phạm.</p></div>`:''}
+   <div class="flex gap-2 mt-3"><button class=${btn2} disabled=${assignStep===1} onClick=${()=>setAssignStep(assignStep-1)}>← Trước</button><button class=${btn2} disabled=${assignStep===4} onClick=${()=>setAssignStep(assignStep+1)}>Sau →</button><button class=${btn} onClick=${()=>{setAssignExam(null);setMsg('Đã đóng xem trước Giao đề — chưa giao đề nào.')}}>Đóng xem trước</button></div></div>`:''}
+  ${shareExam?h`<div class=${card}><h2 class="font-extrabold mb-2">Chia sẻ đề: ${shareExam.title}</h2>
+   <p class="text-sm em-mut">Chia sẻ cho đồng nghiệp hoặc tổ. Mới chỉ lưu lại ai được chia sẻ — chưa gửi thông báo cho họ (thông báo sẽ có ở đợt sau).</p>
+   ${orgs.length?h`<div class="grid gap-1 mt-2"><p class="text-sm font-bold">Tổ / đơn vị trong trường:</p>${orgs.map(o=>h`<label key=${o.id} class="flex gap-2 items-center text-sm"><input type="checkbox" checked=${shareOrgs.includes(o.id)} onChange=${e=>setShareOrgs(e.target.checked?[...shareOrgs,o.id]:shareOrgs.filter(x=>x!==o.id))}/> ${o.name}</label>`)}</div>`:h`<p class="text-sm em-mut mt-2">Chưa có danh sách tổ/đơn vị trong kho Users–Units trên trình duyệt này.</p>`}
+   <label class="grid gap-1 text-sm font-semibold mt-2">Hoặc gõ tên giáo viên<input class=${inp} value=${shareName} onInput=${e=>setShareName(e.target.value)} placeholder="Ví dụ: Nguyễn Văn An"/></label>
+   ${(shareExam.sharedWith||[]).length?h`<p class="text-sm mt-2">Đã chia sẻ với: ${(shareExam.sharedWith||[]).map(s=>s.name).join(', ')}</p>`:''}
+   <div class="flex gap-2 mt-3"><button class=${btn} onClick=${saveShare}>Lưu chia sẻ</button><button class=${btn2} onClick=${()=>setShareExam(null)}>Đóng</button></div></div>`:''}
+  ${shuffleExam?h`<div class=${card}><h2 class="font-extrabold mb-2">Tạo phiên bản đảo: ${shuffleExam.title}</h2>
+   <label class="grid gap-1 text-sm font-semibold">Mã đề mới<input class=${inp} value=${shuffleCode} onInput=${e=>setShuffleCode(e.target.value)} placeholder="Ví dụ: 102 (để trống sẽ tự sinh)"/></label>
+   <p class="text-sm em-mut mt-1">Phiên bản đảo sẽ đảo thứ tự câu và phương án, giữ nguyên nội dung và đáp án đúng.</p>
+   <div class="flex gap-2 mt-2"><button class=${btn} onClick=${shuffleExamDo}>Tạo phiên bản đảo</button><button class=${btn2} onClick=${()=>setShuffleExam(null)}>Hủy</button></div></div>`:''}
+  ${previewExam?h`<div class="grid gap-3"><div class="flex flex-wrap justify-between gap-2 items-center"><h2 class="font-extrabold">Xem trước như học sinh: ${previewExam.title}</h2><button class=${btn2} onClick=${()=>setPreviewExam(null)}>Đóng xem trước</button></div><${Emx2ExamPreview} exam=${previewExam}/></div>`:''}
+ </section>`;
+}
+
+/* ============================================================================
+   Emx2QuestionEditor — trình soạn một câu hỏi (vùng giữa trang soạn).
+   Dùng lại EmxMathEditor cho nội dung có công thức (đã có fallback nhập
+   tay khi MathLive CDN 404). Ảnh dán từ clipboard, âm thanh/video đính
+   kèm bằng input file — file đính kèm chỉ lưu local ở đợt này.
+   ============================================================================ */
+function Emx2QuestionEditor(p){
+ p=p||{};const q=p.q;const patchQ=p.patchQ||function(){};const subject=p.subject||'Toán';
+ const [codeLang,setCodeLang]=useState('python');const [codeText,setCodeText]=useState('');
+ if(!q)return h`<${Empty} text="Chọn một câu ở cây đề bên trái, hoặc bấm “+ Thêm câu”."/>`;
+ const insertStem=t=>patchQ({stem:(q.stem||'')+t});
+ const onPasteImg=e=>{const items=(e.clipboardData&&e.clipboardData.items)||[];for(let i=0;i<items.length;i++){const it=items[i];if(it.type&&it.type.indexOf('image')===0){const f=it.getAsFile();if(!f)continue;const r=new FileReader();r.onload=()=>{patchQ({media:[...(q.media||[]),{type:'image',url:r.result,name:'anh-dan-'+Date.now()+'.png'}]})};r.readAsDataURL(f);e.preventDefault();break}}};
+ const onMediaFile=(file,kind)=>{if(!file)return;const url=URL.createObjectURL(file);patchQ({media:[...(q.media||[]),{type:kind,url,name:file.name,size:file.size}]})};
+ const setOpt=(i,patch)=>patchQ({options:(q.options||[]).map((o,j)=>j===i?{...o,...patch}:o)});
+ const setTf=(i,patch)=>patchQ({tfStatements:(q.tfStatements||[]).map((s,j)=>j===i?{...s,...patch}:s)});
+ const setPair=(i,patch)=>patchQ({matchPairs:(q.matchPairs||[]).map((x,j)=>j===i?{...x,...patch}:x)});
+ const setRub=(i,patch)=>patchQ({rubric:(q.rubric||[]).map((x,j)=>j===i?{...x,...patch}:x)});
+ return h`<div class="grid gap-3">
+  <div class="flex flex-wrap justify-between gap-2 items-center">
+   <b>${EMX2_QTYPE_LABEL[q.type]||q.type} · ${q.points||0} điểm</b>
+   <div class="flex flex-wrap gap-2">
+    <button class=${btn2} onClick=${p.onClone}>Nhân bản câu</button>
+    <button class=${btn2} onClick=${p.onOpenBank}>Chèn câu từ ngân hàng</button>
+    <button class=${btn2} onClick=${p.onMoveUp}>↑ Lên</button>
+    <button class=${btn2} onClick=${p.onMoveDown}>↓ Xuống</button>
+    <button class=${btn2} onClick=${p.onDelete}>Xóa câu</button>
+   </div>
+  </div>
+  <div onPaste=${onPasteImg}>
+   <p class="text-xs font-bold em-mut mb-1">NỘI DUNG CÂU HỎI (dán ảnh trực tiếp vào ô này bằng Ctrl+V)</p>
+   <${EmxMathEditor} value=${q.stem||''} subject=${subject} onChange=${v=>patchQ({stem:v})}/>
+  </div>
+  <div class="flex flex-wrap gap-1">
+   <button class=${btn2} onClick=${()=>insertStem('<b>chữ đậm</b>')}>B Đậm</button>
+   <button class=${btn2} onClick=${()=>insertStem('<i>chữ nghiêng</i>')}>I Nghiêng</button>
+   <button class=${btn2} onClick=${()=>insertStem('<u>gạch chân</u>')}>U Gạch chân</button>
+   <button class=${btn2} onClick=${()=>insertStem('\n|  |  |\n|---|---|\n|  |  |\n')}>Chèn bảng 2×2 (sửa trực tiếp trong ô nhập)</button>
+  </div>
+  <div class="grid gap-2 border rounded-xl p-3">
+   <p class="text-xs font-bold em-mut">KHỐI CODE</p>
+   <div class="flex flex-wrap gap-2"><select class=${inp} style=${{maxWidth:'160px'}} value=${codeLang} onChange=${e=>setCodeLang(e.target.value)}>${['python','cpp','javascript','html','pascal'].map(l=>h`<option key=${l}>${l}</option>`)}</select>
+   <button class=${btn2} onClick=${()=>{if(codeText.trim()){insertStem('\n```'+codeLang+'\n'+codeText+'\n```\n');setCodeText('')}}}>Chèn khối code vào đề</button></div>
+   <textarea class=${inp} rows="3" value=${codeText} onInput=${e=>setCodeText(e.target.value)} placeholder="Nhập code tại đây, rồi bấm “Chèn khối code vào đề”"/>
+  </div>
+  <div class="grid gap-2 border rounded-xl p-3">
+   <p class="text-xs font-bold em-mut">HÌNH ẢNH / ÂM THANH / VIDEO ĐÍNH KÈM (file chỉ lưu local trên trình duyệt ở đợt này)</p>
+   ${(q.media||[]).map((m,i)=>h`<div key=${i} class="flex flex-wrap gap-2 items-center text-sm"><span class="flex-1 min-w-0">${m.type==='image'?'🖼️ Hình':m.type==='audio'?'🔊 Âm thanh':'🎬 Video'}: ${m.name||'(không tên)'}${m.size?' · '+Math.round(m.size/1024)+' KB':''}</span>${m.type==='image'&&m.url?h`<img src=${m.url} alt=${m.name||''} class="max-h-24 rounded-lg border"/>`:''}<button class=${btn2} onClick=${()=>patchQ({media:(q.media||[]).filter((x,j)=>j!==i)})}>Gỡ</button></div>`)}
+   <div class="flex flex-wrap gap-2">
+    <label class="grid gap-1 text-sm font-semibold">Âm thanh<input class=${inp} type="file" accept="audio/*" onChange=${e=>onMediaFile(e.target.files&&e.target.files[0],'audio')}/></label>
+    <label class="grid gap-1 text-sm font-semibold">Video<input class=${inp} type="file" accept="video/*" onChange=${e=>onMediaFile(e.target.files&&e.target.files[0],'video')}/></label>
+   </div>
+  </div>
+  ${q.type==='mcq'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">PHƯƠNG ÁN (2–6 phương án · tích vào ô để đánh dấu đáp án đúng — tích nhiều ô nếu cho nhiều đáp án đúng)</p>
+   ${(q.options||[]).map((o,i)=>h`<div key=${o.id||i} class="flex gap-2 items-start"><label class="flex gap-2 items-center mt-2"><input type="checkbox" checked=${!!o.correct} onChange=${e=>setOpt(i,{correct:e.target.checked})}/><b>${'ABCDEF'[i]}.</b></label><input class=${inp} value=${o.text||''} onInput=${e=>setOpt(i,{text:e.target.value})} placeholder=${'Phương án '+ 'ABCDEF'[i]}/><button class=${btn2} disabled=${(q.options||[]).length<=2} onClick=${()=>patchQ({options:(q.options||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} disabled=${(q.options||[]).length>=6} onClick=${()=>patchQ({options:[...(q.options||[]),{id:emxId('o'),text:'',correct:false}]})}>+ Thêm phương án</button></div>`:''}
+  ${q.type==='tf'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">4 Ý ĐÚNG/SAI</p>
+   ${(q.tfStatements||[]).map((s,i)=>h`<div key=${i} class="flex gap-2 items-center"><b>${'abcd'[i]})</b><input class=${inp} value=${s.text||''} onInput=${e=>setTf(i,{text:e.target.value})} placeholder=${'Ý '+ 'abcd'[i]}/><button class=${s.correct===true?btn:btn2} onClick=${()=>setTf(i,{correct:true})}>Đúng</button><button class=${s.correct===false?btn:btn2} onClick=${()=>setTf(i,{correct:false})}>Sai</button></div>`)}
+   <p class="text-xs em-mut">Chấm Đúng/Sai theo thang: 1 ý đúng 0,1 · 2 ý 0,25 · 3 ý 0,5 · 4 ý 1 (nhân với điểm câu).</p></div>`:''}
+  ${q.type==='short'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">ĐÁP ÁN CHẤP NHẬN (nhiều đáp án ngăn cách bằng dấu | khi nhập ở Word; ở đây mỗi dòng một đáp án)</p>
+   ${(q.answers||[]).map((a,i)=>h`<div key=${i} class="flex gap-2"><input class=${inp} value=${a} onInput=${e=>patchQ({answers:(q.answers||[]).map((x,j)=>j===i?e.target.value:x)})} placeholder="Ví dụ: 2,5 hoặc 1/2"/><button class=${btn2} onClick=${()=>patchQ({answers:(q.answers||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} onClick=${()=>patchQ({answers:[...(q.answers||[]),'']})}>+ Thêm đáp án chấp nhận</button>
+   <div class="grid grid-cols-2 gap-2"><label class="grid gap-1 text-sm font-semibold">Sai số cho phép<input class=${inp} type="number" step="0.01" value=${q.tolerance==null?'':q.tolerance} onInput=${e=>patchQ({tolerance:e.target.value===''?null:Number(e.target.value)})} placeholder="Ví dụ: 0,01"/></label>
+   <label class="grid gap-1 text-sm font-semibold">Làm tròn (số chữ số thập phân)<input class=${inp} type="number" value=${q.round==null?'':q.round} onInput=${e=>patchQ({round:e.target.value===''?null:Number(e.target.value)})} placeholder="Ví dụ: 2"/></label></div></div>`:''}
+  ${q.type==='fill'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">ĐIỀN KHUYẾT — đáp án từng chỗ trống (viết chỗ trống trong đề bằng ___ )</p>
+   ${(q.answers||[]).map((a,i)=>h`<div key=${i} class="flex gap-2"><span class="text-sm font-bold mt-2">Chỗ ${i+1}:</span><input class=${inp} value=${a} onInput=${e=>patchQ({answers:(q.answers||[]).map((x,j)=>j===i?e.target.value:x)})} placeholder="Đáp án chỗ trống"/><button class=${btn2} onClick=${()=>patchQ({answers:(q.answers||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} onClick=${()=>patchQ({answers:[...(q.answers||[]),'']})}>+ Thêm chỗ trống</button></div>`:''}
+  ${q.type==='match'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">GHÉP NỐI — mỗi dòng một cặp (vế trái → vế phải)</p>
+   ${(q.matchPairs||[]).map((pr,i)=>h`<div key=${i} class="flex gap-2 items-center"><span class="text-sm font-bold">${i+1}.</span><input class=${inp} value=${pr.left||''} onInput=${e=>setPair(i,{left:e.target.value})} placeholder="Vế trái"/><span>→</span><input class=${inp} value=${pr.right||''} onInput=${e=>setPair(i,{right:e.target.value})} placeholder="Vế phải"/><button class=${btn2} onClick=${()=>patchQ({matchPairs:(q.matchPairs||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} onClick=${()=>patchQ({matchPairs:[...(q.matchPairs||[]),{left:'',right:''}]})}>+ Thêm cặp ghép</button></div>`:''}
+  ${q.type==='order'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">SẮP XẾP THỨ TỰ — nhập các mục theo đúng thứ tự đúng</p>
+   ${(q.orderItems||[]).map((it,i)=>h`<div key=${i} class="flex gap-2 items-center"><span class="text-sm font-bold">${i+1}.</span><input class=${inp} value=${it} onInput=${e=>patchQ({orderItems:(q.orderItems||[]).map((x,j)=>j===i?e.target.value:x)})} placeholder=${'Mục '+(i+1)}/><button class=${btn2} disabled=${i===0} onClick=${()=>patchQ({orderItems:(q.orderItems||[]).map((x,j,arr)=>j===i-1?arr[i]:j===i?arr[i-1]:x)})}>↑</button><button class=${btn2} disabled=${i===(q.orderItems||[]).length-1} onClick=${()=>patchQ({orderItems:(q.orderItems||[]).map((x,j,arr)=>j===i+1?arr[i]:j===i?arr[i+1]:x)})}>↓</button><button class=${btn2} onClick=${()=>patchQ({orderItems:(q.orderItems||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} onClick=${()=>patchQ({orderItems:[...(q.orderItems||[]),'']})}>+ Thêm mục</button></div>`:''}
+  ${q.type==='drag'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">KÉO THẢ — mỗi dòng: mục cần kéo → ô đích đúng</p>
+   ${(q.matchPairs||[]).map((pr,i)=>h`<div key=${i} class="flex gap-2 items-center"><span class="text-sm font-bold">${i+1}.</span><input class=${inp} value=${pr.left||''} onInput=${e=>setPair(i,{left:e.target.value})} placeholder="Mục kéo"/><span>→</span><input class=${inp} value=${pr.right||''} onInput=${e=>setPair(i,{right:e.target.value})} placeholder="Ô đích"/><button class=${btn2} onClick=${()=>patchQ({matchPairs:(q.matchPairs||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} onClick=${()=>patchQ({matchPairs:[...(q.matchPairs||[]),{left:'',right:''}]})}>+ Thêm mục kéo</button></div>`:''}
+  ${q.type==='cluster'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">NGỮ LIỆU CHUNG CHO CÁC CÂU CON</p>
+   <${EmxMathEditor} value=${q.clusterPassage||''} subject=${subject} onChange=${v=>patchQ({clusterPassage:v})}/>
+   <p class="text-sm">Câu con trong chùm: ${(p.children||[]).length} câu — câu con là câu thường, chọn dạng ở cây đề rồi sửa như câu bình thường.</p>
+   <button class=${btn2} onClick=${p.onAddChild}>+ Thêm câu con vào chùm này</button></div>`:''}
+  ${q.type==='listen'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">NGHE — đính kèm file audio, giới hạn số lần nghe</p>
+   <label class="grid gap-1 text-sm font-semibold">File nghe (mp3/wav)<input class=${inp} type="file" accept="audio/*" onChange=${e=>{const f=e.target.files&&e.target.files[0];if(f)patchQ({audioUrl:URL.createObjectURL(f),audioName:f.name})}}/></label>
+   ${q.audioUrl?h`<audio controls src=${q.audioUrl} class="w-full"/><p class="text-xs em-mut">Đã đính kèm: ${q.audioName||'file nghe'} (lưu local ở đợt này).</p>`:h`<p class="text-sm em-mut">Chưa đính kèm file nghe.</p>`}
+   <label class="grid gap-1 text-sm font-semibold">Giới hạn số lần nghe<input class=${inp} type="number" value=${q.listenLimit||2} onInput=${e=>patchQ({listenLimit:Number(e.target.value)||2})}/></label>
+   <div><p class="text-xs font-bold em-mut mb-1">ĐÁP ÁN CHẤP NHẬN</p>${(q.answers||[]).map((a,i)=>h`<div key=${i} class="flex gap-2"><input class=${inp} value=${a} onInput=${e=>patchQ({answers:(q.answers||[]).map((x,j)=>j===i?e.target.value:x)})}/><button class=${btn2} onClick=${()=>patchQ({answers:(q.answers||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}<button class=${btn2} onClick=${()=>patchQ({answers:[...(q.answers||[]),'']})}>+ Thêm đáp án</button></div></div>`:''}
+  ${q.type==='essay'?h`<div class="grid gap-2"><p class="text-xs font-bold em-mut">TỰ LUẬN — học sinh gõ chữ hoặc chụp ảnh bài làm; chấm theo rubric từng ý</p>
+   ${(q.rubric||[]).map((r,i)=>h`<div key=${i} class="flex gap-2 items-center"><span class="text-sm font-bold">Ý ${'abcdefgh'[i]||i+1}</span><input class=${inp} value=${r.text||''} onInput=${e=>setRub(i,{text:e.target.value})} placeholder="Nội dung ý chấm"/><input class=${inp} type="number" step="0.25" style=${{maxWidth:'110px'}} value=${r.points||0} onInput=${e=>setRub(i,{points:Number(e.target.value)||0})} placeholder="Điểm"/><button class=${btn2} onClick=${()=>patchQ({rubric:(q.rubric||[]).filter((x,j)=>j!==i)})}>✕</button></div>`)}
+   <button class=${btn2} onClick=${()=>patchQ({rubric:[...(q.rubric||[]),{text:'',points:0.5}]})}>+ Thêm ý rubric</button>
+   <p class="text-sm em-mut">Tổng điểm rubric: ${(q.rubric||[]).reduce((s,r)=>s+(Number(r.points)||0),0)} điểm (nên bằng điểm câu: ${q.points||0}).</p></div>`:''}
+ </div>`;
+}
+
+/* ============================================================================
+   Emx2AuthorPage — soạn đề thủ công (#/soande?id=...).
+   Đọc exam id từ hubQ.id; không có id thì mở form tạo đề mới.
+   Bố cục 3 vùng: cây đề | trình soạn câu | cài đặt câu.
+   Tự động lưu (debounce ~800ms), lịch sử phiên bản, xem như học sinh,
+   kiểm tra trước khi chuyển sang "Sẵn sàng".
+   ============================================================================ */
+function Emx2AuthorPage(){
+ const ctx=useA();const user=ctx&&ctx.user;const role=(ctx&&ctx.role)||(user&&user.role)||'guest';
+ const goHub=ctx&&ctx.goHub;const hubQ=ctx&&ctx.hubQ;const examId=hubQ&&hubQ.id;
+ const [store,setStore]=useState(emx2LoadStore);
+ const [exam,setExam]=useState(()=>{if(!examId)return null;const s=emx2LoadStore();return(s.exams||[]).find(e=>e.id===examId)||null});
+ const [newForm,setNewForm]=useState({title:'',subject:'Toán',grade:'10',typeCode:'THPT',frameworkId:''});
+ const [selQid,setSelQid]=useState(null);const [selSecId,setSelSecId]=useState(null);
+ const [saveState,setSaveState]=useState('');const [msg,setMsg]=useState('');
+ const [previewMode,setPreviewMode]=useState(false);
+ const [showBank,setShowBank]=useState(false);const [bankF,setBankF]=useState({q:'',type:'',subject:''});
+ const [errIdx,setErrIdx]=useState(0);
+ const [verLabel,setVerLabel]=useState('');
+ const [ptsMode,setPtsMode]=useState('section');const [ptsValue,setPtsValue]=useState(0.25);
+ const [dragQ,setDragQ]=useState(null);
+ const saveTimer=useRef(null);const firstSave=useRef(true);
+ let legacy=null;try{legacy=emxStore()}catch(e){legacy={types:[],frameworks:[],questions:[],papers:[],classes:[]}}
+ const types=legacy.types||[];const frameworks=legacy.frameworks||[];const bankQs=legacy.questions||[];
+ const subjects=[...new Set([...types.flatMap(t=>t.subjects||[]),...(frameworks.map(f=>String(f.name||'').split('–')[0].trim()).filter(Boolean))])];
+
+ /* Tự động lưu liên tục: debounce ~800ms sau mỗi lần sửa. */
+ useEffect(()=>{if(!exam)return;if(firstSave.current){firstSave.current=false;return}
+  setSaveState('Đang lưu…');if(saveTimer.current)clearTimeout(saveTimer.current);
+  saveTimer.current=setTimeout(()=>{try{const s=emx2LoadStore();const nx={...s,exams:(s.exams||[]).map(e=>e.id===exam.id?{...exam,updatedAt:Date.now()}:e)};if(!nx.exams.some(e=>e.id===exam.id))nx.exams.push({...exam,updatedAt:Date.now()});emx2Persist(nx);setStore(nx);setSaveState('Đã lưu lúc '+emx2Clock(Date.now()))}catch(e){setSaveState('Lưu thất bại: '+((e&&e.message)||e))}},800);
+  return()=>{if(saveTimer.current)clearTimeout(saveTimer.current)}},[exam]);
+ const cloneExam=x=>{try{return JSON.parse(JSON.stringify(x))}catch(e){return x}};
+ const updateExam=fn=>{setExam(prev=>{if(!prev)return prev;const nx=cloneExam(prev);fn(nx);nx.updatedAt=Date.now();return nx})};
+ const backToList=()=>{if(typeof goHub==='function')goHub('quanlyde',{})};
+ const createNew=()=>{if(!emx2HasModel()||typeof emx2NewExam!=='function'){setMsg('Chưa tạo được đề: mô hình đề v2 chưa tải.');return}
+  const ex=emx2NewExam({title:newForm.title.trim()||('Đề '+(newForm.subject||'')+' mới'),subject:newForm.subject,grade:newForm.grade,typeCode:newForm.typeCode,frameworkId:newForm.frameworkId});
+  ex.ownerId=user?user.uid||user.id||'':'';ex.ownerName=user?(user.name||user.email||''):'';ex.minutes=ex.minutes||45;
+  const s=emx2LoadStore();emx2Persist({...s,exams:[...s.exams,ex]});setStore(emx2LoadStore());setExam(ex);setMsg('Đã tạo đề nháp. Thêm phần rồi thêm câu hỏi.')};
+ const curSecId=selSecId||(exam&&exam.sections&&exam.sections[0]&&exam.sections[0].id)||null;
+ const found=exam&&selQid?emx2FindQuestion(exam,selQid):null;const selQ=found?found.q:null;
+ const addSection=kind=>{if(!exam)return;const sec=(typeof emx2NewSection==='function')?emx2NewSection(exam,{name:kind==='sub'?'Phần con mới':'Phần mới',kind}):{id:emxId('sec'),name:kind==='sub'?'Phần con mới':'Phần mới',kind:kind||'part',questions:[]};
+  updateExam(nx=>{nx.sections=nx.sections||[];nx.sections.push(sec)});setSelSecId(sec.id);setMsg('Đã thêm '+(kind==='sub'?'phần con':'phần')+' — bấm vào tên để đổi tên.')};
+ const addQuestion=(type,secId,partId)=>{if(!exam)return;const sid=secId||curSecId;if(!sid){setMsg('Thêm một phần trước, rồi mới thêm câu hỏi.');return}
+  const nq=(typeof emx2NewQuestion==='function')?emx2NewQuestion(type||'mcq'):{id:emxId('q'),type:type||'mcq',stem:'',options:[{id:emxId('o'),text:'',correct:false},{id:emxId('o'),text:'',correct:false},{id:emxId('o'),text:'',correct:false},{id:emxId('o'),text:'',correct:false}],tfStatements:[{text:'',correct:null},{text:'',correct:null},{text:'',correct:null},{text:'',correct:null}],answers:[],rubric:[],matchPairs:[],orderItems:[],media:[],points:0.25};
+  if(partId)nq.part=partId;
+  updateExam(nx=>{const sec=nx.sections.find(s=>s.id===sid);if(sec){sec.questions=sec.questions||[];sec.questions.push(nq)}});setSelSecId(sid);setSelQid(nq.id)};
+ const patchQ=patch=>{if(!selQ)return;updateExam(nx=>{const f=emx2FindQuestion(nx,selQ.id);if(f)Object.assign(f.q,patch)})};
+ const moveQuestion=(qid,dir)=>{if(!exam)return;updateExam(nx=>{const f=emx2FindQuestion(nx,qid);if(!f)return;const arr=f.sec.questions;const ni=f.qi+dir;if(ni<0||ni>=arr.length)return;const t=arr[f.qi];arr[f.qi]=arr[ni];arr[ni]=t})};
+ const deleteQuestion=qid=>{if(!confirm('Xóa câu này khỏi đề?'))return;updateExam(nx=>{const f=emx2FindQuestion(nx,qid);if(f)f.sec.questions.splice(f.qi,1)});if(selQid===qid)setSelQid(null)};
+ const cloneQuestion=qid=>{if(!exam)return;let newId=null;updateExam(nx=>{const f=emx2FindQuestion(nx,qid);if(!f)return;const c=cloneExam(f.q);c.id=emxId('q');newId=c.id;(c.options||[]).forEach(o=>{o.id=emxId('o')});f.sec.questions.splice(f.qi+1,0,c)});if(newId)setSelQid(newId)};
+ const changeType=newType=>{if(!selQ)return;const keep={stem:selQ.stem,topic:selQ.topic,level:selQ.level,points:selQ.points,explain:selQ.explain,clusterPassage:selQ.clusterPassage,part:selQ.part,media:selQ.media};
+  const nq=(typeof emx2NewQuestion==='function')?emx2NewQuestion(newType):{id:selQ.id,type:newType,stem:'',options:[],tfStatements:[],answers:[],rubric:[],matchPairs:[],orderItems:[],media:[],points:0.25};
+  nq.id=selQ.id;Object.assign(nq,keep);nq.type=newType;updateExam(nx=>{const f=emx2FindQuestion(nx,selQ.id);if(f)f.sec.questions[f.qi]=nq})};
+ const insertBank=bq=>{const nq=emx2FromBank(bq);const targetSec=(exam.sections||[]).find(s=>s.id===curSecId)||(exam.sections||[])[0];if(!targetSec){setMsg('Thêm một phần trước, rồi mới chèn câu từ ngân hàng.');return}
+  updateExam(nx=>{const sec=nx.sections.find(s=>s.id===targetSec.id);if(sec){sec.questions=sec.questions||[];sec.questions.push(nq)}});setSelSecId(targetSec.id);setSelQid(nq.id);setShowBank(false);setMsg('Đã chèn câu từ ngân hàng vào đề.')};
+ const applyPoints=()=>{const v=Number(ptsValue);if(!(v>0)){setMsg('Điểm mỗi câu phải lớn hơn 0.');return}
+  updateExam(nx=>{if(ptsMode==='section'){const sec=nx.sections.find(s=>s.id===curSecId);(sec?sec.questions:[]).forEach(q=>{q.points=v})}
+   else if(ptsMode==='type'&&selQ){emx2AllQuestions(nx).forEach(q=>{if(q.type===selQ.type)q.points=v})}
+   else if(ptsMode==='each'&&selQ){const f=emx2FindQuestion(nx,selQ.id);if(f)f.q.points=v}});setMsg('Đã đặt '+v+' điểm/câu ('+({section:'theo phần đang chọn',type:'theo dạng câu đang chọn',each:'cho câu đang chọn'})[ptsMode]+').')};
+ const saveVersion=()=>{if(!exam)return;const label=verLabel.trim()||('Bản lúc '+emx2Clock(Date.now()));
+  try{if(typeof emx2SnapshotVersion==='function')emx2SnapshotVersion(emx2LoadStore(),exam.id,label);setStore(emx2LoadStore());setVerLabel('');setMsg('Đã lưu phiên bản “'+label+'”.')}catch(e){setMsg('Lưu phiên bản thất bại: '+((e&&e.message)||e))}};
+ const restoreVersion=idx=>{if(!exam||!confirm('Khôi phục về phiên bản này? Các sửa đổi sau phiên bản đó sẽ mất.'))return;
+  try{const r=(typeof emx2RestoreVersion==='function')?emx2RestoreVersion(emx2LoadStore(),exam.id,idx):null;
+   if(r&&r.sections){const s=emx2LoadStore();emx2Persist({...s,exams:(s.exams||[]).map(e=>e.id===exam.id?{...r,updatedAt:Date.now()}:e)});setStore(emx2LoadStore());setExam(r)}
+   else{setStore(emx2LoadStore());const s=emx2LoadStore();const back=(s.exams||[]).find(e=>e.id===exam.id);if(back)setExam(back)}
+   setSelQid(null);setMsg('Đã khôi phục phiên bản trước.')}catch(e){setMsg('Khôi phục thất bại: '+((e&&e.message)||e))}};
+ const versions=(store.versions&&store.versions[exam?exam.id:''])||[];
+ const validation=exam?emx2ValidateSafe(exam):null;const errList=validation?emx2ErrList(validation):[];
+ const errQids={};errList.forEach(e=>{if(e.qid)errQids[e.qid]=e.level});
+ const total=exam?emx2Total(exam):0;
+ const goToNextError=()=>{const withQ=errList.filter(e=>e.qid);if(!withQ.length){setMsg('Không còn lỗi gắn với câu hỏi cụ thể.');return}
+  const nx=withQ[errIdx%withQ.length];setErrIdx(errIdx+1);const f=emx2FindQuestion(exam,nx.qid);if(f){setSelSecId(f.sec.id);setSelQid(nx.qid)}setMsg('Lỗi: '+nx.msg)};
+ const setReady=()=>{if(!exam)return;const reds=errList.filter(e=>e.level==='error');
+  if(reds.length){setMsg('Chưa chuyển sang “Sẵn sàng” được: còn '+reds.length+' lỗi đỏ ('+reds[0].msg+'). Sửa xong rồi bấm lại.');return}
+  updateExam(nx=>{nx.status='ready'});setMsg('Đề đã chuyển sang “Sẵn sàng”. (Lưu ý: vẫn là đề nháp trên trình duyệt, chưa dùng cho thi chính thức tính điểm.)')};
+ const onKeyDown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();addQuestion('mcq')}
+  else if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();if(selQid)moveQuestion(selQid,e.key==='ArrowUp'?-1:1)}};
+ const dropQuestionOn=(targetSecId,targetQid)=>{if(!dragQ||!exam)return;const dq=dragQ;setDragQ(null);
+  updateExam(nx=>{const f=emx2FindQuestion(nx,dq);if(!f)return;const[q]=f.sec.questions.splice(f.qi,1);const ts=nx.sections.find(s=>s.id===targetSecId);if(!ts)return;ts.questions=ts.questions||[];if(targetQid){const ti=ts.questions.findIndex(x=>x.id===targetQid);ts.questions.splice(ti<0?ts.questions.length:ti,0,q)}else ts.questions.push(q)})};
+
+ if(!emx2CanManage(user,role))return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Soạn đề</h1><div class=${card}><p class="font-bold">Trang này chỉ dành cho giáo viên.</p><p class="text-sm em-mut mt-1">Vui lòng đăng nhập bằng tài khoản giáo viên, tổ trưởng, ban giám hiệu hoặc quản trị.</p></div></section>`;
+ if(!exam)return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2"><div><h1 class="text-2xl font-extrabold">Soạn đề thủ công</h1><p class="text-sm em-mut">Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p></div><button class=${btn2} onClick=${backToList}>← Về danh sách đề</button></div>
+  ${!emx2HasModel()?h`<p class="rounded-xl border border-amber-500 p-3 text-sm font-bold bg-amber-50 dark:bg-amber-950/30">Mô hình đề v2 (exam-model.js) chưa tải được — chưa tạo được đề mới.</p>`:''}
+  ${msg?h`<p class="text-sm font-bold">${msg}</p>`:''}
+  <div class=${card}><h2 class="font-extrabold mb-2">Tạo đề mới</h2><div class="grid gap-2">
+   <label class="grid gap-1 text-sm font-semibold">Tên đề<input class=${inp} value=${newForm.title} onInput=${e=>setNewForm({...newForm,title:e.target.value})} placeholder="Ví dụ: Kiểm tra giữa kỳ I — Toán 10"/></label>
+   <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <label class="grid gap-1 text-sm font-semibold">Môn<select class=${inp} value=${newForm.subject} onChange=${e=>setNewForm({...newForm,subject:e.target.value})}>${subjects.map(s=>h`<option key=${s}>${s}</option>`)}</select></label>
+    <label class="grid gap-1 text-sm font-semibold">Khối<select class=${inp} value=${newForm.grade} onChange=${e=>setNewForm({...newForm,grade:e.target.value})}>${['6','7','8','9','10','11','12'].map(g=>h`<option key=${g} value=${g}>Lớp ${g}</option>`)}</select></label>
+    <label class="grid gap-1 text-sm font-semibold">Loại đề<select class=${inp} value=${newForm.typeCode} onChange=${e=>setNewForm({...newForm,typeCode:e.target.value,frameworkId:''})}>${types.map(t=>h`<option key=${t.code} value=${t.code}>${t.name}</option>`)}</select></label>
+    <label class="grid gap-1 text-sm font-semibold">Khung cấu trúc<select class=${inp} value=${newForm.frameworkId} onChange=${e=>setNewForm({...newForm,frameworkId:e.target.value})}><option value="">(Không theo khung)</option>${frameworks.filter(f=>f.typeCode===newForm.typeCode).map(f=>h`<option key=${f.id} value=${f.id}>${f.name}</option>`)}</select></label>
+   </div>
+   <div><button class=${btn} onClick=${createNew}>Tạo đề và bắt đầu soạn</button></div></div></div></section>`;
+ let qn=0;const qNums={};emx2AllQuestions(exam).forEach(q=>{qNums[q.id]=++qn});
+ if(previewMode)return h`<section class="grid gap-4" onKeyDown=${onKeyDown} tabIndex="0"><div class="flex flex-wrap justify-between gap-2 items-center"><h1 class="text-2xl font-extrabold">Xem như học sinh: ${exam.title}</h1><button class=${btn} onClick=${()=>setPreviewMode(false)}>← Quay lại soạn đề</button></div><${Emx2ExamPreview} exam=${exam}/></section>`;
+ const bankList=bankQs.filter(b=>(!bankF.subject||b.subject===bankF.subject)&&(!bankF.type||b.type===bankF.type)&&(!bankF.q||String(b.stem||'').toLowerCase().includes(bankF.q.toLowerCase())));
+ return h`<section class="grid gap-4" onKeyDown=${onKeyDown} tabIndex="0">
+  <div class="flex flex-wrap justify-between gap-2 items-start"><div class="min-w-0 flex-1"><input class=${inp} style=${{fontWeight:'800',fontSize:'1.1rem'}} value=${exam.title||''} onInput=${e=>updateExam(nx=>{nx.title=e.target.value})} placeholder="Tên đề"/>
+   <p class="text-sm em-mut mt-1">${exam.subject||''}${exam.grade?' · Lớp '+exam.grade:''}${exam.typeCode?' · '+exam.typeCode:''} · Trạng thái: <b>${EMX2_STATUS_LABEL[exam.status]||exam.status||'Nháp'}</b> · ${saveState||'Chưa lưu thay đổi nào'}</p></div>
+   <div class="flex flex-wrap gap-2"><button class=${btn2} onClick=${backToList}>← Danh sách đề</button><button class=${btn2} onClick=${()=>setPreviewMode(true)}>Xem như học sinh</button><button class=${btn} disabled=${errList.some(e=>e.level==='error')} onClick=${setReady}>Chuyển sang “Sẵn sàng”</button></div></div>
+  ${msg?h`<p class="text-sm font-bold">${msg}</p>`:''}
+  <p class="text-xs em-mut">Phím tắt: <b>Ctrl+Enter</b> thêm câu mới · <b>Alt+↑ / Alt+↓</b> di chuyển câu đang chọn. Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p>
+  <div class=${card}><div class="flex flex-wrap justify-between gap-2 items-center">
+   <p class="font-extrabold">Tổng điểm: ${total} / thang ${exam.scale||10} điểm ${Math.abs(total-(exam.scale||10))>0.01?h`<span style=${{color:'var(--brand,#b5121b)'}}>· CẢNH BÁO: tổng điểm khác thang điểm!</span>`:''} · ${emx2CountQuestions(exam)} câu</p>
+   <div class="flex flex-wrap gap-2 items-center"><label class="grid gap-1 text-sm font-semibold">Thời gian (phút)<input class=${inp} type="number" style=${{maxWidth:'100px'}} value=${exam.minutes||0} onInput=${e=>updateExam(nx=>{nx.minutes=Number(e.target.value)||0})}/></label>
+   <label class="grid gap-1 text-sm font-semibold">Thang điểm<input class=${inp} type="number" style=${{maxWidth:'100px'}} value=${exam.scale||10} onInput=${e=>updateExam(nx=>{nx.scale=Number(e.target.value)||10})}/></label></div></div>
+   ${errList.length?h`<div class="mt-2"><p class="text-sm font-bold" style=${{color:'var(--brand,#b5121b)'}}>Còn ${errList.filter(e=>e.level==='error').length} lỗi đỏ · ${errList.filter(e=>e.level==='warn').length} cảnh báo vàng</p>${errList.slice(0,5).map(e=>h`<p key=${e.msg} class="text-sm ${e.level==='error'?'font-bold':''}" style=${e.level==='error'?{color:'var(--brand,#b5121b)'}:{color:'#b45309'}}>• ${e.msg}</p>`)}<button class=${btn2} onClick=${goToNextError}>Đi tới lỗi tiếp theo</button></div>`:h`<p class="text-sm mt-2" style=${{color:'green'}}>Không còn lỗi — đủ điều kiện chuyển sang “Sẵn sàng”.</p>`}
+   <div class="flex flex-wrap gap-2 items-center mt-3"><input class=${inp} style=${{maxWidth:'260px'}} value=${verLabel} onInput=${e=>setVerLabel(e.target.value)} placeholder="Tên phiên bản (ví dụ: Trước khi đảo đề)"/><button class=${btn2} onClick=${saveVersion}>Lưu phiên bản</button>
+   ${versions.length?h`<span class="text-sm">Phiên bản đã lưu: ${versions.map((v,i)=>h`<button key=${i} class=${btn2} title=${fmt(v.at||v.createdAt)} onClick=${()=>restoreVersion(i)}>${v.label||('Bản '+(i+1))}</button>`)}</span>`:h`<span class="text-sm em-mut">Chưa có phiên bản nào đã lưu.</span>`}</div>
+  </div>
+  <div class="grid lg:grid-cols-[280px_1fr_300px] gap-3 items-start">
+   <div class=${card}><div class="flex flex-wrap justify-between gap-2 items-center mb-2"><h2 class="font-extrabold">Cây đề</h2><div class="flex gap-1"><button class=${btn2} onClick=${()=>addSection('part')}>+ Phần</button><button class=${btn2} onClick=${()=>addSection('sub')}>+ Phần con</button></div></div>
+    ${(exam.sections||[]).length?(exam.sections||[]).map(sec=>h`<div key=${sec.id} class="border rounded-xl p-2 mb-2 ${curSecId===sec.id?'':'opacity-90'}" onDragOver=${e=>e.preventDefault()} onDrop=${e=>{e.preventDefault();dropQuestionOn(sec.id,null)}}>
+     <div class="flex gap-1 items-center"><input class=${inp} value=${sec.name||''} onInput=${e=>updateExam(nx=>{const s=nx.sections.find(x=>x.id===sec.id);if(s)s.name=e.target.value})} placeholder="Tên phần" onFocus=${()=>setSelSecId(sec.id)}/>
+      <button class=${btn2} title="Xóa phần (chỉ khi trống, hoặc xác nhận)" onClick=${()=>{if((sec.questions||[]).length&&!confirm('Phần này có '+(sec.questions||[]).length+' câu. Xóa cả phần và các câu trong đó?'))return;updateExam(nx=>{nx.sections=nx.sections.filter(x=>x.id!==sec.id)})}}>✕</button></div>
+     <p class="text-xs em-mut mt-1">${sec.kind==='sub'?'Phần con':'Phần'} · ${(sec.questions||[]).length} câu · ${sec.questions.reduce((s,q)=>s+(Number(q.points)||0),0)} điểm</p>
+     ${(sec.questions||[]).filter(q=>!q.part).map(q=>{const lvl=errQids[q.id];const children=q.type==='cluster'?emx2ClusterChildren(exam,q.id):[];
+      return h`<div key=${q.id}>
+       <div class="flex gap-1 items-center rounded-lg p-1.5 mt-1 cursor-pointer ${selQid===q.id?'bg-[var(--sf2)]':''}" style=${lvl==='error'?{border:'2px solid var(--brand,#b5121b)'}:lvl==='warn'?{border:'2px solid #d97706'}:{}} draggable="true" onDragStart=${()=>setDragQ(q.id)} onDragEnd=${()=>setDragQ(null)} onDragOver=${e=>e.preventDefault()} onDrop=${e=>{e.preventDefault();e.stopPropagation();dropQuestionOn(sec.id,q.id)}} onClick=${()=>{setSelSecId(sec.id);setSelQid(q.id)}}>
+        <span class="text-sm font-bold" style=${{minWidth:'28px'}}>C${qNums[q.id]}</span><span class="text-sm flex-1 min-w-0" style=${{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>${(q.stem||'(chưa nhập nội dung)').replace(/<[^>]+>/g,'')}</span><span class="text-xs em-mut">${q.points||0}đ</span></div>
+       ${children.map(cq=>{const cl=errQids[cq.id];return h`<div key=${cq.id} class="flex gap-1 items-center rounded-lg p-1.5 ml-4 mt-1 cursor-pointer ${selQid===cq.id?'bg-[var(--sf2)]':''}" style=${cl==='error'?{border:'2px solid var(--brand,#b5121b)'}:cl==='warn'?{border:'2px solid #d97706'}:{}} onClick=${()=>{setSelSecId(sec.id);setSelQid(cq.id)}}><span class="text-sm font-bold" style=${{minWidth:'28px'}}>C${qNums[cq.id]}</span><span class="text-sm flex-1 min-w-0" style=${{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>${(cq.stem||'(chưa nhập nội dung)').replace(/<[^>]+>/g,'')}</span><span class="text-xs em-mut">${cq.points||0}đ</span></div>`})}
+      </div>`})}
+     <div class="flex flex-wrap gap-1 mt-2"><span class="text-xs font-bold em-mut self-center">+ Thêm câu:</span>${(typeof EMX2_QTYPES!=='undefined'&&Array.isArray(EMX2_QTYPES)&&EMX2_QTYPES.length?EMX2_QTYPES:EMX2_QTYPES_FALLBACK).map(t=>h`<button key=${t} class=${btn2} title=${EMX2_QTYPE_LABEL[t]||t} onClick=${()=>addQuestion(t,sec.id)}>${EMX2_QTYPE_LABEL[t]||t}</button>`)}</div>
+    </div>`):h`<${Empty} text="Đề chưa có phần nào. Bấm “+ Phần” để bắt đầu."/>`}
+   </div>
+   <div class=${card}>
+    ${selQ?h`<${Emx2QuestionEditor} q=${selQ} subject=${exam.subject} patchQ=${patchQ} children=${selQ.type==='cluster'?emx2ClusterChildren(exam,selQ.id):[]} onClone=${()=>cloneQuestion(selQ.id)} onOpenBank=${()=>setShowBank(true)} onMoveUp=${()=>moveQuestion(selQ.id,-1)} onMoveDown=${()=>moveQuestion(selQ.id,1)} onDelete=${()=>deleteQuestion(selQ.id)} onAddChild=${()=>addQuestion('mcq',curSecId,selQ.id)}/>`:h`<${Empty} text="Chọn một câu ở cây đề bên trái, hoặc bấm “+ Thêm câu” trong một phần."/>`}
+   </div>
+   <div class="grid gap-3">
+    <div class=${card}><h2 class="font-extrabold mb-2">Cài đặt câu đang chọn</h2>
+     ${selQ?h`<div class="grid gap-2">
+      <label class="grid gap-1 text-sm font-semibold">Dạng câu (đổi dạng giữ nguyên nội dung)<select class=${inp} value=${selQ.type} onChange=${e=>changeType(e.target.value)}>${(typeof EMX2_QTYPES!=='undefined'&&Array.isArray(EMX2_QTYPES)&&EMX2_QTYPES.length?EMX2_QTYPES:EMX2_QTYPES_FALLBACK).map(t=>h`<option key=${t} value=${t}>${EMX2_QTYPE_LABEL[t]||t}</option>`)}</select></label>
+      <label class="grid gap-1 text-sm font-semibold">Điểm câu<input class=${inp} type="number" step="0.25" value=${selQ.points||0} onInput=${e=>patchQ({points:Number(e.target.value)||0})}/></label>
+      <label class="grid gap-1 text-sm font-semibold">Mức độ<select class=${inp} value=${selQ.level||'Biết'} onChange=${e=>patchQ({level:e.target.value})}>${EMX2_LEVELS_UI.map(l=>h`<option key=${l}>${l}</option>`)}</select></label>
+      <label class="grid gap-1 text-sm font-semibold">Chủ đề<input class=${inp} value=${selQ.topic||''} onInput=${e=>patchQ({topic:e.target.value})} placeholder="Ví dụ: Hàm số"/></label>
+      <label class="flex gap-2 items-center text-sm"><input type="checkbox" checked=${!!selQ.shuffleOptions} onChange=${e=>patchQ({shuffleOptions:e.target.checked})}/> Đảo phương án khi sinh mã đề</label>
+      <div><p class="text-xs font-bold em-mut mb-1">LỜI GIẢI (chỉ giáo viên xem; học sinh chỉ thấy khi giáo viên cho phép)</p><${EmxMathEditor} value=${selQ.explain||''} subject=${exam.subject} onChange=${v=>patchQ({explain:v})}/></div>
+     </div>`:h`<p class="text-sm em-mut">Chưa chọn câu nào.</p>`}
+    </div>
+    <div class=${card}><h2 class="font-extrabold mb-2">Đặt điểm nhanh</h2>
+     <div class="grid gap-2">
+      <label class="grid gap-1 text-sm font-semibold">Đặt theo<select class=${inp} value=${ptsMode} onChange=${e=>setPtsMode(e.target.value)}><option value="section">Theo phần đang chọn (điểm/câu cho cả phần)</option><option value="type">Theo dạng câu đang chọn</option><option value="each">Từng câu (câu đang chọn)</option></select></label>
+      <label class="grid gap-1 text-sm font-semibold">Điểm mỗi câu<input class=${inp} type="number" step="0.25" value=${ptsValue} onInput=${e=>setPtsValue(e.target.value)}/></label>
+      <button class=${btn2} onClick=${applyPoints}>Áp dụng điểm</button>
+      <p class="text-sm">Tổng điểm hiện tại: <b>${total} / ${exam.scale||10}</b>${Math.abs(total-(exam.scale||10))>0.01?' — khác thang điểm, kiểm tra lại trước khi chuyển sang “Sẵn sàng”.':''}</p>
+     </div>
+    </div>
+    <div class=${card}><h2 class="font-extrabold mb-2">Kiểm tra nhanh</h2>
+     ${validation?h`<div class="grid gap-1 text-sm"><p>Tổng câu: ${validation.questionCount!=null?validation.questionCount:emx2CountQuestions(exam)} · Tổng điểm: ${validation.totalPoints!=null?validation.totalPoints:total}</p>${validation.byType?Object.entries(validation.byType).map(([t,c])=>h`<p key=${t}>${EMX2_QTYPE_LABEL[t]||t}: ${c} câu</p>`):''}${validation.warnings&&validation.warnings.length?validation.warnings.map((w,i)=>h`<p key=${i} style=${{color:'#b45309'}}>⚠ ${typeof w==='string'?w:(w.message||w.msg||'')}</p>`):''}</div>`:''}
+     <p class="text-xs em-mut mt-2">Câu thiếu đáp án tô viền đỏ, câu nghi ngờ tô viền vàng ở cây đề. Công thức lỗi được EmxMathEditor báo ngay trong ô soạn.</p>
+    </div>
+   </div>
+  </div>
+  ${showBank?h`<div class=${card}><div class="flex flex-wrap justify-between gap-2"><h2 class="font-extrabold">Chèn câu từ ngân hàng</h2><button class=${btn2} onClick=${()=>setShowBank(false)}>Đóng</button></div>
+   <p class="text-sm em-mut">Chỉ câu “Đã duyệt” mới được đưa vào đề.</p>
+   <div class="flex flex-wrap gap-2 mt-2"><input class=${inp} style=${{maxWidth:'260px'}} placeholder="Tìm câu hỏi…" value=${bankF.q} onInput=${e=>setBankF({...bankF,q:e.target.value})}/>
+   <select class=${inp} style=${{maxWidth:'180px'}} value=${bankF.subject} onChange=${e=>setBankF({...bankF,subject:e.target.value})}><option value="">Mọi môn</option>${subjects.map(s=>h`<option key=${s}>${s}</option>`)}</select>
+   <select class=${inp} style=${{maxWidth:'200px'}} value=${bankF.type} onChange=${e=>setBankF({...bankF,type:e.target.value})}><option value="">Mọi dạng</option>${EMX2_QTYPES_FALLBACK.map(t=>h`<option key=${t} value=${t}>${EMX2_QTYPE_LABEL[t]}</option>`)}</select></div>
+   <div class="grid gap-2 mt-3">${bankList.filter(b=>b.status==='Đã duyệt').slice(0,20).map(b=>h`<div key=${b.id} class="border rounded-xl p-3"><${EmxTex} tex=${b.stem}/><p class="text-xs em-mut mt-1">${b.subject} · Lớp ${b.grade} · ${b.level} · ${EMX2_QTYPE_LABEL[b.type]||b.type}</p><button class=${btn2} onClick=${()=>insertBank(b)}>Chèn câu này vào đề</button></div>`)}
+   ${bankList.filter(b=>b.status==='Đã duyệt').length===0?h`<${Empty} text="Không có câu nào đã duyệt khớp bộ lọc. Duyệt câu trong Ngân hàng câu hỏi trước."/>`:''}</div>
+   <p class="text-xs em-mut mt-2">Hiển thị tối đa 20 câu — thu hẹp bộ lọc để tìm câu khác.</p></div>`:''}
+ </section>`;
+}
+
+/* ============================================================================
+   i18n — nhãn mới (tiếng Việt chính; main agent thêm vào vi.json sau,
+   KHÔNG sửa vi.json trong file này).
+   ----------------------------------------------------------------------------
+   exam2.title "Đề thi" · exam2.create "Tạo đề thi" · exam2.createWord "Tải lên
+   file Word (.docx)" · exam2.createPdf "Tải lên PDF / ảnh (OCR)" ·
+   exam2.createManual "Soạn thủ công" · exam2.createBank "Tạo từ ngân hàng
+   câu hỏi / ma trận" · exam2.templateWord "Tải file Word mẫu" ·
+   exam2.guide "Hướng dẫn soạn đề" · exam2.soon "Sắp có" ·
+   exam2.draftLocal "Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính
+   thức tính điểm" · exam2.viewTable "Dạng bảng" · exam2.viewCards "Dạng
+   thẻ" · exam2.folderNew "Tạo thư mục" · exam2.statusDraft "Nháp" ·
+   exam2.statusReady "Sẵn sàng" · exam2.statusAssigned "Đã giao" ·
+   exam2.statusLive "Đang thi" · exam2.statusEnded "Đã kết thúc" ·
+   exam2.edit "Sửa" · exam2.preview "Xem trước như học sinh" · exam2.assign
+   "Giao đề" · exam2.results "Kết quả" · exam2.clone "Nhân bản" ·
+   exam2.shuffle "Tạo phiên bản đảo" · exam2.exportText "Xuất file text" ·
+   exam2.exportPdf "Xuất PDF" · exam2.share "Chia sẻ" · exam2.archive "Lưu
+   trữ" · exam2.restore "Khôi phục" · exam2.assignStep1 "Đối tượng" ·
+   exam2.assignStep2 "Thời gian" · exam2.assignStep3 "Quy định" ·
+   exam2.assignStep4 "Giám sát" · exam2.assignPreviewOnly "Xem trước trình
+   hướng dẫn — chưa giao thật" · exam2.authorTitle "Soạn đề thủ công" ·
+   exam2.tree "Cây đề" · exam2.sectionAdd "Thêm phần" · exam2.subAdd "Thêm
+   phần con" · exam2.qSettings "Cài đặt câu" · exam2.points "Điểm" ·
+   exam2.level "Mức độ" · exam2.topic "Chủ đề" · exam2.shuffleOptions "Đảo
+   phương án" · exam2.explain "Lời giải" · exam2.autosaveSaving "Đang lưu…" ·
+   exam2.autosaveSaved "Đã lưu lúc" · exam2.versionSave "Lưu phiên bản" ·
+   exam2.versionRestore "Khôi phục" · exam2.viewAsStudent "Xem như học sinh"
+   · exam2.showAnswers "Hiện đáp án khi xem trước" · exam2.nextError "Đi tới
+   lỗi tiếp theo" · exam2.toReady "Chuyển sang “Sẵn sàng”" · exam2.bankInsert
+   "Chèn câu từ ngân hàng" · exam2.qClone "Nhân bản câu" · exam2.qDelete "Xóa
+   câu" · exam2.shortcutHint "Ctrl+Enter thêm câu mới · Alt+↑/↓ di chuyển
+   câu" · exam2.qtypeMcq "Nhiều lựa chọn" · exam2.qtypeTf "Đúng/Sai" ·
+   exam2.qtypeShort "Trả lời ngắn" · exam2.qtypeFill "Điền khuyết" ·
+   exam2.qtypeMatch "Ghép nối" · exam2.qtypeOrder "Sắp xếp thứ tự" ·
+   exam2.qtypeDrag "Kéo thả" · exam2.qtypeCluster "Câu hỏi chùm" ·
+   exam2.qtypeListen "Nghe" · exam2.qtypeEssay "Tự luận" · exam2.teacherOnly
+   "Trang này chỉ dành cho giáo viên."
+   ============================================================================ */
+
+/* ============================================================================
+   ROUTE — main agent gắn trong build script / routeFromHash:
+     quanlyde → Emx2ExamsPage   (trang Đề thi của giáo viên)
+     soande   → Emx2AuthorPage  (soạn đề thủ công, đọc id từ hubQ.id;
+                                  mở bằng goHub('soande', {id}))
+   Thứ tự nạp file: exam-model.js TRƯỚC exam-authoring-ui.js (file này dùng
+   API model ở runtime, có phòng thủ typeof khi model chưa nạp).
+   ============================================================================ */
 
 /* ---------- Phân hệ Người dùng – Đơn vị phân cấp – Quyền giáo viên (16/12/2026) ---------- */
 /* Lưu trữ cục bộ để dùng thử; kiểm tra quyền phía server qua /api/users-units khi đã deploy. Mật khẩu chỉ lưu dạng băm phía server; mật khẩu tạm chỉ giữ trong phiên 30 phút. Microsoft/QR/2FA/Zalo OA là tùy chọn chưa nối dịch vụ thật. */
@@ -12582,11 +14067,11 @@ function NotifBell(){
 const NAV={guest:[['home','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Làm thử'],['arena','Đấu trường tri thức'],['donvi','Đơn vị'],['library','Học liệu'],['rank','Xếp hạng'],['honors','Vinh danh'],['splab','SP Lab']],
  student:[['dash','Trang chủ'],['kythi','Kỳ thi'],['dethi','Đề thi'],['practice','Luyện đề'],['lophocmoi','Lớp học'],['ketqua','Kết quả của tôi'],['uudash','Đơn vị của tôi'],['thongbao','Thông báo'],['hosocanhan','Hồ sơ của tôi'],['quyencuatoi','Quyền của tôi'],['rank','Xếp hạng'],['library','Học liệu'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['chatbot','Trợ lý EduMax'],['splab','SP Lab'],['news','Tin tức'],['honors','Vinh danh']],
  parent:[['parent','Theo dõi con'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['arena','Đấu trường tri thức'],['rank','Xếp hạng'],['news','Tin tức'],['honors','Vinh danh']],
- teacher:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['classes','Lớp học'],['ketqua','Kết quả của tôi'],['donvi','Đơn vị'],['adm:users','Người dùng & Tài khoản'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['quyencuatoi','Quyền của tôi'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- unit:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:users','Người dùng & Tài khoản'],['classes','Lớp học'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['quyencuatoi','Quyền của tôi'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
- admin:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['adm:programs','Chương trình / Kỳ thi'],['quantrithithu','Quản trị Kỳ thi'],['nganhangcau','Ngân hàng câu hỏi'],['nhapde','Nhập đề'],['chamtu','Chấm tự luận'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['uudash','Tổng quan đơn vị'],['thongbao','Thông báo'],['duyet','Duyệt yêu cầu'],['matkhau','Cấp lại mật khẩu'],['chinhsachquyen','Chính sách quyền GV'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng & Tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
+ teacher:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['classes','Lớp học'],['ketqua','Kết quả của tôi'],['quanlyde','Quản lý đề thi'],['donvi','Đơn vị'],['adm:users','Người dùng & Tài khoản'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['quyencuatoi','Quyền của tôi'],['splab','SP Lab'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo lớp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ unit:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['quanlyde','Quản lý đề thi'],['adm:users','Người dùng & Tài khoản'],['classes','Lớp học'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['quyencuatoi','Quyền của tôi'],['adm:docs','Kho học liệu nội bộ'],['rank','Xếp hạng'],['ops','Trung tâm điều hành'],['arena','Đấu trường tri thức'],['report','Báo cáo tổng hợp'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax']],
+ admin:[['dash','Tổng quan'],['kythi','Kỳ thi'],['dethi','Đề thi'],['quanlyde','Quản lý đề thi'],['adm:programs','Chương trình / Kỳ thi'],['quantrithithu','Quản trị Kỳ thi'],['nganhangcau','Ngân hàng câu hỏi'],['nhapde','Nhập đề'],['chamtu','Chấm tự luận'],['donvi','Đơn vị'],['vaitro','Vai trò & Quyền'],['taolop','Tạo lớp'],['phancong','Phân công'],['sodiem','Sổ điểm'],['nganhangto','Ngân hàng tổ'],['ketchuyen','Kết chuyển năm học'],['nhatkyuu','Nhật ký kiểm toán'],['uudash','Tổng quan đơn vị'],['thongbao','Thông báo'],['duyet','Duyệt yêu cầu'],['matkhau','Cấp lại mật khẩu'],['chinhsachquyen','Chính sách quyền GV'],['adm:banners','Banner'],['footeradmin','Chân trang'],['appearanceadmin','Nhạc & hiệu ứng'],['adm:news','Tin tức'],['adm:honors','Vinh danh'],['adm:feedbacks','Feedback'],['adm:subjects','Môn học'],['adm:topics','Chuyên đề'],['adm:docs','Học liệu'],['adm:labs','Mẫu Lab'],['classes','Lớp học'],['adm:users','Người dùng & Tài khoản'],['ops','Trung tâm điều hành'],['system','Kiểm tra hệ thống'],['arena','Đấu trường tri thức'],['report','Báo cáo'],['schedule','Lịch học & lịch thi'],['freematerials','Tài liệu miễn phí'],['chatbot','Trợ lý EduMax'],['audit','Nhật ký'],['practice','Xem như học sinh']]};
 const PAGE_NAV={article:'news',feedback:'honors',lab:'splab',profile:'dash'};
-const EM_LOGIN_NOTICE={arena:'Bạn cần đăng nhập để tham gia Đấu trường tri thức.',donvi:'Bạn cần đăng nhập để xem Đơn vị.','adm:users':'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.',vaitro:'Bạn cần đăng nhập để xem Đơn vị.',uudash:'Bạn cần đăng nhập để xem Đơn vị.',thongbao:'Bạn cần đăng nhập để xem Đơn vị.',duyet:'Bạn cần đăng nhập để xem Đơn vị.',taikhoanhs:'Bạn cần đăng nhập để xem Đơn vị.',taikhoangv:'Bạn cần đăng nhập để xem Đơn vị.',matkhau:'Bạn cần đăng nhập để xem Đơn vị.',taolop:'Bạn cần đăng nhập để xem Đơn vị.',lopchitiet:'Bạn cần đăng nhập để xem Đơn vị.',phancong:'Bạn cần đăng nhập để xem Đơn vị.',giaobai:'Bạn cần đăng nhập để xem Đơn vị.',sodiem:'Bạn cần đăng nhập để xem Đơn vị.',banglop:'Bạn cần đăng nhập để xem Đơn vị.',hosohs:'Bạn cần đăng nhập để xem Đơn vị.',nganhangto:'Bạn cần đăng nhập để xem Đơn vị.',ketchuyen:'Bạn cần đăng nhập để xem Đơn vị.',nhatkyuu:'Bạn cần đăng nhập để xem Đơn vị.',hosocanhan:'Bạn cần đăng nhập để xem Đơn vị.',chinhsachquyen:'Bạn cần đăng nhập để xem Đơn vị.',quyencuatoi:'Bạn cần đăng nhập để xem quyền của mình.',practice:'Bạn cần đăng nhập để làm đề.',bulk:'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.',phongthi:'Bạn cần đăng nhập để vào thi.',kiemtradinhky:'Bạn cần đăng nhập để xem Kiểm tra định kỳ.'};
+const EM_LOGIN_NOTICE={arena:'Bạn cần đăng nhập để tham gia Đấu trường tri thức.',donvi:'Bạn cần đăng nhập để xem Đơn vị.','adm:users':'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.',vaitro:'Bạn cần đăng nhập để xem Đơn vị.',uudash:'Bạn cần đăng nhập để xem Đơn vị.',thongbao:'Bạn cần đăng nhập để xem Đơn vị.',duyet:'Bạn cần đăng nhập để xem Đơn vị.',taikhoanhs:'Bạn cần đăng nhập để xem Đơn vị.',taikhoangv:'Bạn cần đăng nhập để xem Đơn vị.',matkhau:'Bạn cần đăng nhập để xem Đơn vị.',taolop:'Bạn cần đăng nhập để xem Đơn vị.',lopchitiet:'Bạn cần đăng nhập để xem Đơn vị.',phancong:'Bạn cần đăng nhập để xem Đơn vị.',giaobai:'Bạn cần đăng nhập để xem Đơn vị.',sodiem:'Bạn cần đăng nhập để xem Đơn vị.',banglop:'Bạn cần đăng nhập để xem Đơn vị.',hosohs:'Bạn cần đăng nhập để xem Đơn vị.',nganhangto:'Bạn cần đăng nhập để xem Đơn vị.',ketchuyen:'Bạn cần đăng nhập để xem Đơn vị.',nhatkyuu:'Bạn cần đăng nhập để xem Đơn vị.',hosocanhan:'Bạn cần đăng nhập để xem Đơn vị.',chinhsachquyen:'Bạn cần đăng nhập để xem Đơn vị.',quyencuatoi:'Bạn cần đăng nhập để xem quyền của mình.',practice:'Bạn cần đăng nhập để làm đề.',bulk:'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.',phongthi:'Bạn cần đăng nhập để vào thi.',kiemtradinhky:'Bạn cần đăng nhập để xem Kiểm tra định kỳ.',quanlyde:'Bạn cần đăng nhập để quản lý đề thi.',soande:'Bạn cần đăng nhập để soạn đề thi.'};
 
 function UserMenu(){const {user,setUser,go,setAdminMode}=useA();const exitAdmin=()=>{if(setAdminMode)setAdminMode(false)};const [o,setO]=useState(false);const ref=useRef(null);
  useEffect(()=>{if(!o)return;const f=e=>{if(ref.current&&!ref.current.contains(e.target))setO(false)},k=e=>{if(e.key==='Escape')setO(false)};document.addEventListener('mousedown',f);document.addEventListener('keydown',k);return()=>{document.removeEventListener('mousedown',f);document.removeEventListener('keydown',k)}},[o]);
@@ -12604,15 +14089,15 @@ function Footer({nav}){const {db,go,user,goContact,dark,setDark,setAdminMode}=us
   ${L.map(([t,a])=>h`<nav key=${t} aria-label=${t}><p class="text-sm font-bold mb-3">${t}</p><div class="grid gap-2 justify-items-start">${a.map(([k,l,c],ix)=>h`<button key=${ix} class="fl" onClick=${c?()=>goContact():()=>{if(setAdminMode)setAdminMode(false);go(k)}}>${l}</button>`)}</div></nav>`)}</div>
   <div class="border-t border-[var(--line)]"><div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center gap-x-5 gap-y-2">${soc.length>0&&h`<span class="flex items-center gap-3">${soc.map(([l,u,ini,c])=>h`<a key=${l} class="fl flex items-center gap-2" href=${u} target="_blank" rel="noreferrer" aria-label=${l}><span class="w-6 h-6 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0" style=${{background:c}}>${ini}</span>${l}</a>`)}</span>`}<span class="flex items-center gap-3"><${EmLangToggle}/><button class="fl" onClick=${()=>setDark(!dark)}>${dark?'☀️ Sáng':'🌙 Tối'}</button></span><p class="text-xs em-mut ml-auto">${F.copyright||'© 2026 EduMax'}</p></div></div></footer>`}
 
-const NAV_GROUP_DEFS=[['Tổng quan',['dash','dsdash','home']],['Học tập',['kythi','dethi','kiemtradinhky','practice','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['classes','lophocmoi','chamtu','report','ketqua']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Đơn vị & Người dùng',['donvi','vaitro','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau','chinhsachquyen','quyencuatoi']],['Quản trị',['quantrithithu','translations','caidat','nganhangcau','nhapde','adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users']]];
+const NAV_GROUP_DEFS=[['Tổng quan',['dash','dsdash','home']],['Học tập',['kythi','dethi','kiemtradinhky','practice','library','freematerials','arena','splab','rank','honors','news']],['Giảng dạy',['classes','lophocmoi','quanlyde','chamtu','report','ketqua']],['Điều hành',['ops','schedule','chatbot','loginactivity','system','audit']],['Đơn vị & Người dùng',['donvi','vaitro','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau','chinhsachquyen','quyencuatoi']],['Quản trị',['quantrithithu','translations','caidat','nganhangcau','nhapde','adm:programs','adm:banners','footeradmin','appearanceadmin','adm:news','adm:honors','adm:feedbacks','adm:subjects','adm:topics','adm:docs','adm:labs','adm:users']]];
 const groupedNav=nav=>{const used=new Set();const groups=NAV_GROUP_DEFS.map(([t,keys])=>{const items=nav.filter(([k])=>keys.includes(k)&&!used.has(k));items.forEach(([k])=>used.add(k));return[t,items]}).filter(([,items])=>items.length);const rest=nav.filter(([k])=>!used.has(k));if(rest.length)groups.push(['Khác',rest]);return groups};
 const EM_TOP_NAV=[['home','Trang chủ'],['kythi','Kỳ thi'],['practice','Luyện đề'],['arena','Đấu trường'],['freematerials','Tài liệu']];
-const EM_TOP_CUR={dash:'home',dethi:'practice',library:'freematerials',rank:'arena',honors:'arena',news:'freematerials',splab:'practice',mocks:'kythi',kiemtradinhky:'kythi',phongthi:'kythi',wrong:'practice',ketqua:'practice'};
+const EM_TOP_CUR={dash:'home',dethi:'practice',library:'freematerials',rank:'arena',honors:'arena',news:'freematerials',splab:'practice',mocks:'kythi',kiemtradinhky:'kythi',phongthi:'kythi',wrong:'practice',ketqua:'practice',quanlyde:'practice',soande:'practice'};
 function App(){
  const [db,setDb]=useState(loadDB);
  const [user,setUser0]=useState(null);
  const [view,setView]=useState(null);
- const PAGE_SLUGS={home:'trang-chu',dash:'tong-quan',news:'tin-tuc',practice:'luyen-de',library:'hoc-lieu',rank:'xep-hang',honors:'vinh-danh',feedback:'cam-nhan',splab:'sp-lab',classchat:'hop-chat-lop-hoc',kythi:'ky-thi',dethi:'de-thi',kiemtradinhky:'kiem-tra-dinh-ky',phongthi:'phong-thi',chamtu:'cham-tu-luan',ketqua:'ket-qua-cua-toi',quantrithithu:'quan-tri-ky-thi',nganhangcau:'ngan-hang-cau-hoi',nhapde:'nhap-de',lophocmoi:'lop-hoc-moi',donvi:'don-vi',vaitro:'vai-tro-quyen',taikhoanhs:'tai-khoan-hoc-sinh',taikhoangv:'tai-khoan-giao-vien',taolop:'tao-lop',phancong:'phan-cong-giang-day',sodiem:'so-diem',nganhangto:'ngan-hang-to',ketchuyen:'ket-chuyen-nam-hoc',nhatkyuu:'nhat-ky-kiem-toan',uudash:'tong-quan-don-vi',thongbao:'thong-bao-don-vi',duyet:'duyet',matkhau:'yeu-cau-cap-lai-mat-khau',lopchitiet:'chi-tiet-lop',giaobai:'giao-bai',banglop:'bang-tin-lop',hosohs:'ho-so-hoc-sinh',chinhsachquyen:'chinh-sach-quyen-giao-vien',quyencuatoi:'quyen-cua-toi',hosocanhan:'ho-so-ca-nhan',dsdash:'bang-dieu-khien-moi',translations:'ban-dich',caidat:'cai-dat-giao-dien',schedule:'lich-hoc-lich-thi',freematerials:'tai-lieu-mien-phi',arena:'dau-truong-tri-thuc',chatbot:'tro-ly-edumax',classes:'lop-hoc',report:'bao-cao',ops:'trung-tam-dieu-hanh',system:'kiem-tra-he-thong',audit:'nhat-ky',bulk:'nhap-tai-khoan',profile:'ho-so',login:'dang-nhap',parent:'theo-doi-con',wrong:'so-cau-sai',loginactivity:'muc-do-dang-nhap',appearanceadmin:'nhac-hieu-ung',footeradmin:'chan-trang'};
+ const PAGE_SLUGS={home:'trang-chu',dash:'tong-quan',news:'tin-tuc',practice:'luyen-de',library:'hoc-lieu',rank:'xep-hang',honors:'vinh-danh',feedback:'cam-nhan',splab:'sp-lab',classchat:'hop-chat-lop-hoc',quanlyde:'quan-ly-de',soande:'soan-de',kythi:'ky-thi',dethi:'de-thi',kiemtradinhky:'kiem-tra-dinh-ky',phongthi:'phong-thi',chamtu:'cham-tu-luan',ketqua:'ket-qua-cua-toi',quantrithithu:'quan-tri-ky-thi',nganhangcau:'ngan-hang-cau-hoi',nhapde:'nhap-de',lophocmoi:'lop-hoc-moi',donvi:'don-vi',vaitro:'vai-tro-quyen',taikhoanhs:'tai-khoan-hoc-sinh',taikhoangv:'tai-khoan-giao-vien',taolop:'tao-lop',phancong:'phan-cong-giang-day',sodiem:'so-diem',nganhangto:'ngan-hang-to',ketchuyen:'ket-chuyen-nam-hoc',nhatkyuu:'nhat-ky-kiem-toan',uudash:'tong-quan-don-vi',thongbao:'thong-bao-don-vi',duyet:'duyet',matkhau:'yeu-cau-cap-lai-mat-khau',lopchitiet:'chi-tiet-lop',giaobai:'giao-bai',banglop:'bang-tin-lop',hosohs:'ho-so-hoc-sinh',chinhsachquyen:'chinh-sach-quyen-giao-vien',quyencuatoi:'quyen-cua-toi',hosocanhan:'ho-so-ca-nhan',dsdash:'bang-dieu-khien-moi',translations:'ban-dich',caidat:'cai-dat-giao-dien',schedule:'lich-hoc-lich-thi',freematerials:'tai-lieu-mien-phi',arena:'dau-truong-tri-thuc',chatbot:'tro-ly-edumax',classes:'lop-hoc',report:'bao-cao',ops:'trung-tam-dieu-hanh',system:'kiem-tra-he-thong',audit:'nhat-ky',bulk:'nhap-tai-khoan',profile:'ho-so',login:'dang-nhap',parent:'theo-doi-con',wrong:'so-cau-sai',loginactivity:'muc-do-dang-nhap',appearanceadmin:'nhac-hieu-ung',footeradmin:'chan-trang'};
  const slugOf=p=>PAGE_SLUGS[p]||String(p).replace(/^adm:/,'quan-tri/').replace(/_/g,'-');
  const pageOfSlug=slug=>{const hit=Object.keys(PAGE_SLUGS).find(k=>PAGE_SLUGS[k]===slug);if(hit)return hit;if(slug.startsWith('quan-tri/'))return 'adm:'+slug.slice(9).replace(/-/g,'_');return slug.replace(/-/g,'_')};
  const routeFromHash=()=>{const _q={};const _h=location.hash||'';const _qi=_h.indexOf('?');const _hash=_qi>=0?_h.slice(0,_qi):_h;const _qs=_qi>=0?_h.slice(_qi+1):'';try{new URLSearchParams(_qs).forEach((v,k)=>{_q[k]=v})}catch(e){}const m=_hash.match(/^#tin-(\d+)$/);if(m)return{page:'article',art:m[1],query:_q};const n=_hash.match(/^#\/tin-tuc\/([^?]+)$/);if(n)return{page:'article',art:decodeURIComponent(n[1]),query:_q};const slug=_hash.replace(/^#\/?/,'').replace(/\/$/,'');const pg=slug?pageOfSlug(slug):'home';const rd=EM_HUB_REDIRECT[pg];if(rd)return{page:rd.page,art:null,query:Object.assign({},rd.query,_q),redirected:true};return{page:pg,art:null,query:_q}};
@@ -12635,7 +14120,7 @@ function App(){
  const log=()=>{};
  const role=user?(view||user.role):'guest';
  const can=c=>!!user&&(role==='admin'?user.role==='admin':!!ALLOW[role]&&ALLOW[role].includes(c)&&RANK[user.role]>=RANK[role]);
- const ACT=['practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','phongthi','chamtu','ketqua','quantrithithu','nganhangcau','nhapde','lophocmoi','donvi','vaitro','taikhoanhs','taikhoangv','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau','lopchitiet','giaobai','banglop','hosohs','chinhsachquyen','quyencuatoi','hosocanhan','dsdash','translations','caidat'];
+ const ACT=['practice','wrong','lab','splab','library','rank','chatbot','schedule','freematerials','ops','system','arena','footeradmin','appearanceadmin','loginactivity','phongthi','chamtu','ketqua','quantrithithu','nganhangcau','nhapde','lophocmoi','quanlyde','soande','donvi','vaitro','taikhoanhs','taikhoangv','taolop','phancong','sodiem','nganhangto','ketchuyen','nhatkyuu','uudash','thongbao','duyet','matkhau','lopchitiet','giaobai','banglop','hosohs','chinhsachquyen','quyencuatoi','hosocanhan','dsdash','translations','caidat'];
  const goHub=(p,params,replace)=>{const clean={};Object.keys(params||{}).forEach(k=>{const v=params[k];if(v!=null&&v!==''&&v!=='all')clean[k]=v});const qs=new URLSearchParams(clean).toString();const target='#/'+slugOf(p)+(qs?'?'+qs:'');setArt(null);setPage(p);setHubQ(clean);setMenu(false);if(location.hash===target)return;if(replace){try{history.replaceState(null,'',target)}catch(e){location.hash=target}}else location.hash=target};
  const go=p=>{const _rd=EM_HUB_REDIRECT[p];if(_rd){if(!user&&ACT.includes(_rd.page)){setLoginNotice(EM_LOGIN_NOTICE[_rd.page]||'Bạn cần đăng nhập để tiếp tục.');setMenu(false);return setPage('login')}setMenu(false);return goHub(_rd.page,_rd.query)}if(['homework','adm:questions','adm:exams','examimport','grading','qquality','mocks','adm:mocks'].includes(p))return setPage('home');if(p.startsWith('adm:')&&!user){setLoginNotice(p==='adm:users'?'Bạn cần đăng nhập để xem trang Người dùng & Tài khoản.':'Bạn cần đăng nhập để xem trang quản trị.');return setPage('login')}if(!user&&ACT.includes(p)){setLoginNotice(EM_LOGIN_NOTICE[p]||'Bạn cần đăng nhập để tiếp tục.');return setPage('login')}
   if(p.startsWith('tin:')){const id=p.slice(4);setArt(id);setPage('article');location.hash='#/tin-tuc/'+encodeURIComponent(id)}
@@ -12653,7 +14138,7 @@ function App(){
  if(!ready)return h`<div class="min-h-screen flex flex-col"><header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2"><span class="font-extrabold text-xl" style=${{color:'var(--brand)'}}>EduMax</span><span class="text-xs em-mut">Ôn luyện cho mọi kỳ thi</span></div></header><main class="max-w-7xl mx-auto px-3 py-10 grid gap-3"><h1 class="em-h1">Chinh phục mọi kỳ thi với EduMax</h1><p class="em-mut">Đang tải dữ liệu…</p></main></div>`;
  let body;
  if(page==='login')body=h`<${Login}/>`;else if(page.startsWith('adm:')){const c=page.slice(4);body=!user?h`<${Login}/>`:c==='users'?h`<${UuUsersAccountsPage}/>`:can(c)&&!['questions','exams','mocks'].includes(c)?h`<${CrudPage} col=${c} canEdit=${true}/>`:h`<${Empty} text="Tài khoản của bạn không có quyền truy cập mục này."/>`}
- else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${EmxPracticeHub}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:h`<${UuRedirectToUsers}/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${EmxMaterialsHub}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${EmxArenaHub}/>`,dsdash:!user?h`<${Login}/>`:h`<${DsRoleDash}/>`,translations:!user?h`<${Login}/>`:role==='admin'?h`<${DsTranslationPage}/>`:h`<${Empty} text="Bản dịch dành cho quản trị viên."/>`,caidat:!user?h`<${Login}/>`:h`<${DsSettingsPanel}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:h`<${EmxRoomNew}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`,donvi:!user?h`<${Login}/>`:h`<${UuShell} page="donvi"/>`,vaitro:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="vaitro"/>`:h`<${Empty} text="Vai trò & Quyền dành cho quản trị và đơn vị."/>`,uudash:!user?h`<${Login}/>`:h`<${UuShell} page="uudash"/>`,thongbao:!user?h`<${Login}/>`:h`<${UuShell} page="thongbao"/>`,duyet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="duyet"/>`:h`<${Empty} text="Duyệt yêu cầu dành cho giáo viên, đơn vị và quản trị."/>`,taikhoanhs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taikhoanhs"/>`:h`<${Empty} text="Tài khoản học sinh dành cho giáo viên, đơn vị và quản trị."/>`,taikhoangv:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="taikhoangv"/>`:h`<${Empty} text="Tài khoản giáo viên dành cho quản trị và đơn vị."/>`,matkhau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="matkhau"/>`:h`<${Empty} text="Yêu cầu cấp lại mật khẩu dành cho giáo viên, đơn vị và quản trị."/>`,taolop:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taolop"/>`:h`<${Empty} text="Tạo lớp dành cho giáo viên, đơn vị và quản trị."/>`,lopchitiet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="lopchitiet"/>`:h`<${Empty} text="Chi tiết lớp dành cho giáo viên, đơn vị và quản trị."/>`,phancong:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="phancong"/>`:h`<${Empty} text="Phân công giảng dạy dành cho quản trị và đơn vị."/>`,giaobai:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="giaobai"/>`:h`<${Empty} text="Giao bài dành cho giáo viên, đơn vị và quản trị."/>`,sodiem:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="sodiem"/>`:h`<${Empty} text="Sổ điểm dành cho giáo viên, đơn vị và quản trị."/>`,banglop:!user?h`<${Login}/>`:h`<${UuShell} page="banglop"/>`,hosohs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="hosohs"/>`:h`<${Empty} text="Hồ sơ học sinh dành cho giáo viên, đơn vị và quản trị."/>`,nganhangto:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="nganhangto"/>`:h`<${Empty} text="Ngân hàng tổ dành cho giáo viên, đơn vị và quản trị."/>`,ketchuyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="ketchuyen"/>`:h`<${Empty} text="Kết chuyển năm học dành cho quản trị và đơn vị."/>`,nhatkyuu:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="nhatkyuu"/>`:h`<${Empty} text="Nhật ký kiểm toán dành cho quản trị và đơn vị."/>`,hosocanhan:!user?h`<${Login}/>`:h`<${UuShell} page="hosocanhan"/>`,chinhsachquyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="chinhsachquyen"/>`:h`<${Empty} text="Chính sách quyền giáo viên dành cho quản trị và đơn vị."/>`,quyencuatoi:!user?h`<${Login}/>`:h`<${UuShell} page="quyencuatoi"/>`}[page]||h`<${Home}/>`;
+ else body={home:h`<${HomeV2}/>`,news:h`<${News}/>`,article:h`<${Article} id=${art}/>`,dash:!user?h`<${Login}/>`:role==='student'?h`<${Dash}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${Overview} role=${role}/>`,practice:!user?h`<${Login}/>`:h`<${EmxPracticeHub}/>`,wrong:!user?h`<${Login}/>`:h`<${Wrong}/>`,lab:!user?h`<${Login}/>`:h`<${SPLab}/>`,splab:!user?h`<${Login}/>`:h`<${SPLab}/>`,library:!user?h`<${Login}/>`:h`<${Library}/>`,rank:!user?h`<${Login}/>`:h`<${Rank}/>`,honors:h`<${Honors} key="h"/>`,feedback:h`<${Honors} key="f" tab0="feedback"/>`,audit:h`<${Audit}/>`,report:!user?h`<${Login}/>`:role==='parent'?h`<${ParentPage}/>`:h`<${ProfessionalReportPage}/>`,bulk:!user?h`<${Login}/>`:h`<${UuRedirectToUsers}/>`,classes:!user?h`<${Login}/>`:h`<${ClassesPage}/>`,parent:!user?h`<${Login}/>`:h`<${ParentPage}/>`,profile:!user?h`<${Login}/>`:h`<${ProfilePage}/>`,chatbot:!user?h`<${Login}/>`:['student','teacher','unit','admin'].includes(role)?h`<${ChatbotPage}/>`:h`<${Empty} text="Trợ lý EduMax hiện dành cho học sinh và giáo viên."/>`,schedule:!user?h`<${Login}/>`:h`<${SchedulePage}/>`,freematerials:!user?h`<${Login}/>`:h`<${EmxMaterialsHub}/>`,ops:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${OpsCenterPage}/>`:h`<${Empty} text="Trung tâm điều hành dành cho giáo viên, đơn vị và quản trị."/>`,system:!user?h`<${Login}/>`:role==='admin'?h`<${SystemCheckPage}/>`:h`<${Empty} text="Kiểm tra hệ thống dành cho quản trị viên."/>`,arena:!user?h`<${Login}/>`:h`<${EmxArenaHub}/>`,dsdash:!user?h`<${Login}/>`:h`<${DsRoleDash}/>`,translations:!user?h`<${Login}/>`:role==='admin'?h`<${DsTranslationPage}/>`:h`<${Empty} text="Bản dịch dành cho quản trị viên."/>`,caidat:!user?h`<${Login}/>`:h`<${DsSettingsPanel}/>`,footeradmin:!user?h`<${Login}/>`:role==='admin'?h`<${FooterAdminPage}/>`:h`<${Empty} text="Chân trang dành cho quản trị viên."/>`,appearanceadmin:!user?h`<${Login}/>`:role==='admin'?h`<${AppearanceAdminPage}/>`:h`<${Empty} text="Nhạc & hiệu ứng dành cho quản trị viên."/>`,loginactivity:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${LoginActivityPage}/>`:h`<${Empty} text="Mức độ đăng nhập dành cho giáo viên, đơn vị và quản trị."/>`,kythi:h`<${EmxExamsPage}/>`,dethi:h`<${EmxPapersPage}/>`,kiemtradinhky:!user?h`<${Login}/>`:h`<${EmxPeriodicPage}/>`,phongthi:h`<${EmxRoomNew}/>`,chamtu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxGradingPage}/>`:h`<${Empty} text="Chấm tự luận dành cho giáo viên, đơn vị và quản trị."/>`,ketqua:!user?h`<${Login}/>`:h`<${EmxResultsPage}/>`,quantrithithu:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxAdminPage}/>`:h`<${Empty} text="Quản trị Kỳ thi dành cho giáo viên, đơn vị và quản trị."/>`,nganhangcau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxBankPage}/>`:h`<${Empty} text="Ngân hàng câu hỏi dành cho giáo viên, đơn vị và quản trị."/>`,nhapde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxImportPage}/>`:h`<${Empty} text="Nhập đề dành cho giáo viên, đơn vị và quản trị."/>`,lophocmoi:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${EmxClassesPage}/>`:h`<${Empty} text="Lớp học dành cho giáo viên, đơn vị và quản trị."/>`,donvi:!user?h`<${Login}/>`:h`<${UuShell} page="donvi"/>`,vaitro:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="vaitro"/>`:h`<${Empty} text="Vai trò & Quyền dành cho quản trị và đơn vị."/>`,uudash:!user?h`<${Login}/>`:h`<${UuShell} page="uudash"/>`,thongbao:!user?h`<${Login}/>`:h`<${UuShell} page="thongbao"/>`,duyet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="duyet"/>`:h`<${Empty} text="Duyệt yêu cầu dành cho giáo viên, đơn vị và quản trị."/>`,taikhoanhs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taikhoanhs"/>`:h`<${Empty} text="Tài khoản học sinh dành cho giáo viên, đơn vị và quản trị."/>`,taikhoangv:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="taikhoangv"/>`:h`<${Empty} text="Tài khoản giáo viên dành cho quản trị và đơn vị."/>`,matkhau:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="matkhau"/>`:h`<${Empty} text="Yêu cầu cấp lại mật khẩu dành cho giáo viên, đơn vị và quản trị."/>`,taolop:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="taolop"/>`:h`<${Empty} text="Tạo lớp dành cho giáo viên, đơn vị và quản trị."/>`,lopchitiet:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="lopchitiet"/>`:h`<${Empty} text="Chi tiết lớp dành cho giáo viên, đơn vị và quản trị."/>`,phancong:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="phancong"/>`:h`<${Empty} text="Phân công giảng dạy dành cho quản trị và đơn vị."/>`,giaobai:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="giaobai"/>`:h`<${Empty} text="Giao bài dành cho giáo viên, đơn vị và quản trị."/>`,sodiem:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="sodiem"/>`:h`<${Empty} text="Sổ điểm dành cho giáo viên, đơn vị và quản trị."/>`,banglop:!user?h`<${Login}/>`:h`<${UuShell} page="banglop"/>`,hosohs:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="hosohs"/>`:h`<${Empty} text="Hồ sơ học sinh dành cho giáo viên, đơn vị và quản trị."/>`,nganhangto:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${UuShell} page="nganhangto"/>`:h`<${Empty} text="Ngân hàng tổ dành cho giáo viên, đơn vị và quản trị."/>`,ketchuyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="ketchuyen"/>`:h`<${Empty} text="Kết chuyển năm học dành cho quản trị và đơn vị."/>`,nhatkyuu:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="nhatkyuu"/>`:h`<${Empty} text="Nhật ký kiểm toán dành cho quản trị và đơn vị."/>`,hosocanhan:!user?h`<${Login}/>`:h`<${UuShell} page="hosocanhan"/>`,chinhsachquyen:!user?h`<${Login}/>`:['admin','unit'].includes(role)?h`<${UuShell} page="chinhsachquyen"/>`:h`<${Empty} text="Chính sách quyền giáo viên dành cho quản trị và đơn vị."/>`,quyencuatoi:!user?h`<${Login}/>`:h`<${UuShell} page="quyencuatoi"/>`,quanlyde:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${Emx2ExamsPage}/>`:h`<${Empty} text="Quản lý đề thi dành cho giáo viên, đơn vị và quản trị."/>`,soande:!user?h`<${Login}/>`:['admin','unit','teacher'].includes(role)?h`<${Emx2AuthorPage}/>`:h`<${Empty} text="Soạn đề dành cho giáo viên, đơn vị và quản trị."/>`}[page]||h`<${Home}/>`;
  if(user&&user.mustChange)body=h`<${ProfilePage} forced=${true}/>`;
  if(user&&user.status==='pending')body=h`<${Empty} text=${'Tài khoản '+ROLES[user.role]+' của bạn đang chờ Quản trị viên duyệt. Vui lòng đăng nhập lại sau khi được duyệt.'}/>`;
  if(user&&user.status==='deleted')body=h`<${Empty} text="Tài khoản của bạn đã bị xóa hoặc khóa quyền truy cập EduMax. Vui lòng liên hệ giáo viên hoặc quản trị viên."/>`;
