@@ -52,7 +52,80 @@ function canServerAction(action, role) {
   if (action === 'createClass') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
   if (action === 'assignTeacher' || action === 'getAudit') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'reissuePassword') return UU_ADMIN_ROLE_SET.has(r) || r === 'homeroom' || r === 'teacher';
+  if (action === 'list') return UU_STAFF_ROLES.has(r);
   return false;
+}
+
+// ---------- Lọc danh sách tài khoản theo phạm vi (17/12/2026) ----------
+// Hàm thuần cho action 'list' của trang Người dùng & Tài khoản đã gộp —
+// cùng ma trận với phía client (uuVisibleAccounts trong users-units-ui.js):
+// - sysadmin: mọi tài khoản.
+// - so/mid/principal: tài khoản có đơn vị trong phạm vi, hoặc HS có lớp
+//   thuộc đơn vị trong phạm vi; không thấy tài khoản sysadmin.
+// - homeroom/teacher: CHỈ học sinh có lớp mình phụ trách (myClassIds) —
+//   không thấy tài khoản giáo viên/quản trị nào.
+// - dept_head: chỉ xem HS trong phạm vi đơn vị; assistant: chỉ xem HS
+//   trong lớp mình. student/parent: không gọi được (canServerAction=false).
+// ctx: {role, orgIds, myClassIds}. users/enrollments/classes là dữ liệu
+// Firestore đã đọc. Trả danh sách đã lược trường (không mật khẩu/hash).
+function publicAccountItem(u, classIds) {
+  return {
+    uid: u.id || u.uid || '',
+    name: u.name || '',
+    username: u.username || '',
+    role: u.role || '',
+    orgId: u.orgId || u.unitId || '',
+    classes: classIds,
+    status: u.status || '',
+    studentCode: u.studentCode || '',
+  };
+}
+
+function filterListAccounts(ctx, users, enrollments, classes) {
+  const role = mapMainRole(ctx && ctx.role);
+  if (!UU_STAFF_ROLES.has(role)) return [];
+  const orgIds = new Set(ctx.orgIds || []);
+  const myClassIds = new Set(ctx.myClassIds || []);
+  const classOrg = new Map((classes || []).map((c) => [c.id, c.orgId || c.unitId || '']));
+  const studentClasses = new Map();
+  const addCls = (uid, cid) => {
+    if (!uid || !cid) return;
+    if (!studentClasses.has(uid)) studentClasses.set(uid, new Set());
+    studentClasses.get(uid).add(cid);
+  };
+  (enrollments || []).filter((e) => e && e.status === 'active').forEach((e) => {
+    addCls(e.studentUid || e.studentId, e.classId);
+  });
+  const classIdsOf = (u) => {
+    const out = new Set(studentClasses.get(u.id || u.uid) || []);
+    (u.classes || []).forEach((cid) => out.add(cid));
+    return Array.from(out);
+  };
+  const inOrg = (u) => {
+    const uOrg = u.orgId || u.unitId || '';
+    if (uOrg && orgIds.has(uOrg)) return true;
+    return classIdsOf(u).some((cid) => orgIds.has(classOrg.get(cid) || ''));
+  };
+  return (users || []).filter((u) => {
+    if (!u) return false;
+    if (role === 'sysadmin') return true;
+    // Tài khoản quản trị hệ thống mang role 'admin' trong users chính
+    // (hoặc 'sysadmin' trong kho UU) — quản trị đơn vị/GV không được thấy.
+    if (u.role === 'sysadmin' || u.role === 'admin') return false;
+    if (UU_ADMIN_ROLE_SET.has(role)) return inOrg(u);
+    if (role === 'teacher' || role === 'homeroom') {
+      if (u.role !== 'student') return false;
+      return classIdsOf(u).some((cid) => myClassIds.has(cid));
+    }
+    if (role === 'dept_head') {
+      return u.role === 'student' && inOrg(u);
+    }
+    if (role === 'assistant') {
+      if (u.role !== 'student') return false;
+      return classIdsOf(u).some((cid) => myClassIds.has(cid));
+    }
+    return false;
+  }).map((u) => publicAccountItem(u, classIdsOf(u)));
 }
 
 let jwksCache = { at: 0, keys: [] };
@@ -603,6 +676,26 @@ async function handler(req, res) {
       const orgId = cleanId(body.orgId, 80);
       requireScope(scope, orgId);
       result = { ok: true, allowed: true, orgId, orgIds: scope.orgIds, roles: Array.from(scope.roles) };
+    } else if (action === 'list') {
+      // Danh sách tài khoản cho trang Người dùng & Tài khoản đã gộp
+      // (17/12/2026). Học sinh/phụ huynh đã bị chặn ở requireApprovedUser;
+      // các vai trò còn lại chỉ thấy tài khoản trong phạm vi của mình theo
+      // filterListAccounts — ngoài phạm vi thì không trả về, không 403
+      // toàn bộ (danh sách rỗng thay vì lộ sự tồn tại của tài khoản khác).
+      if (!canServerAction('list', profile.role)) {
+        throw new ApiError(403, 'Vai trò của bạn không xem được danh sách tài khoản.', 'users-units/forbidden');
+      }
+      const [users, enrollments, classes] = await Promise.all([
+        firestoreList(admin, 'users'),
+        firestoreList(admin, 'enrollments'),
+        firestoreList(admin, 'classes'),
+      ]);
+      const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
+      const accounts = filterListAccounts(
+        { role: profile.role, orgIds: scope.orgIds, myClassIds: mine },
+        users, enrollments, classes,
+      );
+      result = { ok: true, accounts, total: accounts.length };
     } else if (action === 'listClasses') {
       const orgId = cleanId(body.orgId, 80);
       requireScope(scope, orgId);
@@ -836,3 +929,5 @@ module.exports.genTempPassword = genTempPassword;
 module.exports.mapMainRole = mapMainRole;
 module.exports.canServerAction = canServerAction;
 module.exports.cleanUsername = cleanUsername;
+module.exports.filterListAccounts = filterListAccounts;
+module.exports.publicAccountItem = publicAccountItem;
