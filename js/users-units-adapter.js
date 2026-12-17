@@ -152,6 +152,44 @@
     return callApi('getAudit', { orgId: orgId || '', limit: limit || 50 });
   }
 
+  // Quyền giáo viên chi tiết (17/12/2026): chính sách trường, ủy quyền tạm
+  // thời, yêu cầu quyền, trang "Quyền của tôi".
+  async function getMyPermissions() {
+    return callApi('getMyPermissions', {});
+  }
+
+  async function getTeacherPolicy(orgId) {
+    return callApi('getTeacherPolicy', { orgId: orgId });
+  }
+
+  async function saveTeacherPolicy(policy) {
+    return callApi('saveTeacherPolicy', { policy: policy });
+  }
+
+  async function requestPermission(request) {
+    return callApi('requestPermission', { request: request });
+  }
+
+  async function decidePermissionRequest(requestId, decision, note, validTo) {
+    return callApi('decidePermissionRequest', { requestId: requestId, decision: decision, note: note || '', validTo: validTo || 0 });
+  }
+
+  async function grantPermission(grant) {
+    return callApi('grantPermission', { grant: grant });
+  }
+
+  async function revokeGrant(grantId) {
+    return callApi('revokeGrant', { grantId: grantId });
+  }
+
+  async function listPermissionRequests(status) {
+    return callApi('listPermissionRequests', { status: status || '' });
+  }
+
+  async function listGrants(onlyActive) {
+    return callApi('listGrants', { onlyActive: onlyActive !== false });
+  }
+
   var api = {
     API_URL: API_URL,
     BRAND: BRAND,
@@ -170,6 +208,15 @@
     saveGradebook: saveGradebook,
     reissuePassword: reissuePassword,
     getAudit: getAudit,
+    getMyPermissions: getMyPermissions,
+    getTeacherPolicy: getTeacherPolicy,
+    saveTeacherPolicy: saveTeacherPolicy,
+    requestPermission: requestPermission,
+    decidePermissionRequest: decidePermissionRequest,
+    grantPermission: grantPermission,
+    revokeGrant: revokeGrant,
+    listPermissionRequests: listPermissionRequests,
+    listGrants: listGrants,
     notDeployed: notDeployed,
   };
 
