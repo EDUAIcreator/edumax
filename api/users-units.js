@@ -48,6 +48,7 @@ function canServerAction(action, role) {
   const r = mapMainRole(role);
   if (action === 'createOrg') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'createTeacher') return UU_ADMIN_ROLE_SET.has(r);
+  if (action === 'assignTeacherToOrg') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'createStudent') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
   if (action === 'createClass') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
   if (action === 'assignTeacher' || action === 'getAudit') return UU_ADMIN_ROLE_SET.has(r);
@@ -783,6 +784,33 @@ async function handler(req, res) {
       const issued = await issueTempPassword(admin, uid, username, payload.sub);
       await writeAudit(admin, { actorUid: payload.sub, action: 'teacher.create', target: uid, orgId, before: null, after: { username, role } });
       result = { ok: true, teacher: { uid, username, name, orgId, role }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+    } else if (action === 'assignTeacherToOrg') {
+      // Đưa giáo viên đã có vào đơn vị (17/12/2026): KHÔNG tạo tài khoản
+      // mới, không sinh mật khẩu — chỉ ghi membership + gán orgId/unitId.
+      // Chỉ quản trị; đơn vị phải là đơn vị thật trong phạm vi.
+      const data = isObject(body.teacher) ? body.teacher : {};
+      if (!canServerAction('assignTeacherToOrg', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được đưa giáo viên vào đơn vị.', 'users-units/forbidden');
+      const orgId = cleanId(data.orgId, 80);
+      if (!orgId || orgId === 'org-unassigned' || orgId === 'org-root') throw new ApiError(400, 'Bắt buộc chọn một đơn vị thật cho giáo viên.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const org = await firestoreGet(admin, `organizations/${orgId}`);
+      if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
+      const uid = cleanId(data.uid, 120);
+      const teacher = uid && await firestoreGet(admin, `users/${uid}`);
+      if (!teacher || !['teacher', 'homeroom', 'dept_head', 'assistant'].includes(teacher.role)) throw new ApiError(400, 'Tài khoản này không phải giáo viên.', 'users-units/invalid');
+      const role = ['teacher', 'homeroom', 'dept_head', 'assistant'].includes(data.role) ? data.role : 'teacher';
+      const subject = cleanText(data.subject, 80);
+      const mems = (await firestoreList(admin, 'memberships')).filter((mm) => mm.uid === uid && mm.orgId === orgId && mm.role === role && mm.status === 'active');
+      const writes = [updateWrite(admin, `users/${uid}`, { orgId, unitId: orgId, subject: subject || teacher.subject || '' })];
+      let memId;
+      if (mems.length) { memId = mems[0].id; }
+      else {
+        memId = 'mem_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        writes.push(updateWrite(admin, `memberships/${memId}`, { id: memId, uid, orgId, role, status: 'active', createdAt: Date.now() }));
+      }
+      await firestoreCommit(admin, writes);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'teacher.assign-org', target: uid, orgId, before: { orgId: teacher.orgId || '' }, after: { orgId, role } });
+      result = { ok: true, teacher: { uid, orgId, role }, alreadyAssigned: mems.length > 0 };
     } else if (action === 'createOrg') {
       // Yêu cầu 1: chỉ quản trị tạo đơn vị (kiểm tra ở server, không chỉ ẩn nút).
       const data = isObject(body.org) ? body.org : {};
