@@ -316,6 +316,34 @@ img,video,iframe{max-width:100%}.em-mobile-nav{padding-bottom:env(safe-area-inse
 @media(max-width:1023px){.em-home-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}.em-home-grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:639px){.em-home{gap:52px}.em-home-grid-4{grid-template-columns:minmax(0,1fr)}.em-home-grid-3{grid-template-columns:minmax(0,1fr)}.em-float-contact{bottom:84px}.em-float-list{display:none}.em-float-list.em-float-open{display:flex}}
 @media(prefers-reduced-motion:reduce){.em-reveal{opacity:1;transform:none;transition:none}}
+</style><style id="em-p4-layer">
+:root{--sky:#2F80ED}
+:root.dark{--sky:#6AA8FF}
+.em-card{border-radius:16px;box-shadow:0 6px 20px rgba(15,23,42,.07)}
+.em-card:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(185,28,28,.12)}
+.em-honor:hover,.em-quote:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(15,23,42,.12)}
+.em-btn,.em-btn2{border-radius:12px;min-height:44px}
+.em-chip[aria-pressed=true]{background:var(--btn);color:#fff;border-color:var(--btn)}
+.em-seg[aria-pressed=true]{background:var(--btn);color:#fff}
+.em-link{color:var(--sky)}
+.em-more{color:var(--sky)}
+.em-prose a{color:var(--sky)}
+.em-pill{background:var(--gold-soft);border-color:var(--gold-line);color:var(--gold)}
+@media(min-width:1024px){.em-topnav{padding:.5rem .5rem;font-size:14px}}
+@media(max-width:1279px){.em-head [aria-label="Tìm kiếm nhanh"]{display:none!important}}
+.em-head-role{display:none!important}
+@media(min-width:1440px){.em-head-role{display:block!important}}
+@media(max-width:639px){.em-head-auth .em-btn{display:none!important}.em-head{overflow-x:clip}}
+@media(max-width:399px){.em-head button[aria-label="EduMax, về trang chủ"] .text-xl{display:none}}
+.em-mobile-nav{grid-template-columns:repeat(4,1fr)}
+button.em-music-btn{bottom:84px}
+@media(min-width:1024px){button.em-music-btn{bottom:16px}}
+.emx-exam-standalone button.em-music-btn,.emx-exam-standalone .em-effects-canvas{display:none!important}
+.em-card,.em-hub-card{overflow-wrap:break-word}
+.max-w-7xl.w-full>*{min-width:0}
+.em-drawer-link>span{min-width:0;overflow-wrap:break-word}
+footer .fl{overflow-wrap:break-word}
+@media(prefers-reduced-motion:reduce){.em-card:hover,.em-honor:hover,.em-quote:hover{transform:none}}
 </style></head><body class="font-sans antialiased"><div id="root"></div>
 <script>
 const {useState,useEffect,useMemo,useRef,createContext,useContext}=React;
@@ -1895,7 +1923,7 @@ function HomeV2(){
   </section>
   <section class="em-reveal em-home-sec" aria-label="Khám phá EduMax">
    ${head('Khám phá EduMax','Sáu lối vào nhanh cho học sinh, giáo viên và phụ huynh.')}
-   <div class="em-home-grid-4">${EXPLORE.map(([i,t,d,fn,tone])=>h`<button key=${t} class=${'em-card em-hub-card text-left '+tone} onClick=${fn}>
+   <div class="em-home-grid-4">${EXPLORE.map(([i,t,d,fn,tone])=>h`<button key=${t} class=${'em-card em-hub-card em-home-card text-left '+tone} onClick=${fn}>
     <span class="em-icon-bubble"><${Ic} n=${i}/></span>
     <b class="block mt-3 text-lg em-hub-card-title">${t}</b><span class="block text-sm em-mut mt-1 leading-relaxed">${d}</span></button>`)}</div>
   </section>
@@ -2007,7 +2035,7 @@ function AppearanceEffects(){
  const playMp3=()=>{try{if(audioRef.current)audioRef.current.pause();const a=new Audio(effTrack.src);a.loop=cfg.loop;a.volume=Math.min(.5,cfg.volume/100);audioRef.current=a;const pr=a.play();if(pr){pr.then(()=>setPlaying(true)).catch(()=>setPlaying(false));return pr}return Promise.resolve()}catch(e){setPlaying(false);return Promise.reject(e)}};
  useEffect(()=>{if(isYt||!cfg.autoplay||!effTrack||!effTrack.src)return;let done=false;const start=()=>{if(done)return;const pr=playMp3();if(pr&&pr.then)pr.then(()=>{done=true}).catch(()=>{})};start();const evs=['pointerdown','touchstart','keydown'];evs.forEach(ev=>window.addEventListener(ev,start,{once:true,passive:true}));return()=>{evs.forEach(ev=>window.removeEventListener(ev,start));if(audioRef.current){try{audioRef.current.pause()}catch(e){}audioRef.current=null}setPlaying(false)}},[isYt,effTrack&&effTrack.id,cfg.autoplay,cfg.volume,cfg.loop]);
  const toggle=()=>{if(isYt){const p=ytPlayerRef.current;if(!p)return;try{if(playing)p.pauseVideo();else p.playVideo()}catch(e){}}else if(audioRef.current){if(playing){audioRef.current.pause();setPlaying(false)}else{audioRef.current.play().then(()=>setPlaying(true)).catch(()=>{})}}else if(effTrack&&effTrack.src){playMp3()}};
- return h`<div><canvas ref=${canvasRef} class="em-effects-canvas"></canvas>${isYt?h`<div ref=${ytBoxRef} style=${{position:'fixed',width:'1px',height:'1px',opacity:0,pointerEvents:'none',left:'-10px',bottom:'-10px',overflow:'hidden'}}></div>`:null}<button class="fixed left-4 bottom-4 z-[60] w-11 h-11 rounded-full shadow-xl bg-white/90 dark:bg-slate-800/90 border border-[var(--line)] text-xl" onClick=${toggle} aria-label=${playing?'Tắt nhạc nền':'Bật nhạc nền'} title=${playing?'Đang phát: '+(effTrack.title||'Nhạc nền'):'Bật nhạc nền'}>${playing?'🔊':'🔇'}</button></div>`}
+ return h`<div><canvas ref=${canvasRef} class="em-effects-canvas"></canvas>${isYt?h`<div ref=${ytBoxRef} style=${{position:'fixed',width:'1px',height:'1px',opacity:0,pointerEvents:'none',left:'-10px',bottom:'-10px',overflow:'hidden'}}></div>`:null}<button class="fixed left-4 bottom-4 z-[60] w-11 h-11 rounded-full shadow-xl bg-white/90 dark:bg-slate-800/90 border border-[var(--line)] text-xl em-music-btn" onClick=${toggle} aria-label=${playing?'Tắt nhạc nền':'Bật nhạc nền'} title=${playing?'Đang phát: '+(effTrack.title||'Nhạc nền'):'Bật nhạc nền'}>${playing?'🔊':'🔇'}</button></div>`}
 
 function AppearanceAdminPage(){
  const {db,refresh}=useA();const [cfg,setCfg]=useState(()=>emNormAppearance(db.appearance));const [msg,setMsg]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false);const [ytFail,setYtFail]=useState(null);const [upBusy,setUpBusy]=useState(-1);
@@ -4469,7 +4497,7 @@ function EmxRoomPage(){
   <div class=${card}><p class="text-sm">Thời gian: ${paper.minutes} phút · Thang điểm: ${paper.scale} · Số câu: ${paper.questions.length}</p>
   <p class="text-sm em-mut mt-2">Quy chế: không rời tab trong giờ thi, không sao chép nội dung câu hỏi, mỗi tài khoản một phiên thi tại một thời điểm. Bài làm tự lưu liên tục; tải lại trang vẫn khôi phục được.</p>
   <label class="flex gap-2 items-center mt-3 text-sm font-semibold"><input type="checkbox" checked=${agreed} onChange=${e=>setAgreed(e.target.checked)}/> Tôi đã đọc quy chế</label>
-  <div class="flex gap-2 mt-3"><button class=${btn} disabled=${!agreed} onClick=${()=>{setStarted(true);setLeft((paper.minutes||45)*60)}}>Bắt đầu</button>
+  <div class="flex flex-wrap gap-2 mt-3"><button class=${btn} disabled=${!agreed} onClick=${()=>{setStarted(true);setLeft((paper.minutes||45)*60)}}>Bắt đầu</button>
   <select class=${inp} value=${paper.id} onChange=${e=>setPaper(d.papers.find(p=>p.id===e.target.value))}>${d.papers.map(p=>h`<option key=${p.id} value=${p.id}>${p.title}</option>`)}</select></div></div></section>`;
  const q=paper.questions[idx];const mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');
  const onPhoto=async(qid,file)=>{if(!file)return;
@@ -5565,6 +5593,7 @@ if (typeof module !== 'undefined' && module.exports) {
     uuGradeRows, uuDisplayName,
     uuSearchOrgs, uuCanDeleteOrg, uuOrgHistory,
     uuMergeServerState, uuAssignServerResult, uuSyncFromServer,
+    uuOrgOnServer, uuAssignOrgPrecheck, uuEnsureServerOrgIds,
     uuGenOrgCode, uuOrgNameDup,
     UU_T_PERMS, UU_T_PERM_GROUPS, UU_T_ROLE_DEFAULTS, UU_T_REQUIRE_APPROVAL_DEFAULTS,
     UU_T_TEMPLATES, UU_T_TEMPLATE_LABEL, UU_T_EFFECT_LABEL, UU_T_SOURCE_LABEL,
@@ -5765,7 +5794,20 @@ function uuAssignServerResult(r, already, accName, orgName) {
   if (!r) return { writeLocal: true, showCard: true, msg: okMsg + ' (Chưa qua máy chủ — adapter chưa sẵn sàng.)' };
   if (r.local) return { writeLocal: true, showCard: true, msg: okMsg + ' (Đã lưu cục bộ; máy chủ chưa triển khai nên chưa đồng bộ.)' };
   if (r.ok) return { writeLocal: true, showCard: true, msg: okMsg };
-  return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Chưa đưa giáo viên vào đơn vị — hãy đăng nhập lại rồi thử lại.' };
+  // Lỗi 404/403 phân biệt rõ (17/12/2026): đơn vị chưa có trên máy chủ
+  // thì hướng dẫn đồng bộ — KHÔNG bảo "đăng nhập lại" vì đăng nhập lại
+  // không sửa được gì. Chỉ lỗi phiên đăng nhập (401/auth) mới giữ lời
+  // nhắc đăng nhập lại (thông báo của server đã có sẵn).
+  if (r.code === 'users-units/org-not-synced') {
+    return { writeLocal: false, showCard: false, msg: (r.message || 'Đơn vị này chưa có trên máy chủ.') + ' Chưa đưa giáo viên vào đơn vị.' };
+  }
+  if (r.code === 'users-units/out-of-scope') {
+    return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: đơn vị này chưa có trên máy chủ hoặc nằm ngoài phạm vi của bạn — kiểm tra đồng bộ đơn vị / tài khoản đang dùng. Chưa đưa giáo viên vào đơn vị.' };
+  }
+  if (r.code === 'users-units/auth' || r.code === 'users-units/not-signed-in') {
+    return { writeLocal: false, showCard: false, msg: (r.message || 'Phiên đăng nhập chưa hợp lệ.') + ' Chưa đưa giáo viên vào đơn vị.' };
+  }
+  return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Chưa đưa giáo viên vào đơn vị.' };
 }
 // Tải trạng thái của người gọi từ server về rồi hợp nhất vào kho local.
 // api: mặc định window.EduMaxUsersUnits (cho phép truyền api giả trong test).
@@ -5796,7 +5838,41 @@ async function uuSyncFromServer(user, setD, api, opts) {
   try { uuSave(merged); } catch (e) { /* hết dung lượng: vẫn cập nhật UI */ }
   if (typeof setD === 'function') setD(merged);
   uuSyncCache = { uid: uid, at: now };
+  // Ghi lại id các đơn vị đã thấy trên máy chủ (17/12/2026): trang gán
+  // giáo viên dùng để chặn sớm khi đơn vị chỉ có ở local.
+  uuServerOrgIds = { uid: uid, at: now, ids: (r.orgs || []).map((o) => o && o.id).filter(Boolean) };
   return { ok: true, skipped: false, addedOrgs: addedOrgs, addedMems: addedMems };
+}
+// Danh sách đơn vị đã thấy trên máy chủ (17/12/2026): uuSyncFromServer
+// ghi lại ids từ myState mỗi lần đồng bộ thành công. Trang gán giáo viên
+// dùng để chặn sớm khi đơn vị chỉ có ở local (chưa đồng bộ) — không cần
+// đợi server trả 403 gây hiểu lầm. Cache 5 phút / tài khoản.
+var uuServerOrgIds = { uid: '', at: 0, ids: null };
+function uuOrgOnServer(serverOrgIds, orgId) {
+  if (!orgId || !Array.isArray(serverOrgIds)) return false;
+  return serverOrgIds.indexOf(orgId) >= 0;
+}
+// Quyết định chặn sớm trước khi gán giáo viên: đơn vị chưa có trên máy
+// chủ thì chặn ngay, không gửi request. serverOrgIds=null (không gọi được
+// máy chủ) thì không chặn — để server trả lỗi rõ ràng (404 đồng bộ).
+// Trả '' khi được gửi tiếp, ngược lại trả thông báo chặn.
+function uuAssignOrgPrecheck(orgId, serverOrgIds) {
+  if (!orgId) return 'Chọn một đơn vị.';
+  if (!serverOrgIds) return '';
+  if (!uuOrgOnServer(serverOrgIds, orgId)) return 'Đơn vị này chưa có trên máy chủ — hãy đồng bộ đơn vị lên máy chủ trước (trang Đơn vị, nút "Đồng bộ đơn vị lên máy chủ").';
+  return '';
+}
+// Lấy danh sách id đơn vị trên máy chủ để đối chiếu: dùng cache từ lần
+// đồng bộ khi mở phân hệ (uuSyncFromServer); chưa có thì gọi myState mới
+// qua uuSyncFromServer (force). Trả mảng ids, hoặc null khi không gọi
+// được máy chủ.
+async function uuEnsureServerOrgIds(user, setD, api) {
+  const uid = user && user.id;
+  const now = (typeof uuNow === 'function') ? uuNow() : Date.now();
+  if (uid && uuServerOrgIds.uid === uid && uuServerOrgIds.ids && now - uuServerOrgIds.at < 5 * 60 * 1000) return uuServerOrgIds.ids;
+  const out = await uuSyncFromServer(user, setD, api, { force: true });
+  if (out && out.ok && uuServerOrgIds.ids) return uuServerOrgIds.ids;
+  return null;
 }
 /* Thống kê một đơn vị (gồm các đơn vị con): GV = membership role
    teacher/homeroom/assistant/dept_head; HS = enrollment trong các lớp;
@@ -5917,7 +5993,7 @@ function UuOrgTreePage({user,d,setD}){
     if(!api||typeof api.myState!=='function'||typeof api.createOrg!=='function'){setSyncBusy(false);setMsg('Chưa gọi được máy chủ (adapter chưa sẵn sàng). Các đơn vị vẫn chỉ ở máy này.');return}
     let st=null;
     try{st=await api.myState()}catch(e){st=null}
-    if(!st||!st.ok){setSyncBusy(false);setMsg('Không lấy được danh sách đơn vị trên máy chủ: '+((st&&st.message)||'hãy đăng nhập lại rồi thử lại.'));return}
+    if(!st||!st.ok){setSyncBusy(false);setMsg('Không lấy được danh sách đơn vị trên máy chủ: '+((st&&st.message)||'không gọi được máy chủ — kiểm tra mạng rồi thử lại.'));return}
     const onServer=new Set((st.orgs||[]).map(o=>o&&o.id));
     const missing=(d.orgs||[]).filter(o=>o&&o.id&&!onServer.has(o.id));
     if(!missing.length){setSyncBusy(false);setMsg('Mọi đơn vị đã có trên máy chủ ('+(d.orgs||[]).length+' đơn vị). Không cần đồng bộ.');return}
@@ -6324,7 +6400,7 @@ function UuTeacherPolicyPage({ user, d, setD }) {
     try { setD(nd); } catch (e) { /* bỏ qua */ }
     setBusy(false);
     if (r && r.ok) setMsg('Đã lưu chính sách cho đơn vị — có hiệu lực ngay cho lần kiểm tra quyền tiếp theo (không cần đăng nhập lại).');
-    else if (r && !r.ok) setMsg('Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Đã lưu tạm vào máy này, hãy thử lưu lại sau khi đăng nhập lại.');
+    else if (r && !r.ok) setMsg('Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Đã lưu tạm vào máy này' + ((r.code === 'users-units/auth' || r.code === 'users-units/not-signed-in') ? ', hãy đăng nhập lại rồi thử lưu lại.' : ', hãy thử lưu lại sau.'));
     else setMsg('Đã lưu chính sách vào máy này (máy chủ chưa phản hồi — chính sách sẽ đồng bộ khi API sẵn sàng).');
   };
   const decideReq = async (req, decision) => {
@@ -6434,7 +6510,7 @@ function UuMyPermissionsPage({ user, d, setD }) {
   const groups = Object.keys(UU_T_PERM_GROUPS);
   const badge = (effect) => effect === 'allow' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : effect === 'require_approval' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
   return h`<section class="grid gap-4">
-    <div><h1 class="text-2xl font-extrabold">Quyền của tôi</h1><p class="text-sm em-mut">Vai trò của bạn: ${myRoles.length ? myRoles.map((r) => { const rr = ((d && d.roles) || []).find((x) => x.id === r); return rr ? rr.name : r; }).join(', ') : (user.role || '—')} · Mẫu chính sách đang áp dụng: <b>${UU_T_TEMPLATE_LABEL[template] || template}</b>${srv ? '' : ' (tính từ dữ liệu trên máy này — đăng nhập lại để đồng bộ từ máy chủ)'}</p></div>
+    <div><h1 class="text-2xl font-extrabold">Quyền của tôi</h1><p class="text-sm em-mut">Vai trò của bạn: ${myRoles.length ? myRoles.map((r) => { const rr = ((d && d.roles) || []).find((x) => x.id === r); return rr ? rr.name : r; }).join(', ') : (user.role || '—')} · Mẫu chính sách đang áp dụng: <b>${UU_T_TEMPLATE_LABEL[template] || template}</b>${srv ? '' : ' (tính từ dữ liệu trên máy này — mở lại phân hệ để đồng bộ từ máy chủ)'}</p></div>
     ${msg ? h`<p class="text-sm font-semibold" role="status">${msg}</p>` : null}
     ${groups.map((g) => h`<div key=${g} class=${UU_A_CARD}><h2 class="font-extrabold mb-2">${UU_T_PERM_GROUPS[g]}</h2>${perms.filter((p) => p.group === g).map((p) => h`<div key=${p.code} class="flex flex-wrap items-center gap-2 py-2 border-b text-sm"><span class="flex-1 min-w-[200px]">${p.vi}${p.sensitivity === 'sensitive' ? ' · Nhạy cảm' : ''}</span><span class=${'rounded-full px-2 py-0.5 text-xs font-bold ' + badge(p.effect)}>${UU_T_EFFECT_LABEL[p.effect] || p.effect}</span><span class="text-xs em-mut">${UU_T_SOURCE_LABEL[p.source] || p.source}${p.source === 'grant' ? ' bởi ' + personName(p.grantedBy) + (p.validTo ? ' đến ' + uuAFmtDate(p.validTo) : '') : ''}</span>${p.effect !== 'allow' ? h`<span class="flex gap-2"><button type="button" class=${UU_A_BTN2} disabled title=${'Cần quyền: ' + p.vi} style=${{ opacity: 0.45 }}>Dùng quyền này</button><button type="button" class=${UU_A_BTN2} onClick=${() => { setReqPerm(p.code); setMsg(''); }}>Yêu cầu quyền</button></span>` : null}</div>`)}</div>`)}
     <div class=${UU_A_CARD}><h2 class="font-extrabold mb-2">Yêu cầu thêm quyền</h2><div class="grid sm:grid-cols-2 gap-3">
@@ -7504,11 +7580,19 @@ function UuCreateTeacherPage({user,d,setD}){
   const uid=selTeacherId;
   const now=uuNow();
   const already=(d.memberships||[]).some(m=>m.uid===uid&&m.orgId===orgId&&m.role===uuRole&&m.status==='active');
+  // CHẶN SỚM (17/12/2026): đơn vị chỉ có ở local (chưa đồng bộ lên máy
+  // chủ) thì chặn ngay tại đây, không gửi request — server sẽ trả 403
+  // "không có quyền xem" gây hiểu lầm là lỗi phân quyền/đăng nhập.
+  setBusy(true);setMsg('Đang kiểm tra đơn vị trên máy chủ…');
+  const api=(typeof window!=='undefined')?window.EduMaxUsersUnits:null;
+  const srvIds=await uuEnsureServerOrgIds(user,setD,api);
+  const pre=uuAssignOrgPrecheck(orgId,srvIds);
+  if(pre){setBusy(false);setMsg(pre);return}
   // CHỜ SERVER TRƯỚC (17/12/2026): trước đây trang báo thành công ngay sau
   // khi ghi local, lỗi server chỉ hiện sau (hoặc im lặng) nên quản trị
   // tưởng đã gán xong. Giờ chỉ ghi local + hiện thẻ xanh khi server trả
   // ok:true (hoặc API chưa triển khai thì ghi rõ "chưa qua máy chủ").
-  setBusy(true);setAssigned(null);setMsg('Đang lưu lên máy chủ…');
+  setAssigned(null);setMsg('Đang lưu lên máy chủ…');
   let r=null;
   try{
     if(typeof window!=='undefined'&&window.EduMaxUsersUnits&&typeof window.EduMaxUsersUnits.assignTeacherToOrg==='function'){
@@ -8751,7 +8835,7 @@ var ER_CSS=[
 '.er-fsbtn{border:1px solid var(--flag);background:#fff;color:#92400E;border-radius:999px;padding:6px 14px;font-weight:800;cursor:pointer;min-height:36px}',
 '.er-violbar{background:#FEF2F2;color:#B91C1C;border-bottom:1px solid #FECACA;padding:8px 16px;font-size:14px;font-weight:700}',
 '@media (max-width:1279px){.er-nav{width:280px;flex-basis:280px}.er-grid{grid-template-columns:repeat(4,1fr)}.er-codes{flex-direction:column}.er-codes>*{width:100%}}',
-'@media (max-width:767px){.er-top{height:56px;flex-basis:56px;gap:8px;padding:0 10px}.er-who small,.er-hide-m{display:none}.er-subject{font-size:16px}.er-drawer-btn{display:inline-flex}.er-nav{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:72vh;z-index:40;border-right:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);transform:translateY(105%);transition:transform .25s ease}.er-nav.open{transform:translateY(0)}.er-grid{grid-template-columns:repeat(5,1fr)}.er-flagbtn span{display:none}.er-qscroll{padding:18px 14px}.er-bottom{padding:10px}.er-codes{flex-direction:column}}',
+'@media (max-width:767px){.er-top{height:auto;min-height:56px;flex-basis:auto;flex-wrap:wrap;row-gap:4px;gap:8px;padding:8px 10px}.er-who small,.er-hide-m{display:none}.er-subject{font-size:16px}.er-pill{display:none}.er-top-right{gap:8px}.er-top-right button[aria-label="Xem phím tắt"]{display:none}.er-top-right .er-drawer-btn:last-child{display:none}.er-drawer-btn{display:inline-flex}.er-nav{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;max-height:72vh;z-index:40;border-right:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.18);transform:translateY(105%);transition:transform .25s ease}.er-nav.open{transform:translateY(0)}.er-grid{grid-template-columns:repeat(5,1fr)}.er-flagbtn span{display:none}.er-qscroll{padding:18px 14px}.er-bottom{padding:10px}.er-bottom .er-btn-outline,.er-bottom .er-flagbtn{white-space:nowrap;flex:none}.er-toast{top:120px;right:12px}.er-codes{flex-direction:column}}',
 '@media (prefers-reduced-motion:reduce){.er-clock.danger{animation:none}.er-nav{transition:none}}'
 ].join('\n');
 
@@ -12372,20 +12456,20 @@ function App(){
  const myExp=Math.round((db.results||[]).filter(r=>r.uid===(user&&user.id)).reduce((s,r)=>s+(Number(r.scoreClaimed!=null?r.scoreClaimed:r.scorePoints)||0),0));
  const NavBtn=([k,l],mob)=>h`<button key=${k} aria-current=${cur===k?'page':undefined} onClick=${()=>go(k)} class="em-nav ${mob?'em-nav-m':''}"><${Ic} n=${NAVIC[k]||(k.startsWith('adm:')?'cog':'dot')} cls="h-4 w-4"/>${l}</button>`;
  return h`<${Ctx.Provider} value=${{db,save,log,user,setUser,go,prog,setProg,refresh,goContact,dark,setDark,setAdminMode,hubQ,goHub}}><div class="min-h-screen flex flex-col pb-20 lg:pb-0">
- <header class="em-head"><div class="max-w-7xl mx-auto px-3 h-16 flex items-center gap-2">
+ <header class="em-head"><div class="max-w-[1440px] mx-auto px-3 h-16 flex items-center gap-1.5">
    <span class="lg:hidden"><button class="em-btn2 !p-2" onClick=${()=>setMenu(!menu)} aria-label="Mở menu" aria-expanded=${menu}><${Ic} n="menu" cls="h-5 w-5"/></button></span>
    <button class="flex items-center gap-2.5 text-left shrink-0" onClick=${()=>{setAdminMode(false);go('home')}} aria-label="EduMax, về trang chủ"><${Owl} cls="h-10 w-10"/><span class="grid gap-1"><${Wordmark}/><span class="hidden sm:block text-[11px] em-mut leading-none">${user?(role==='student'?('Học sinh · Lớp '+(((db.classes||[]).filter(c=>(db.classMembers||[]).some(m=>m.classId===c.id&&m.studentId===user.id)).map(c=>c.name).join(', '))||'chưa xếp lớp')):ROLES[role]):'Ôn luyện cho mọi kỳ thi'}</span></span></button>
    <span class="flex-1 lg:hidden"/>
    <nav class="hidden lg:flex flex-1 items-center justify-center gap-0.5" aria-label="Điều hướng chính">${EM_TOP_NAV.map(([k,l])=>h`<button key=${k} aria-current=${topCur===k?'page':undefined} onClick=${()=>{setAdminMode(false);go(k)}} class="em-topnav ${topCur===k?'em-topnav-on':''}">${l}</button>`)}</nav>
-   ${user&&h`<span class="hidden md:inline-flex em-pill" title="Chuỗi ngày học liên tiếp">🔥 ${myStreak} ngày</span>`}
-   ${user&&h`<span class="hidden md:inline-flex em-pill" title="Tổng điểm đã đạt">⭐ ${myExp} EXP</span>`}
-   ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
-   ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden sm:block" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
+   ${user&&h`<span class="hidden xl:inline-flex em-pill" title="Chuỗi ngày học liên tiếp">🔥 ${myStreak} ngày</span>`}
+   ${user&&h`<span class="hidden xl:inline-flex em-pill" title="Tổng điểm đã đạt">⭐ ${myExp} EXP</span>`}
+   ${user&&VIEWS[user.role].length>1&&h`<select class="${inp} !w-auto !py-1.5 em-head-role" value=${role} onChange=${e=>setView(e.target.value)} aria-label="Xem với vai trò">${VIEWS[user.role].map(k=>h`<option key=${k} value=${k}>Xem: ${ROLES[k]}</option>`)}</select>`}
+   ${(db.programs||[]).length>0&&h`<select class="${inp} !w-auto !py-1.5 hidden xl:block" value=${prog} onChange=${e=>setProg(e.target.value)} aria-label="Chọn kỳ thi"><option value="">Mọi kỳ thi</option>${db.programs.map(pr=>h`<option key=${pr.id} value=${pr.id}>${pr.name}</option>`)}</select>`}
    ${user&&h`<${GlobalSearch}/>`}${user&&h`<${ProNotifBell}/>`}
    ${canManage&&!adminMode&&h`<button class="${btn2} hidden sm:inline-flex" onClick=${()=>{setAdminMode(true);go('dash')}}>Khu quản lý</button>`}
    ${adminMode&&h`<button class="${btn2} hidden sm:inline-flex" onClick=${()=>{setAdminMode(false);go('home')}}>Về trang học tập</button>`}
    <button class="em-btn2 !p-2" onClick=${()=>setDark(!dark)} aria-label=${dark?'Chuyển sang giao diện sáng':'Chuyển sang giao diện tối'}><${Ic} n=${dark?'sun':'moon'} cls="h-5 w-5"/></button>
-   ${user?h`<${UserMenu}/>`:h`<span class="flex items-center gap-2"><button class=${btn2} onClick=${()=>go('login')}>Đăng nhập</button><button class=${btn} onClick=${()=>goContact()}>Đăng ký</button></span>`}</div>
+   ${user?h`<${UserMenu}/>`:h`<span class="flex items-center gap-2 em-head-auth"><button class=${btn2} onClick=${()=>go('login')}>Đăng nhập</button><button class=${btn} onClick=${()=>goContact()}>Đăng ký</button></span>`}</div>
  </header>
  ${menu&&h`<div class="em-drawer" role="dialog" aria-label="Menu EduMax"><div class="flex items-center justify-between"><button class="flex items-center gap-2.5" onClick=${()=>{setAdminMode(false);go('home')}} aria-label="EduMax, về trang chủ"><${Owl} cls="h-9 w-9"/><${Wordmark} cls="text-lg"/></button><button class="em-btn2 !p-2" onClick=${()=>setMenu(false)} aria-label="Đóng menu">✕</button></div>
  <div class="grid gap-2 mt-5">${EM_TOP_NAV.map(([k,l])=>h`<button key=${k} aria-current=${topCur===k?'page':undefined} onClick=${()=>{setAdminMode(false);go(k)}} class="em-drawer-link">${l}<span aria-hidden="true">→</span></button>`)}</div>

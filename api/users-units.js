@@ -828,6 +828,24 @@ function requireScope(scope, orgId) {
   }
 }
 
+// Phân biệt 404/403 cho đơn vị (17/12/2026): đơn vị chỉ tồn tại trong
+// localStorage của quản trị (chưa đồng bộ lên Firestore) thì KHÔNG có
+// trong scope.orgs — trả 404 kèm hướng dẫn bấm "Đồng bộ đơn vị lên máy
+// chủ", thay vì 403 "không có quyền xem" gây hiểu lầm là lỗi phân quyền
+// hay hết phiên đăng nhập. Đơn vị có thật nhưng ngoài phạm vi thì giữ
+// 403 như trước. scope.orgs là toàn bộ đơn vị trên máy chủ (myScope tải
+// hết), nên kiểm tra tồn tại ở đây là đủ, không cần đọc Firestore thêm.
+function requireOrgInScope(scope, orgId) {
+  if (!orgId) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
+  const orgs = (scope && scope.orgs) || [];
+  if (!orgs.some((o) => o && o.id === orgId)) {
+    throw new ApiError(404, 'Đơn vị này chưa có trên máy chủ — hãy bấm "Đồng bộ đơn vị lên máy chủ" ở trang Đơn vị rồi thử lại.', 'users-units/org-not-synced');
+  }
+  if (!scope.orgIds.includes(orgId)) {
+    throw new ApiError(403, 'Bạn không có quyền xem dữ liệu của đơn vị này.', 'users-units/out-of-scope');
+  }
+}
+
 async function requireApprovedUser(admin, uid) {
   const profile = await firestoreGet(admin, `users/${uid}`);
   if (!profile || profile.status !== 'approved') throw new ApiError(403, 'Tài khoản chưa được duyệt.', 'users-units/not-approved');
@@ -1165,7 +1183,7 @@ async function handler(req, res) {
       if (!canServerAction('assignTeacherToOrg', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được đưa giáo viên vào đơn vị.', 'users-units/forbidden');
       const orgId = cleanId(data.orgId, 80);
       if (!orgId || orgId === 'org-unassigned' || orgId === 'org-root') throw new ApiError(400, 'Bắt buộc chọn một đơn vị thật cho giáo viên.', 'users-units/invalid');
-      requireScope(scope, orgId);
+      requireOrgInScope(scope, orgId);
       await requireTeacherPerm('teacher.assign', { type: 'org', id: orgId, orgId });
       const org = await firestoreGet(admin, `organizations/${orgId}`);
       if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
@@ -1197,7 +1215,9 @@ async function handler(req, res) {
       const name = cleanText(data.name, 120);
       if (!code || !name) throw new ApiError(400, 'Đơn vị cần mã và tên.', 'users-units/invalid');
       const parentId = cleanId(data.parentId, 80);
-      if (parentId) requireScope(scope, parentId);
+      // Đơn vị cha chỉ có ở local (chưa đồng bộ) thì 404 kèm hướng dẫn
+      // đồng bộ, thay vì 403 gây hiểu lầm — như requireOrgInScope.
+      if (parentId) requireOrgInScope(scope, parentId);
       await requireTeacherPerm('org.manage', { type: 'org', id: parentId || '', orgId: parentId || '' });
       const id = cleanId(data.id, 80) || ('org_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       const item = { id, code, name, type: cleanText(data.type, 40) || 'truong', level: cleanText(data.level, 40), parentId: parentId || null, path: '', address: cleanText(data.address, 200), province: cleanText(data.province, 80), ward: cleanText(data.ward, 80), manager: cleanText(data.manager, 120), status: 'active', createdBy: payload.sub, createdAt: Date.now() };
@@ -1614,3 +1634,4 @@ module.exports.resolveTeacherPermissions = resolveTeacherPermissions;
 module.exports.checkTeacherPermission = checkTeacherPermission;
 module.exports.validateTeacherPolicy = validateTeacherPolicy;
 module.exports.validateTeacherGrant = validateTeacherGrant;
+module.exports.requireOrgInScope = requireOrgInScope;
