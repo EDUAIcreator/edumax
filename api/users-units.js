@@ -59,8 +59,309 @@ function canServerAction(action, role) {
   // chỉ quản trị.
   if (action === 'myState') return UU_STAFF_ROLES.has(r);
   if (action === 'updateOrg' || action === 'deleteOrg') return UU_ADMIN_ROLE_SET.has(r);
+  // Quyền giáo viên chi tiết (17/12/2026, prompt Nâng cấp quyền GV).
+  if (action === 'getMyPermissions') return UU_STAFF_ROLES.has(r);
+  if (action === 'getTeacherPolicy' || action === 'saveTeacherPolicy' || action === 'decidePermissionRequest') return UU_ADMIN_ROLE_SET.has(r);
+  if (action === 'listPermissionRequests' || action === 'listGrants') return UU_STAFF_ROLES.has(r);
+  if (action === 'requestPermission') return r === 'teacher' || r === 'homeroom' || r === 'dept_head' || r === 'assistant';
+  if (action === 'grantPermission' || action === 'revokeGrant') return UU_ADMIN_ROLE_SET.has(r) || r === 'dept_head' || r === 'homeroom';
   return false;
 }
+
+// ---------- Quyền giáo viên chi tiết (17/12/2026, prompt Nâng cấp quyền GV) ----------
+// Danh mục quyền (Permission): code, nhóm, mô tả VI/EN, mức nhạy cảm.
+// Nhóm: class (Lớp học) | student (Học sinh & tài khoản) | bank (Ngân hàng
+// câu hỏi) | exam (Đề thi & kỳ thi) | gradebook (Sổ điểm) | role (Vai trò mở
+// rộng) | admin (Quản trị). sensitivity: normal | sensitive | critical.
+// Quyền 'critical' (xóa vĩnh viễn, xem mật khẩu thật) KHÔNG có trong danh
+// mục nên không bao giờ được cấp — xem giới hạn an toàn mục 6 của prompt.
+// MÂU THUẪN ĐÃ XỬ LÝ: quy tắc cũ "chỉ admin tạo tài khoản HS" đã được nới
+// từ 16/12/2026 cho giáo viên trong phạm vi lớp mình (createStudent +
+// uuCanManageClassStudents); prompt mới (mục 2.2) xác nhận lại điều này nên
+// danh mục dưới đây giữ nguyên hướng đó — student.create mặc định Cho phép
+// với teacher/homeroom trong phạm vi lớp phụ trách, vẫn chặn ngoài phạm vi.
+const TEACHER_PERMS = [
+  { code: 'class.create.subject', group: 'class', vi: 'Tạo lớp bộ môn / nhóm học tập / lớp ôn thi', en: 'Create subject / study-group / revision class', sensitivity: 'normal' },
+  { code: 'class.create.core', group: 'class', vi: 'Tạo lớp chính khóa', en: 'Create core class', sensitivity: 'sensitive' },
+  { code: 'class.edit', group: 'class', vi: 'Sửa thông tin lớp, ảnh bìa, lịch học, mã/QR lớp', en: 'Edit class info, cover, schedule, join code/QR', sensitivity: 'normal' },
+  { code: 'class.invite', group: 'class', vi: 'Mời đồng giảng dạy / trợ giảng', en: 'Invite co-teachers / teaching assistants', sensitivity: 'normal' },
+  { code: 'class.assign', group: 'class', vi: 'Phân công giáo viên dạy lớp', en: 'Assign teacher to class', sensitivity: 'normal' },
+  { code: 'class.clone', group: 'class', vi: 'Nhân bản lớp sang năm học mới', en: 'Clone class to new school year', sensitivity: 'normal' },
+  { code: 'class.openExternal', group: 'class', vi: 'Mở lớp cho học sinh ngoài trường', en: 'Open class to out-of-school students', sensitivity: 'sensitive' },
+  { code: 'student.create', group: 'student', vi: 'Tạo tài khoản học sinh trong lớp mình', en: 'Create student accounts in own classes', sensitivity: 'sensitive' },
+  { code: 'student.reissue', group: 'student', vi: 'Cấp lại mật khẩu học sinh', en: 'Reissue student passwords', sensitivity: 'sensitive' },
+  { code: 'student.edit', group: 'student', vi: 'Sửa thông tin cơ bản của học sinh', en: 'Edit student basic info', sensitivity: 'normal' },
+  { code: 'student.view', group: 'student', vi: 'Xem hồ sơ học tập của học sinh trong phạm vi', en: 'View student learning records in scope', sensitivity: 'normal' },
+  { code: 'student.remove', group: 'student', vi: 'Gỡ học sinh khỏi lớp (không xóa tài khoản)', en: 'Remove student from class', sensitivity: 'sensitive' },
+  { code: 'student.export', group: 'student', vi: 'Xuất danh sách / in phiếu tài khoản', en: 'Export lists / print account slips', sensitivity: 'sensitive' },
+  { code: 'student.parentLink', group: 'student', vi: 'Tạo mã liên kết phụ huynh', en: 'Create parent-link codes', sensitivity: 'normal' },
+  { code: 'bank.create', group: 'bank', vi: 'Tạo / sửa / xóa câu hỏi ngân hàng cá nhân', en: 'Create / edit / delete personal question bank', sensitivity: 'normal' },
+  { code: 'bank.contribute', group: 'bank', vi: 'Đóng góp câu hỏi vào ngân hàng tổ', en: 'Contribute questions to department bank', sensitivity: 'normal' },
+  { code: 'bank.share.org', group: 'bank', vi: 'Chia sẻ câu hỏi / đề trong tổ / trong trường', en: 'Share questions / papers within department / school', sensitivity: 'normal' },
+  { code: 'bank.share.public', group: 'bank', vi: 'Chia sẻ câu hỏi / đề công khai', en: 'Share questions / papers publicly', sensitivity: 'sensitive' },
+  { code: 'exam.create', group: 'exam', vi: 'Tạo đề theo khung cấu trúc', en: 'Create exam papers by framework', sensitivity: 'normal' },
+  { code: 'exam.framework', group: 'exam', vi: 'Tạo khung cấu trúc riêng cho lớp mình', en: 'Create own framework for own classes', sensitivity: 'normal' },
+  { code: 'exam.createOwn', group: 'exam', vi: 'Tạo kỳ thi riêng cho lớp / nhóm của mình', en: 'Create own exams for own classes / groups', sensitivity: 'normal' },
+  { code: 'exam.export', group: 'exam', vi: 'Xuất đề ra Word/PDF, bộ 4 thành phần', en: 'Export papers to Word/PDF, 4-part set', sensitivity: 'normal' },
+  { code: 'gradebook.write', group: 'gradebook', vi: 'Ghi / sửa sổ điểm môn mình phụ trách', en: 'Write / edit gradebook for assigned subjects', sensitivity: 'sensitive' },
+  { code: 'role.homeroom', group: 'role', vi: 'Quyền giáo viên chủ nhiệm', en: 'Homeroom teacher rights', sensitivity: 'sensitive' },
+  { code: 'role.depthead', group: 'role', vi: 'Quyền tổ trưởng / tổ phó chuyên môn', en: 'Department head rights', sensitivity: 'sensitive' },
+  { code: 'role.core', group: 'role', vi: 'Quyền giáo viên cốt cán', en: 'Core teacher rights', sensitivity: 'sensitive' },
+  { code: 'role.secretary', group: 'role', vi: 'Quyền thư ký hội đồng thi', en: 'Exam council secretary rights', sensitivity: 'sensitive' },
+  { code: 'role.arena', group: 'role', vi: 'Quyền phụ trách Đấu trường của trường', en: 'School arena manager rights', sensitivity: 'sensitive' },
+  { code: 'role.it', group: 'role', vi: 'Quyền quản trị CNTT (cấp lại MK toàn trường, không sửa điểm)', en: 'IT admin rights (reissue passwords school-wide, no grading)', sensitivity: 'sensitive' },
+  { code: 'org.manage', group: 'admin', vi: 'Quản lý đơn vị (tạo / sửa / xóa)', en: 'Manage organizations', sensitivity: 'critical' },
+  { code: 'teacher.create', group: 'admin', vi: 'Tạo tài khoản giáo viên', en: 'Create teacher accounts', sensitivity: 'critical' },
+  { code: 'teacher.assign', group: 'admin', vi: 'Đưa giáo viên vào đơn vị', en: 'Assign teacher to organization', sensitivity: 'critical' },
+  { code: 'policy.manage', group: 'admin', vi: 'Quản lý chính sách quyền giáo viên', en: 'Manage teacher permission policy', sensitivity: 'critical' },
+];
+
+function teacherPermByCode(code) {
+  return TEACHER_PERMS.find((p) => p.code === code) || null;
+}
+
+// Quyền mặc định theo vai trò ở chính sách "Cân bằng" (mục 2 của prompt).
+// '*' = toàn bộ danh mục. Vai trò giữ nhiều vai trò cùng lúc thì quyền là
+// tổng (hợp) của các vai trò đó. Trợ giảng chỉ xem hồ sơ HS (student.view);
+// học sinh/phụ huynh không có quyền hành động nào trong danh mục này.
+const TEACHER_ROLE_DEFAULTS = {
+  sysadmin: '*', so_admin: '*', mid_admin: '*', principal: '*',
+  dept_head: ['class.create.subject', 'class.create.core', 'class.edit', 'class.invite', 'class.clone', 'class.openExternal', 'student.create', 'student.reissue', 'student.edit', 'student.view', 'student.remove', 'student.export', 'student.parentLink', 'bank.create', 'bank.contribute', 'bank.share.org', 'bank.share.public', 'exam.create', 'exam.framework', 'exam.createOwn', 'exam.export', 'gradebook.write', 'role.depthead'],
+  homeroom: ['class.create.subject', 'class.create.core', 'class.edit', 'class.invite', 'class.clone', 'class.openExternal', 'student.create', 'student.reissue', 'student.edit', 'student.view', 'student.remove', 'student.export', 'student.parentLink', 'bank.create', 'bank.contribute', 'bank.share.org', 'bank.share.public', 'exam.create', 'exam.framework', 'exam.createOwn', 'exam.export', 'gradebook.write', 'role.homeroom'],
+  teacher: ['class.create.subject', 'class.create.core', 'class.edit', 'class.invite', 'class.clone', 'class.openExternal', 'student.create', 'student.reissue', 'student.edit', 'student.view', 'student.remove', 'student.export', 'student.parentLink', 'bank.create', 'bank.contribute', 'bank.share.org', 'bank.share.public', 'exam.create', 'exam.framework', 'exam.createOwn', 'exam.export', 'gradebook.write'],
+  assistant: ['student.view'],
+  student: [], parent: [],
+};
+
+// Các quyền mặc định ở trạng thái "Cho phép nhưng cần duyệt" (chính sách
+// "Cân bằng"). Mẫu "Mở" nới 3 quyền này thành Cho phép; mẫu "Chặt chẽ" đưa
+// thêm 7 quyền về trạng thái cần duyệt. Mẫu KHÔNG bao giờ biến deny thành
+// allow (quyền theo vai trò vẫn do vai trò quyết định).
+const TEACHER_REQUIRE_APPROVAL_DEFAULTS = ['class.create.core', 'class.openExternal', 'bank.share.public'];
+const PERM_TEMPLATES = {
+  open: { 'class.create.core': 'allow', 'class.openExternal': 'allow', 'bank.share.public': 'allow' },
+  balanced: {},
+  strict: { 'class.create.subject': 'require_approval', 'class.invite': 'require_approval', 'student.create': 'require_approval', 'student.reissue': 'require_approval', 'exam.createOwn': 'require_approval', 'bank.share.org': 'require_approval', 'exam.export': 'require_approval' },
+};
+const PERM_EFFECTS = ['allow', 'require_approval', 'deny'];
+
+// Phạm vi: {type:'org'|'school'|'grade'|'class', id, orgId}.
+// grantCoversScope: một ủy quyền có bao phủ phạm vi được yêu cầu không?
+// - grant 'org'/'school': bao phủ đơn vị đó + mọi đơn vị con, và lớp thuộc
+//   các đơn vị đó. - grant 'grade': bao phủ các lớp đúng khối đó trong
+//   cùng đơn vị (scopeId = số khối, vd '10'). - grant 'class': chỉ đúng lớp đó.
+// scopeCtx: {orgDescendants: {orgId:[descendantIds]}, classOrg: {classId:orgId}, classGrade: {classId:grade}}.
+function permScopeOrgId(reqScope, scopeCtx) {
+  if (!reqScope) return '';
+  if (reqScope.type === 'class') return (scopeCtx && scopeCtx.classOrg && scopeCtx.classOrg[reqScope.id]) || reqScope.orgId || '';
+  return reqScope.orgId || reqScope.id || '';
+}
+function grantCoversScope(grant, reqScope, scopeCtx) {
+  if (!grant || !grant.scopeType) return false;
+  if (!reqScope) return true; // không yêu cầu phạm vi cụ thể: chỉ cần ủy quyền còn hiệu lực
+  const ctx = scopeCtx || {};
+  const orgDesc = ctx.orgDescendants || {};
+  const inOrgTree = (orgId, rootId) => orgId === rootId || (orgDesc[rootId] || []).includes(orgId);
+  if (grant.scopeType === 'org' || grant.scopeType === 'school') {
+    const reqOrg = permScopeOrgId(reqScope, ctx);
+    return !!reqOrg && inOrgTree(reqOrg, grant.scopeId);
+  }
+  if (grant.scopeType === 'grade') {
+    if (reqScope.type === 'grade') return reqScope.id === grant.scopeId && (reqScope.orgId || '') === (grant.orgId || '');
+    if (reqScope.type === 'class') return String((ctx.classGrade || {})[reqScope.id] || '') === String(grant.scopeId) && (permScopeOrgId(reqScope, ctx) === (grant.orgId || '') || !grant.orgId);
+    return false;
+  }
+  if (grant.scopeType === 'class') return reqScope.type === 'class' && reqScope.id === grant.scopeId;
+  return false;
+}
+
+// Override của chính sách có áp dụng cho người này không?
+// override: {target:'all'|'dept'|'user', targetId, permission, effect}.
+// - 'all': mọi giáo viên trong đơn vị của chính sách đó.
+// - 'dept': giáo viên thuộc tổ đó (targetId nằm trong orgIds của người đó).
+// - 'user': đúng người đó (targetId === uid).
+function policyOverrideApplies(override, uid, orgIds) {
+  if (!override) return false;
+  if (override.target === 'all') return true;
+  if (override.target === 'dept') return (orgIds || []).includes(override.targetId);
+  if (override.target === 'user') return override.targetId === uid;
+  return false;
+}
+
+// Giải quyết quyền cho một người, tại một phạm vi yêu cầu (thuần, test được).
+// input: {uid, roles:[], template, overrides:[], grants:[], reqScope, scopeCtx, now}.
+// Thứ tự thắng (mục 1.2): quyền bị chặn (deny) do nhà trường đặt LUÔN
+// thắng ủy quyền; ủy quyền còn hạn thắng require_approval; mẫu chính sách
+// chỉ đổi giữa allow/require_approval, không tạo quyền từ deny (trừ khi
+// override của chính sách ghi rõ allow cho nhóm class/student/bank/exam/
+// gradebook — quyền role.* và admin.* chỉ có qua vai trò, không mở bằng
+// policy hay ủy quyền).
+// Trả {code: {effect, source, grantedBy, validTo, scope}} với source:
+// 'admin' | 'role' | 'template' | 'policy' | 'grant'.
+function resolveTeacherPermissions(input) {
+  const inp = input || {};
+  const now = inp.now || Date.now();
+  const roles = inp.roles || [];
+  const isAdmin = roles.some((r) => UU_ADMIN_ROLE_SET.has(r));
+  const overrides = inp.overrides || [];
+  const grants = inp.grants || [];
+  const out = {};
+  TEACHER_PERMS.forEach((p) => {
+    let effect = 'deny';
+    let source = 'role';
+    let grantedBy = '';
+    let validTo = 0;
+    if (isAdmin) { effect = 'allow'; source = 'admin'; }
+    else {
+      const allowed = roles.some((r) => {
+        const d = TEACHER_ROLE_DEFAULTS[r];
+        return d === '*' || (Array.isArray(d) && d.includes(p.code));
+      });
+      if (allowed) effect = 'allow';
+      if (effect === 'allow' && TEACHER_REQUIRE_APPROVAL_DEFAULTS.includes(p.code)) effect = 'require_approval';
+    }
+    // Mẫu chính sách (chỉ đổi allow <-> require_approval).
+    const tpl = (inp.template && PERM_TEMPLATES[inp.template]) || {};
+    if (tpl[p.code] && effect !== 'deny') { effect = tpl[p.code]; source = 'template'; }
+    // Override của chính sách trường.
+    const ovs = overrides.filter((o) => o && o.permission === p.code && policyOverrideApplies(o, inp.uid, inp.orgIds));
+    let policyDenied = false;
+    if (ovs.length) {
+      if (ovs.some((o) => o.effect === 'deny')) { effect = 'deny'; source = 'policy'; policyDenied = true; }
+      else if (ovs.some((o) => o.effect === 'require_approval') && effect === 'allow') { effect = 'require_approval'; source = 'policy'; }
+      else if (ovs.some((o) => o.effect === 'allow') && effect === 'deny' && p.group !== 'role' && p.group !== 'admin') { effect = 'allow'; source = 'policy'; }
+    }
+    // Ủy quyền tạm thời còn hạn, bao phủ phạm vi yêu cầu.
+    if (!policyDenied) {
+      const active = grants.filter((g) => g && g.permission === p.code && g.status !== 'revoked' && !g.revokedAt
+        && (!g.validFrom || g.validFrom <= now) && (!g.validTo || g.validTo > now)
+        && grantCoversScope(g, inp.reqScope, inp.scopeCtx));
+      if (active.length) {
+        effect = 'allow'; source = 'grant';
+        grantedBy = active[0].grantedBy || '';
+        validTo = active[0].validTo || 0;
+      }
+    }
+    out[p.code] = { effect, source, grantedBy, validTo, scope: inp.reqScope || null };
+  });
+  return out;
+}
+
+// Kiểm tra một quyền đã giải quyết xong. Trả {allowed, effect, source,
+// grantedBy, validTo, reason}. allowed=true chỉ khi effect==='allow'.
+// require_approval: không chặn hẳn — action tự chuyển sang chờ duyệt (vd
+// tạo lớp chính khóa) hoặc trả 403 need-approval (vd cấp lại mật khẩu).
+function checkTeacherPermission(resolved, code) {
+  const perm = teacherPermByCode(code);
+  const label = perm ? perm.vi : code;
+  const entry = (resolved || {})[code];
+  if (!entry) return { allowed: false, effect: 'deny', source: 'role', reason: 'Quyền "' + label + '" không tồn tại.' };
+  if (entry.effect === 'allow') return { allowed: true, effect: 'allow', source: entry.source, grantedBy: entry.grantedBy || '', validTo: entry.validTo || 0, reason: '' };
+  if (entry.effect === 'require_approval') return { allowed: false, effect: 'require_approval', source: entry.source, reason: 'Quyền "' + label + '" cần được duyệt trước khi dùng.' };
+  return { allowed: false, effect: 'deny', source: entry.source, reason: 'Bạn không có quyền "' + label + '".' };
+}
+
+// Kiểm tra policy trường trước khi lưu (thuần, test được). Trả '' nếu hợp
+// lệ, còn lại là thông báo lỗi. policy: {orgId, template, overrides:[]}.
+function validateTeacherPolicy(policy) {
+  if (!policy || typeof policy !== 'object') return 'Thiếu chính sách quyền.';
+  if (!policy.orgId) return 'Thiếu đơn vị áp dụng chính sách.';
+  if (!['open', 'balanced', 'strict'].includes(policy.template)) return 'Mẫu chính sách phải là Mở, Cân bằng hoặc Chặt chẽ.';
+  const ovs = policy.overrides || [];
+  if (!Array.isArray(ovs)) return 'Danh sách chỉnh riêng chưa hợp lệ.';
+  for (let i = 0; i < ovs.length; i++) {
+    const o = ovs[i];
+    if (!o || !teacherPermByCode(o.permission)) return 'Quyền "' + ((o && o.permission) || '') + '" không tồn tại.';
+    if (!['all', 'dept', 'user'].includes(o.target)) return 'Nhóm áp dụng của quyền "' + o.permission + '" chưa hợp lệ.';
+    if ((o.target === 'dept' || o.target === 'user') && !o.targetId) return 'Quyền "' + o.permission + '" cần chọn tổ hoặc người áp dụng.';
+    if (!PERM_EFFECTS.includes(o.effect)) return 'Trạng thái của quyền "' + o.permission + '" chưa hợp lệ.';
+  }
+  return '';
+}
+
+// Kiểm tra một ủy quyền tạm thời trước khi cấp (thuần, test được).
+// granterResolved: quyền đã giải quyết của NGƯỜI CẤP tại phạm vi ủy quyền.
+// grant: {granteeUid, permission, scopeType, scopeId, orgId, reason,
+// validFrom, validTo}. granterCtx: {uid, orgIds, myClassIds, classOrg}.
+// Trả '' nếu hợp lệ, còn lại là thông báo lỗi.
+function validateTeacherGrant(granterResolved, grant, granterCtx) {
+  if (!grant || typeof grant !== 'object') return 'Thiếu thông tin ủy quyền.';
+  const perm = teacherPermByCode(grant.permission);
+  if (!perm) return 'Quyền "' + (grant.permission || '') + '" không tồn tại.';
+  if (perm.group === 'role' || perm.group === 'admin') return 'Không ủy quyền tạm thời cho quyền vai trò/quản trị — hãy gán vai trò cho người đó.';
+  if (!grant.granteeUid) return 'Thiếu người nhận ủy quyền.';
+  if (granterCtx && grant.granteeUid === granterCtx.uid) return 'Không tự cấp quyền cho chính mình.';
+  const chk = checkTeacherPermission(granterResolved || {}, grant.permission);
+  if (chk.effect !== 'allow') return 'Bạn không có quyền "' + perm.vi + '" nên không thể ủy quyền này cho người khác.';
+  if (!['org', 'school', 'grade', 'class'].includes(grant.scopeType)) return 'Phạm vi ủy quyền chưa hợp lệ.';
+  if (!grant.scopeId) return 'Thiếu phạm vi ủy quyền.';
+  if (granterCtx) {
+    const orgIds = granterCtx.orgIds || [];
+    const myClassIds = granterCtx.myClassIds || [];
+    const isAdmin = (granterCtx.roles || []).some((r) => UU_ADMIN_ROLE_SET.has(r));
+    if (!isAdmin) {
+      if ((grant.scopeType === 'org' || grant.scopeType === 'school') && !orgIds.includes(grant.scopeId)) return 'Phạm vi ủy quyền nằm ngoài đơn vị của bạn.';
+      if (grant.scopeType === 'grade' && grant.orgId && !orgIds.includes(grant.orgId)) return 'Phạm vi ủy quyền nằm ngoài đơn vị của bạn.';
+      if (grant.scopeType === 'class' && !myClassIds.includes(grant.scopeId)) return 'Bạn không phụ trách lớp này nên không ủy quyền trên lớp này được.';
+    }
+  }
+  if (!grant.reason || !String(grant.reason).trim()) return 'Nhập lý do ủy quyền.';
+  const now = Date.now();
+  if (!grant.validTo || grant.validTo <= now) return 'Ngày hết hạn phải ở tương lai.';
+  if (grant.validFrom && grant.validTo <= grant.validFrom) return 'Ngày hết hạn phải sau ngày bắt đầu.';
+  return '';
+}
+
+// Tải bối cảnh quyền của người gọi từ Firestore: chính sách của các đơn vị
+// trong phạm vi + ủy quyền còn hiệu lực cho người đó. Đọc policy mỗi lần
+// gọi nên đổi mẫu chính sách có hiệu lực NGAY cho lần kiểm tra tiếp theo,
+// không cần đăng nhập lại. classes chỉ tải khi có ủy quyền theo lớp/khối
+// (để giải quyết phạm vi grade/class).
+async function loadTeacherPermContext(admin, uid, profile, scope) {
+  const [policies, grants] = await Promise.all([
+    firestoreList(admin, 'schoolPolicies'),
+    firestoreList(admin, 'permissionGrants'),
+  ]);
+  const myPolicies = (policies || []).filter((p) => p && scope.orgIds.includes(p.orgId || p.id));
+  const myGrants = (grants || []).filter((g) => g && g.granteeUid === uid);
+  const needClasses = myGrants.some((g) => g.scopeType === 'grade' || g.scopeType === 'class');
+  let scopeCtx = { orgDescendants: {}, classOrg: {}, classGrade: {} };
+  if (needClasses) {
+    const classes = await firestoreList(admin, 'classes');
+    const orgs = scope.orgs || [];
+    const desc = {};
+    orgs.forEach((o) => { desc[o.id] = orgDescendantIds(orgs, o.id); });
+    scopeCtx = {
+      orgDescendants: desc,
+      classOrg: Object.fromEntries((classes || []).map((c) => [c.id, c.orgId || ''])),
+      classGrade: Object.fromEntries((classes || []).map((c) => [c.id, String(c.grade || '')])),
+    };
+  } else {
+    const orgs = scope.orgs || [];
+    scopeCtx.orgDescendants = Object.fromEntries(orgs.map((o) => [o.id, orgDescendantIds(orgs, o.id)]));
+  }
+  const roles = Array.from(scope.roles || []);
+  const template = (myPolicies[0] && myPolicies[0].template) || 'balanced';
+  const overrides = [];
+  myPolicies.forEach((p) => (p.overrides || []).forEach((o) => overrides.push(o)));
+  return {
+    roles, template, overrides, grants: myGrants, scopeCtx,
+    resolved: resolveTeacherPermissions({ uid, roles, template, overrides, grants: myGrants, reqScope: null, scopeCtx, now: Date.now() }),
+  };
+}
+
+// Đổi scope body thành orgId để kiểm tra phạm vi: class -> org của lớp;
+// grade -> orgId gửi kèm; org/school -> chính scopeId.
+async function resolveScopeOrgId(admin, scopeType, scopeId, orgId) {
+  if (scopeType === 'class') {
+    const cls = scopeId && await firestoreGet(admin, `classes/${scopeId}`);
+    if (!cls) throw new ApiError(404, 'Không tìm thấy lớp.', 'users-units/not-found');
+    return cls.orgId || '';
+  }
+  if (scopeType === 'grade') return cleanId(orgId, 80);
+  return cleanId(scopeId, 80);
+}
+
 
 // ---------- Lọc danh sách tài khoản theo phạm vi (17/12/2026) ----------
 // Hàm thuần cho action 'list' của trang Người dùng & Tài khoản đã gộp —
@@ -677,6 +978,30 @@ async function handler(req, res) {
     const scope = await myScope(admin, payload.sub, profile);
     let result;
 
+    // Bối cảnh quyền giáo viên chi tiết (17/12/2026): tải lười — chỉ các
+    // action ghi mới cần (policy + grants). Vì can() đọc policy từ server
+    // mỗi lần gọi nên đổi mẫu chính sách có hiệu lực ngay, không cần đăng
+    // nhập lại. requireTeacherPerm: effect 'deny' thì 403 + ghi audit;
+    // effect 'require_approval' thì trả về để action tự chuyển sang chờ
+    // duyệt (không chặn hẳn ở đây).
+    let permCtx = null;
+    async function getPermCtx() {
+      if (!permCtx) permCtx = await loadTeacherPermContext(admin, payload.sub, profile, scope);
+      return permCtx;
+    }
+    async function requireTeacherPerm(code, reqScope) {
+      const ctx = await getPermCtx();
+      const resolved = resolveTeacherPermissions({ uid: payload.sub, roles: ctx.roles, template: ctx.template, overrides: ctx.overrides, grants: ctx.grants, reqScope: reqScope || null, scopeCtx: ctx.scopeCtx, now: Date.now() });
+      const chk = checkTeacherPermission(resolved, code);
+      if (chk.effect === 'deny') {
+        try {
+          await writeAudit(admin, { actorUid: payload.sub, action: 'permission.denied', target: code, orgId: (reqScope && reqScope.orgId) || '', before: null, after: { permission: code, scope: reqScope || null, reason: chk.reason } });
+        } catch (e) { /* ghi audit lỗi không chặn 403 */ }
+        throw new ApiError(403, chk.reason, 'users-units/permission-denied');
+      }
+      return chk;
+    }
+
     if (action === 'checkScope') {
       // Kiểm tra quyền xem một đơn vị. Ngoài phạm vi => 403 rõ ràng.
       const orgId = cleanId(body.orgId, 80);
@@ -688,7 +1013,22 @@ async function handler(req, res) {
       // vi. Client hợp nhất vào kho local (server thắng khi trùng id, giữ
       // dữ liệu local chưa có trên server) để giáo viên đăng nhập ở máy
       // khác vẫn thấy đơn vị của mình và tạo được lớp.
-      result = { ok: true, orgs: scope.orgs, memberships: scope.memberships, orgIds: scope.orgIds, roles: Array.from(scope.roles) };
+      // Mở rộng 17/12/2026 (quyền GV): kèm chính sách quyền của các đơn vị
+      // trong phạm vi + ủy quyền còn hiệu lực cho người gọi + yêu cầu quyền
+      // của người gọi, để trang "Quyền của tôi" hiển thị được cả khi API
+      // myState là nguồn duy nhất (client hợp nhất vào kho local như
+      // orgs/memberships).
+      const [policies, grants, requests] = await Promise.all([
+        firestoreList(admin, 'schoolPolicies'),
+        firestoreList(admin, 'permissionGrants'),
+        firestoreList(admin, 'permissionRequests'),
+      ]);
+      const myPolicies = (policies || []).filter((p) => p && scope.orgIds.includes(p.orgId || p.id));
+      const now = Date.now();
+      const myGrants = (grants || []).filter((g) => g && g.granteeUid === payload.sub && g.status !== 'revoked' && !g.revokedAt && (!g.validTo || g.validTo > now));
+      const myRequests = (requests || []).filter((r) => r && r.requesterUid === payload.sub)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20);
+      result = { ok: true, orgs: scope.orgs, memberships: scope.memberships, orgIds: scope.orgIds, roles: Array.from(scope.roles), policies: myPolicies, grants: myGrants, requests: myRequests };
     } else if (action === 'list') {
       // Danh sách tài khoản cho trang Người dùng & Tài khoản đã gộp
       // (17/12/2026). Học sinh/phụ huynh đã bị chặn ở requireApprovedUser;
@@ -727,7 +1067,12 @@ async function handler(req, res) {
       const existing = await firestoreGet(admin, `classes/${item.id}`);
       if (existing) throw new ApiError(400, 'Lớp đã tồn tại.', 'users-units/exists');
       const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
-      const needsApproval = item.type === 'chinhkhoa' && !isManager;
+      // Quyền GV chi tiết (17/12/2026): lớp chính khóa dùng quyền
+      // class.create.core, lớp bộ môn/nhóm/ôn thi dùng class.create.subject.
+      // Effect require_approval (vd chính sách "Chặt chẽ") thì lớp cũng vào
+      // hàng chờ duyệt như lớp chính khóa — không chặn hẳn.
+      const permChk = await requireTeacherPerm(item.type === 'chinhkhoa' ? 'class.create.core' : 'class.create.subject', { type: 'org', id: item.orgId, orgId: item.orgId });
+      const needsApproval = !isManager && (item.type === 'chinhkhoa' || permChk.effect === 'require_approval');
       const finalItem = needsApproval ? Object.assign({}, item, { status: 'pending' }) : item;
       const writes = [updateWrite(admin, `classes/${item.id}`, finalItem)];
       if (needsApproval) {
@@ -754,22 +1099,37 @@ async function handler(req, res) {
         const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
         if (!mine.includes(classId)) throw new ApiError(403, 'Bạn không phụ trách lớp này.', 'users-units/forbidden');
       }
+      // Quyền GV chi tiết (17/12/2026): student.create bị deny thì 403 (kèm
+      // audit trong requireTeacherPerm); require_approval (vd chính sách
+      // "Chặt chẽ") thì tạo tài khoản ở trạng thái chờ duyệt + ghi vào
+      // approvals, KHÔNG cấp mật khẩu tạm cho tới khi BGH duyệt.
+      const stuPerm = await requireTeacherPerm('student.create', { type: 'class', id: classId, orgId: cls.orgId });
+      const stuNeedsApproval = !isManager && stuPerm.effect === 'require_approval';
       const username = cleanUsername(data.username);
       const name = cleanText(data.name, 120);
       if (!username || !name) throw new ApiError(400, 'Học sinh cần họ tên và tên đăng nhập.', 'users-units/invalid');
       const alias = await firestoreGet(admin, `usernames/${username}`);
       if (alias) throw new ApiError(400, 'Tên đăng nhập đã tồn tại.', 'users-units/exists');
       const uid = cleanId(data.uid, 120) || ('u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
-      const item = { id: uid, uid, name, username, role: 'student', email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
+      const item = { id: uid, uid, name, username, role: 'student', email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
       const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      await firestoreCommit(admin, [
+      const stuWrites = [
         updateWrite(admin, `users/${uid}`, item),
         updateWrite(admin, `usernames/${username}`, { uid, username }),
-        updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId, studentUid: uid, status: 'active', joinedAt: Date.now(), by: payload.sub }),
-      ]);
-      const issued = await issueTempPassword(admin, uid, username, payload.sub);
-      await writeAudit(admin, { actorUid: payload.sub, action: 'student.create', target: uid, orgId: cls.orgId, before: null, after: { username, classId } });
-      result = { ok: true, student: { uid, username, name }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+        updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId, studentUid: uid, status: stuNeedsApproval ? 'pending' : 'active', joinedAt: Date.now(), by: payload.sub }),
+      ];
+      if (stuNeedsApproval) {
+        const apprId = 'appr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        stuWrites.push(updateWrite(admin, `approvals/${apprId}`, { id: apprId, kind: 'create-student', type: 'student', targetId: uid, orgId: cls.orgId, requestedBy: payload.sub, reason: 'Tạo tài khoản học sinh cần BGH duyệt (chính sách quyền giáo viên)', status: 'pending', createdAt: Date.now() }));
+      }
+      await firestoreCommit(admin, stuWrites);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'student.create', target: uid, orgId: cls.orgId, before: null, after: { username, classId, status: item.status } });
+      if (stuNeedsApproval) {
+        result = { ok: true, pendingApproval: true, student: { uid, username, name }, note: 'Tài khoản đang chờ BGH duyệt — mật khẩu tạm sẽ được cấp sau khi duyệt.' };
+      } else {
+        const issued = await issueTempPassword(admin, uid, username, payload.sub);
+        result = { ok: true, student: { uid, username, name }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+      }
     } else if (action === 'createTeacher') {
       // Yêu cầu 2: quản trị tạo tài khoản GV thì BẮT BUỘC chọn đơn vị thật.
       const data = isObject(body.teacher) ? body.teacher : {};
@@ -777,6 +1137,7 @@ async function handler(req, res) {
       const orgId = cleanId(data.orgId, 80);
       if (!orgId || orgId === 'org-unassigned' || orgId === 'org-root') throw new ApiError(400, 'Bắt buộc chọn một đơn vị thật cho giáo viên.', 'users-units/invalid');
       requireScope(scope, orgId);
+      await requireTeacherPerm('teacher.create', { type: 'org', id: orgId, orgId });
       const org = await firestoreGet(admin, `organizations/${orgId}`);
       if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
       const username = cleanUsername(data.username);
@@ -805,6 +1166,7 @@ async function handler(req, res) {
       const orgId = cleanId(data.orgId, 80);
       if (!orgId || orgId === 'org-unassigned' || orgId === 'org-root') throw new ApiError(400, 'Bắt buộc chọn một đơn vị thật cho giáo viên.', 'users-units/invalid');
       requireScope(scope, orgId);
+      await requireTeacherPerm('teacher.assign', { type: 'org', id: orgId, orgId });
       const org = await firestoreGet(admin, `organizations/${orgId}`);
       if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
       const uid = cleanId(data.uid, 120);
@@ -836,6 +1198,7 @@ async function handler(req, res) {
       if (!code || !name) throw new ApiError(400, 'Đơn vị cần mã và tên.', 'users-units/invalid');
       const parentId = cleanId(data.parentId, 80);
       if (parentId) requireScope(scope, parentId);
+      await requireTeacherPerm('org.manage', { type: 'org', id: parentId || '', orgId: parentId || '' });
       const id = cleanId(data.id, 80) || ('org_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
       const item = { id, code, name, type: cleanText(data.type, 40) || 'truong', level: cleanText(data.level, 40), parentId: parentId || null, path: '', address: cleanText(data.address, 200), province: cleanText(data.province, 80), ward: cleanText(data.ward, 80), manager: cleanText(data.manager, 120), status: 'active', createdBy: payload.sub, createdAt: Date.now() };
       await firestoreCommit(admin, [updateWrite(admin, `organizations/${id}`, item)]);
@@ -851,6 +1214,7 @@ async function handler(req, res) {
       const id = cleanId(data.id, 80);
       if (!id) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
       requireScope(scope, id);
+      await requireTeacherPerm('org.manage', { type: 'org', id, orgId: id });
       const existing = await firestoreGet(admin, `organizations/${id}`);
       if (!existing) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
       const fields = {};
@@ -888,6 +1252,7 @@ async function handler(req, res) {
       if (!canServerAction('deleteOrg', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được xóa đơn vị.', 'users-units/forbidden');
       if (!orgId) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
       requireScope(scope, orgId);
+      await requireTeacherPerm('org.manage', { type: 'org', id: orgId, orgId });
       const org = await firestoreGet(admin, `organizations/${orgId}`);
       if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
       const [allOrgs, allMems, allUsers, allClasses] = await Promise.all([
@@ -914,6 +1279,8 @@ async function handler(req, res) {
       const cls = classId && await firestoreGet(admin, `classes/${classId}`);
       if (!cls) throw new ApiError(404, 'Không tìm thấy lớp.', 'users-units/not-found');
       requireScope(scope, cls.orgId);
+      // Quyền GV chi tiết (17/12/2026): xem HS lớp cần student.view.
+      await requireTeacherPerm('student.view', { type: 'class', id: classId, orgId: cls.orgId });
       const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
       const isManager = ['sysadmin', 'so_admin', 'mid_admin', 'principal'].includes(profile.role);
       if (!isManager && !mine.includes(classId)) {
@@ -934,6 +1301,8 @@ async function handler(req, res) {
       const cls = classId && await firestoreGet(admin, `classes/${classId}`);
       if (!cls || !teacherUid || !subject) throw new ApiError(400, 'Thiếu lớp, giáo viên hoặc môn học.', 'users-units/invalid');
       requireScope(scope, cls.orgId);
+      // Quyền GV chi tiết (17/12/2026): phân công dạy lớp cần class.assign.
+      await requireTeacherPerm('class.assign', { type: 'class', id: classId, orgId: cls.orgId });
       if (!['sysadmin', 'so_admin', 'mid_admin', 'principal'].includes(profile.role)) {
         throw new ApiError(403, 'Chỉ quản trị phân công giáo viên.', 'users-units/forbidden');
       }
@@ -949,6 +1318,10 @@ async function handler(req, res) {
       const cls = await firestoreGet(admin, `classes/${item.classId}`);
       if (!cls) throw new ApiError(404, 'Không tìm thấy lớp.', 'users-units/not-found');
       requireScope(scope, cls.orgId);
+      // Quyền GV chi tiết (17/12/2026): ghi sổ điểm cần gradebook.write.
+      // Kiểm tra phân công môn vẫn giữ nguyên bên dưới (chỉ GV được phân
+      // công môn này mới ghi được, kể cả khi quyền chung đang Cho phép).
+      await requireTeacherPerm('gradebook.write', { type: 'class', id: item.classId, orgId: cls.orgId });
       const { assignments } = await myClassIds(admin, payload.sub, scope);
       const isAssigned = assignments.some((a) => a.classId === item.classId && a.teacherUid === payload.sub && a.subject === item.subject && a.status === 'active');
       const isManager = ['sysadmin', 'so_admin', 'mid_admin', 'principal'].includes(profile.role);
@@ -967,6 +1340,16 @@ async function handler(req, res) {
       const canReissue = ['sysadmin', 'so_admin', 'mid_admin', 'principal', 'homeroom'].includes(profile.role)
         || (profile.role === 'teacher' && target.role === 'student');
       if (!canReissue) throw new ApiError(403, 'Bạn không có quyền cấp lại mật khẩu cho tài khoản này.', 'users-units/forbidden');
+      // Quyền GV chi tiết (17/12/2026): cấp lại MK cho HS cần student.reissue.
+      // Effect require_approval (vd chính sách "Chặt chẽ") thì không cấp
+      // ngay mà trả 403 need-approval — giáo viên gửi yêu cầu quyền ở trang
+      // "Quyền của tôi" để được ủy quyền tạm thời rồi thử lại.
+      if (target.role === 'student') {
+        const rePerm = await requireTeacherPerm('student.reissue', { type: 'org', id: targetOrgId, orgId: targetOrgId });
+        if (rePerm.effect === 'require_approval') {
+          throw new ApiError(403, 'Quyền cấp lại mật khẩu đang cần duyệt — hãy gửi yêu cầu quyền ở trang "Quyền của tôi".', 'users-units/need-approval');
+        }
+      }
       if (target.role === 'sysadmin' && profile.role !== 'sysadmin') {
         throw new ApiError(403, 'Không cấp lại mật khẩu cho quản trị hệ thống.', 'users-units/forbidden');
       }
@@ -1021,6 +1404,181 @@ async function handler(req, res) {
         .sort((a, b) => (b.at || 0) - (a.at || 0))
         .slice(0, limit);
       result = { ok: true, logs };
+    } else if (action === 'getMyPermissions') {
+      // Trang "Quyền của tôi" (17/12/2026): quyền đã giải quyết của người
+      // gọi (mặc định theo vai trò + mẫu chính sách + override + ủy quyền
+      // còn hạn), kèm mẫu chính sách đang áp dụng và lịch sử yêu cầu quyền.
+      if (!canServerAction('getMyPermissions', profile.role)) {
+        throw new ApiError(403, 'Vai trò của bạn không xem được quyền giáo viên.', 'users-units/forbidden');
+      }
+      const ctx = await getPermCtx();
+      const perms = TEACHER_PERMS.map((p) => {
+        const e = ctx.resolved[p.code] || { effect: 'deny', source: 'role' };
+        return { code: p.code, group: p.group, vi: p.vi, en: p.en, sensitivity: p.sensitivity, effect: e.effect, source: e.source, grantedBy: e.grantedBy || '', validTo: e.validTo || 0 };
+      });
+      const requests = (await firestoreList(admin, 'permissionRequests'))
+        .filter((r) => r && r.requesterUid === payload.sub)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20);
+      const grants = (await firestoreList(admin, 'permissionGrants'))
+        .filter((g) => g && g.granteeUid === payload.sub && g.status !== 'revoked' && !g.revokedAt)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20);
+      result = { ok: true, roles: ctx.roles, template: ctx.template, permissions: perms, requests, grants };
+    } else if (action === 'getTeacherPolicy') {
+      // Đọc chính sách quyền của một đơn vị (BGH/quản trị). Chưa có doc thì
+      // trả mẫu "Cân bằng" mặc định (không tạo doc).
+      if (!canServerAction('getTeacherPolicy', profile.role)) throw new ApiError(403, 'Chỉ quản trị xem chính sách quyền giáo viên.', 'users-units/forbidden');
+      const orgId = cleanId(body.orgId, 80);
+      if (!orgId) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const doc = await firestoreGet(admin, `schoolPolicies/${orgId}`);
+      result = { ok: true, policy: doc || { id: orgId, orgId, template: 'balanced', overrides: [], updatedBy: '', updatedAt: 0 } };
+    } else if (action === 'saveTeacherPolicy') {
+      // Lưu chính sách quyền của một đơn vị (BGH/quản trị trong phạm vi).
+      // Đổi mẫu có hiệu lực NGAY cho lần kiểm tra quyền tiếp theo vì can()
+      // đọc policy từ server mỗi lần gọi — không cần đăng nhập lại.
+      if (!canServerAction('saveTeacherPolicy', profile.role)) throw new ApiError(403, 'Chỉ quản trị lưu chính sách quyền giáo viên.', 'users-units/forbidden');
+      const data = isObject(body.policy) ? body.policy : {};
+      const orgId = cleanId(data.orgId || body.orgId, 80);
+      if (!orgId) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const policy = { id: orgId, orgId, template: cleanText(data.template, 20) || 'balanced', overrides: Array.isArray(data.overrides) ? data.overrides : [] };
+      const err = validateTeacherPolicy(policy);
+      if (err) throw new ApiError(400, err, 'users-units/invalid');
+      await requireTeacherPerm('policy.manage', { type: 'org', id: orgId, orgId });
+      const before = await firestoreGet(admin, `schoolPolicies/${orgId}`);
+      policy.updatedBy = payload.sub;
+      policy.updatedAt = Date.now();
+      await firestoreCommit(admin, [updateWrite(admin, `schoolPolicies/${orgId}`, policy)]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'policy.save', target: orgId, orgId, before: before ? { template: before.template, overrides: before.overrides || [] } : null, after: { template: policy.template, overrides: policy.overrides } });
+      result = { ok: true, policy };
+    } else if (action === 'requestPermission') {
+      // Giáo viên xin thêm quyền (mục 4.2): tạo yêu cầu chờ duyệt. Người
+      // duyệt là BGH/quản trị của đơn vị chứa phạm vi (xem ở trang Duyệt
+      // yêu cầu / danh sách yêu cầu). Lý do bắt buộc.
+      if (!canServerAction('requestPermission', profile.role)) throw new ApiError(403, 'Vai trò của bạn không gửi được yêu cầu quyền.', 'users-units/forbidden');
+      const data = isObject(body.request) ? body.request : {};
+      const permission = cleanText(data.permission, 80);
+      const perm = teacherPermByCode(permission);
+      if (!perm) throw new ApiError(400, 'Quyền "' + permission + '" không tồn tại.', 'users-units/invalid');
+      if (perm.group === 'admin') throw new ApiError(400, 'Không xin quyền quản trị qua đây — liên hệ quản trị hệ thống.', 'users-units/invalid');
+      const scopeType = cleanText(data.scopeType, 20);
+      const scopeId = cleanText(data.scopeId, 80);
+      const reason = cleanText(data.reason, 500);
+      if (!['org', 'school', 'grade', 'class'].includes(scopeType) || !scopeId) throw new ApiError(400, 'Thiếu phạm vi xin quyền.', 'users-units/invalid');
+      if (!reason) throw new ApiError(400, 'Nhập lý do xin quyền.', 'users-units/invalid');
+      const orgId = await resolveScopeOrgId(admin, scopeType, scopeId, data.orgId);
+      if (!orgId) throw new ApiError(400, 'Phạm vi xin quyền chưa hợp lệ.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const id = 'preq_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const item = { id, requesterUid: payload.sub, permission, scopeType, scopeId, orgId, reason, status: 'pending', reviewerUid: '', note: '', createdAt: Date.now(), decidedAt: 0 };
+      await firestoreCommit(admin, [updateWrite(admin, `permissionRequests/${id}`, item)]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'permission.request', target: id, orgId, before: null, after: { permission, scopeType, scopeId } });
+      result = { ok: true, request: item };
+    } else if (action === 'decidePermissionRequest') {
+      // BGH/quản trị duyệt hoặc từ chối yêu cầu quyền. Duyệt thì tạo ủy
+      // quyền tạm thời (PermissionGrant) có hạn — mặc định 30 ngày nếu
+      // không ghi rõ validTo. Người duyệt không được là người xin.
+      if (!canServerAction('decidePermissionRequest', profile.role)) throw new ApiError(403, 'Chỉ quản trị duyệt yêu cầu quyền.', 'users-units/forbidden');
+      const requestId = cleanId(body.requestId, 80);
+      const decision = cleanText(body.decision, 20);
+      const note = cleanText(body.note, 500);
+      if (!requestId || !['approved', 'rejected'].includes(decision)) throw new ApiError(400, 'Thiếu yêu cầu hoặc quyết định duyệt/từ chối.', 'users-units/invalid');
+      const req = await firestoreGet(admin, `permissionRequests/${requestId}`);
+      if (!req) throw new ApiError(404, 'Không tìm thấy yêu cầu quyền.', 'users-units/not-found');
+      if (req.status !== 'pending') throw new ApiError(400, 'Yêu cầu này đã được xử lý.', 'users-units/invalid');
+      if (req.requesterUid === payload.sub) throw new ApiError(403, 'Không tự duyệt yêu cầu của chính mình.', 'users-units/forbidden');
+      requireScope(scope, req.orgId);
+      const now = Date.now();
+      const writes = [updateWrite(admin, `permissionRequests/${requestId}`, { status: decision, reviewerUid: payload.sub, note, decidedAt: now }, { updateMask: ['status', 'reviewerUid', 'note', 'decidedAt'], exists: true })];
+      let grant = null;
+      if (decision === 'approved') {
+        const validTo = cleanNumber(body.validTo, now + 30 * 24 * 3600 * 1000);
+        if (validTo <= now) throw new ApiError(400, 'Ngày hết hạn phải ở tương lai.', 'users-units/invalid');
+        const gid = 'pgr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        grant = { id: gid, granteeUid: req.requesterUid, permission: req.permission, scopeType: req.scopeType, scopeId: req.scopeId, orgId: req.orgId, grantedBy: payload.sub, reason: req.reason, validFrom: now, validTo, revokedAt: 0, status: 'active', createdAt: now, requestId };
+        writes.push(updateWrite(admin, `permissionGrants/${gid}`, grant));
+      }
+      await firestoreCommit(admin, writes);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'permission.decide', target: requestId, orgId: req.orgId, before: { status: 'pending' }, after: { status: decision, grantId: grant ? grant.id : '' } });
+      result = { ok: true, request: Object.assign({}, req, { status: decision, reviewerUid: payload.sub, note, decidedAt: now }), grant };
+    } else if (action === 'grantPermission') {
+      // Ủy quyền tạm thời trực tiếp (mục 4.1): BGH, tổ trưởng hoặc GVCN
+      // cấp cho một giáo viên một quyền cụ thể trong một phạm vi cụ thể,
+      // có ngày hết hạn. Không ai được cấp quyền vượt quá quyền của chính
+      // mình (kiểm tra bằng validateTeacherGrant trên quyền đã giải quyết
+      // của người cấp tại phạm vi đó).
+      if (!canServerAction('grantPermission', profile.role)) throw new ApiError(403, 'Vai trò của bạn không ủy quyền được.', 'users-units/forbidden');
+      const data = isObject(body.grant) ? body.grant : {};
+      const scopeType = cleanText(data.scopeType, 20);
+      const scopeId = cleanText(data.scopeId, 80);
+      const orgId = await resolveScopeOrgId(admin, scopeType, scopeId, data.orgId);
+      if (!orgId) throw new ApiError(400, 'Phạm vi ủy quyền chưa hợp lệ.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const granterCtx = await getPermCtx();
+      const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
+      const granterResolved = resolveTeacherPermissions({ uid: payload.sub, roles: granterCtx.roles, template: granterCtx.template, overrides: granterCtx.overrides, grants: granterCtx.grants, reqScope: { type: scopeType, id: scopeId, orgId }, scopeCtx: granterCtx.scopeCtx, now: Date.now() });
+      const grant = {
+        granteeUid: cleanId(data.granteeUid, 120),
+        permission: cleanText(data.permission, 80),
+        scopeType, scopeId, orgId,
+        reason: cleanText(data.reason, 500),
+        validFrom: cleanNumber(data.validFrom, Date.now()),
+        validTo: cleanNumber(data.validTo, 0),
+      };
+      const err = validateTeacherGrant(granterResolved, grant, { uid: payload.sub, orgIds: scope.orgIds, myClassIds: mine, roles: granterCtx.roles });
+      if (err) throw new ApiError(400, err, 'users-units/invalid');
+      const grantee = await firestoreGet(admin, `users/${grant.granteeUid}`);
+      if (!grantee) throw new ApiError(404, 'Không tìm thấy người nhận ủy quyền.', 'users-units/not-found');
+      const id = 'pgr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const item = Object.assign({ id, grantedBy: payload.sub, revokedAt: 0, status: 'active', createdAt: Date.now() }, grant);
+      await firestoreCommit(admin, [updateWrite(admin, `permissionGrants/${id}`, item)]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'permission.grant', target: id, orgId, before: null, after: { granteeUid: grant.granteeUid, permission: grant.permission, scopeType, scopeId, validTo: grant.validTo } });
+      result = { ok: true, grant: item };
+    } else if (action === 'revokeGrant') {
+      // Thu hồi ủy quyền: người cấp hoặc quản trị. Đặt revokedAt + status.
+      if (!canServerAction('revokeGrant', profile.role)) throw new ApiError(403, 'Vai trò của bạn không thu hồi ủy quyền được.', 'users-units/forbidden');
+      const grantId = cleanId(body.grantId, 80);
+      if (!grantId) throw new ApiError(400, 'Thiếu mã ủy quyền.', 'users-units/invalid');
+      const g = await firestoreGet(admin, `permissionGrants/${grantId}`);
+      if (!g) throw new ApiError(404, 'Không tìm thấy ủy quyền.', 'users-units/not-found');
+      requireScope(scope, g.orgId);
+      const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      if (!isManager && g.grantedBy !== payload.sub) throw new ApiError(403, 'Chỉ người cấp hoặc quản trị mới thu hồi được ủy quyền này.', 'users-units/forbidden');
+      if (g.status === 'revoked' || g.revokedAt) throw new ApiError(400, 'Ủy quyền này đã bị thu hồi.', 'users-units/invalid');
+      await firestoreCommit(admin, [updateWrite(admin, `permissionGrants/${grantId}`, { status: 'revoked', revokedAt: Date.now() }, { updateMask: ['status', 'revokedAt'], exists: true })]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'permission.revoke', target: grantId, orgId: g.orgId, before: { status: 'active' }, after: { status: 'revoked' } });
+      result = { ok: true, grant: Object.assign({}, g, { status: 'revoked', revokedAt: Date.now() }) };
+    } else if (action === 'listPermissionRequests') {
+      // BGH/quản trị: yêu cầu chờ duyệt trong phạm vi; giáo viên: chỉ yêu
+      // cầu của chính mình. Lọc theo status nếu gửi kèm.
+      if (!canServerAction('listPermissionRequests', profile.role)) throw new ApiError(403, 'Vai trò của bạn không xem được yêu cầu quyền.', 'users-units/forbidden');
+      const status = cleanText(body.status, 20);
+      const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      const all = await firestoreList(admin, 'permissionRequests');
+      const list = all.filter((r) => {
+        if (!r) return false;
+        if (!isManager && r.requesterUid !== payload.sub) return false;
+        if (isManager && r.orgId && !scope.orgIds.includes(r.orgId)) return false;
+        if (status && r.status !== status) return false;
+        return true;
+      }).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 100);
+      result = { ok: true, requests: list };
+    } else if (action === 'listGrants') {
+      // BGH/quản trị: ủy quyền trong phạm vi; giáo viên: chỉ ủy quyền của
+      // chính mình. Mặc định chỉ hiện ủy quyền còn hiệu lực.
+      if (!canServerAction('listGrants', profile.role)) throw new ApiError(403, 'Vai trò của bạn không xem được ủy quyền.', 'users-units/forbidden');
+      const onlyActive = body.onlyActive !== false;
+      const now = Date.now();
+      const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      const all = await firestoreList(admin, 'permissionGrants');
+      const list = all.filter((g) => {
+        if (!g) return false;
+        if (!isManager && g.granteeUid !== payload.sub) return false;
+        if (isManager && g.orgId && !scope.orgIds.includes(g.orgId)) return false;
+        if (onlyActive && (g.status === 'revoked' || g.revokedAt || (g.validTo && g.validTo <= now))) return false;
+        return true;
+      }).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 100);
+      result = { ok: true, grants: list };
     } else {
       throw new ApiError(400, 'Thao tác chưa hợp lệ.', 'users-units/action');
     }
@@ -1043,3 +1601,16 @@ module.exports.canServerAction = canServerAction;
 module.exports.cleanUsername = cleanUsername;
 module.exports.filterListAccounts = filterListAccounts;
 module.exports.publicAccountItem = publicAccountItem;
+// Quyền giáo viên chi tiết (17/12/2026).
+module.exports.TEACHER_PERMS = TEACHER_PERMS;
+module.exports.teacherPermByCode = teacherPermByCode;
+module.exports.TEACHER_ROLE_DEFAULTS = TEACHER_ROLE_DEFAULTS;
+module.exports.TEACHER_REQUIRE_APPROVAL_DEFAULTS = TEACHER_REQUIRE_APPROVAL_DEFAULTS;
+module.exports.PERM_TEMPLATES = PERM_TEMPLATES;
+module.exports.PERM_EFFECTS = PERM_EFFECTS;
+module.exports.grantCoversScope = grantCoversScope;
+module.exports.policyOverrideApplies = policyOverrideApplies;
+module.exports.resolveTeacherPermissions = resolveTeacherPermissions;
+module.exports.checkTeacherPermission = checkTeacherPermission;
+module.exports.validateTeacherPolicy = validateTeacherPolicy;
+module.exports.validateTeacherGrant = validateTeacherGrant;
