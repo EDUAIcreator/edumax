@@ -1002,18 +1002,18 @@ const __fbSave = async (c, up, del) => {
         assignments: existing ? existing.assignments : [], active: true
       });
     }
-    if (del && del.length) throw new Error('Không xoá lớp trên bản Firebase. Hãy đổi tên lớp hoặc gỡ học sinh khỏi lớp.');
+    if (del && del.length) throw new Error('Không xóa lớp trên bản Firebase. Hãy đổi tên lớp hoặc gỡ học sinh khỏi lớp.');
     return { ok: true };
   }
   if (c === 'users') {
-    if (profile.role === 'teacher') throw new Error('Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp hoặc sửa tài khoản học sinh.');
+    if (profile.role === 'teacher') throw new Error('Giáo viên chỉ tạo/sửa tài khoản học sinh trong lớp mình dạy (trang Người dùng & Tài khoản); đường nhập hàng loạt này chỉ dành cho quản trị.');
     const credentials = [];
     const catalog = __fbCatalog || await FB.loadCatalog().catch(() => null);
     const firstUnit = catalog && catalog.units && catalog.units[0] ? catalog.units[0].id : '';
     for (const it of up) {
       const existing = __fbUsersRaw.find(u => u.id === String(it.id));
       if (existing) {
-        if (String(it.pass || '').trim()) throw new Error('Firebase không đổi mật khẩu hộ được. Hãy để trống ô mật khẩu khi sửa tài khoản cũ; học sinh dùng email thật để đặt lại mật khẩu hoặc quản trị cấp tên đăng nhập mới.');
+        if (String(it.pass || '').trim()) throw new Error('Không đổi được mật khẩu ở đây. Hãy để trống ô mật khẩu khi sửa tài khoản cũ; cần đổi mật khẩu thì quản trị hoặc giáo viên trong phạm vi cấp lại mật khẩu tạm ở trang Người dùng & Tài khoản.');
         if (String(it.username || '').trim().toLowerCase() !== String(existing.username || '').toLowerCase()
           || String(it.email || '').trim().toLowerCase() !== String(existing.email || '').toLowerCase()) {
           throw new Error('Không đổi tên đăng nhập/email của tài khoản đã tạo. Hãy xóa tài khoản sai và thêm tài khoản mới nếu cần đổi tên đăng nhập.');
@@ -1031,7 +1031,7 @@ const __fbSave = async (c, up, del) => {
         const role = it.role || 'student';
         if (!String(it.name || '').trim()) throw new Error('Hãy nhập họ tên tài khoản.');
         if (profile.role !== 'admin' && ['admin', 'unit', 'teacher', 'student'].includes(role)) {
-          throw new Error('Chỉ Quản trị viên mới cấp tài khoản học sinh, giáo viên, đơn vị hoặc quản trị.');
+          throw new Error('Tài khoản học sinh do giáo viên tạo trong lớp mình ở trang Người dùng & Tài khoản; tài khoản giáo viên, đơn vị hoặc quản trị chỉ quản trị viên mới cấp.');
         }
         if (String(it.pass || '').trim() && String(it.pass).trim().length < 8) throw new Error('Mật khẩu tạm phải dài ít nhất 8 ký tự.');
         let unitId = it.unit || profile.unitId || firstUnit || '';
@@ -1864,12 +1864,12 @@ function HomeV2(){
     đổi ngày, quản trị viên tạo/sửa kỳ thi thử có ngày bắt đầu tương ứng. */
  const EM_CD_TABS=[['THPT','Tốt nghiệp THPT'],['HSA','ĐGNL HSA'],['VACT','ĐGNL V-ACT'],['TSA','Đánh giá tư duy TSA'],['SPT','ĐGNL SPT']];
  const emExamDateFor=code=>{
-  if(code==='THPT'){const s=(db.settings||{}).examDate;if(/^\d{4}-\d{2}-\d{2}$/.test(String(s||''))){const d=new Date(s+'T07:00:00+07:00');if(d.getTime()>now)return{date:d,src:'ngày thi trong Hồ sơ của bạn'}}}
+  if(code==='THPT'){const s=(db.settings||{}).examDate;if(/^\d{4}-\d{2}-\d{2}$/.test(String(s||''))){const d=new Date(s+'T07:00:00+07:00');if(d.getTime()>now)return{date:d,src:'Hồ sơ của bạn'}}}
   const names={THPT:['Tốt nghiệp THPT','THPT'],HSA:['HSA'],VACT:['V-ACT','VACT'],TSA:['TSA'],SPT:['SPT']};
   const fut=(db.mocks||[]).filter(m=>m&&m.start&&inProg(m,prog)&&new Date(m.start).getTime()>now).sort((a,b)=>new Date(a.start)-new Date(b.start));
   const hit=fut.find(m=>{const pr=(db.programs||[]).find(p=>p.id===m.program);if(pr&&Array.isArray(pr.types)&&pr.types.indexOf(code)>=0)return true;const t=String(m.title||'');return (names[code]||[]).some(n=>t.indexOf(n)>=0)});
   if(hit)return{date:new Date(hit.start),src:'kỳ thi thử “'+hit.title+'”'};
-  if(code==='THPT')return{date:new Date('2027-06-11T07:00:00+07:00'),src:'mặc định 11/06/2027'};
+  if(code==='THPT')return{date:new Date('2027-06-11T07:00:00+07:00'),src:'ngày mặc định 11/06/2027'};
   return null};
  const cdTarget=emExamDateFor(cdTab);
  const cdMs=cdTarget?Math.max(0,cdTarget.date.getTime()-now):0;
@@ -4421,7 +4421,7 @@ function EmxExamsPage(){
   <input class=${inp} placeholder="Tìm môn thi…" value=${q} onInput=${e=>{setQ(e.target.value);setFilter({q:e.target.value},true)}}/>
   <div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:EMX_BRAND,color:'#fff'}}><th class="text-left p-3">STT</th><th class="text-left p-3">Môn thi</th><th class="text-left p-3">Link truy cập</th><th class="text-left p-3">Ghi chú</th><th class="text-left p-3">Trạng thái</th></tr></thead><tbody>
   ${rows.length?rows.map((s,i)=>{const fw=emxFrameworkForSubject(frameworks,type.code,s.name);const open=!!fw;return h`<tr key=${s.code} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>openExam(s.name)}>Vào thi</button></td><td class="p-3">${s.official?h`<a class="underline" href=${s.official} target="_blank" rel="noreferrer">Trang chính thức</a>`:fw?fw.minutes+' phút · Thang '+fw.scale:'Chưa có khung'}</td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`}):h`<tr><td class="p-3" colspan="5">Không có môn nào khớp bộ lọc. Thử bỏ bớt chip lọc.</td></tr>`}</tbody></table></div>
-  <div class=${card+' em-hub-card'}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${fwList.length?fwList.map(f=>h`<div key=${f.id} class="mb-3"><b class="em-hub-card-title">${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${(f.parts||[]).map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`):h`<p class="text-sm em-mut">Chưa có khung cho kỳ thi này ở lớp đã chọn. Quản trị viên thêm khung ở trang Quản trị kỳ thi.</p>`}</div>
+  <div class=${card+' em-hub-card'}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${fwList.length?fwList.map(f=>h`<div key=${f.id} class="mb-3"><b class="em-hub-card-title">${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${(f.parts||[]).map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`):h`<p class="text-sm em-mut">Chưa có khung cho kỳ thi này ở lớp đã chọn. Quản trị viên thêm khung ở trang Quản trị Kỳ thi.</p>`}</div>
   ${type.code==='DINHKY'?h`<${EmxPeriodicPage} grade=${lop||undefined}/>`:''}</div>`}</section>`;
 }
 /* ----- Thư viện Đề thi ----- */
@@ -4492,7 +4492,7 @@ function EmxRoomPage(){
   <p class="text-sm">Trắc nghiệm: ${result.got}/${result.max} điểm quy đổi. ${result.essayMax?('Tự luận đang “Chờ chấm” ('+result.essayMax+' điểm).'):''} Số lần rời tab: ${result.violations}.</p>
   ${result.detail.map((it,i)=>h`<div key=${i} class=${card}><${EmxTex} tex=${it.q.stem}/><p class="text-sm mt-1">Đáp án của bạn: ${Array.isArray(it.answer)?it.answer.join(', '):it.answer} · ${it.q.type==='essay'?'Chờ chấm':(it.ok?'Đúng':'Chưa đúng')+' · '+it.score+'/'+it.possible+' điểm'}</p>${it.q.explain&&h`<p class="text-sm em-mut">Lời giải: ${it.q.explain}</p>`}</div>`)}
   <button class=${btn} onClick=${()=>{setResult(null);setStarted(false);setAnswers({});setIdx(0)}}>Làm lại</button></section>`;
- if(!paper)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Phòng thi</h1><${Empty} text="Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước."/></section>`;
+ if(!paper)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Phòng thi</h1><${Empty} text="Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị Kỳ thi trước."/></section>`;
  if(!started)return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">${paper.title}</h1>
   <div class=${card}><p class="text-sm">Thời gian: ${paper.minutes} phút · Thang điểm: ${paper.scale} · Số câu: ${paper.questions.length}</p>
   <p class="text-sm em-mut mt-2">Quy chế: không rời tab trong giờ thi, không sao chép nội dung câu hỏi, mỗi tài khoản một phiên thi tại một thời điểm. Bài làm tự lưu liên tục; tải lại trang vẫn khôi phục được.</p>
@@ -5812,6 +5812,14 @@ function uuMergeServerState(d, state) {
 // thành công khi server trả ok:true. Trả {writeLocal, showCard, msg}.
 // r=null (không có adapter) hoặc r.local (API chưa triển khai) thì vẫn ghi
 // local như trước nhưng ghi rõ "chưa qua máy chủ" trong msg.
+// Câu văn: bỏ dấu '.'/'…' cuối câu trước khi nối thêm câu khác —
+// thông báo máy chủ thường đã kết thúc bằng '.', nối thêm '. …' sẽ
+// thành '..' (lỗi Chloe gặp 21:41 17/12/2026: "…đơn vị này.. Chưa đưa…").
+// Chỉ lỗi phiên đăng nhập mới nhắc "đăng nhập lại"; các lỗi khác
+// (đơn vị chưa đồng bộ / ngoài phạm vi) phải hướng dẫn đồng bộ.
+function uuSent(s) {
+  return String(s || '').replace(/\s+$/, '').replace(/[.。…]+$/, '');
+}
 function uuAssignServerResult(r, already, accName, orgName) {
   const okMsg = already
     ? 'Giáo viên "' + accName + '" đã thuộc đơn vị "' + orgName + '" từ trước.'
@@ -5824,15 +5832,22 @@ function uuAssignServerResult(r, already, accName, orgName) {
   // không sửa được gì. Chỉ lỗi phiên đăng nhập (401/auth) mới giữ lời
   // nhắc đăng nhập lại (thông báo của server đã có sẵn).
   if (r.code === 'users-units/org-not-synced') {
-    return { writeLocal: false, showCard: false, msg: (r.message || 'Đơn vị này chưa có trên máy chủ.') + ' Chưa đưa giáo viên vào đơn vị.' };
+    return { writeLocal: false, showCard: false, msg: uuSent(r.message || 'Đơn vị này chưa có trên máy chủ.') + '. Chưa đưa giáo viên vào đơn vị.' };
   }
   if (r.code === 'users-units/out-of-scope') {
     return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: đơn vị này chưa có trên máy chủ hoặc nằm ngoài phạm vi của bạn — kiểm tra đồng bộ đơn vị / tài khoản đang dùng. Chưa đưa giáo viên vào đơn vị.' };
   }
   if (r.code === 'users-units/auth' || r.code === 'users-units/not-signed-in') {
-    return { writeLocal: false, showCard: false, msg: (r.message || 'Phiên đăng nhập chưa hợp lệ.') + ' Chưa đưa giáo viên vào đơn vị.' };
+    return { writeLocal: false, showCard: false, msg: uuSent(r.message || 'Phiên đăng nhập chưa hợp lệ.') + '. Chưa đưa giáo viên vào đơn vị.' };
   }
-  return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Chưa đưa giáo viên vào đơn vị.' };
+  // Nhánh chung: thông báo máy chủ có thể là câu gây hiểu lầm
+  // ("Bạn không có quyền xem dữ liệu của đơn vị này." — thật ra đơn vị
+  // chưa đồng bộ) nên dịch sang hướng dẫn đồng bộ, không echo nguyên văn.
+  var m = uuSent(r.message || r.code || 'không rõ lý do');
+  if (m.indexOf('không có quyền xem dữ liệu của đơn vị') >= 0) {
+    return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: đơn vị này chưa có trên máy chủ hoặc nằm ngoài phạm vi của bạn — kiểm tra đồng bộ đơn vị / tài khoản đang dùng. Chưa đưa giáo viên vào đơn vị.' };
+  }
+  return { writeLocal: false, showCard: false, msg: 'Máy chủ từ chối: ' + m + '. Chưa đưa giáo viên vào đơn vị.' };
 }
 // Tải trạng thái của người gọi từ server về rồi hợp nhất vào kho local.
 // api: mặc định window.EduMaxUsersUnits (cho phép truyền api giả trong test).
@@ -6073,7 +6088,7 @@ function UuOrgTreePage({user,d,setD}){
       }catch(e){fails.push(o.name+': '+(e&&e.message))}
     }
     setSyncBusy(false);
-    setMsg('Đồng bộ đơn vị: đẩy được '+oks.length+'/'+missing.length+' đơn vị lên máy chủ'+(oks.length?' ('+oks.join(', ')+')':'')+(fails.length?'. Chưa đẩy được: '+fails.join(' | '):'')+'.');
+    setMsg('Đồng bộ đơn vị: đẩy được '+oks.length+'/'+missing.length+' đơn vị lên máy chủ'+(oks.length?' ('+oks.join(', ')+')':'')+(fails.length?'. Chưa đẩy được: '+fails.map(function(f){return uuSent(f);}).join(' | '):'')+'.');
   };
   const saveForm=async()=>{
     if(!canManageOrgs)return needAdminMsg();
@@ -6150,7 +6165,7 @@ function UuOrgTreePage({user,d,setD}){
       const api=(typeof window!=='undefined')?window.EduMaxUsersUnits:null;
       if(api&&typeof api.deleteOrg==='function'){
         const r=await api.deleteOrg(del);
-        if(r&&r.ok===false&&!r.local){setMsg('Máy chủ từ chối xóa: '+(r.message||r.code||'')+'. Chưa xóa đơn vị.');return}
+        if(r&&r.ok===false&&!r.local){setMsg('Máy chủ từ chối xóa: '+uuSent(r.message||r.code||'')+'. Chưa xóa đơn vị.');return}
         if(r&&r.ok===false&&r.local)srvNote=' (Máy chủ chưa triển khai — mới xóa cục bộ.)';
       }
     }catch(e){srvNote=' (Chưa xóa được trên máy chủ: '+(e&&e.message)+' — mới xóa cục bộ, dùng nút “Đồng bộ đơn vị lên máy chủ” để kiểm tra lại.)'}
@@ -6469,7 +6484,7 @@ function UuTeacherPolicyPage({ user, d, setD }) {
     try { setD(nd); } catch (e) { /* bỏ qua */ }
     setBusy(false);
     if (r && r.ok) setMsg('Đã lưu chính sách cho đơn vị — có hiệu lực ngay cho lần kiểm tra quyền tiếp theo (không cần đăng nhập lại).');
-    else if (r && !r.ok) setMsg('Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Đã lưu tạm vào máy này' + ((r.code === 'users-units/auth' || r.code === 'users-units/not-signed-in') ? ', hãy đăng nhập lại rồi thử lưu lại.' : ', hãy thử lưu lại sau.'));
+    else if (r && !r.ok) setMsg('Máy chủ từ chối: ' + uuSent(r.message || r.code || 'không rõ lý do') + '. Đã lưu tạm vào máy này' + ((r.code === 'users-units/auth' || r.code === 'users-units/not-signed-in') ? ', hãy đăng nhập lại rồi thử lưu lại.' : ', hãy thử lưu lại sau.'));
     else setMsg('Đã lưu chính sách vào máy này (máy chủ chưa phản hồi — chính sách sẽ đồng bộ khi API sẵn sàng).');
   };
   const decideReq = async (req, decision) => {
@@ -6574,7 +6589,7 @@ function UuMyPermissionsPage({ user, d, setD }) {
     try { setD(nd); } catch (e) { /* bỏ qua */ }
     setBusy(false);
     setReqPerm(''); setReqScopeId(''); setReqReason('');
-    setMsg(r && r.ok ? 'Đã gửi yêu cầu quyền — BGH/quản trị sẽ duyệt và trả kết quả.' : (r && !r.ok ? 'Máy chủ từ chối: ' + (r.message || r.code || 'không rõ lý do') + '. Yêu cầu đã lưu tạm vào máy này.' : 'Đã lưu yêu cầu vào máy này (máy chủ chưa phản hồi — yêu cầu sẽ gửi khi API sẵn sàng).'));
+    setMsg(r && r.ok ? 'Đã gửi yêu cầu quyền — BGH/quản trị sẽ duyệt và trả kết quả.' : (r && !r.ok ? 'Máy chủ từ chối: ' + uuSent(r.message || r.code || 'không rõ lý do') + '. Yêu cầu đã lưu tạm vào máy này.' : 'Đã lưu yêu cầu vào máy này (máy chủ chưa phản hồi — yêu cầu sẽ gửi khi API sẵn sàng).'));
   };
   const groups = Object.keys(UU_T_PERM_GROUPS);
   const badge = (effect) => effect === 'allow' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : effect === 'require_approval' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200' : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300';
@@ -8338,7 +8353,7 @@ function UuProfilePage({user,d,setD}){
   setMsg('Đã lưu hồ sơ.');
  }
  function linkChild(){
-  if(!uuNorm(parentCode)){setMsg('Nhập mã liên kết do GVCN cấp hoặc do học sinh tạo.');return}
+  if(!uuNorm(parentCode)){setMsg('Nhập mã liên kết do giáo viên chủ nhiệm cấp hoặc do học sinh tạo.');return}
   const stu=(db.users||[]).find(u=>u.role==='student'&&(String(u.parentLinkCode||'')===uuNorm(parentCode)||String(u.code||'')===uuNorm(parentCode)));
   if(!stu){setMsg('Mã liên kết không đúng.');return}
   const nd={...d,parentLinks:[...(d.parentLinks||[]),{id:uuId('pl'),parentId:user.id,studentId:stu.id,code:uuNorm(parentCode),createdAt:uuNow()}]};
@@ -8357,7 +8372,7 @@ function UuProfilePage({user,d,setD}){
  </div></div>
  ${role==='teacher'?h`<div class=${uuCard}><h2 class="font-extrabold mb-2">Thông tin giáo viên</h2><div class="grid sm:grid-cols-2 gap-3"><label class="text-sm font-bold">Môn dạy<select class=${uuInp} value=${f.subject} onChange=${e=>setF({...f,subject:e.target.value})}>${UU_SUBJECTS.map(s=>h`<option key=${s}>${s}</option>`)}</select></label><label class="text-sm font-bold">Tổ chuyên môn<input class=${uuInp} value=${f.dept} onInput=${e=>setF({...f,dept:e.target.value})}/></label><label class="text-sm font-bold">Chức vụ<input class=${uuInp} value=${f.title} onInput=${e=>setF({...f,title:e.target.value})} placeholder="Ví dụ: Tổ trưởng Toán"/></label><label class="text-sm font-bold">Trình độ<input class=${uuInp} value=${f.degree} onInput=${e=>setF({...f,degree:e.target.value})} placeholder="Ví dụ: Thạc sĩ"/></label><label class="text-sm font-bold sm:col-span-2">Đơn vị công tác<input class=${uuInp} value=${f.workUnit} onInput=${e=>setF({...f,workUnit:e.target.value})}/></label></div></div>`:null}
  ${role==='student'?h`<div class=${uuCard}><h2 class="font-extrabold mb-2">Thông tin học sinh</h2><div class="grid sm:grid-cols-2 gap-3"><label class="text-sm font-bold">Mã học sinh<input class=${uuInp} value=${f.studentCode} onInput=${e=>setF({...f,studentCode:e.target.value})}/></label><label class="text-sm font-bold">Lớp<input class=${uuInp} value=${f.className} onInput=${e=>setF({...f,className:e.target.value})}/></label><label class="text-sm font-bold">Trường<input class=${uuInp} value=${f.school} onInput=${e=>setF({...f,school:e.target.value})}/></label><label class="text-sm font-bold">Năm vào trường<input class=${uuInp} value=${f.enrolledYear} onInput=${e=>setF({...f,enrolledYear:e.target.value})}/></label><label class="text-sm font-bold sm:col-span-2">Mục tiêu kỳ thi<input class=${uuInp} value=${f.examGoal} onInput=${e=>setF({...f,examGoal:e.target.value})} placeholder="Ví dụ: Tốt nghiệp THPT 2027 – Toán 9"/></label></div></div>`:null}
- ${role==='parent'?h`<div class=${uuCard}><h2 class="font-extrabold mb-2">Liên kết con</h2><p class="text-sm text-slate-500">Một phụ huynh có thể liên kết nhiều con. Nhập mã do GVCN cấp hoặc do học sinh tạo.</p><div class="flex flex-wrap gap-2 mt-2"><input class=${uuInp} placeholder="Mã liên kết…" value=${parentCode} onInput=${e=>setParentCode(e.target.value)}/><button class=${uuBtn} style=${{background:UU_BRAND}} onClick=${linkChild}>Liên kết</button></div>${myChildren.map(l=>h`<p key=${l.id} class="text-sm mt-2">• ${uuDisplayName(d,db,l.studentId)}</p>`)}</div>`:null}
+ ${role==='parent'?h`<div class=${uuCard}><h2 class="font-extrabold mb-2">Liên kết con</h2><p class="text-sm text-slate-500">Một phụ huynh có thể liên kết nhiều con. Nhập mã do giáo viên chủ nhiệm cấp hoặc do học sinh tạo.</p><div class="flex flex-wrap gap-2 mt-2"><input class=${uuInp} placeholder="Mã liên kết…" value=${parentCode} onInput=${e=>setParentCode(e.target.value)}/><button class=${uuBtn} style=${{background:UU_BRAND}} onClick=${linkChild}>Liên kết</button></div>${myChildren.map(l=>h`<p key=${l.id} class="text-sm mt-2">• ${uuDisplayName(d,db,l.studentId)}</p>`)}</div>`:null}
  <div class="flex flex-wrap gap-2"><button class=${uuBtn} style=${{background:UU_BRAND}} onClick=${save}>Lưu hồ sơ</button></div>${msg?h`<p class="text-sm font-semibold">${msg}</p>`:null}</section>`;
 }
 
@@ -9187,7 +9202,7 @@ function EmxExamRoom(props){
     else if(typeof window!=='undefined'&&window.history) window.history.back();
   }
   if(!paper||!flat.length){
-    return h`<div class=${'er-root'+(standalone?' er-standalone':'')}><style>${ER_CSS}</style><div class="er-result"><h1>Phòng thi</h1><p>Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị kỳ thi trước.</p></div></div>`;
+    return h`<div class=${'er-root'+(standalone?' er-standalone':'')}><style>${ER_CSS}</style><div class="er-result"><h1>Phòng thi</h1><p>Chưa có đề thi nào. Giáo viên sinh đề từ khung ở trang Quản trị Kỳ thi trước.</p></div></div>`;
   }
   var cur=flat[idx]||flat[0];
   var q=cur.q;
