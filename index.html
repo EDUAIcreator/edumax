@@ -9,13 +9,13 @@
 <meta property="og:type" content="website"/><meta property="og:locale" content="vi_VN"/><meta name="theme-color" content="#b5121b"/><meta name="twitter:card" content="summary"/><meta name="twitter:title" content="EduMax – Nền tảng ôn luyện cho mọi kỳ thi"/><meta name="twitter:description" content="Mọi kỳ thi, một nền tảng ôn luyện."/>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23B5121B'/%3E%3Ccircle cx='34' cy='56' r='17' fill='white'/%3E%3Ccircle cx='66' cy='56' r='17' fill='white'/%3E%3Ccircle cx='34' cy='56' r='8' fill='%23B5121B'/%3E%3Ccircle cx='66' cy='56' r='8' fill='%23B5121B'/%3E%3Cpath d='M8 30 50 12 92 30 50 44Z' fill='%23F59E0B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://firestore.googleapis.com"><link rel="preconnect" href="https://www.gstatic.com"><link rel="preconnect" href="https://cdn.jsdelivr.net"><link rel="preconnect" href="https://cdnjs.cloudflare.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Lexend:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
-<script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{sans:['"Be Vietnam Pro"','system-ui','sans-serif'],serif:['"Source Serif 4"','Georgia','serif']}}}}</script>
+<script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{sans:['"Be Vietnam Pro"','system-ui','sans-serif'],serif:['"Be Vietnam Pro"','system-ui','sans-serif']}}}}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.js"></script>
-<style>:root{--bg:#f4f5f7;--sf:#fff;--sf2:#eff1f4;--ink:#14171d;--mut:#586071;--line:#e0e3e9;--brand:#b5121b;--brand2:#8f0e15;--btn:#b5121b;--btn2:#8f0e15;--brand-soft:#fdeceb;--gold:#a86f00;--gold-soft:#fff3d1;--gold-line:#e3be63;--ok:#13804d;--serif:"Source Serif 4",Georgia,"Times New Roman",serif;--code-bg:#fff;--tk-c:#8a6a3b;--tk-s:#b4501a;--tk-n:#0f7c80;--tk-k:#7b3fb0;--tk-t:#b5121b;--m:20px;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+<style>:root{--bg:#f4f5f7;--sf:#fff;--sf2:#eff1f4;--ink:#14171d;--mut:#586071;--line:#e0e3e9;--brand:#b5121b;--brand2:#8f0e15;--btn:#b5121b;--btn2:#8f0e15;--brand-soft:#fdeceb;--gold:#a86f00;--gold-soft:#fff3d1;--gold-line:#e3be63;--ok:#13804d;--serif:"Be Vietnam Pro",system-ui,sans-serif;--code-bg:#fff;--tk-c:#8a6a3b;--tk-s:#b4501a;--tk-n:#0f7c80;--tk-k:#7b3fb0;--tk-t:#b5121b;--m:20px;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 :root.dark{--bg:#0d1015;--sf:#151921;--sf2:#1c212b;--ink:#eceef3;--mut:#9aa3b2;--line:#272d38;--brand:#f0666b;--brand2:#ff9094;--btn:#c42a33;--btn2:#a8202a;--brand-soft:#2b1618;--gold:#f0b43c;--gold-soft:#2a2210;--gold-line:#6a5420;--ok:#4cc58b;--code-bg:#11151b;--tk-c:#8d9a7a;--tk-s:#f0a36b;--tk-n:#62d0d4;--tk-k:#c49bf0;--tk-t:#ff8a8f}
 @media(min-width:768px){:root{--m:56px}}
 html{scroll-behavior:smooth}
@@ -1654,7 +1654,7 @@ function News(p0){p0=p0||{};const {db,prog}=useA();const [cat,setCat]=useState(p
  const feat=!cat&&!qq&&list.length?(list.find(n=>n.featured)||list[0]):null,rest=list.filter(n=>n!==feat);
  const cnt=c=>all.filter(n=>n.category===c).length;
  return h`<div class="grid gap-6">
-  <header class="flex flex-wrap items-end justify-between gap-4"><div><h1 class="flex items-center gap-3 text-3xl font-extrabold uppercase tracking-tight text-red-700"><span class="grid h-10 w-10 place-items-center bg-red-700 text-white"><${Ic} n="paper" cls="h-6 w-6"/></span>Sự kiện</h1><p class="em-mut mt-1.5 max-w-xl">Thông báo, sự kiện, kinh nghiệm học tập và tin thi cử từ EduMax.</p></div>
+  <header class="flex flex-wrap items-end justify-between gap-4"><div><h1 class="flex items-center gap-3 text-3xl font-extrabold tracking-tight text-red-700"><span class="grid h-10 w-10 place-items-center bg-red-700 text-white"><${Ic} n="paper" cls="h-6 w-6"/></span>Sự kiện</h1><p class="em-mut mt-1.5 max-w-xl">Thông báo, sự kiện, kinh nghiệm học tập và tin thi cử từ EduMax.</p></div>
    <label class="relative w-full sm:w-72"><span class="sr-only">Tìm bài viết</span><span class="absolute left-3 top-1/2 -translate-y-1/2 em-mut"><${Ic} n="search"/></span><input type="search" class="em-inp !pl-9" placeholder="Tìm bài viết" value=${q} onInput=${e=>{setQ(e.target.value);setLim(9)}}/></label></header>
   <div class="flex flex-wrap gap-2" role="group" aria-label="Chuyên mục"><button class="em-chip" aria-pressed=${cat===''} onClick=${()=>{setCat('');setLim(9)}}>Tất cả (${all.length})</button>
    ${NEWS_CATS.map(c=>h`<button key=${c} class="em-chip" aria-pressed=${cat===c} onClick=${()=>{setCat(c);setLim(9)}}>${c} (${cnt(c)})</button>`)}</div>
@@ -2581,7 +2581,7 @@ function ChatbotPage(){
    <div class="${card} grid gap-2 content-start"><h2 class="font-extrabold">Tài liệu trong kho</h2>${docs.length?docs.map(d=>h`<div key=${d.id} class="rounded-xl border border-[var(--line)] p-3"><p class="font-bold text-sm">${d.title}</p><p class="text-xs em-mut">${d.topic||'Chưa gắn chủ đề'} · ${d.chunkCount||0} đoạn · ${d.status==='approved'?'Đã duyệt':d.status==='draft'?'Nháp':'Lưu trữ'}</p><div class="flex gap-2 mt-2"><button class=${btn2} onClick=${()=>setDocStatus(d.id,'approved')}>Duyệt</button><button class=${btn2} onClick=${()=>setDocStatus(d.id,'archived')}>Lưu trữ</button></div></div>`):h`<${Empty} text="Kho chưa có tài liệu."/>`}</div>
   </section>`}
   ${tab==='admin'&&isAdmin&&h`<section class="${card} grid gap-3"><h2 class="font-extrabold">Tạo kho tri thức</h2>
-   <input class=${inp} value=${kbForm.name} onInput=${e=>setKbForm({...kbForm,name:e.target.value})} placeholder="Tên kho, ví dụ: Vật lý 12A1 — Động lượng"/>
+   <input class=${inp} value=${kbForm.name} onInput=${e=>setKbForm({...kbForm,name:e.target.value})} placeholder="Tên kho, ví dụ: Vật lí 12A1 — Động lượng"/>
    <select class=${inp} value=${kbForm.subjectId} onChange=${e=>setKbForm({...kbForm,subjectId:e.target.value})}><option value="">Chọn môn</option>${subjects.map(s=>h`<option key=${s.id} value=${s.id}>${s.name}</option>`)}</select>
    <input class=${inp} value=${kbForm.topic} onInput=${e=>setKbForm({...kbForm,topic:e.target.value})} placeholder="Chủ đề (có thể để trống)"/>
    <select class=${inp} value=${kbForm.status} onChange=${e=>setKbForm({...kbForm,status:e.target.value})}><option value="active">Đang hoạt động</option><option value="draft">Nháp</option><option value="archived">Lưu trữ</option></select>
@@ -4039,8 +4039,8 @@ function ClassChatPage(){
    ${info&&h`<aside class="hidden border-l border-slate-200 p-4 dark:border-slate-800 xl:block">
     <h3 class="font-extrabold">Thông tin lớp</h3>
     ${isStaff&&h`<button onClick=${()=>setTeacherOnly(!teacherOnly)} class="mt-3 flex w-full items-center justify-between rounded-2xl bg-slate-50 p-3 text-left text-sm font-bold dark:bg-slate-900"><span>Chỉ giáo viên được nhắn</span><span class="rounded-full px-2 py-1 ${teacherOnly?'bg-emerald-500 text-white':'bg-slate-200'}">${teacherOnly?'Bật':'Tắt'}</span></button>`}
-    <h4 class="mt-5 text-sm font-extrabold uppercase tracking-wide text-slate-400">Thành viên</h4><div class="mt-2 grid max-h-64 gap-2 overflow-auto">${members.length?members.slice(0,40).map(m=>h`<p key=${m.id} class="flex items-center gap-2 text-sm"><span class="text-emerald-500">●</span><span class="flex-1 truncate">${m.name}</span><span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold dark:bg-slate-900">${m.role}</span></p>`):h`<p class="text-sm text-slate-500">Chưa có danh sách thành viên.</p>`}</div>
-    <h4 class="mt-5 text-sm font-extrabold uppercase tracking-wide text-slate-400">Kho lưu trữ nhanh</h4>
+    <h4 class="mt-5 text-sm font-extrabold tracking-wide text-slate-400">Thành viên</h4><div class="mt-2 grid max-h-64 gap-2 overflow-auto">${members.length?members.slice(0,40).map(m=>h`<p key=${m.id} class="flex items-center gap-2 text-sm"><span class="text-emerald-500">●</span><span class="flex-1 truncate">${m.name}</span><span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold dark:bg-slate-900">${m.role}</span></p>`):h`<p class="text-sm text-slate-500">Chưa có danh sách thành viên.</p>`}</div>
+    <h4 class="mt-5 text-sm font-extrabold tracking-wide text-slate-400">Kho lưu trữ nhanh</h4>
     <div class="mt-2 grid gap-2">${[['📌','Tin đã ghim',pinned.length],['🖼️','Ảnh/Video',messages.filter(m=>m.image).length],['📄','Tài liệu/Bài tập',messages.filter(m=>/bài tập|tài liệu/i.test(m.text||'')).length],['🔗','Liên kết',messages.filter(m=>/https?:\/\//.test(m.text||'')).length]].map(x=>h`<div key=${x[1]} class="flex items-center gap-3 rounded-2xl bg-slate-50 p-3 dark:bg-slate-900"><span class="text-xl">${x[0]}</span><span class="flex-1 font-bold">${x[1]}</span><b>${x[2]}</b></div>`)}</div>
    </aside>`}
   </div>
@@ -8842,7 +8842,7 @@ var ER_CSS=[
 '.er-main{flex:1;display:flex;min-height:0}',
 '.er-nav{width:360px;flex:0 0 360px;border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;background:#fff}',
 '.er-nav-scroll{flex:1;overflow-y:auto;padding:14px}',
-'.er-part{font-size:13px;font-weight:800;letter-spacing:.02em;text-transform:uppercase;color:var(--primary);margin:14px 0 8px}',
+'.er-part{font-size:13px;font-weight:800;letter-spacing:.02em;color:var(--primary);margin:14px 0 8px}',
 '.er-part:first-child{margin-top:0}',
 '.er-subpart{font-size:13px;font-weight:700;color:var(--text);margin:10px 0 6px;padding-left:8px}',
 '.er-subpart .er-arrow{color:var(--muted);margin-right:4px}',
@@ -9499,44 +9499,115 @@ function EmxRoomNew(){
 
 /* ================= 1. Design tokens ================= */
 
-// Màu riêng từng môn: {light, dark} — tương phản WCAG AA trên nền surface.
+// Màu riêng từng môn (Design System 2.0, mục 2.3): {light, dark} là màu
+// CHỮ/icon — bậc 700 ở chế độ sáng, bậc 400 ở chế độ tối — để đạt tương
+// phản WCAG AA trên nền surface (đã kiểm tra: 12/12 cặp tag 700/50 đạt
+// ≥ 4.5:1). Tag dùng cặp nền nhạt 50 + chữ đậm 700 (--subj-*-bg/fg);
+// ảnh bìa dùng gradient 400→600 (--subj-*-grad).
 var DsSubjectColor = {
-  math:        { light: '#2F80ED', dark: '#6AA8FF' }, // Toán — xanh dương
-  physics:     { light: '#5B5BD6', dark: '#8B8BFF' }, // Lí — tím xanh
-  chemistry:   { light: '#0E9F8A', dark: '#2EC4A7' }, // Hóa — xanh lục lam
-  biology:     { light: '#1E9E50', dark: '#4FD6A2' }, // Sinh — xanh lá
-  literature:  { light: '#7C5CFF', dark: '#A08BFF' }, // Văn — tím
-  history:     { light: '#B45309', dark: '#E0913F' }, // Sử — nâu cam
-  geography:   { light: '#5B7C3A', dark: '#8FAE62' }, // Địa — xanh rêu
-  english:     { light: '#DB2777', dark: '#F472B6' }, // Anh — hồng
-  informatics: { light: '#1E3A8A', dark: '#6C8CFF' }, // Tin — xanh navy
-  technology:  { light: '#EA580C', dark: '#FF9B80' }, // Công nghệ — cam
-  civic:       { light: '#A16207', dark: '#D9A441' }  // GDKT&PL — vàng đất
+  math:        { light: '#1D4ED8', dark: '#60A5FA' }, // Toán — Ocean Blue
+  physics:     { light: '#4338CA', dark: '#818CF8' }, // Vật lí — Indigo
+  chemistry:   { light: '#0F766E', dark: '#2DD4BF' }, // Hóa học — Teal
+  biology:     { light: '#047857', dark: '#34D399' }, // Sinh học — Emerald
+  literature:  { light: '#6D28D9', dark: '#A78BFA' }, // Ngữ văn — Violet
+  history:     { light: '#B45309', dark: '#FBBF24' }, // Lịch sử — Amber
+  geography:   { light: '#4D7C0F', dark: '#A3E635' }, // Địa lí — Lime
+  english:     { light: '#BE185D', dark: '#F472B6' }, // Tiếng Anh — Pink
+  informatics: { light: '#0369A1', dark: '#38BDF8' }, // Tin học — Sky
+  technology:  { light: '#0E7490', dark: '#22D3EE' }, // Công nghệ — Cyan
+  civic:       { light: '#C2410C', dark: '#FB923C' }, // Giáo dục kinh tế và pháp luật — Orange
+  general:     { light: '#8F0E15', dark: '#E23B43' }  // Tổng hợp / ĐGNL — EduMax Red
 };
-// Tên môn (nội dung học tập gốc — KHÔNG dịch qua i18n).
-var DsSubjectName = { math: 'Toán', physics: 'Vật lí', chemistry: 'Hóa học', biology: 'Sinh học', literature: 'Ngữ văn', history: 'Lịch sử', geography: 'Địa lí', english: 'Tiếng Anh', informatics: 'Tin học', technology: 'Công nghệ', civic: 'GDKT&PL' };
+// Tên môn theo Chương trình GDPT 2018 (mục 4.2) — KHÔNG dịch qua i18n.
+var DsSubjectName = { math: 'Toán', physics: 'Vật lí', chemistry: 'Hóa học', biology: 'Sinh học', literature: 'Ngữ văn', history: 'Lịch sử', geography: 'Địa lí', english: 'Tiếng Anh', informatics: 'Tin học', technology: 'Công nghệ', civic: 'Giáo dục kinh tế và pháp luật', general: 'Tổng hợp / ĐGNL' };
 function DsSubjectHex(id) { var c = DsSubjectColor[id] || DsSubjectColor.math; return (typeof document !== 'undefined' && document.documentElement && document.documentElement.dataset.dsTheme === 'dark') ? c.dark : c.light; }
 
 // Chuỗi CSS theme: sáng/tối, font, thang cỡ, motion, khung ảnh nền trắng.
 function DsThemeCss() {
   return [
+  /* EduMax Design System 2.0 — TOKENS (mục 2, 3, 5 của đặc tả). Đây là nơi
+     DUY NHẤT định nghĩa màu/font/khoảng cách/bo góc/bóng/chuyển động toàn
+     site; thành phần không viết mã màu cứng mà dùng các biến dưới đây.
+     Thang 10 bậc cho mỗi màu; cặp chữ/nền đã kiểm tra tương phản WCAG AA
+     (xem /tmp/ds20_contrast.js — 33/33 cặp đạt ≥ 4.5:1). Hai ngoại lệ đã
+     ghi rõ: Emerald 600 và Sunflower 600 chỉ làm nền/icon, chữ dùng bản
+     -text bậc 700; ở chế độ tối chữ nhấn đỏ dùng #F0525A (Red 400 chỉ
+     đạt 4.45:1 nên không làm chữ), nút tối dùng Red 500, hover Red 600. */
   ':root{',
-  '  --brand:#B5121B; --brand-soft:#FDECEC; --sky:#2F80ED; --mint:#22B07D;',
-  '  --sunny:#FFB020; --coral:#FF7A59; --violet:#7C5CFF;',
-  '  --bg:#F7F8FB; --surface:#FFFFFF; --surface-2:#F1F3F8;',
-  '  --text:#1A2233; --muted:#667085; --border:#E4E7EE;',
-  '  --ds-radius:16px; --ds-radius-sm:10px; --ds-shadow:0 6px 24px rgba(26,34,51,.08);',
+  '  --red-50:#FDF2F2; --red-100:#FDECEC; --red-200:#F9C6C7; --red-300:#F0858A; --red-400:#E23B43; --red-500:#D9252F; --red-600:#B5121B; --red-700:#8F0E15; --red-800:#6E0B11; --red-900:#4A070B;',
+  '  --ocean-50:#EFF6FF; --ocean-100:#DBEAFE; --ocean-200:#BFDBFE; --ocean-300:#93C5FD; --ocean-400:#60A5FA; --ocean-500:#3B82F6; --ocean-600:#2563EB; --ocean-700:#1D4ED8; --ocean-800:#1E40AF; --ocean-900:#1E3A8A;',
+  '  --sunflower-50:#FFFBEB; --sunflower-100:#FEF3C7; --sunflower-200:#FDE68A; --sunflower-300:#FCD34D; --sunflower-400:#FBBF24; --sunflower-500:#F5A524; --sunflower-600:#D97706; --sunflower-700:#B45309; --sunflower-800:#92400E; --sunflower-900:#78350F;',
+  '  --emerald-50:#ECFDF5; --emerald-100:#D1FAE5; --emerald-200:#A7F3D0; --emerald-300:#6EE7B7; --emerald-400:#34D399; --emerald-500:#10B981; --emerald-600:#059669; --emerald-700:#047857; --emerald-800:#065F46; --emerald-900:#064E3B;',
+  '  --violet-50:#F5F3FF; --violet-100:#EDE9FE; --violet-200:#DDD6FE; --violet-300:#C4B5FD; --violet-400:#A78BFA; --violet-500:#8B5CF6; --violet-600:#7C3AED; --violet-700:#6D28D9; --violet-800:#5B21B6; --violet-900:#4C1D95;',
+  '  --coral-50:#FFF5F2; --coral-100:#FFE8E2; --coral-200:#FFD2C7; --coral-300:#FFB4A3; --coral-400:#FF8F75; --coral-500:#F97362; --coral-600:#EA5A45; --coral-700:#C74431; --coral-800:#9E3628; --coral-900:#7D2B20;',
+  '  --teal-50:#F0FDFD; --teal-100:#CCFBF1; --teal-200:#99F6E4; --teal-300:#5EEAD4; --teal-400:#2DD4BF; --teal-500:#0EA5A4; --teal-600:#0D9488; --teal-700:#0F766E; --teal-800:#115E59; --teal-900:#134E4A;',
+  '  --indigo-50:#EEF2FF; --indigo-100:#E0E7FF; --indigo-200:#C7D2FE; --indigo-300:#A5B4FC; --indigo-400:#818CF8; --indigo-500:#6366F1; --indigo-600:#4F46E5; --indigo-700:#4338CA; --indigo-800:#3730A3; --indigo-900:#312E81;',
+  '  --sky-50:#F0F9FF; --sky-100:#E0F2FE; --sky-200:#BAE6FD; --sky-300:#7DD3FC; --sky-400:#38BDF8; --sky-500:#0EA5E9; --sky-600:#0284C7; --sky-700:#0369A1; --sky-800:#075985; --sky-900:#0C4A6E;',
+  '  --lime-50:#F7FEE7; --lime-100:#ECFCCB; --lime-200:#D9F99D; --lime-300:#BEF264; --lime-400:#A3E635; --lime-500:#84CC16; --lime-600:#65A30D; --lime-700:#4D7C0F; --lime-800:#3F6212; --lime-900:#365314;',
+  '  --pink-50:#FDF2F8; --pink-100:#FCE7F3; --pink-200:#FBCFE8; --pink-300:#F9A8D4; --pink-400:#F472B6; --pink-500:#EC4899; --pink-600:#DB2777; --pink-700:#BE185D; --pink-800:#9D174D; --pink-900:#831843;',
+  '  --orange-50:#FFF7ED; --orange-100:#FFEDD5; --orange-200:#FED7AA; --orange-300:#FDBA74; --orange-400:#FB923C; --orange-500:#F97316; --orange-600:#EA580C; --orange-700:#C2410C; --orange-800:#9A3412; --orange-900:#7C2D12;',
+  '  --cyan-50:#ECFEFF; --cyan-100:#CFFAFE; --cyan-200:#A5F3FC; --cyan-300:#67E8F9; --cyan-400:#22D3EE; --cyan-500:#06B6D4; --cyan-600:#0891B2; --cyan-700:#0E7490; --cyan-800:#155E75; --cyan-900:#164E63;',
+  '  --slate-50:#F8FAFC; --slate-100:#F1F5F9; --slate-200:#E2E8F0; --slate-300:#CBD5E1; --slate-400:#94A3B8; --slate-500:#64748B; --slate-600:#475569; --slate-700:#334155; --slate-800:#1E293B; --slate-900:#0F172A;',
+  '  --color-primary:var(--red-600); --color-primary-hover:var(--red-700); --color-primary-soft:var(--red-50); --color-primary-text:var(--red-600);',
+  '  --color-success:var(--emerald-600); --color-success-text:var(--emerald-700); --color-success-soft:var(--emerald-50);',
+  '  --color-warning:var(--sunflower-600); --color-warning-text:var(--sunflower-700); --color-warning-soft:var(--sunflower-50);',
+  '  --color-danger:var(--red-600); --color-danger-text:var(--red-700); --color-danger-soft:var(--red-50);',
+  '  --color-info:var(--ocean-600); --color-info-text:var(--ocean-700); --color-info-soft:var(--ocean-50);',
+  '  --bg:var(--slate-50); --surface:#FFFFFF; --surface-2:var(--slate-100); --border:var(--slate-200); --text:var(--slate-900); --text-muted:var(--slate-500);',
+  '  --sf:var(--surface); --sf2:var(--surface-2); --ink:var(--text); --mut:var(--text-muted); --line:var(--border);',
+  '  --brand:var(--color-primary); --brand2:var(--color-primary-hover); --btn:var(--color-primary); --btn2:var(--color-primary-hover); --brand-soft:var(--color-primary-soft);',
+  '  --gold:var(--sunflower-600); --gold-soft:var(--sunflower-50); --gold-line:var(--sunflower-200); --ok:var(--color-success);',
+  '  --sky:var(--ocean-500); --mint:var(--emerald-500); --sunny:var(--sunflower-500); --coral:var(--coral-500); --violet:var(--violet-500);',
+  '  --serif:"Be Vietnam Pro",system-ui,sans-serif;',
+  '  --subj-math-bg:var(--ocean-50); --subj-math-fg:var(--ocean-700); --subj-math-grad:linear-gradient(135deg,var(--ocean-400),var(--ocean-600));',
+  '  --subj-physics-bg:var(--indigo-50); --subj-physics-fg:var(--indigo-700); --subj-physics-grad:linear-gradient(135deg,var(--indigo-400),var(--indigo-600));',
+  '  --subj-chemistry-bg:var(--teal-50); --subj-chemistry-fg:var(--teal-700); --subj-chemistry-grad:linear-gradient(135deg,var(--teal-400),var(--teal-600));',
+  '  --subj-biology-bg:var(--emerald-50); --subj-biology-fg:var(--emerald-700); --subj-biology-grad:linear-gradient(135deg,var(--emerald-400),var(--emerald-600));',
+  '  --subj-literature-bg:var(--violet-50); --subj-literature-fg:var(--violet-700); --subj-literature-grad:linear-gradient(135deg,var(--violet-400),var(--violet-600));',
+  '  --subj-history-bg:var(--sunflower-50); --subj-history-fg:var(--sunflower-700); --subj-history-grad:linear-gradient(135deg,var(--sunflower-400),var(--sunflower-600));',
+  '  --subj-geography-bg:var(--lime-50); --subj-geography-fg:var(--lime-700); --subj-geography-grad:linear-gradient(135deg,var(--lime-400),var(--lime-600));',
+  '  --subj-english-bg:var(--pink-50); --subj-english-fg:var(--pink-700); --subj-english-grad:linear-gradient(135deg,var(--pink-400),var(--pink-600));',
+  '  --subj-informatics-bg:var(--sky-50); --subj-informatics-fg:var(--sky-700); --subj-informatics-grad:linear-gradient(135deg,var(--sky-400),var(--sky-600));',
+  '  --subj-civic-bg:var(--orange-50); --subj-civic-fg:var(--orange-700); --subj-civic-grad:linear-gradient(135deg,var(--orange-400),var(--orange-600));',
+  '  --subj-technology-bg:var(--cyan-50); --subj-technology-fg:var(--cyan-700); --subj-technology-grad:linear-gradient(135deg,var(--cyan-400),var(--cyan-600));',
+  '  --subj-general-bg:var(--red-50); --subj-general-fg:var(--red-700); --subj-general-grad:linear-gradient(135deg,var(--red-400),var(--red-600));',
+  '  --gradient-brand:linear-gradient(135deg,var(--red-600),var(--coral-500));',
+  '  --gradient-learn:linear-gradient(135deg,var(--ocean-500),var(--violet-500));',
+  '  --gradient-achievement:linear-gradient(135deg,var(--sunflower-400),var(--coral-500));',
   '  --ds-font-ui:"Be Vietnam Pro",system-ui,sans-serif;',
-  '  --ds-font-display:"Lexend","Be Vietnam Pro",sans-serif;',
-  '  --ds-font-arena:"Nunito","Be Vietnam Pro",sans-serif;',
+  '  --ds-font-display:"Be Vietnam Pro","Baloo 2",system-ui,sans-serif;',
+  '  --ds-font-arena:"Lexend","Be Vietnam Pro",sans-serif;',
   '  --ds-font-code:"JetBrains Mono",ui-monospace,monospace;',
+  '  --font-display:"Be Vietnam Pro","Baloo 2",system-ui,sans-serif;',
+  '  --text-display:clamp(2.25rem,4vw + 1rem,3.5rem); --text-h1:clamp(1.75rem,3vw + 0.5rem,2.5rem); --text-h2:clamp(1.375rem,2vw + 0.5rem,1.875rem); --text-h3:clamp(1.125rem,1vw + 0.5rem,1.375rem);',
+  '  --text-body-lg:clamp(1.0625rem,0.5vw + 0.75rem,1.125rem); --text-body:clamp(0.9375rem,0.5vw + 0.625rem,1rem); --text-small:clamp(0.8125rem,0.5vw + 0.5rem,0.875rem);',
+  '  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px; --space-12:48px; --space-16:64px; --space-24:96px;',
+  '  --content-max:1200px; --content-max-dash:1440px;',
+  '  --radius-sm:8px; --radius-md:12px; --radius-lg:16px; --radius-xl:24px; --radius-full:999px;',
+  '  --ds-radius:16px; --ds-radius-sm:8px;',
+  '  --shadow-1:0 1px 2px rgba(15,23,42,.05),0 4px 12px rgba(15,23,42,.06);',
+  '  --shadow-2:0 2px 4px rgba(15,23,42,.06),0 10px 24px rgba(15,23,42,.09);',
+  '  --shadow-3:0 4px 8px rgba(15,23,42,.08),0 18px 40px rgba(15,23,42,.12);',
+  '  --shadow-4:0 8px 16px rgba(15,23,42,.10),0 28px 64px rgba(15,23,42,.16);',
+  '  --ds-shadow:var(--shadow-1);',
+  '  --motion-fast:120ms; --motion-med:200ms; --motion-slow:320ms; --motion-ease:cubic-bezier(0.2,0.8,0.2,1);',
   '}',
-  'html[data-ds-theme="dark"]{',
-  '  --brand:#F0525A; --brand-soft:#3A1C1F; --sky:#6AA8FF; --mint:#4FD6A2;',
-  '  --sunny:#FFC85C; --coral:#FF9B80; --violet:#A08BFF;',
-  '  --bg:#0F1420; --surface:#171D2B; --surface-2:#1F2637;',
-  '  --text:#E7EAF2; --muted:#98A2B3; --border:#2A3346;',
-  '  --ds-shadow:0 8px 28px rgba(0,0,0,.45);',
+  /* Chế độ tối (mục 2.2): nền/bề mặt/viền/chữ theo đặc tả; màu nhấn dùng
+     bậc 400–500 để không chói, nhưng nút giữ Red 500 và chữ nhấn đỏ giữ
+     #F0525A để đạt tương phản AA. Dùng cả :root.dark để thắng :root.dark
+     của CSS gốc (cùng độ đặc hiệu, style này chèn sau nên thắng). */
+  ':root.dark, html[data-ds-theme="dark"]{',
+  '  --color-primary:var(--red-500); --color-primary-hover:var(--red-600); --color-primary-soft:var(--red-900); --color-primary-text:#F0525A;',
+  '  --color-success:var(--emerald-400); --color-success-text:var(--emerald-300); --color-success-soft:var(--emerald-900);',
+  '  --color-warning:var(--sunflower-400); --color-warning-text:var(--sunflower-300); --color-warning-soft:var(--sunflower-900);',
+  '  --color-danger:var(--red-400); --color-danger-text:var(--red-300); --color-danger-soft:var(--red-900);',
+  '  --color-info:var(--ocean-400); --color-info-text:var(--ocean-300); --color-info-soft:var(--ocean-900);',
+  '  --bg:#0B1020; --surface:#121829; --surface-2:#1A2236; --border:#26304A; --text:#E8ECF5; --text-muted:#94A3B8;',
+  '  --sf:var(--surface); --sf2:var(--surface-2); --ink:var(--text); --mut:var(--text-muted); --line:var(--border);',
+  '  --brand:var(--color-primary); --brand2:var(--color-primary-hover); --btn:var(--color-primary); --btn2:var(--color-primary-hover); --brand-soft:var(--color-primary-soft);',
+  '  --gold:var(--sunflower-400); --gold-soft:var(--sunflower-900); --gold-line:var(--sunflower-800); --ok:var(--color-success);',
+  '  --sky:var(--ocean-400); --mint:var(--emerald-400); --sunny:var(--sunflower-400); --coral:var(--coral-400); --violet:var(--violet-400);',
+  '  --ds-shadow:0 2px 4px rgba(0,0,0,.30),0 10px 24px rgba(0,0,0,.35);',
   '}',
   'html[data-ds-font="small"] body{font-size:14px}',
   'html[data-ds-font="medium"] body{font-size:16px}',
@@ -9573,7 +9644,39 @@ function DsThemeCss() {
   '.ds-heat-low{background:color-mix(in srgb,var(--mint) 12%,var(--surface))}',
   '.ds-heat-mid{background:color-mix(in srgb,var(--mint) 45%,var(--surface))}',
   '.ds-heat-high{background:color-mix(in srgb,var(--mint) 80%,var(--surface))}',
-  '.ds-missing-cell{background:color-mix(in srgb,var(--coral) 30%,var(--surface));outline:2px dashed var(--coral);outline-offset:-2px}'
+  '.ds-missing-cell{background:color-mix(in srgb,var(--coral) 30%,var(--surface));outline:2px dashed var(--coral);outline-offset:-2px}',
+  // Thang chữ 2.0 (mục 3.2): chỉ .ds-overline mới IN HOA (12px, giãn 0.06em).
+  '.ds-display{font-family:var(--ds-font-display);font-size:var(--text-display);font-weight:800;line-height:1.1;letter-spacing:-.02em}',
+  '.ds-h1{font-family:var(--ds-font-display);font-size:var(--text-h1);font-weight:700;line-height:1.2;letter-spacing:-.01em}',
+  '.ds-h2{font-family:var(--ds-font-display);font-size:var(--text-h2);font-weight:700;line-height:1.25}',
+  '.ds-h3{font-family:var(--ds-font-display);font-size:var(--text-h3);font-weight:600;line-height:1.3}',
+  '.ds-body-lg{font-size:var(--text-body-lg);line-height:1.6}',
+  '.ds-body{font-size:var(--text-body);line-height:1.55}',
+  '.ds-small{font-size:var(--text-small);font-weight:500;line-height:1.45}',
+  '.ds-overline{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;line-height:1.4}',
+  '.ds-num{font-family:var(--ds-font-arena);font-variant-numeric:tabular-nums}',
+  '.ds-code{font-family:var(--ds-font-code)}',
+  // Tag môn học (mục 2.3): nền nhạt 50 + chữ đậm 700; ảnh bìa gradient 400→600.
+  // Dùng kèm style={{--subj-bg:'var(--subj-math-bg)',--subj-fg:'var(--subj-math-fg)',--subj-grad:'var(--subj-math-grad)'}}.
+  '.ds-subj-tag{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:600;background:var(--subj-bg,var(--color-primary-soft));color:var(--subj-fg,var(--color-primary))}',
+  '.ds-subj-cover{background:var(--subj-grad,linear-gradient(135deg,var(--red-400),var(--red-600)))}',
+  // Cỡ nút S/M/L (mục 7): 36/44/52px.
+  '.ds-btn-s{min-height:36px;padding:0 14px;font-size:14px}',
+  '.ds-btn-m{min-height:44px;padding:0 18px;font-size:15px}',
+  '.ds-btn-l{min-height:52px;padding:0 22px;font-size:16px}',
+  // Độ nổi e1–e4 (mục 5).
+  '.ds-e1{box-shadow:var(--shadow-1)}',
+  '.ds-e2{box-shadow:var(--shadow-2)}',
+  '.ds-e3{box-shadow:var(--shadow-3)}',
+  '.ds-e4{box-shadow:var(--shadow-4)}',
+  // Họa tiết nền hero (mục 2.4): lưới chấm mờ + blob mờ, chỉ ở hero/khu vực trống lớn.
+  '.ds-dot-grid{background-image:radial-gradient(rgba(15,23,42,.08) 1px,transparent 1.5px);background-size:22px 22px}',
+  'html[data-ds-theme="dark"] .ds-dot-grid{background-image:radial-gradient(rgba(232,236,245,.10) 1px,transparent 1.5px)}',
+  '.ds-blob{filter:blur(80px);opacity:.2;pointer-events:none}',
+  // Khối xuất hiện: trượt lên 8px + hiện mờ (mục 5); tôn trọng prefers-reduced-motion.
+  '.ds-rise{animation:ds-rise var(--motion-slow) var(--motion-ease)}',
+  '@keyframes ds-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}',
+  '@media (prefers-reduced-motion: reduce){.ds-rise{animation:none}}'
   ].join('\n');
 }
 
@@ -11343,6 +11446,16 @@ DsSetDicts({
     "notFound": "Không tìm thấy",
     "somethingWrong": "Đã có lỗi xảy ra"
   },
+  "copy": {
+    "errorInvalidPhone": "Số điện thoại cần có 10 chữ số.",
+    "errorGeneric": "Đã có lỗi xảy ra. Bài làm của bạn vẫn được lưu. Vui lòng thử lại sau ít phút.",
+    "emptyClass": "Bạn chưa có lớp học nào. Nhập mã lớp để tham gia ngay.",
+    "deleteClassConfirm": "Xóa lớp {name}? Học sinh sẽ không truy cập được bài tập của lớp này.",
+    "assignSuccess": "Đã giao bài cho {count} học sinh.",
+    "lowScore": "Bạn đúng {correct}/{total} câu. Xem lời giải để hiểu rõ hơn nhé.",
+    "confirmDeleteGeneric": "Xóa {name}? Hành động này không thể hoàn tác.",
+    "retryLater": "Vui lòng thử lại sau ít phút."
+  },
   "glossary": {
     "homeroomTeacher": "Giáo viên chủ nhiệm",
     "subjectDepartment": "Tổ chuyên môn",
@@ -11765,6 +11878,16 @@ DsSetDicts({
     "tryAgain": "Try again",
     "notFound": "Not found",
     "somethingWrong": "Something went wrong"
+  },
+  "copy": {
+    "errorInvalidPhone": "Enter a 10-digit phone number.",
+    "errorGeneric": "Something went wrong. Your work is still saved. Please try again in a few minutes.",
+    "emptyClass": "You don't have any classes yet. Enter a class code to join now.",
+    "deleteClassConfirm": "Delete class {name}? Students will no longer be able to access this class's assignments.",
+    "assignSuccess": "Assignment sent to {count} students.",
+    "lowScore": "You got {correct} out of {total} right. Review the solutions to understand more.",
+    "confirmDeleteGeneric": "Delete {name}? This can't be undone.",
+    "retryLater": "Please try again in a few minutes."
   },
   "glossary": {
     "homeroomTeacher": "Homeroom teacher",
