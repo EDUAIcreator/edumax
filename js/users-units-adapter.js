@@ -77,15 +77,10 @@
     return out;
   }
 
-  // Tạo tài khoản giáo viên (chỉ quản trị; server bắt buộc chọn đơn vị thật).
-  async function createTeacher(teacher) {
-    var out = await callApi('createTeacher', { teacher: teacher });
-    if (out && out.ok && out.tempPassword) {
-      try {
-        if (typeof uuTempPwSave === 'function') uuTempPwSave(out.teacher.username || teacher.username, out.tempPassword);
-      } catch (e) { /* bỏ qua */ }
-    }
-    return out;
+  // Đưa giáo viên đã có vào đơn vị (17/12/2026; chỉ quản trị; server kiểm
+  // tra đơn vị thật + phạm vi). Không tạo tài khoản, không sinh mật khẩu.
+  async function assignTeacherToOrg(teacher) {
+    return callApi('assignTeacherToOrg', { teacher: teacher });
   }
 
   // Tạo đơn vị (chỉ quản trị; server kiểm tra quyền).
@@ -130,7 +125,7 @@
     listClasses: listClasses,
     createClass: createClass,
     createStudent: createStudent,
-    createTeacher: createTeacher,
+    assignTeacherToOrg: assignTeacherToOrg,
     createOrg: createOrg,
     listClassStudents: listClassStudents,
     assignTeacher: assignTeacher,
