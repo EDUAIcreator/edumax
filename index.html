@@ -5594,6 +5594,7 @@ if (typeof module !== 'undefined' && module.exports) {
     uuSearchOrgs, uuCanDeleteOrg, uuOrgHistory,
     uuMergeServerState, uuAssignServerResult, uuSyncFromServer,
     uuOrgOnServer, uuAssignOrgPrecheck, uuEnsureServerOrgIds,
+    uuSortOrgsParentsFirst, uuNoteServerOrgIds, uuForgetServerOrgId,
     uuGenOrgCode, uuOrgNameDup,
     UU_T_PERMS, UU_T_PERM_GROUPS, UU_T_ROLE_DEFAULTS, UU_T_REQUIRE_APPROVAL_DEFAULTS,
     UU_T_TEMPLATES, UU_T_TEMPLATE_LABEL, UU_T_EFFECT_LABEL, UU_T_SOURCE_LABEL,
@@ -5737,6 +5738,23 @@ function uuOrgHistory(d,orgId){
 // rỗng nên vẫn bị chặn tạo lớp. Hai helper thuần dưới đây + uuSyncFromServer
 // sửa tận gốc: tải trạng thái của mình từ server (action 'myState') rồi
 // hợp nhất vào kho local.
+// Sắp xếp đơn vị cha trước con (17/12/2026 — sửa lỗi đồng bộ): nút "Đồng
+// bộ đơn vị lên máy chủ" đẩy theo thứ tự mảng local; nếu con đứng trước
+// cha (sau di chuyển/nhập) thì createOrg(con) bị server từ chối 404 vì
+// cha chưa có trên máy chủ. Sắp xếp theo độ sâu (số tổ tiên), ổn định với
+// thứ tự gốc; vòng lặp cha–con (dữ liệu hỏng) thì giữ nguyên thứ tự gốc,
+// không treo. Trả mảng mới, không sửa mảng gốc.
+function uuSortOrgsParentsFirst(orgs) {
+  const list = (orgs || []).slice();
+  const byId = {};
+  list.forEach((o) => { if (o && o.id) byId[o.id] = o; });
+  const depth = (o) => {
+    let n = 0; let cur = o; const seen = new Set();
+    while (cur && cur.parentId && byId[cur.parentId] && !seen.has(cur.id) && n < 100) { seen.add(cur.id); cur = byId[cur.parentId]; n++; }
+    return n;
+  };
+  return list.map((o, i) => ({ o: o, i: i, dep: depth(o) })).sort((a, b) => (a.dep - b.dep) || (a.i - b.i)).map((x) => x.o);
+}
 // uuMergeServerState(d, state): hợp nhất orgs + memberships từ server vào
 // kho local. Quy tắc: server thắng khi trùng id; đơn vị/membership chỉ có
 // ở local thì giữ nguyên (không xóa dữ liệu local chưa có trên server);
@@ -5751,7 +5769,13 @@ function uuMergeServerState(d, state) {
   const sPols = Array.isArray(state.policies) ? state.policies : null;
   const sGrants = Array.isArray(state.grants) ? state.grants : null;
   const sReqs = Array.isArray(state.requests) ? state.requests : null;
-  if (!sOrgs && !sMems && !sPols && !sGrants && !sReqs) return d;
+  // Lớp trong phạm vi (17/12/2026): myState trả cả lớp để lớp giáo viên
+  // tạo ở máy này hiện ở máy khác. Hợp nhất như orgs: server thắng khi
+  // trùng id, local-only giữ nguyên, server-only thêm vào. Các trường chỉ
+  // có ở local (mô tả, ảnh bìa, lịch học, sĩ số…) được giữ vì merge chỉ
+  // ghi đè các trường server có.
+  const sCls = Array.isArray(state.classes) ? state.classes : null;
+  if (!sOrgs && !sMems && !sPols && !sGrants && !sReqs && !sCls) return d;
   let out = d;
   const mergeList = (key, sList, idKey) => {
     const byId = {};
@@ -5781,6 +5805,7 @@ function uuMergeServerState(d, state) {
   if (sPols) mergeList('teacherPolicies', sPols);
   if (sGrants) mergeList('permissionGrants', sGrants);
   if (sReqs) mergeList('permissionRequests', sReqs);
+  if (sCls) mergeList('classes', sCls);
   return out;
 }
 // Quyết định sau khi gọi server gán giáo viên (17/12/2026): trang CHỈ báo
@@ -5848,6 +5873,24 @@ async function uuSyncFromServer(user, setD, api, opts) {
 // dùng để chặn sớm khi đơn vị chỉ có ở local (chưa đồng bộ) — không cần
 // đợi server trả 403 gây hiểu lầm. Cache 5 phút / tài khoản.
 var uuServerOrgIds = { uid: '', at: 0, ids: null };
+// Cập nhật cache đơn vị trên server sau khi đồng bộ thành công (17/12/2026
+// — sửa lỗi chặn nhầm): trước đây syncOrgs/syncOneOrg đẩy đơn vị lên
+// server nhưng KHÔNG cập nhật uuServerOrgIds, nên trong 5 phút tiếp theo
+// trang gán giáo viên vẫn dùng danh sách cũ và chặn "Đơn vị này chưa có
+// trên máy chủ" dù quản trị vừa đồng bộ xong. uid: id người dùng hiện tại
+// (để uuEnsureServerOrgIds nhận cache này là của đúng người).
+function uuNoteServerOrgIds(ids, uid) {
+  const now = (typeof uuNow === 'function') ? uuNow() : Date.now();
+  const cur = (uuServerOrgIds && Array.isArray(uuServerOrgIds.ids)) ? uuServerOrgIds.ids.slice() : [];
+  (ids || []).forEach((id) => { if (id && cur.indexOf(id) < 0) cur.push(id); });
+  uuServerOrgIds = { uid: uid || (uuServerOrgIds && uuServerOrgIds.uid) || '', at: now, ids: cur };
+  return cur;
+}
+// Quên một đơn vị đã xóa khỏi máy chủ (để lần kiểm tra sau không dùng id cũ).
+function uuForgetServerOrgId(id) {
+  if (!id || !uuServerOrgIds || !Array.isArray(uuServerOrgIds.ids)) return;
+  uuServerOrgIds = { uid: uuServerOrgIds.uid, at: uuServerOrgIds.at, ids: uuServerOrgIds.ids.filter((x) => x !== id) };
+}
 function uuOrgOnServer(serverOrgIds, orgId) {
   if (!orgId || !Array.isArray(serverOrgIds)) return false;
   return serverOrgIds.indexOf(orgId) >= 0;
@@ -5970,14 +6013,36 @@ function UuOrgTreePage({user,d,setD}){
       if(!api)return ' (Chưa đồng bộ lên máy chủ — adapter chưa sẵn sàng.)';
       if(org._isNew){
         if(typeof api.createOrg!=='function')return ' (Chưa đồng bộ lên máy chủ — adapter chưa sẵn sàng.)';
-        const r=await api.createOrg({id:org.id,code:org.code,name:org.name,type:org.type,level:org.level,parentId:org.parentId,address:org.address,province:org.province,ward:org.ward,manager:org.manager,status:org.status});
-        if(r&&r.ok)return ' Đã đồng bộ lên máy chủ.';
+        if((org._depth||0)>10)return ' (Chưa đồng bộ lên máy chủ: cây đơn vị quá sâu hoặc có vòng lặp cha–con.)';
+        const payload={id:org.id,code:org.code,name:org.name,type:org.type,level:org.level,parentId:org.parentId,address:org.address,province:org.province,ward:org.ward,manager:org.manager,status:org.status};
+        let r=await api.createOrg(payload);
+        if(r&&r.ok){try{uuNoteServerOrgIds([org.id],user&&user.id);}catch(e){}return ' Đã đồng bộ lên máy chủ.';}
         if(r&&r.local)return ' (Máy chủ chưa triển khai — mới lưu cục bộ, dùng nút “Đồng bộ đơn vị lên máy chủ” để thử lại.)';
+        // Cha chỉ có ở local thì con bị server 404 org-not-synced: đồng bộ
+        // cha trước rồi thử lại con một lần (17/12/2026). Chỉ thử khi đã
+        // kiểm tra lại danh sách trên máy chủ — tránh tạo trùng đơn vị cha
+        // đã có trên máy chủ từ trình duyệt khác.
+        if(r&&r.code==='users-units/org-not-synced'&&org.parentId){
+          try{
+            const st2=await api.myState();
+            const onSrv2=new Set(((st2&&st2.orgs)||[]).map(o=>o&&o.id));
+            if(!onSrv2.has(org.parentId)){
+              const parent=(d.orgs||[]).find(o=>o&&o.id===org.parentId);
+              if(parent){
+                const pr=await syncOneOrg(Object.assign({},parent,{_isNew:true,_depth:((org._depth||0)+1)}));
+                if(pr&&pr.indexOf('Đã đồng bộ lên máy chủ.')>=0){
+                  r=await api.createOrg(payload);
+                  if(r&&r.ok){try{uuNoteServerOrgIds([org.id],user&&user.id);}catch(e){}return ' Đã đồng bộ lên máy chủ.';}
+                }
+              }
+            }
+          }catch(e){/* giữ thông báo lỗi gốc bên dưới */}
+        }
         return ' (Chưa đồng bộ lên máy chủ: '+((r&&r.message)||(r&&r.code)||'không rõ lý do')+' — dùng nút “Đồng bộ đơn vị lên máy chủ” để thử lại.)';
       }
       if(typeof api.updateOrg!=='function')return ' (Chưa đồng bộ lên máy chủ — adapter chưa sẵn sàng.)';
       const r=await api.updateOrg({id:org.id,code:org.code,name:org.name,type:org.type,level:org.level,parentId:org.parentId,address:org.address,province:org.province,ward:org.ward,manager:org.manager,status:org.status});
-      if(r&&r.ok)return ' Đã đồng bộ lên máy chủ.';
+      if(r&&r.ok){try{uuNoteServerOrgIds([org.id],user&&user.id);}catch(e){}return ' Đã đồng bộ lên máy chủ.';}
       if(r&&r.local)return ' (Máy chủ chưa triển khai — mới lưu cục bộ.)';
       return ' (Chưa đồng bộ lên máy chủ: '+((r&&r.message)||(r&&r.code)||'không rõ lý do')+' — máy chủ vẫn giữ thông tin cũ.)';
     }catch(e){return ' (Chưa đồng bộ lên máy chủ: '+(e&&e.message)+'.)'}
@@ -5995,13 +6060,16 @@ function UuOrgTreePage({user,d,setD}){
     try{st=await api.myState()}catch(e){st=null}
     if(!st||!st.ok){setSyncBusy(false);setMsg('Không lấy được danh sách đơn vị trên máy chủ: '+((st&&st.message)||'không gọi được máy chủ — kiểm tra mạng rồi thử lại.'));return}
     const onServer=new Set((st.orgs||[]).map(o=>o&&o.id));
-    const missing=(d.orgs||[]).filter(o=>o&&o.id&&!onServer.has(o.id));
+    // Đẩy cha trước con (17/12/2026): con đứng trước cha trong mảng local
+    // thì createOrg(con) bị server 404 vì cha chưa có trên máy chủ.
+    const missing=uuSortOrgsParentsFirst((d.orgs||[]).filter(o=>o&&o.id&&!onServer.has(o.id)));
     if(!missing.length){setSyncBusy(false);setMsg('Mọi đơn vị đã có trên máy chủ ('+(d.orgs||[]).length+' đơn vị). Không cần đồng bộ.');return}
     const oks=[];const fails=[];
     for(const o of missing){
       try{
         const r=await api.createOrg({id:o.id,code:o.code,name:o.name,type:o.type,level:o.level,parentId:o.parentId,address:o.address,province:o.province,ward:o.ward,manager:o.manager,status:o.status});
-        if(r&&r.ok)oks.push(o.name);else fails.push(o.name+': '+((r&&r.message)||(r&&r.code)||'không rõ lý do'));
+        if(r&&r.ok){oks.push(o.name);try{uuNoteServerOrgIds([o.id],user&&user.id);}catch(e){}}
+        else fails.push(o.name+': '+((r&&r.message)||(r&&r.code)||'không rõ lý do'));
       }catch(e){fails.push(o.name+': '+(e&&e.message))}
     }
     setSyncBusy(false);
@@ -6086,6 +6154,7 @@ function UuOrgTreePage({user,d,setD}){
         if(r&&r.ok===false&&r.local)srvNote=' (Máy chủ chưa triển khai — mới xóa cục bộ.)';
       }
     }catch(e){srvNote=' (Chưa xóa được trên máy chủ: '+(e&&e.message)+' — mới xóa cục bộ, dùng nút “Đồng bộ đơn vị lên máy chủ” để kiểm tra lại.)'}
+    try{uuForgetServerOrgId(del);}catch(e){}
     const before=Object.assign({},org);
     const orgs=uuARepath(uuAArr(d.orgs).filter(o=>o.id!==del));
     const memberships=uuAArr(d.memberships).filter(m=>m.orgId!==del);
@@ -7852,9 +7921,13 @@ function UuCreateClassForm({user,d,setD}){
     }
   }catch(e){}
   // Đồng bộ server nếu API đã deploy (quyền kiểm tra lại ở server).
+  // SỬA TẬN GỐC (17/12/2026): trước đây không gửi id nên server sinh id
+  // mới — lớp local và lớp server thành hai bản ghi khác nhau, lớp server
+  // thành mồ côi và không khớp lớp local khi tạo tài khoản HS hay phân
+  // công. Giờ gửi đúng id local để hai bên là một lớp.
   try{
     if(typeof window!=='undefined'&&window.EduMaxUsersUnits&&typeof window.EduMaxUsersUnits.createClass==='function'){
-      window.EduMaxUsersUnits.createClass({orgId:cls.orgId,type:cls.type,subject:cls.subject,name:cls.name,grade:cls.grade,joinCode:cls.joinCode,ownerId:cls.ownerId,homeroomUid:cls.homeroomUid}).then(r=>{if(r&&r.ok===false&&!r.local)setMsg('Đã lưu lớp cục bộ; server từ chối: '+(r.message||r.code||''));}).catch(()=>{});
+      window.EduMaxUsersUnits.createClass({id:cls.id,orgId:cls.orgId,type:cls.type,subject:cls.subject,name:cls.name,grade:cls.grade,joinCode:cls.joinCode,ownerId:cls.ownerId,homeroomUid:cls.homeroomUid}).then(r=>{if(r&&r.ok===false&&!r.local)setMsg('Đã lưu lớp cục bộ; server từ chối: '+(r.message||r.code||''));}).catch(()=>{});
     }
   }catch(e){}
   setMsg('Đã tạo lớp “'+cls.name+'” · Mã lớp: '+code+(cls.status==='pending'?' · Đang chờ BGH duyệt (xem ở trang Duyệt).':' · Đã kích hoạt.')+' Link mời: '+cls.inviteLink);
