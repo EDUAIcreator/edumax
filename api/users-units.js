@@ -54,6 +54,11 @@ function canServerAction(action, role) {
   if (action === 'assignTeacher' || action === 'getAudit') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'reissuePassword') return UU_ADMIN_ROLE_SET.has(r) || r === 'homeroom' || r === 'teacher';
   if (action === 'list') return UU_STAFF_ROLES.has(r);
+  // Đồng bộ Đơn vị–Người dùng (17/12/2026): myState cho mọi nhân sự xem
+  // được phân hệ (trả đơn vị + membership của mình); updateOrg/deleteOrg
+  // chỉ quản trị.
+  if (action === 'myState') return UU_STAFF_ROLES.has(r);
+  if (action === 'updateOrg' || action === 'deleteOrg') return UU_ADMIN_ROLE_SET.has(r);
   return false;
 }
 
@@ -677,6 +682,13 @@ async function handler(req, res) {
       const orgId = cleanId(body.orgId, 80);
       requireScope(scope, orgId);
       result = { ok: true, allowed: true, orgId, orgIds: scope.orgIds, roles: Array.from(scope.roles) };
+    } else if (action === 'myState') {
+      // Đồng bộ Đơn vị–Người dùng về trình duyệt (17/12/2026): trả toàn bộ
+      // đơn vị + membership đang active CỦA NGƯỜI GỌI + orgIds trong phạm
+      // vi. Client hợp nhất vào kho local (server thắng khi trùng id, giữ
+      // dữ liệu local chưa có trên server) để giáo viên đăng nhập ở máy
+      // khác vẫn thấy đơn vị của mình và tạo được lớp.
+      result = { ok: true, orgs: scope.orgs, memberships: scope.memberships, orgIds: scope.orgIds, roles: Array.from(scope.roles) };
     } else if (action === 'list') {
       // Danh sách tài khoản cho trang Người dùng & Tài khoản đã gộp
       // (17/12/2026). Học sinh/phụ huynh đã bị chặn ở requireApprovedUser;
@@ -801,7 +813,11 @@ async function handler(req, res) {
       const role = ['teacher', 'homeroom', 'dept_head', 'assistant'].includes(data.role) ? data.role : 'teacher';
       const subject = cleanText(data.subject, 80);
       const mems = (await firestoreList(admin, 'memberships')).filter((mm) => mm.uid === uid && mm.orgId === orgId && mm.role === role && mm.status === 'active');
-      const writes = [updateWrite(admin, `users/${uid}`, { orgId, unitId: orgId, subject: subject || teacher.subject || '' })];
+      // BẮT BUỘC updateMask: Firestore REST mà update không kèm mask sẽ
+      // GHI ĐÈ toàn bộ document — viết 3 trường kiểu cũ sẽ xóa sạch hồ sơ
+      // giáo viên (tên, vai trò, trạng thái…), khiến lần gọi API sau bị
+      // 403 "Tài khoản chưa được duyệt". Chỉ cập nhật đúng 3 trường này.
+      const writes = [updateWrite(admin, `users/${uid}`, { orgId, unitId: orgId, subject: subject || teacher.subject || '' }, { updateMask: ['orgId', 'unitId', 'subject'], exists: true })];
       let memId;
       if (mems.length) { memId = mems[0].id; }
       else {
@@ -825,6 +841,74 @@ async function handler(req, res) {
       await firestoreCommit(admin, [updateWrite(admin, `organizations/${id}`, item)]);
       await writeAudit(admin, { actorUid: payload.sub, action: 'org.create', target: id, orgId: parentId || id, before: null, after: { code, name } });
       result = { ok: true, org: item };
+    } else if (action === 'updateOrg') {
+      // Sửa đơn vị đã có trên server (17/12/2026): chỉ quản trị; đơn vị
+      // phải tồn tại; đổi cha thì cha mới phải trong phạm vi; mã không được
+      // trùng đơn vị khác. Chỉ cập nhật các trường gửi lên (updateMask)
+      // để không ghi đè các trường khác của đơn vị.
+      const data = isObject(body.org) ? body.org : {};
+      if (!canServerAction('updateOrg', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được sửa đơn vị.', 'users-units/forbidden');
+      const id = cleanId(data.id, 80);
+      if (!id) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
+      requireScope(scope, id);
+      const existing = await firestoreGet(admin, `organizations/${id}`);
+      if (!existing) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
+      const fields = {};
+      if (data.name != null) fields.name = cleanText(data.name, 120);
+      if (data.code != null) fields.code = cleanText(data.code, 40);
+      if (data.type != null) fields.type = cleanText(data.type, 40);
+      if (data.level != null) fields.level = cleanText(data.level, 40);
+      if (data.parentId !== undefined) fields.parentId = data.parentId ? cleanId(data.parentId, 80) : null;
+      if (data.address != null) fields.address = cleanText(data.address, 200);
+      if (data.province != null) fields.province = cleanText(data.province, 80);
+      if (data.ward != null) fields.ward = cleanText(data.ward, 80);
+      if (data.manager != null) fields.manager = cleanText(data.manager, 120);
+      if (data.status != null) fields.status = cleanText(data.status, 40);
+      if (!fields.name && !existing.name) throw new ApiError(400, 'Đơn vị cần tên.', 'users-units/invalid');
+      if (fields.code) {
+        const dup = (await firestoreList(admin, 'organizations')).find((o) => o.id !== id && (o.code || '').toLowerCase() === fields.code.toLowerCase());
+        if (dup) throw new ApiError(400, 'Mã "' + fields.code + '" đã dùng cho "' + (dup.name || '') + '".', 'users-units/exists');
+      }
+      if (fields.parentId) {
+        requireScope(scope, fields.parentId);
+        if (fields.parentId === id) throw new ApiError(400, 'Đơn vị không thể là cha của chính nó.', 'users-units/invalid');
+        const parent = await firestoreGet(admin, `organizations/${fields.parentId}`);
+        if (!parent) throw new ApiError(404, 'Không tìm thấy đơn vị cha.', 'users-units/not-found');
+      }
+      fields.updatedAt = Date.now();
+      await firestoreCommit(admin, [updateWrite(admin, `organizations/${id}`, fields, { updateMask: Object.keys(fields), exists: true })]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'org.update', target: id, orgId: id, before: { name: existing.name, code: existing.code }, after: fields });
+      result = { ok: true, org: Object.assign({}, existing, fields) };
+    } else if (action === 'deleteOrg') {
+      // Xóa đơn vị trên server (17/12/2026): chỉ quản trị; chặn khi còn
+      // đơn vị con / thành viên đang hoạt động / tài khoản gán vào / lớp
+      // trực thuộc (giống uuCanDeleteOrg phía client nhưng kiểm tra trên
+      // dữ liệu server). Membership trỏ tới đơn vị được dọn cùng.
+      const orgId = cleanId(body.orgId, 80);
+      if (!canServerAction('deleteOrg', profile.role)) throw new ApiError(403, 'Chỉ quản trị viên được xóa đơn vị.', 'users-units/forbidden');
+      if (!orgId) throw new ApiError(400, 'Thiếu mã đơn vị.', 'users-units/invalid');
+      requireScope(scope, orgId);
+      const org = await firestoreGet(admin, `organizations/${orgId}`);
+      if (!org) throw new ApiError(404, 'Không tìm thấy đơn vị.', 'users-units/not-found');
+      const [allOrgs, allMems, allUsers, allClasses] = await Promise.all([
+        firestoreList(admin, 'organizations'),
+        firestoreList(admin, 'memberships'),
+        firestoreList(admin, 'users'),
+        firestoreList(admin, 'classes'),
+      ]);
+      const kids = allOrgs.filter((o) => o.parentId === orgId);
+      if (kids.length) throw new ApiError(400, 'Không xóa được "' + (org.name || '') + '" vì còn ' + kids.length + ' đơn vị con.', 'users-units/in-use');
+      const members = allMems.filter((mm) => mm.orgId === orgId && mm.status === 'active');
+      if (members.length) throw new ApiError(400, 'Không xóa được "' + (org.name || '') + '" vì còn ' + members.length + ' thành viên đang thuộc đơn vị này.', 'users-units/in-use');
+      const accounts = allUsers.filter((u) => (u.orgId === orgId || u.unitId === orgId) && u.status !== 'deleted');
+      if (accounts.length) throw new ApiError(400, 'Không xóa được "' + (org.name || '') + '" vì còn ' + accounts.length + ' tài khoản gán vào đơn vị này.', 'users-units/in-use');
+      const classes = allClasses.filter((c) => c.orgId === orgId);
+      if (classes.length) throw new ApiError(400, 'Không xóa được "' + (org.name || '') + '" vì còn ' + classes.length + ' lớp trực thuộc đơn vị này.', 'users-units/in-use');
+      const writes = [{ delete: docName(admin.projectId, `organizations/${orgId}`) }];
+      allMems.filter((mm) => mm.orgId === orgId).forEach((mm) => writes.push({ delete: docName(admin.projectId, `memberships/${mm.id}`) }));
+      await firestoreCommit(admin, writes);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'org.delete', target: orgId, orgId, before: { name: org.name, code: org.code }, after: null });
+      result = { ok: true, deleted: orgId };
     } else if (action === 'listClassStudents') {
       const classId = cleanId(body.classId, 80);
       const cls = classId && await firestoreGet(admin, `classes/${classId}`);
