@@ -2688,6 +2688,284 @@ service cloud.firestore {
     }
 
     // ========================================================================
+    // PHÂN HỆ NGƯỜI DÙNG – ĐƠN VỊ (16/12/2026)
+    // Xem files/USERS_UNITS_RULES_PATCH.md. Nguyên tắc: mặc định từ chối;
+    // phạm vi luôn kiểm tra theo đơn vị được gán + đơn vị con (scopeOrgIds
+    // do server ghi khi duyệt/đổi membership; client KHÔNG ghi được trường
+    // này vì validUserShape() khóa danh sách trường của users).
+    // Lưu ý: vai trò 'sysadmin' của phân hệ này tương đương admin theo
+    // email đã xác minh (isAdmin()); role trong users chỉ có 5 giá trị
+    // admin/unit/teacher/student/parent nên không dùng profile().role
+    // để nhận sysadmin. Collection classes đã có match riêng với schema
+    // khác (teacherIds/studentIds) nên KHÔNG thêm match thứ hai ở đây;
+    // lớp của phân hệ này do API /api/users-units kiểm tra phạm vi.
+    // Mật khẩu tạm không bao giờ qua Rules: passwordResetRequests bị
+    // chặn hoàn toàn với client, chỉ server (Admin SDK/API) đọc/ghi.
+    // ========================================================================
+
+    function uuUid() { return request.auth.uid; }
+
+    function uuProfile() { return get(userPath(request.auth.uid)).data; }
+
+    function uuIsSysadmin() { return isAdmin(); }
+
+    function uuScopeHas(orgId) {
+      return hasProfile()
+        && 'scopeOrgIds' in uuProfile()
+        && uuProfile().scopeOrgIds is list
+        && uuProfile().scopeOrgIds.hasAny([orgId]);
+    }
+
+    function uuIsInScope(orgId) {
+      return uuIsSysadmin() || uuScopeHas(orgId);
+    }
+
+    function uuIsTeacherOfClass(classId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/teachingAssignments/$(classId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/teachingAssignments/$(classId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
+    function uuIsHomeroomOfClass(classId) {
+      return isSignedIn()
+        && exists(classPath(classId))
+        && 'homeroomUid' in get(classPath(classId)).data
+        && get(classPath(classId)).data.homeroomUid == request.auth.uid;
+    }
+
+    function uuIsStudentOfClass(classId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/enrollments/$(classId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/enrollments/$(classId + '_' + request.auth.uid)).data.status == 'active';
+    }
+
+    function uuIsParentOf(studentUid) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/parentLinks/$(request.auth.uid + '_' + studentUid))
+        && get(/databases/$(database)/documents/parentLinks/$(request.auth.uid + '_' + studentUid)).data.status == 'active';
+    }
+
+    function uuIsScopeAdmin(orgId) {
+      return uuIsSysadmin()
+        || (isApproved() && role() in ['unit', 'teacher'] && uuIsInScope(orgId));
+    }
+
+    function uuValidOrg(d) {
+      return d.keys().hasAll(['code', 'name', 'type', 'status'])
+        && isNonEmptyStr(d.code, 64)
+        && isNonEmptyStr(d.name, 160)
+        && d.type in ['system', 'unassigned', 'so', 'phong', 'truong', 'to', 'khoi', 'lop', 'trungtam']
+        && d.status in ['active', 'locked', 'archived']
+        && (!('parentId' in d) || d.parentId == '' || d.parentId is string)
+        && (!('level' in d) || (d.level is number && d.level >= 0 && d.level <= 10))
+        && (!('ancestorIds' in d) || d.ancestorIds is list);
+    }
+
+    match /organizations/{orgId} {
+      allow read: if isApproved() && (uuIsSysadmin() || uuIsInScope(orgId) || uuIsInScope(resource.data.parentId));
+      allow create: if uuValidOrg(request.resource.data)
+        && (uuIsSysadmin() || uuIsScopeAdmin(request.resource.data.parentId))
+        && request.resource.data.type != 'system';
+      allow update: if uuValidOrg(request.resource.data)
+        && (uuIsSysadmin() || uuIsScopeAdmin(resource.data.id))
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.code == resource.data.code;
+      allow delete: if uuIsSysadmin() && resource.data.type != 'system' && resource.data.type != 'unassigned';
+    }
+
+    function uuValidMembership(d) {
+      return d.keys().hasAll(['uid', 'orgId', 'role', 'status'])
+        && isNonEmptyStr(d.uid, 128)
+        && isNonEmptyStr(d.orgId, 128)
+        && d.role in ['sysadmin', 'so_admin', 'mid_admin', 'principal', 'dept_head', 'homeroom', 'teacher', 'assistant', 'student', 'parent']
+        && d.status in ['active', 'inactive', 'pending'];
+    }
+
+    match /memberships/{docId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin() || resource.data.uid == request.auth.uid || uuIsInScope(resource.data.orgId));
+      allow create, update: if uuValidMembership(request.resource.data)
+        && (uuIsSysadmin() || request.resource.data.uid != request.auth.uid)
+        && (uuIsSysadmin() || uuIsScopeAdmin(request.resource.data.orgId));
+      allow delete: if uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId);
+    }
+
+    match /roles/{roleId} {
+      allow read: if isApproved();
+      allow write: if uuIsSysadmin();
+    }
+
+    match /schoolYears/{yearId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin() || uuIsInScope(resource.data.orgId));
+      allow create, update: if isApproved()
+        && (uuIsSysadmin() || uuIsScopeAdmin(request.resource.data.orgId));
+      allow delete: if uuIsSysadmin();
+    }
+
+    match /enrollments/{docId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || resource.data.studentUid == request.auth.uid
+            || uuIsParentOf(resource.data.studentUid)
+            || uuIsTeacherOfClass(resource.data.classId)
+            || uuIsHomeroomOfClass(resource.data.classId)
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create: if uuIsSysadmin()
+        || uuIsHomeroomOfClass(request.resource.data.classId)
+        || uuIsScopeAdmin(request.resource.data.orgId);
+      allow delete: if uuIsSysadmin()
+        || uuIsHomeroomOfClass(resource.data.classId)
+        || uuIsScopeAdmin(resource.data.orgId);
+      allow update: if uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId);
+    }
+
+    match /teachingAssignments/{docId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || resource.data.teacherUid == request.auth.uid
+            || uuIsStudentOfClass(resource.data.classId)
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create, update, delete: if uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId);
+    }
+
+    match /classAssignments/{docId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || uuIsTeacherOfClass(resource.data.classId)
+            || uuIsHomeroomOfClass(resource.data.classId)
+            || uuIsStudentOfClass(resource.data.classId)
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create, update, delete: if uuIsSysadmin()
+        || uuIsTeacherOfClass(resource.data.classId)
+        || uuIsHomeroomOfClass(resource.data.classId)
+        || uuIsScopeAdmin(resource.data.orgId);
+    }
+
+    function uuValidGradebook(d) {
+      return d.keys().hasAll(['classId', 'subject', 'rows'])
+        && isNonEmptyStr(d.classId, 128)
+        && isNonEmptyStr(d.subject, 64)
+        && d.rows is map;
+    }
+
+    match /gradebooks/{docId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || uuIsTeacherOfClass(resource.data.classId)
+            || uuIsHomeroomOfClass(resource.data.classId)
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create, update: if uuValidGradebook(request.resource.data)
+        && (uuIsSysadmin()
+            || uuIsTeacherOfClass(request.resource.data.classId)
+            || uuIsScopeAdmin(request.resource.data.orgId));
+      allow delete: if uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId);
+    }
+
+    match /approvals/{approvalId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || resource.data.requestedBy == request.auth.uid
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create: if isApproved() && request.resource.data.requestedBy == request.auth.uid;
+      allow update: if isApproved()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.decidedBy != resource.data.requestedBy
+        && (uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId));
+      allow delete: if false;
+    }
+
+    match /parentLinks/{docId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || resource.data.parentUid == request.auth.uid
+            || resource.data.studentUid == request.auth.uid
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create: if isApproved()
+        && (request.resource.data.parentUid == request.auth.uid || uuIsScopeAdmin(request.resource.data.orgId))
+        && request.resource.data.status == 'pending';
+      allow update: if isApproved()
+        && (uuIsScopeAdmin(resource.data.orgId) || resource.data.studentUid == request.auth.uid);
+      allow delete: if uuIsSysadmin()
+        || uuIsScopeAdmin(resource.data.orgId)
+        || resource.data.parentUid == request.auth.uid
+        || resource.data.studentUid == request.auth.uid;
+    }
+
+    function uuNoPasswordKeys(d) {
+      return d is map && !d.keys().hasAny(['password', 'matKhau', 'tempPassword', 'passwordHash']);
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId));
+      allow create: if isApproved()
+        && request.resource.data.actorUid == request.auth.uid
+        && uuNoPasswordKeys(request.resource.data.before)
+        && uuNoPasswordKeys(request.resource.data.after);
+      allow update, delete: if false;
+    }
+
+    // Mật khẩu tạm: CHỈ server (Admin SDK/API) được đọc/ghi.
+    // Client — kể cả chính chủ và quản trị — đều bị từ chối.
+    match /passwordResetRequests/{uid} {
+      allow read, write: if false;
+    }
+
+    // ========================================================================
+    // QUYỀN GIÁO VIÊN CHI TIẾT (17/12/2026, prompt Nâng cấp quyền GV)
+    // Client chỉ đọc/ghi qua API /api/users-units (Admin REST, bypass Rules)
+    // nên Rules ở đây chỉ khóa truy cập trực tiếp từ client:
+    // - schoolPolicies: chỉ quản trị đọc; ghi CHỈ qua server.
+    // - permissionGrants: người nhận + quản trị trong phạm vi được đọc;
+    //   ghi CHỈ qua server (kể cả thu hồi).
+    // - permissionRequests: người xin + quản trị trong phạm vi được đọc;
+    //   người xin được tạo yêu cầu của chính mình; quản trị duyệt/từ chối.
+    // CHƯA XUẤT BẢN — Rules này mới sửa ở file local, cần deploy riêng.
+    // ========================================================================
+    match /schoolPolicies/{orgId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin() || uuIsInScope(orgId) || uuIsScopeAdmin(orgId));
+      allow write: if false; // chỉ server (API) được ghi
+    }
+
+    match /permissionGrants/{grantId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || resource.data.granteeUid == request.auth.uid
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow write: if false; // chỉ server (API) được ghi
+    }
+
+    match /permissionRequests/{requestId} {
+      allow read: if isApproved()
+        && (uuIsSysadmin()
+            || resource.data.requesterUid == request.auth.uid
+            || uuIsScopeAdmin(resource.data.orgId));
+      allow create: if isApproved()
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isApproved()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewerUid != resource.data.requesterUid
+        && (uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId));
+      allow delete: if false;
+    }
+
+    match /sessions/{sessionId} {
+      allow read: if isApproved()
+        && (resource.data.uid == request.auth.uid || uuIsSysadmin() || uuIsScopeAdmin(resource.data.orgId));
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid;
+      allow delete: if uuIsSysadmin();
+    }
+
+    // ========================================================================
     // MẶC ĐỊNH TỪ CHỐI MỌI ĐƯỜNG DẪN CÒN LẠI
     // ========================================================================
 

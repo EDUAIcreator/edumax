@@ -93,6 +93,13 @@ import {
   deleteUser,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
+  getStorage,
+  ref as storageRef,
+  uploadBytes,
+  getDownloadURL,
+  deleteObject,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
+import {
   initializeFirestore,
   getFirestore,
   persistentLocalCache,
@@ -127,6 +134,11 @@ try {
 } catch (error) {
   db = getFirestore(app);
 }
+
+// Firebase Storage: chỉ dùng cho ảnh bài tự luận (essay-photos/...).
+// Storage phải được bật trong Firebase Console trước (xem HUONG_DAN_BAT_STORAGE.md).
+// Nếu Storage chưa bật, các hàm dưới đây ném lỗi và giao diện dùng bản lưu tạm trên trình duyệt.
+const storage = getStorage(app);
 
 let secondaryAuth = null;
 async function getSecondaryAuth() {
@@ -652,6 +664,7 @@ async function requestPasswordReset(identifier) {
 
 const memoryCache = new Map();
 const lastRefreshAt = new Map();
+let catalogMem = null;
 
 function canRefresh(key) {
   const last = lastRefreshAt.get(key) || 0;
@@ -730,6 +743,14 @@ async function fetchExamsIndex() {
 
 async function loadCatalog({ force = false, light = false } = {}) {
   return guard(async () => {
+    /* Memo bộ nhớ 90s (25/12/2026, P2-4): lần mount lại trong cùng phiên
+       không đọc lại config/meta từ máy chủ. Hết 90s hoặc force=true
+       (nút Làm mới) thì kiểm tra lại meta; đổi catalogVersion mới nạp lại
+       phần dữ liệu. Giới hạn Spark: không onSnapshot, không đọc thừa. */
+    const nowMs = Date.now();
+    if (!force && catalogMem && (nowMs - catalogMem.at < 90000) && !(catalogMem.light && !light)) {
+      return { meta: catalogMem.meta, ...catalogMem.data };
+    }
     const meta = await loadMeta();
     if (!meta) throw new EduMaxError('edumax/not-bootstrapped', 'Hệ thống chưa được khởi tạo cấu hình.');
     const cached = readCatalogCache();
@@ -756,6 +777,7 @@ async function loadCatalog({ force = false, light = false } = {}) {
       data,
     });
     markRefreshed('catalog');
+    catalogMem = { at: Date.now(), light, meta, data };
     return { meta, ...data };
   });
 }
@@ -2143,6 +2165,10 @@ async function saveClass(input) {
     await setDoc(doc(db, 'classes', classId), {
       name: input.name,
       unitId: input.unitId,
+      // 25/12/2026 (Đợt 3): "Trường học" của lớp — ghi khi được truyền vào,
+      // giữ nguyên trường đã lưu khi lần ghi này không nhắc tới (setDoc ghi
+      // đè toàn bộ doc nên không được đặt '' một cách vô điều kiện).
+      school: input.school !== undefined ? String(input.school || '').trim().slice(0, 120) : (existing ? String(existing.school || '') : ''),
       programId: input.programId || '',
       teacherIds: (input.teacherIds || []).slice(0, 5),
       studentIds: (input.studentIds || []).slice(0, MAX_STUDENTS_PER_CLASS),
@@ -2501,12 +2527,22 @@ async function parseAccountsFile(file) {
   });
 }
 
+// 25/12/2026 (Đợt 3 — trường/lớp học sinh): khóa so sánh trường học —
+// không phân biệt dấu, hoa/thường, khoảng trắng thừa.
+function normSchoolKey(value) {
+  return String(value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/\s+/g, ' ');
+}
+
 async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } = {}) {
   return guard(async () => {
     const profile = requireStaff();
-    if (profile.role === 'teacher') throw new EduMaxError('edumax/teacher-view-only', 'Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp tài khoản học sinh.');
-    if (profile.role !== 'admin' && rows.some((row) => ['student', 'teacher', 'unit', 'admin'].includes(row.role || 'student'))) {
-      throw new EduMaxError('edumax/admin-only', 'Chỉ Quản trị viên mới cấp tài khoản học sinh, giáo viên, đơn vị hoặc quản trị.');
+    // 25/12/2026 (Đợt 3): giáo viên được tạo hàng loạt học sinh của trường
+    // mình (shim đã kiểm tra lớp/trường); vẫn cấm tạo giáo viên/quản trị.
+    if (profile.role === 'teacher' && rows.some((row) => (row.role || 'student') !== 'student')) {
+      throw new EduMaxError('edumax/teacher-students-only', 'Giáo viên chỉ thêm được tài khoản học sinh.');
+    }
+    if (profile.role !== 'admin' && profile.role !== 'teacher' && rows.some((row) => ['student', 'teacher', 'admin'].includes(row.role || 'student'))) {
+      throw new EduMaxError('edumax/admin-only', 'Chỉ Quản trị viên mới cấp tài khoản học sinh, giáo viên hoặc quản trị.');
     }
     const secondary = await getSecondaryAuth();
     const results = [];
@@ -2515,7 +2551,25 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
       const result = { ...row, status: 'pending', tempPassword: '', error: '' };
       try {
         if (!row.name || !row.username) throw new EduMaxError('edumax/invalid-row', 'Thiếu họ tên hoặc tên đăng nhập.');
-        if (row.role !== 'admin' && !row.unitId) throw new EduMaxError('edumax/invalid-row', 'Thiếu đơn vị/trường.');
+        // 25/12/2026 (Đợt 5 — bắt buộc trường/lớp): chốt chặn cuối ở
+        // adapter — học sinh thiếu trường hoặc thiếu lớp thì lỗi theo dòng,
+        // không tạo tài khoản; giáo viên thiếu workUnit thì lỗi theo dòng.
+        if ((row.role || 'student') === 'student') {
+          if (!row.classId) throw new EduMaxError('edumax/class-required', 'Thiếu lớp học.');
+        }
+        if ((row.role || 'student') === 'teacher' && !String(row.workUnit || '').trim()) {
+          throw new EduMaxError('edumax/school-required', 'Thiếu Đơn vị công tác (trường học).');
+        }
+        // 25/12/2026 (Đợt 3): trường của học sinh mới — giáo viên: trường
+        // trong dòng nhập (shim đã ép bằng workUnit) phải khớp "Đơn vị công
+        // tác" của mình, thiếu thì lấy workUnit; quản trị: lấy từ dòng nhập.
+        const school = String(row.school || (profile.role === 'teacher' ? profile.workUnit || '' : '')).trim().slice(0, 120);
+        if ((row.role || 'student') === 'student' && !school) throw new EduMaxError('edumax/school-required', 'Thiếu trường học.');
+        if (profile.role === 'teacher' && row.school) {
+          const mySchoolKey = normSchoolKey(profile.workUnit || '');
+          if (mySchoolKey && normSchoolKey(row.school) !== mySchoolKey) throw new EduMaxError('edumax/school-mismatch', 'Tài khoản này thuộc trường khác (' + String(row.school).trim() + '). Bạn chỉ thêm được học sinh cho trường của mình.');
+        }
+        // 25/12/2026: đơn vị không còn bắt buộc (phân hệ Đơn vị đã gỡ) — unitId có thể rỗng.
         const existingUsername = await getData(doc(db, 'usernames', row.username));
         if (existingUsername) {
           result.status = 'exists';
@@ -2539,6 +2593,8 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
             role: row.role || 'student',
             status: 'approved',
             unitId: row.unitId || '',
+            school, // 25/12/2026 (Đợt 3): "Trường học" — text, tối đa 120 ký tự
+            workUnit: row.workUnit || '', // 25/12/2026: "Đơn vị công tác" (text tự do, không bắt buộc)
             mustChange: true,
             emailVerified: false,
             createdAt: serverTimestamp(),
@@ -2900,6 +2956,7 @@ async function adminUpdateUser(uid, patch = {}) {
     if (patch.role !== undefined) data.role = patch.role;
     if (patch.status !== undefined) data.status = patch.status;
     if (patch.unitId !== undefined) data.unitId = patch.unitId;
+    if (patch.school !== undefined) data.school = String(patch.school).trim().slice(0, 120); // 25/12/2026 (Đợt 3): "Trường học"
     await updateDoc(doc(db, 'users', uid), data);
     return { uid };
   });
@@ -6352,6 +6409,47 @@ async function seedPracticeDefaults() {
 }
 
 
+
+// ===========================================================================
+// 12. ẢNH BÀI TỰ LUẬN — Firebase Storage
+// ===========================================================================
+// Đường dẫn: essay-photos/{classId}/{paperId}/{uid}/{questionId}/{fileName}
+// Quyền xem/tải do storage.rules kiểm soát: chỉ học sinh đó, giáo viên của
+// lớp (theo classes/{classId}.teacherIds) và admin. Link getDownloadURL có
+// token riêng của file; thu hồi token làm link cũ hết hiệu lực.
+const ESSAY_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+
+function essayPhotoPath({ classId, paperId, uid, questionId, fileName }) {
+  const clean = (v) => String(v || 'unknown').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+  return `essay-photos/${clean(classId)}/${clean(paperId)}/${clean(uid)}/${clean(questionId)}/${clean(fileName)}`;
+}
+
+async function uploadEssayPhoto({ classId, paperId, questionId, blob, fileName }) {
+  const me = requireSignedInUser();
+  if (!blob) throw new EduMaxError('edumax/essay-photo', 'Chưa có ảnh để tải lên.');
+  if (blob.size > ESSAY_PHOTO_MAX_BYTES) throw new EduMaxError('edumax/essay-photo-too-large', 'Ảnh vượt 5 MB sau khi nén. Hãy chụp lại với độ phân giải thấp hơn.');
+  const name = fileName || `${Date.now()}_${Math.random().toString(36).slice(2, 8)}.webp`;
+  const path = essayPhotoPath({ classId, paperId, uid: me.uid, questionId, fileName: name });
+  const ref = storageRef(storage, path);
+  await uploadBytes(ref, blob, { contentType: blob.type || 'image/webp', customMetadata: { uid: me.uid, classId: String(classId || ''), paperId: String(paperId || '') } });
+  const url = await getDownloadURL(ref);
+  return { path, url };
+}
+
+async function getEssayPhotoUrl(path) {
+  requireSignedInUser();
+  if (!path || typeof path !== 'string') throw new EduMaxError('edumax/essay-photo', 'Đường dẫn ảnh chưa hợp lệ.');
+  if (/^https?:\/\//.test(path)) return path;
+  return getDownloadURL(storageRef(storage, path));
+}
+
+async function deleteEssayPhoto(path) {
+  requireSignedInUser();
+  if (!path || /^https?:\/\//.test(path)) return false;
+  await deleteObject(storageRef(storage, path));
+  return true;
+}
+
 const EduMaxFirebase = {
   initEduMaxFirebase,
   subscribeAuth,
@@ -6553,6 +6651,9 @@ const EduMaxFirebase = {
   saveExamBlueprint,
   callPracticeApi,
   callExamCenterApi,
+  uploadEssayPhoto,
+  getEssayPhotoUrl,
+  deleteEssayPhoto,
   startPracticeAttempt,
   resumePracticeAttempt,
   savePracticeAnswers,
@@ -6767,6 +6868,9 @@ export {
   savePracticeSet,
   saveExamBlueprint,
   callPracticeApi,
+  uploadEssayPhoto,
+  getEssayPhotoUrl,
+  deleteEssayPhoto,
   startPracticeAttempt,
   resumePracticeAttempt,
   savePracticeAnswers,

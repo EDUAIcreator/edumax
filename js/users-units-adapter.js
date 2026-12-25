@@ -5,7 +5,8 @@
 // getTeacherPolicy, saveTeacherPolicy); listClasses/getAudit không còn
 // lọc theo đơn vị.
 // window.EduMaxUsersUnits = {callApi, myState, listClasses, createClass,
-//   listClassStudents, assignTeacher, saveGradebook, reissuePassword, getAudit}
+//   listClassStudents, loadStudentStatus, loadStudentStatusSummary,
+//   assignTeacher, saveGradebook, reissuePassword, getAudit}
 // Lấy Firebase ID token từ FB hiện có nếu có (window.__fbGetToken nếu tồn
 // tại); nếu không, fetch với header Authorization rỗng và API trả 401
 // thân thiện. Khi API chưa deploy, các hàm trả {ok:false,
@@ -103,8 +104,44 @@
     return out;
   }
 
+  // Nhập hàng loạt học sinh lên server (25/12/2026, Đợt 3): tối đa 100
+  // dòng/lần; mỗi dòng trả trạng thái riêng + mật khẩu tạm 1 lần (lưu
+  // sessionStorage để phát cho học sinh).
+  async function bulkCreateAccounts(rows) {
+    var out = await callApi('bulkCreateAccounts', { rows: rows });
+    if (out && out.ok && Array.isArray(out.results)) {
+      out.results.forEach(function (r) {
+        if (r && r.status === 'created' && r.tempPassword && r.username) {
+          try {
+            if (typeof uuTempPwSave === 'function') uuTempPwSave(r.username, r.tempPassword);
+          } catch (e) { /* bỏ qua */ }
+        }
+      });
+    }
+    return out;
+  }
+
   async function listClassStudents(classId) {
     return callApi('listClassStudents', { classId: classId });
+  }
+
+  // Trạng thái học sinh (25/12/2026): tổng hợp qua server action
+  // 'studentStatus' — giáo viên chỉ thấy lớp mình phụ trách, quản trị thấy
+  // tất cả (classId '' hoặc 'all' = mọi lớp trong phạm vi). Client đọc trực
+  // tiếp loginActivity chỉ tin được cho admin — giáo viên đi qua action
+  // này vì Rules chặn theo unitId cũ (đơn vị đã gỡ). API chưa deploy thì
+  // trả {ok:false, code:'api/not-deployed'} để UI dùng dữ liệu đọc trực
+  // tiếp (chỉ tin được cho admin) hoặc hiện thông báo rõ ràng.
+  // opts: {studentUid (trang chi tiết 1 học sinh), summaryOnly (chỉ tóm tắt)}.
+  async function loadStudentStatus(classId, tab, opts) {
+    const o = opts || {};
+    return callApi('studentStatus', { classId: classId || '', tab: tab || 'login', studentUid: o.studentUid || '', summaryOnly: !!o.summaryOnly });
+  }
+
+  // Tóm tắt trạng thái mọi lớp trong phạm vi (dùng cho KPI "Học sinh lâu
+  // chưa vào" ở Trung tâm điều hành): chỉ đếm, không trả danh sách HS.
+  async function loadStudentStatusSummary() {
+    return loadStudentStatus('all', 'login', { summaryOnly: true });
   }
 
   async function assignTeacher(classId, teacherUid, subject) {
@@ -163,6 +200,34 @@
     return callApi('listGrants', { onlyActive: onlyActive !== false });
   }
 
+  // 25/12/2026 (Đợt 5 — bắt buộc trường/lớp): trạng thái hoàn thiện hồ sơ
+  // của chính người gọi (học sinh cũng gọi được) + danh sách trường/lớp
+  // để chọn. API chưa deploy thì trả notDeployed để UI dùng dữ liệu cục bộ.
+  async function profileStatus() {
+    return callApi('profileStatus', {});
+  }
+
+  // Tự hoàn thiện hồ sơ: {school?, classId?, classIds?, newClass?{name, grade, type, subject}}.
+  async function completeProfile(data) {
+    return callApi('completeProfile', data || {});
+  }
+
+  // Ghi trường cho 1 lớp bằng 1 cú bấm (chi tiết lớp / màn hình hoàn thiện).
+  async function setClassSchool(classId, school) {
+    return callApi('setClassSchool', { classId: classId, school: school });
+  }
+
+  // 23:45 ngày 25/12/2026: xóa hàng loạt tài khoản (tối đa 200/lần).
+  // Server chặn cứng tài khoản Quản trị hệ thống + ghi audit vào auditLogs.
+  async function bulkDeleteAccounts(uids) {
+    return callApi('bulkDeleteAccounts', { uids: uids || [] });
+  }
+
+  // Sửa hàng loạt các trường cho phép: patch {school?, classId?}.
+  async function bulkUpdateAccounts(uids, patch) {
+    return callApi('bulkUpdateAccounts', { uids: uids || [], patch: patch || {} });
+  }
+
   var api = {
     API_URL: API_URL,
     BRAND: BRAND,
@@ -171,7 +236,10 @@
     listClasses: listClasses,
     createClass: createClass,
     createStudent: createStudent,
+    bulkCreateAccounts: bulkCreateAccounts,
     listClassStudents: listClassStudents,
+    loadStudentStatus: loadStudentStatus,
+    loadStudentStatusSummary: loadStudentStatusSummary,
     assignTeacher: assignTeacher,
     saveGradebook: saveGradebook,
     reissuePassword: reissuePassword,
@@ -183,6 +251,11 @@
     revokeGrant: revokeGrant,
     listPermissionRequests: listPermissionRequests,
     listGrants: listGrants,
+    profileStatus: profileStatus,
+    completeProfile: completeProfile,
+    setClassSchool: setClassSchool,
+    bulkDeleteAccounts: bulkDeleteAccounts,
+    bulkUpdateAccounts: bulkUpdateAccounts,
     notDeployed: notDeployed,
   };
 
