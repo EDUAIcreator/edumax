@@ -1,6 +1,10 @@
-// EduMax — Adapter client cho phân hệ Người dùng – Đơn vị
+// EduMax — Adapter client cho phân hệ Người dùng
 // (BẢN NHÁP — chưa gắn vào file thật)
-// window.EduMaxUsersUnits = {callApi, checkScope, listClasses, createClass,
+// 25/12/2026: phân hệ Đơn vị đã gỡ — bỏ các hàm chỉ phục vụ đơn vị
+// (checkScope, createOrg, updateOrg, deleteOrg, assignTeacherToOrg,
+// getTeacherPolicy, saveTeacherPolicy); listClasses/getAudit không còn
+// lọc theo đơn vị.
+// window.EduMaxUsersUnits = {callApi, myState, listClasses, createClass,
 //   listClassStudents, assignTeacher, saveGradebook, reissuePassword, getAudit}
 // Lấy Firebase ID token từ FB hiện có nếu có (window.__fbGetToken nếu tồn
 // tại); nếu không, fetch với header Authorization rỗng và API trả 401
@@ -72,28 +76,15 @@
     return data;
   }
 
-  async function checkScope(orgId) {
-    return callApi('checkScope', { orgId: orgId });
-  }
-
-  // Trạng thái Đơn vị–Người dùng của người gọi (17/12/2026): đơn vị +
-  // membership của mình + phạm vi — dùng để đồng bộ kho local về máy
-  // giáo viên khi mở phân hệ.
+  // Trạng thái Người dùng của người gọi (25/12/2026: không còn đơn vị/
+  // membership — chỉ trả ủy quyền, yêu cầu quyền và lớp của người gọi).
   async function myState() {
     return callApi('myState', {});
   }
 
-  // Sửa / xóa đơn vị trên server (17/12/2026, chỉ quản trị).
-  async function updateOrg(org) {
-    return callApi('updateOrg', { org: org });
-  }
-
-  async function deleteOrg(orgId) {
-    return callApi('deleteOrg', { orgId: orgId });
-  }
-
-  async function listClasses(orgId) {
-    return callApi('listClasses', { orgId: orgId });
+  // Lớp của người gọi (quản trị: mọi lớp; giáo viên: lớp mình phụ trách).
+  async function listClasses() {
+    return callApi('listClasses', {});
   }
 
   async function createClass(cls) {
@@ -110,17 +101,6 @@
       } catch (e) { /* bỏ qua */ }
     }
     return out;
-  }
-
-  // Đưa giáo viên đã có vào đơn vị (17/12/2026; chỉ quản trị; server kiểm
-  // tra đơn vị thật + phạm vi). Không tạo tài khoản, không sinh mật khẩu.
-  async function assignTeacherToOrg(teacher) {
-    return callApi('assignTeacherToOrg', { teacher: teacher });
-  }
-
-  // Tạo đơn vị (chỉ quản trị; server kiểm tra quyền).
-  async function createOrg(org) {
-    return callApi('createOrg', { org: org });
   }
 
   async function listClassStudents(classId) {
@@ -148,22 +128,15 @@
     return out;
   }
 
-  async function getAudit(orgId, limit) {
-    return callApi('getAudit', { orgId: orgId || '', limit: limit || 50 });
+  async function getAudit(limit) {
+    return callApi('getAudit', { limit: limit || 50 });
   }
 
-  // Quyền giáo viên chi tiết (17/12/2026): chính sách trường, ủy quyền tạm
-  // thời, yêu cầu quyền, trang "Quyền của tôi".
+  // Quyền giáo viên chi tiết (17/12/2026): ủy quyền tạm thời + yêu cầu
+  // quyền. 25/12/2026: trang "Quyền của tôi"/"Chính sách quyền GV" đã gỡ;
+  // getMyPermissions giữ lại để quản trị tra cứu quyền đã giải quyết.
   async function getMyPermissions() {
     return callApi('getMyPermissions', {});
-  }
-
-  async function getTeacherPolicy(orgId) {
-    return callApi('getTeacherPolicy', { orgId: orgId });
-  }
-
-  async function saveTeacherPolicy(policy) {
-    return callApi('saveTeacherPolicy', { policy: policy });
   }
 
   async function requestPermission(request) {
@@ -194,23 +167,16 @@
     API_URL: API_URL,
     BRAND: BRAND,
     callApi: callApi,
-    checkScope: checkScope,
     myState: myState,
-    updateOrg: updateOrg,
-    deleteOrg: deleteOrg,
     listClasses: listClasses,
     createClass: createClass,
     createStudent: createStudent,
-    assignTeacherToOrg: assignTeacherToOrg,
-    createOrg: createOrg,
     listClassStudents: listClassStudents,
     assignTeacher: assignTeacher,
     saveGradebook: saveGradebook,
     reissuePassword: reissuePassword,
     getAudit: getAudit,
     getMyPermissions: getMyPermissions,
-    getTeacherPolicy: getTeacherPolicy,
-    saveTeacherPolicy: saveTeacherPolicy,
     requestPermission: requestPermission,
     decidePermissionRequest: decidePermissionRequest,
     grantPermission: grantPermission,
