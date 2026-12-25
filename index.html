@@ -624,6 +624,46 @@ const __fbNotif = ann => (ann || []).map(a => ({
   id: a.scopeId + '__' + a.id, title: a.title, body: a.body || '', read: !!a.read,
   at: new Date(a.createdAt || Date.now()).toISOString(), link: a.link || ''
 }));
+/* ---------- Tin Giáng sinh 2026 (dự phòng trong mã) ----------
+   Tin này hiển thị trên trang chủ (khối Tin tức & sự kiện), trang Tin tức
+   và bài viết #/tin-tuc/giang-sinh-2026 ngay cả khi Firestore content/news
+   chưa có tin nào — khách chưa đăng nhập vẫn thấy. Khi quản trị viên thêm
+   tin Giáng sinh thật vào Firestore (trang Tin tức trong Khu quản lý, cùng
+   id 'giang-sinh-2026' hoặc cùng tiêu đề + ngày 24/12/2026), bản dự phòng
+   tự ẩn (emNewsWithFallback). Ảnh bìa: /assets/images/giang-sinh-an-lanh-2026.webp
+   (file tĩnh trong repo, Vercel phục vụ cùng domain). */
+const EM_XMAS_NEWS_ID = 'giang-sinh-2026';
+const EM_XMAS_NEWS = {
+  id: EM_XMAS_NEWS_ID,
+  title: 'Giáng sinh an lành',
+  title_en: 'A peaceful Christmas',
+  date: '2026-12-24',
+  category: 'Sự kiện',
+  summary: 'EduMax chúc bạn một mùa Giáng sinh an lành, ấm áp bên gia đình và người thân. Nghỉ ngơi thật tốt rồi quay lại ôn luyện cùng Max nhé.',
+  summary_en: 'EduMax wishes you a peaceful Christmas, warm moments with family and loved ones. Rest well, then come back and keep practising with Max.',
+  body: 'Giáng sinh đã về trên EduMax.\n\nEduMax chúc bạn một mùa Giáng sinh an lành, ấm áp bên gia đình và người thân. Cảm ơn bạn đã đồng hành cùng EduMax trong năm học này — từng đề thi, từng buổi luyện tập và từng điểm số tiến bộ đều là nỗ lực của chính bạn.\n\n## Nghỉ ngơi rồi quay lại nhé\n\n- Dành thời gian cho gia đình và bạn bè trong kỳ nghỉ.\n- Xem lại những câu mình từng làm sai trong Sổ câu sai.\n- Đặt một mục tiêu nhỏ cho tuần đầu tiên sau kỳ nghỉ.\n\nHẹn gặp bạn trong phòng thi với một năm mới nhiều tiến bộ. Giáng sinh an lành!',
+  body_en: 'Christmas has arrived at EduMax.\n\nEduMax wishes you a peaceful Christmas, warm moments with family and loved ones. Thank you for learning with EduMax this school year — every practice test, every study session and every point of progress is your own effort.\n\n## Rest well, then come back\n\n- Spend time with family and friends over the holidays.\n- Review the questions you got wrong in your mistake notebook.\n- Set one small goal for your first week back.\n\nSee you in the exam room, ready for a new year of progress. Have a peaceful Christmas!',
+  cover: '/assets/images/giang-sinh-an-lanh-2026.webp',
+  author: 'Ban biên tập EduMax',
+  featured: true,
+  program: ''
+};
+function emNewsWithFallback(list){
+  const arr = Array.isArray(list) ? list : [];
+  const has = arr.some(x => x && (String(x.id) === EM_XMAS_NEWS_ID || (x.title === 'Giáng sinh an lành' && x.date === '2026-12-24')));
+  return has ? arr : [...arr, EM_XMAS_NEWS];
+}
+/* Lấy trường tin theo ngôn ngữ hiện tại: có bản _en thì dùng khi giao diện
+   đang ở tiếng Anh, không có thì giữ bản tiếng Việt. */
+function emNewsText(n, field){
+  if(!n) return '';
+  const loc = (typeof DsGetLocale === 'function' ? DsGetLocale() : 'vi');
+  if(loc === 'en'){
+    const v = n[field + '_en'];
+    if(typeof v === 'string' && v.trim()) return v;
+  }
+  return n[field] || '';
+}
 const __fbBuildState = async () => {
   const FB = await __fbReady();
   let catalog;
@@ -662,7 +702,8 @@ const __fbBuildState = async () => {
   }));
   db.news = catalog.news.filter(x => !x._banner).map(x => ({
     id: x.id, title: x.title || '', body: x.body || '', date: x.date || '', category: x.category || '',
-    summary: x.summary || '', cover: x.cover || '', author: x.author || '', featured: !!x.featured, program: x.program || ''
+    summary: x.summary || '', cover: x.cover || '', author: x.author || '', featured: !!x.featured, program: x.program || '',
+    title_en: x.title_en || '', summary_en: x.summary_en || '', body_en: x.body_en || ''
   }));
   db.banners = catalog.news.filter(x => x._banner).map(x => ({ id: x.id, title: x.title || '', text: x.text || x.body || '' }));
   db.honors = catalog.honors.map(x => ({
@@ -1599,7 +1640,7 @@ const NAVIC={home:'home',dash:'home',practice:'book',rank:'trophy',wrong:'trend'
 /* ---------- Thành phần dùng chung (giao diện mới) ---------- */
 Object.assign(IC,{bell:'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0',search:'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',play:'M7 4l13 8-13 8z',stop:'M6 6h12v12H6z',star:'M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8l-5.8 3.1 1.1-6.5L2.6 9.8l6.5-.9z',clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',down:'M12 3v12M7 10l5 5 5-5M4 20h16',reset:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',save:'M5 3h11l3 3v15H5zM8 3v6h8V3M8 21v-7h8v7',left:'M19 12H5M11 6l-6 6 6 6',moon:'M21 13a8 8 0 1 1-9-10 6.5 6.5 0 0 0 9 10z',sun:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',chat:'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z',paper:'M4 5h13v14H6a2 2 0 0 1-2-2zM17 8h3v9a2 2 0 0 1-2 2M8 9h5M8 13h5',term:'M4 17l6-5-6-5M12 19h8',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6',chev:'M6 9l6 6 6-6',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',db:'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',web:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',cpp:'M9 3H5v18h4M15 3h4v18h-4',x:'M6 6l12 12M18 6L6 18'});
 Object.assign(NAVIC,{examimport:'down',news:'paper',honors:'crown',splab:'term',lab:'term',rank:'trophy',wrong:'trend',bulk:'users',classes:'users',parent:'trend',profile:'user'});
-const sortNews=d=>[...d.news].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(+b.id-+a.id));
+const sortNews=d=>emNewsWithFallback([...d.news]).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(+b.id-+a.id));
 const dfmt=s=>{if(!s)return '';const [y,m,d]=String(s).slice(0,10).split('-');return d+'/'+m+'/'+y};
 const readMin=t=>Math.max(1,Math.round((t||'').split(/\s+/).length/200));
 const ini=n=>((n||'?').trim().split(/\s+/).pop()||'?').charAt(0).toUpperCase();
@@ -1615,9 +1656,9 @@ function Avatar({name,photo,cls='h-12 w-12 text-base',ring}){const u=safeUrl(pho
  :h`<span class="${cls} em-ava grid place-items-center rounded-full font-bold shrink-0 ${ring?'em-ring':''}" aria-hidden="true">${ini(name)}</span>`}
 function CatTag({c}){const col=(CATC[c]||CATC['Tin tức'])[0];return h`<span class="em-tag"><i style=${{background:col}}></i>${c||'Tin tức'}</span>`}
 function NewsCover({n,cls=''}){const [col,ic]=CATC[n.category]||CATC['Tin tức'];const u=safeUrl(n.cover);
- return u?h`<div class="em-cover ${cls}"><img src=${u} alt="" loading="lazy" class="h-full w-full object-cover"/></div>`
+ return u?h`<div class="em-cover ${cls}"><img src=${u} alt="" loading="lazy" class="h-full w-full object-cover" onError=${e=>{try{e.currentTarget.style.display='none'}catch(_){}}}/></div>`
  :h`<div class="em-cover ${cls}" style=${{background:'color-mix(in srgb,'+col+' 14%,var(--sf2))'}}><svg viewBox="0 0 24 24" fill="none" stroke=${col} stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" class="absolute -right-3 -bottom-5 h-4/5 opacity-30" aria-hidden="true"><path d=${IC[ic]}/></svg><span class="relative px-3.5 pt-3 text-xs font-bold" style=${{color:'var(--ink)'}}>${n.category||'Tin tức'}</span></div>`}
-function NewsCard({n}){const d=new Date(n.date);const day=isNaN(d)?'--':String(d.getDate()).padStart(2,'0');const mon=isNaN(d)?'--':String(d.getMonth()+1).padStart(2,'0');return h`<${Lk} to=${'tin:'+n.id} cls="em-event-card group"><div class="em-event-media"><${NewsCover} n=${n} cls="em-event-cover"/><span class="em-event-date"><b>${day}</b><i>${mon}</i></span></div><div class="em-event-body"><h3>${n.title}</h3><p class="em-event-day"><${Ic} n="cal" cls="h-4 w-4"/>Ngày ${dfmt(n.date)}</p></div><//>`}
+function NewsCard({n}){const d=new Date(n.date);const day=isNaN(d)?'--':String(d.getDate()).padStart(2,'0');const mon=isNaN(d)?'--':String(d.getMonth()+1).padStart(2,'0');return h`<${Lk} to=${'tin:'+n.id} cls="em-event-card group"><div class="em-event-media"><${NewsCover} n=${n} cls="em-event-cover"/><span class="em-event-date"><b>${day}</b><i>${mon}</i></span></div><div class="em-event-body"><h3>${emNewsText(n,'title')}</h3><p class="em-event-day"><${Ic} n="cal" cls="h-4 w-4"/>Ngày ${dfmt(n.date)}</p></div><//>`}
 function FeatNews({n}){return h`<${Lk} to=${'tin:'+n.id} cls="em-nfeat grid md:grid-cols-[1.15fr_1fr] gap-5 items-center"><${NewsCover} n=${n}/>
  <div><div class="flex items-center gap-2 flex-wrap"><${CatTag} c=${n.category}/><span class="text-xs em-mut">${dfmt(n.date)}</span></div>
  <h3 class="mt-2">${n.title}</h3>${n.summary&&h`<p class="mt-3 em-mut line-clamp-4">${n.summary}</p>`}
@@ -1630,7 +1671,7 @@ function NewsAside(){const {db,go}=useA();
    ${up.length?up.map(m=>{const d=new Date(m.start);return h`<button key=${m.id} class="em-evt" onClick=${()=>go('schedule')}><span class="em-date"><b>${d.getDate()}</b><i>Th${d.getMonth()+1}</i></span>
     <span class="min-w-0"><span class="block font-semibold text-sm leading-snug">${m.title}</span><span class="block text-xs em-mut mt-0.5">${mstat(m)==='live'?'Đang diễn ra':'Bắt đầu lúc '+hhmm(d)}</span></span></button>`}):h`<p class="px-4 py-5 text-sm em-mut">Chưa có kỳ thi thử sắp tới.</p>`}</section>
   <section class="em-card !p-0 overflow-hidden"><h3 class="em-side-h">Thông báo mới</h3>
-   ${notes.length?notes.map(n=>h`<${Lk} key=${n.id} to=${'tin:'+n.id} cls="em-note"><span class="text-xs em-mut">${dfmt(n.date)}</span><span class="block font-semibold text-sm leading-snug mt-0.5">${n.title}</span><//>`):h`<p class="px-4 py-5 text-sm em-mut">Chưa có thông báo.</p>`}</section></div>`}
+   ${notes.length?notes.map(n=>h`<${Lk} key=${n.id} to=${'tin:'+n.id} cls="em-note"><span class="text-xs em-mut">${dfmt(n.date)}</span><span class="block font-semibold text-sm leading-snug mt-0.5">${emNewsText(n,'title')}</span><//>`):h`<p class="px-4 py-5 text-sm em-mut">Chưa có thông báo.</p>`}</section></div>`}
 
 /* Hiển thị nội dung bài viết: đoạn cách nhau dòng trống, ## tiêu đề, - gạch đầu dòng, > trích dẫn, **đậm**, [chữ](https://…) */
 function inl(t){const out=[],re=/\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;let i=0,m,k=0;
@@ -1650,7 +1691,7 @@ function Rich({text}){const src=(text||'').replace(/\r/g,'').replace(/^(#{2,3} .
 function News(p0){p0=p0||{};const {db,prog}=useA();const [cat,setCat]=useState(p0.initCat||''),[q,setQ]=useState(p0.initQ||''),[lim,setLim]=useState(9);
  useEffect(()=>{if(p0.initQ!=null)setQ(p0.initQ)},[p0.initQ]);useEffect(()=>{if(p0.initCat!=null)setCat(p0.initCat)},[p0.initCat]);
  const all=sortNews(db).filter(n=>inProg(n,prog)),qq=q.trim().toLowerCase();
- const list=all.filter(n=>(!cat||n.category===cat)&&(!qq||(n.title+' '+n.summary+' '+n.body).toLowerCase().includes(qq)));
+ const list=all.filter(n=>(!cat||n.category===cat)&&(!qq||(emNewsText(n,'title')+' '+emNewsText(n,'summary')+' '+emNewsText(n,'body')+' '+n.title+' '+n.summary+' '+n.body).toLowerCase().includes(qq)));
  const feat=!cat&&!qq&&list.length?(list.find(n=>n.featured)||list[0]):null,rest=list.filter(n=>n!==feat);
  const cnt=c=>all.filter(n=>n.category===c).length;
  return h`<div class="grid gap-6">
@@ -1665,20 +1706,20 @@ function News(p0){p0=p0||{};const {db,prog}=useA();const [cat,setCat]=useState(p
    ${list.length>lim&&h`<div class="text-center"><button class=${btn2} onClick=${()=>setLim(lim+9)}>Xem thêm bài viết</button></div>`}</div>
   <${NewsAside}/></div></div>`}
 
-function Article({id}){const {db,go}=useA();const n=db.news.find(x=>x.id===id);const [cp,setCp]=useState(false);
- useEffect(()=>{if(n)document.title=n.title+' – EduMax';return()=>{document.title='EduMax – Nền tảng ôn luyện cho mọi kỳ thi'}},[id,!!n]);
+function Article({id}){const {db,go}=useA();const n=emNewsWithFallback(db.news).find(x=>x.id===id);const [cp,setCp]=useState(false);
+ useEffect(()=>{if(n)document.title=emNewsText(n,'title')+' – EduMax';return()=>{document.title='EduMax – Nền tảng ôn luyện cho mọi kỳ thi'}},[id,!!n]);
  if(!n)return h`<div class="max-w-3xl mx-auto grid gap-4"><${Empty} text="Không tìm thấy bài viết này hoặc bài đã được gỡ."/><div><button class=${btn2} onClick=${()=>go('news')}>Về trang tin tức</button></div></div>`;
  const all=sortNews(db).filter(x=>x.id!==n.id),same=all.filter(x=>x.category===n.category),rel=(same.length?same:all).slice(0,3);
  const copy=()=>{const u=location.origin+location.pathname+'#tin-'+n.id;const ok=()=>{setCp(true);setTimeout(()=>setCp(false),2000)};try{navigator.clipboard.writeText(u).then(ok,()=>prompt('Sao chép liên kết:',u))}catch(e){prompt('Sao chép liên kết:',u)}};
  return h`<article class="max-w-3xl mx-auto">
   <button class="em-more inline-flex items-center gap-1.5 mb-5" onClick=${()=>go('news')}><${Ic} n="left" cls="h-4 w-4"/>Tin tức và sự kiện</button>
-  <div class="flex items-center gap-3 flex-wrap"><${CatTag} c=${n.category}/><span class="text-xs em-mut">${dfmt(n.date)}</span><span class="text-xs em-mut inline-flex items-center gap-1"><${Ic} n="clock" cls="h-3.5 w-3.5"/>${readMin(n.body)} phút đọc</span></div>
-  <h1 class="mt-3 text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.2] font-bold tracking-tight" style=${{fontFamily:'var(--serif)'}}>${n.title}</h1>
-  ${n.summary&&h`<p class="mt-4 text-lg em-mut leading-relaxed" style=${{fontFamily:'var(--serif)'}}>${n.summary}</p>`}
+  <div class="flex items-center gap-3 flex-wrap"><${CatTag} c=${n.category}/><span class="text-xs em-mut">${dfmt(n.date)}</span><span class="text-xs em-mut inline-flex items-center gap-1"><${Ic} n="clock" cls="h-3.5 w-3.5"/>${readMin(emNewsText(n,'body'))} phút đọc</span></div>
+  <h1 class="mt-3 text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.2] font-bold tracking-tight" style=${{fontFamily:'var(--serif)'}}>${emNewsText(n,'title')}</h1>
+  ${n.summary&&h`<p class="mt-4 text-lg em-mut leading-relaxed" style=${{fontFamily:'var(--serif)'}}>${emNewsText(n,'summary')}</p>`}
   <div class="mt-4 flex items-center gap-3 border-y border-[var(--line)] py-3 text-sm"><span class="em-ava grid h-9 w-9 place-items-center rounded-full font-bold">${ini(n.author||'EduMax')}</span><div class="leading-tight"><b>${n.author||'Ban biên tập EduMax'}</b><p class="text-xs em-mut">Đăng ngày ${dfmt(n.date)}</p></div>
    <button class="${btn2} ml-auto !py-1.5" onClick=${copy}><${Ic} n="link"/>${cp?'Đã sao chép':'Sao chép liên kết'}</button></div>
   <div class="mt-6"><${NewsCover} n=${n}/></div>
-  <div class="mt-8"><${Rich} text=${n.body}/></div>
+  <div class="mt-8"><${Rich} text=${emNewsText(n,'body')}/></div>
   ${rel.length>0&&h`<section class="mt-14 border-t border-[var(--line)] pt-8"><h2 class="em-h2 mb-5">Bài viết liên quan</h2><div class="grid sm:grid-cols-3 gap-6">${rel.map(x=>h`<${NewsCard} key=${x.id} n=${x}/>`)}</div></section>`}</article>`}
 
 /* ---------- Vinh danh & Feedback ---------- */
@@ -1892,6 +1933,11 @@ function HomeV2(){
  const chipGo=([,kind,v])=>{if(kind==='mon')goHubFn('practice',{tab:'de-thi',mon:v});else if(kind==='kythi')goHubFn('practice',{tab:'de-thi',kythi:v});else goHubFn('arena',{tab:'choi-ngay'})};
  const EXPLORE=[['cal','Kỳ thi đang mở','Thi thử theo cấu trúc từng kỳ',()=>go('kythi'),'em-tone-2'],['book','Luyện theo chủ đề','Đề thi theo môn và chương',()=>goHubFn('practice',{tab:'chu-de'}),'em-tone-1'],['trophy','Đấu trường tri thức','Chơi 1v1, leo rank cùng bạn bè',()=>go('arena'),'em-tone-3'],['lib','Tài liệu miễn phí','Đề cương, lý thuyết, hướng dẫn',()=>go('freematerials'),'em-tone-4'],['users','Lớp học của tôi','Lớp, bài giao và kết quả',()=>goOrLogin(myClassPage),'em-tone-5'],['check','Dành cho giáo viên','Tạo lớp, giao đề, chấm bài',()=>goOrLogin('ops'),'em-tone-2']];
  const hon=sortHon(db).slice(0,8),fb=pubFb(db).slice(0,6);
+ /* Tin tức & sự kiện: tin Giáng sinh (dự phòng trong mã khi Firestore chưa
+    có tin) luôn hiện đầu danh sách trong mùa Giáng sinh, rồi tới tin mới nhất. */
+ const newsAll=sortNews(db).filter(n=>inProg(n,prog));
+ const xmasNews=newsAll.find(n=>n.id==='giang-sinh-2026');
+ const newsList=xmasNews?[xmasNews,...newsAll.filter(n=>n.id!=='giang-sinh-2026')].slice(0,3):newsAll.slice(0,3);
  const paperTypeName=code=>{const t=types.find(x=>x.code===code);return t?t.name:code};
  const newPapers=[...papers].sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0)).slice(0,8);
  const scrollBy=(ref,dx)=>{try{if(ref.current)ref.current.scrollBy({left:dx,behavior:'smooth'})}catch(e){}};
@@ -1977,7 +2023,6 @@ function HomeV2(){
    </div>
    <div class="mt-5"><button class=${btn} onClick=${()=>{if(typeof goContact==='function')goContact();else go('home')}}>Đăng ký dùng cho trường</button></div>
   </section>
-  <section class="em-reveal em-home-sec" aria-label="Liên hệ"><${EmContactSection}/></section>
   <section class="em-reveal em-home-sec" aria-label="Vinh danh học sinh">
    ${head('Vinh danh học sinh','Những gương mặt nỗ lực và tiến bộ của EduMax.','Xem tất cả',()=>goHubFn('arena',{tab:'vinh-danh'}))}
    ${hon.length?h`<div><div class="em-home-carousel" ref=${honRef}>${hon.map(x=>h`<div key=${x.id} class="em-home-carousel-item"><${HonorCard} x=${x}/></div>`)}</div><div class="flex gap-2 mt-3"><button class=${btn2} aria-label="Xem vinh danh trước đó" onClick=${()=>scrollBy(honRef,-340)}>← Trước</button><button class=${btn2} aria-label="Xem vinh danh tiếp theo" onClick=${()=>scrollBy(honRef,340)}>Sau →</button></div></div>`:h`<${Empty} to="adm:honors" label="Thêm học sinh vinh danh" text="Vinh danh học sinh đang được cập nhật."/>`}
@@ -1986,6 +2031,11 @@ function HomeV2(){
    ${head('Cảm nhận học viên','Nhận xét thật của học sinh, phụ huynh và giáo viên đã dùng EduMax.')}
    ${fb.length?h`<div><div class="em-home-carousel" ref=${fbRef}>${fb.map(f=>h`<div key=${f.id} class="em-home-carousel-item"><${Quote} f=${f}/></div>`)}</div><div class="flex gap-2 mt-3"><button class=${btn2} aria-label="Xem cảm nhận trước đó" onClick=${()=>scrollBy(fbRef,-340)}>← Trước</button><button class=${btn2} aria-label="Xem cảm nhận tiếp theo" onClick=${()=>scrollBy(fbRef,340)}>Sau →</button></div></div>`:h`<${Empty} to="adm:feedbacks" label="Thêm feedback" text="Cảm nhận học viên đang được cập nhật."/>`}
   </section>
+  <section class="em-reveal em-home-sec" aria-label="Tin tức và sự kiện">
+   ${head(t('home.newsTitle'),t('home.newsSub'),t('home.newsAll'),()=>go('news'))}
+   ${newsList.length?h`<div class="em-home-grid-3">${newsList.map(n=>h`<${NewsCard} key=${n.id} n=${n}/>`)}</div>`:h`<${Empty} to="news" label=${t('home.newsEmptyCta')} text=${t('home.newsEmpty')}/>`}
+  </section>
+  <section class="em-reveal em-home-sec" aria-label="Liên hệ"><${EmContactSection}/></section>
   <${EmFloatContact}/></div>`}
 
 function FooterAdminPage(){
@@ -4176,7 +4226,7 @@ function emxLatexErrors(tex){
  const errs=[];let depth=0;
  for(let i=0;i<tex.length;i++){const c=tex[i];if(c==='{')depth++;if(c==='}'){depth--;if(depth<0){errs.push('Dư dấu }');depth=0}}}
  if(depth>0)errs.push('Thiếu dấu } đóng');
- const bad=(tex.match(/\\[a-zA-Z]+/g)||[]).filter(c=>!['\\frac','\\sqrt','\\cdot','\\times','\\overrightarrow','\\text','\\ce','\\sum','\\int','\\lim','\\log','\\sin','\\cos','\\tan','\\pi','\\alpha','\\beta','\\gamma','\\Delta','\\lambda','\\mu','\\Omega','\\infty','\\leq','\\geq','\\neq','\\approx','\\pm','\\binom','\\vec','\\hat','\\bar','\\to','\\Rightarrow','\\left','\\right','\\begin','\\end','\\hline','\\hline'].includes(c));
+ const bad=(tex.match(/\\[a-zA-Z]+/g)||[]).filter(c=>!['\\frac','\\sqrt','\\cdot','\\times','\\overrightarrow','\\text','\\ce','\\sum','\\int','\\lim','\\log','\\sin','\\cos','\\tan','\\pi','\\alpha','\\beta','\\gamma','\\Delta','\\lambda','\\mu','\\Omega','\\infty','\\leq','\\geq','\\neq','\\approx','\\pm','\\binom','\\vec','\\hat','\\bar','\\to','\\Rightarrow','\\left','\\right','\\begin','\\end','\\hline','\\%','\\,','\\;','\\mathrm','\\mathbb','\\mathbf','\\mathit','\\mathcal','\\mathscr','\\mathfrak','\\boldsymbol','\\operatorname','\\quad','\\qquad','\\:','\\!','\\hspace','\\phantom','\\hphantom','\\vphantom','\\displaystyle','\\textstyle','\\scriptstyle','\\dfrac','\\tfrac','\\dbinom','\\cfrac','\\rightarrow','\\leftarrow','\\leftrightarrow','\\longrightarrow','\\longleftarrow','\\longleftrightarrow','\\Longrightarrow','\\Longleftarrow','\\implies','\\iff','\\mapsto','\\uparrow','\\downarrow','\\nearrow','\\searrow','\\swarrow','\\nwarrow','\\Leftarrow','\\in','\\notin','\\subset','\\supset','\\subseteq','\\supseteq','\\cup','\\cap','\\emptyset','\\varnothing','\\forall','\\exists','\\nexists','\\equiv','\\cong','\\sim','\\simeq','\\propto','\\parallel','\\perp','\\mid','\\nmid','\\prec','\\succ','\\preceq','\\succeq','\\ll','\\gg','\\ne','\\le','\\ge','\\limsup','\\liminf','\\max','\\min','\\sup','\\inf','\\exp','\\ln','\\lg','\\arcsin','\\arccos','\\arctan','\\sinh','\\cosh','\\tanh','\\deg','\\det','\\gcd','\\Pr','\\arg','\\dim','\\ker','\\bmod','\\pmod','\\langle','\\rangle','\\lfloor','\\rfloor','\\lceil','\\rceil','\\lvert','\\rvert','\\Vert','\\vert','\\epsilon','\\varepsilon','\\theta','\\vartheta','\\phi','\\varphi','\\psi','\\omega','\\sigma','\\tau','\\xi','\\zeta','\\eta','\\kappa','\\nu','\\rho','\\chi','\\Theta','\\Phi','\\Psi','\\Sigma','\\Pi','\\Gamma','\\Lambda','\\Xi','\\delta','\\upsilon','\\Upsilon','\\tilde','\\widetilde','\\overline','\\underline','\\dot','\\ddot','\\acute','\\grave','\\breve','\\check','\\widehat','\\overbrace','\\underbrace','\\cdots','\\ldots','\\vdots','\\ddots','\\circ','\\bullet','\\star','\\triangle','\\square','\\angle','\\div','\\mp','\\oplus','\\otimes','\\odot','\\because','\\therefore','\\boxed','\\color','\\textcolor','\\dots','\\colon'].includes(c));
  if(bad.length)errs.push('Lệnh chưa hỗ trợ: '+[...new Set(bad)].join(', '));
  return errs;
 }
@@ -4665,11 +4715,36 @@ function emx2Norm(s) { return String(s == null ? '' : s).normalize('NFC').replac
  * Đủ để chặn câu lỗi render ở màn rà soát; không thay bộ kiểm đầy đủ. */
 var EMX2_LATEX_OK = [
   '\\frac', '\\sqrt', '\\cdot', '\\times', '\\overrightarrow', '\\text', '\\ce',
-  '\\sum', '\\int', '\\lim', '\\log', '\\sin', '\\cos', '\\tan', '\\pi',
-  '\\alpha', '\\beta', '\\gamma', '\\Delta', '\\lambda', '\\mu', '\\Omega',
-  '\\infty', '\\leq', '\\geq', '\\neq', '\\approx', '\\pm', '\\binom',
-  '\\vec', '\\hat', '\\bar', '\\to', '\\Rightarrow', '\\left', '\\right',
-  '\\begin', '\\end', '\\hline', '\\%', '\\,', '\\;'
+  '\\sum', '\\int', '\\lim', '\\log', '\\sin', '\\cos', '\\tan',
+  '\\pi', '\\alpha', '\\beta', '\\gamma', '\\Delta', '\\lambda', '\\mu',
+  '\\Omega', '\\infty', '\\leq', '\\geq', '\\neq', '\\approx', '\\pm',
+  '\\binom', '\\vec', '\\hat', '\\bar', '\\to', '\\Rightarrow', '\\left',
+  '\\right', '\\begin', '\\end', '\\hline', '\\%', '\\,', '\\;',
+  '\\mathrm', '\\mathbb', '\\mathbf', '\\mathit', '\\mathcal', '\\mathscr', '\\mathfrak',
+  '\\boldsymbol', '\\operatorname', '\\quad', '\\qquad', '\\:', '\\!', '\\hspace',
+  '\\phantom', '\\hphantom', '\\vphantom', '\\displaystyle', '\\textstyle', '\\scriptstyle', '\\dfrac',
+  '\\tfrac', '\\dbinom', '\\cfrac', '\\rightarrow', '\\leftarrow', '\\leftrightarrow', '\\longrightarrow',
+  '\\longleftarrow', '\\longleftrightarrow', '\\Longrightarrow', '\\Longleftarrow', '\\implies', '\\iff', '\\mapsto',
+  '\\uparrow', '\\downarrow', '\\nearrow', '\\searrow', '\\swarrow', '\\nwarrow', '\\Leftarrow',
+  '\\in', '\\notin', '\\subset', '\\supset', '\\subseteq', '\\supseteq', '\\cup',
+  '\\cap', '\\emptyset', '\\varnothing', '\\forall', '\\exists', '\\nexists', '\\equiv',
+  '\\cong', '\\sim', '\\simeq', '\\propto', '\\parallel', '\\perp', '\\mid',
+  '\\nmid', '\\prec', '\\succ', '\\preceq', '\\succeq', '\\ll', '\\gg',
+  '\\ne', '\\le', '\\ge', '\\limsup', '\\liminf', '\\max', '\\min',
+  '\\sup', '\\inf', '\\exp', '\\ln', '\\lg', '\\arcsin', '\\arccos',
+  '\\arctan', '\\sinh', '\\cosh', '\\tanh', '\\deg', '\\det', '\\gcd',
+  '\\Pr', '\\arg', '\\dim', '\\ker', '\\bmod', '\\pmod', '\\langle',
+  '\\rangle', '\\lfloor', '\\rfloor', '\\lceil', '\\rceil', '\\lvert', '\\rvert',
+  '\\Vert', '\\vert', '\\epsilon', '\\varepsilon', '\\theta', '\\vartheta', '\\phi',
+  '\\varphi', '\\psi', '\\omega', '\\sigma', '\\tau', '\\xi', '\\zeta',
+  '\\eta', '\\kappa', '\\nu', '\\rho', '\\chi', '\\Theta', '\\Phi',
+  '\\Psi', '\\Sigma', '\\Pi', '\\Gamma', '\\Lambda', '\\Xi', '\\delta',
+  '\\upsilon', '\\Upsilon', '\\tilde', '\\widetilde', '\\overline', '\\underline', '\\dot',
+  '\\ddot', '\\acute', '\\grave', '\\breve', '\\check', '\\widehat', '\\overbrace',
+  '\\underbrace', '\\cdots', '\\ldots', '\\vdots', '\\ddots', '\\circ', '\\bullet',
+  '\\star', '\\triangle', '\\square', '\\angle', '\\div', '\\mp', '\\oplus',
+  '\\otimes', '\\odot', '\\because', '\\therefore', '\\boxed', '\\color', '\\textcolor',
+  '\\dots', '\\colon'
 ];
 function emx2LatexErrors(tex) {
   var errs = [];
@@ -5536,6 +5611,24 @@ function emx2LoadStore(){try{if(typeof emx2Store==='function'){const s=emx2Store
 function emx2Persist(s){try{if(typeof emx2Save==='function')emx2Save(s)}catch(e){}return s}
 function emx2Clock(ts){if(!ts)return'–';const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 
+/* ----- Tải file Word mẫu (.docx) thật ----- */
+/* Base64 mẫu nhúng ở exam-word-import-ui.js (hằng toàn cục
+   EMX_WORD_SAMPLE_B64, nạp TRƯỚC file này). Giải mã bằng atob -> Blob
+   rồi tải xuống; thiếu dữ liệu mẫu thì báo rõ thay vì tải file rỗng. */
+function emx2DownloadSampleDocx(){
+ if(typeof EMX_WORD_SAMPLE_B64==='undefined'||!EMX_WORD_SAMPLE_B64||EMX_WORD_SAMPLE_B64.length<1000)
+  return 'Chưa tải được file Word mẫu: dữ liệu mẫu chưa nạp (thiếu EMX_WORD_SAMPLE_B64). Thử tải lại trang.';
+ try{
+  var bin=atob(EMX_WORD_SAMPLE_B64);
+  var bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  var url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
+  var a=document.createElement('a');a.href=url;a.download='MAU_DE_WORD_EDUMAX.docx';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},2000);
+  return 'Đã tải file Word mẫu “MAU_DE_WORD_EDUMAX.docx” — mở bằng Word, sửa nội dung rồi tải lên ở mục “Tải lên file Word (.docx)”.';
+ }catch(e){return 'Tải file Word mẫu thất bại: '+((e&&e.message)||e)}
+}
+
 /* ----- Câu hỏi của một đề (trải phẳng theo thứ tự phần → câu) ----- */
 /* Câu con của câu chùm là câu thường trong cùng phần, gắn part = id câu
    chùm (đúng trường part đã có trong ExamQuestion). */
@@ -5645,7 +5738,7 @@ function Emx2ExamsPage(){
  const [view,setView]=useState('cards');
  const [fSubject,setFSubject]=useState('');const [fGrade,setFGrade]=useState('');const [fType,setFType]=useState('');const [fStatus,setFStatus]=useState('');const [fQ,setFQ]=useState('');
  const [folderId,setFolderId]=useState('');const [showArchived,setShowArchived]=useState(false);
- const [showCreate,setShowCreate]=useState(false);const [createForm,setCreateForm]=useState({title:'',subject:'Toán',grade:'10',typeCode:'THPT',frameworkId:''});
+ const [showCreate,setShowCreate]=useState(false);const [showGuide,setShowGuide]=useState(false);const [createForm,setCreateForm]=useState({title:'',subject:'Toán',grade:'10',typeCode:'THPT',frameworkId:''});
  const [newFolder,setNewFolder]=useState('');
  const [menuId,setMenuId]=useState(null);
  const [assignExam,setAssignExam]=useState(null);const [assignStep,setAssignStep]=useState(1);
@@ -5714,15 +5807,23 @@ function Emx2ExamsPage(){
     </div>`:''}
   </div>`};
  return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2 items-start"><div><h1 class="text-2xl font-extrabold" style=${{color:'var(--brand,#b5121b)'}}>Đề thi</h1><p class="text-sm em-mut">Đề của bạn (${(store.exams||[]).filter(e=>!e.archived).length} đề đang dùng · ${(store.exams||[]).filter(e=>e.archived).length} đề đã lưu trữ). Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p></div>
-  <div class="flex flex-wrap gap-2"><button class=${btn} onClick=${()=>setShowCreate(true)}>+ Tạo đề thi</button><button class=${btn2} onClick=${()=>setMsg('Tải file Word mẫu: sắp có — file mẫu làm cùng đợt trình nhận diện Word.')}>Tải file Word mẫu (sắp có)</button><button class=${btn2} onClick=${()=>setMsg('Hướng dẫn soạn đề: sắp có — bản hướng dẫn đầy đủ sẽ đi kèm trình nhận diện Word.')}>Hướng dẫn soạn đề (sắp có)</button></div></div>
+  <div class="flex flex-wrap gap-2"><button class=${btn} onClick=${()=>setShowCreate(true)}>+ Tạo đề thi</button><button class=${btn2} onClick=${()=>setMsg(emx2DownloadSampleDocx())}>Tải file Word mẫu</button><button class=${btn2} onClick=${()=>setShowGuide(!showGuide)}>${showGuide?'Đóng hướng dẫn':'Hướng dẫn soạn đề'}</button></div></div>
   ${!emx2HasModel()?h`<p class="rounded-xl border border-amber-500 p-3 text-sm font-bold bg-amber-50 dark:bg-amber-950/30">Mô hình đề v2 (exam-model.js) chưa tải được — danh sách dưới đây đang trống. Main agent cần gắn file model trước file này.</p>`:''}
+  ${showGuide?h`<div class=${card}><div class="flex flex-wrap justify-between gap-2 items-center"><h2 class="font-extrabold">Hướng dẫn soạn đề bằng Word — để hệ thống nhận diện đúng</h2><button class=${btn2} onClick=${()=>setShowGuide(false)}>Đóng</button></div>
+   <div class="grid gap-2 mt-2 text-sm">
+    <p><b>1. Đánh dấu đáp án đúng — dùng 1 trong 4 cách:</b> (a) <u>gạch chân</u> phương án đúng; (b) <span style=${{color:'#c00000'}}><b>tô màu đỏ</b></span> phương án đúng; (c) ghi dấu <b>*</b> trước phương án đúng (vd “*B. 0,75”); (d) bảng đáp án cuối file (2 cột “Câu — Đáp án”, vd “1 — B”, “2 — Đ, S, Đ, S”). Có thể viết thêm dòng “Đáp án: B” ngay sau mỗi câu.</p>
+    <p><b>2. Quy ước câu và phần:</b> mỗi câu bắt đầu bằng “Câu 1.”, “Câu 2:” … (có thể ghi điểm: “Câu 1 (0,25 điểm). …”); phần bắt đầu bằng “PHẦN I. Trắc nghiệm”, “PHẦN II. Tự luận” …; câu Đúng/Sai viết 4 ý “a) … b) … c) … d) …”; câu trả lời ngắn viết dòng “Trả lời ngắn: …” hoặc “Đáp án: …”.</p>
+    <p><b>3. Lời giải và rubric:</b> viết “Lời giải: …” ngay sau câu hỏi (lời giải chỉ giáo viên xem); câu tự luận viết “Rubric:” rồi liệt kê từng ý kèm điểm (vd “- Trình bày đúng hướng: 0,5đ”).</p>
+    <p><b>4. Công thức và ảnh:</b> công thức gõ bằng Equation hoặc MathType trong Word (hệ thống chuyển sang LaTeX); công thức gõ sẵn dạng $...$ cũng nhận. Ảnh chèn trực tiếp vào file Word (mỗi ảnh dưới 2 MB) — ảnh được giữ trong câu hỏi khi rà soát.</p>
+    <p><b>5. Sau khi tải lên:</b> kiểm tra ở màn Rà soát — câu tô viền đỏ là thiếu đáp án hoặc thiếu nội dung (chưa lưu được), câu tô viền vàng là nghi ngờ (vd chỉ 3 phương án, 2 đáp án được đánh dấu, công thức lỗi). Sửa xong mới bấm “Lưu đề”.</p>
+   </div></div>`:''}
   ${mig?h`<p class="rounded-xl border p-3 text-sm bg-[var(--sf1)]">${mig}</p>`:''}
   ${migErr?h`<p class="rounded-xl border border-red-500 p-3 text-sm font-bold">${migErr}</p>`:''}
   ${msg?h`<p class="text-sm font-bold">${msg}</p>`:''}
   ${showCreate?h`<div class=${card}><h2 class="font-extrabold mb-2">Tạo đề thi — chọn cách tạo</h2>
    <div class="grid sm:grid-cols-2 gap-2">
-    <button class=${card} style=${{textAlign:'left'}} onClick=${()=>setMsg('Tải lên file Word (.docx): sắp có — đang làm trình nhận diện (gạch chân/tô đỏ/dấu * hoặc bảng đáp án). Dùng tạm mục Nhập đề cũ trong lúc chờ.')}>
-     <b>1. Tải lên file Word (.docx)</b><span class="block text-xs font-bold mt-1" style=${{color:'var(--brand,#b5121b)'}}>KHUYẾN NGHỊ · Sắp có</span><span class="block text-sm em-mut">Đang làm trình nhận diện. Dùng tạm Nhập đề cũ trong lúc chờ.</span></button>
+    <button class=${card} style=${{textAlign:'left'}} onClick=${()=>{if(typeof goHub==='function')goHub('nhapdeword');else if(go)go('nhapdeword')}}>
+     <b>1. Tải lên file Word (.docx)</b><span class="block text-xs font-bold mt-1" style=${{color:'var(--brand,#b5121b)'}}>KHUYẾN NGHỊ</span><span class="block text-sm em-mut">Tải file Word lên, hệ thống tự nhận diện câu hỏi và đáp án để bạn rà soát.</span></button>
     <button class=${card} style=${{textAlign:'left'}} onClick=${()=>setMsg('Tải lên PDF/ảnh (OCR): sắp có — OCR chưa nối, độ chính xác thấp hơn Word nên cần kiểm tra kỹ từng câu khi có.')}>
      <b>2. Tải lên PDF / ảnh (OCR)</b><span class="block text-xs font-bold mt-1">Sắp có</span><span class="block text-sm em-mut">Cần kiểm tra kỹ vì OCR chưa nối.</span></button>
     <button class=${card} style=${{textAlign:'left',border:'2px solid var(--brand,#b5121b)'}} onClick=${()=>{}}>
@@ -12774,6 +12875,13 @@ DsSetDicts({
     "restDay": "Ngày nghỉ giữ chuỗi",
     "restDayDesc": "Hôm nay bạn có thể nghỉ mà không mất chuỗi — chuỗi sẽ tiếp tục vào ngày mai."
   },
+  "home": {
+    "newsTitle": "Tin tức & sự kiện",
+    "newsSub": "Tin mới nhất từ EduMax — thông báo, sự kiện và kinh nghiệm học tập.",
+    "newsAll": "Xem tất cả",
+    "newsEmpty": "Chưa có bài viết nào. Quản trị viên đang cập nhật.",
+    "newsEmptyCta": "Mở trang tin tức"
+  },
   "exam": {
     "submit": "Nộp bài",
     "review": "Xem lại",
@@ -13104,8 +13212,7 @@ DsSetDicts({
     "footerRights": "© 2026 EduMax. Mọi kỳ thi, một nền tảng ôn luyện.",
     "loginCta": "Đăng nhập để bắt đầu"
   }
-}
-, {
+}, {
   "app": {
     "name": "EduMax",
     "slogan": "Every exam, one practice platform",
@@ -13206,6 +13313,13 @@ DsSetDicts({
     "encouragementC": "Max believes in you. Start with one short exercise.",
     "restDay": "Rest day keeps the streak",
     "restDayDesc": "You may rest today without losing your streak — it continues tomorrow."
+  },
+  "home": {
+    "newsTitle": "News & events",
+    "newsSub": "The latest from EduMax — announcements, events and study tips.",
+    "newsAll": "View all",
+    "newsEmpty": "No articles yet. Our team is working on new posts.",
+    "newsEmptyCta": "Go to the news page"
   },
   "exam": {
     "submit": "Submit",
@@ -13537,8 +13651,7 @@ DsSetDicts({
     "footerRights": "© 2026 EduMax. Every exam, one practice platform.",
     "loginCta": "Log in to start"
   }
-}
-);
+});
 function DsRoleDash(){
  const a=useA();const role=a&&a.role;
  if(role==='teacher')return h`<${DsTeacherDash}/>`;
