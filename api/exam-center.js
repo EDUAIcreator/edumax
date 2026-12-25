@@ -1094,6 +1094,164 @@ async function v2ClassStudentUids(admin, classIds) {
   return out;
 }
 
+/* ----- Bảng vàng người học (26/12/2026) -----
+ * Hệ điểm thật, bắt đầu từ 0, chỉ cộng qua API máy chủ:
+ *  điểm danh +1 (1 lần/ngày), học kĩ học liệu +1 (1 lần/tài liệu),
+ *  làm đề nghiêm túc +2 (1 lần/bài làm đã chấm qua API), hỏi hay +1
+ *  (1 lần/tin nhắn, giáo viên đánh dấu). Tối đa 30 điểm/ngày (giờ VN).
+ * Sổ điểm goldLedger ghi từng lần cộng, doc id {uid}_{dayId}_{kind}_{refId},
+ * ghi bằng currentDocument.exists:false trong cùng commit với goldTotals
+ * nên không cộng trùng dù gọi API 2 lần. Đủ 20 điểm đổi 1 voucher mở 1 đề VIP.
+ * Các hàm thuần gold* ở đây trùng logic với hidden_files/gold-board-logic.js
+ * (client) — đổi số điểm/trần thì đổi cả hai bên. */
+const GOLD_CHECKIN_POINTS = 1;
+const GOLD_MATERIAL_POINTS = 1;
+const GOLD_EXAM_POINTS = 2;
+const GOLD_QUESTION_POINTS = 1;
+const GOLD_DAILY_CAP = 30;
+const GOLD_VOUCHER_COST = 20;
+const GOLD_TOP_N = 10;
+const GOLD_MIN_STUDENTS_PER_SCHOOL = 3;
+function goldDayId(nowMs) {
+  return new Date(nowMs == null ? Date.now() : nowMs).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+function goldMaskName(username) {
+  const u = String(username == null ? '' : username);
+  const tail = u.slice(3);
+  return '***' + (tail || u);
+}
+function goldLedgerId(uid, dayId, kind, refId) {
+  const clean = (v) => String(v == null ? '' : v).replace(/[^A-Za-z0-9_\-]/g, '_');
+  return clean(uid) + '_' + clean(dayId) + '_' + clean(kind) + '_' + clean(refId);
+}
+function goldNormSchool(name) {
+  return String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+}
+function goldAwardAmount(requested, dailySoFar) {
+  const want = Math.max(0, Math.floor(Number(requested) || 0));
+  const left = Math.max(0, GOLD_DAILY_CAP - Math.max(0, Math.floor(Number(dailySoFar) || 0)));
+  return Math.min(want, left);
+}
+function goldTopPersonal(totals) {
+  const rows = (totals || []).filter((t) => t && (Number(t.points) || 0) > 0);
+  rows.sort((a, b) => {
+    const d = (Number(b.points) || 0) - (Number(a.points) || 0);
+    if (d) return d;
+    return String(a.uid || '') < String(b.uid || '') ? -1 : 1;
+  });
+  return rows.slice(0, GOLD_TOP_N).map((t, i) => ({ uid: t.uid, name: t.name || '', username: t.username || '', school: t.school || '', points: Number(t.points) || 0, rank: i + 1 }));
+}
+function goldClassNames(totalsRow, classNameById) {
+  const ids = (totalsRow && Array.isArray(totalsRow.classIds)) ? totalsRow.classIds : [];
+  return ids.map((cid) => (classNameById && classNameById[cid]) || 'Lớp học').filter((n, i, arr) => arr.indexOf(n) === i);
+}
+function goldGroupSchools(totals, classNameById) {
+  const byNorm = {};
+  const order = [];
+  (totals || []).forEach((t) => {
+    if (!t || (Number(t.points) || 0) <= 0) return;
+    const school = String(t.school || '').trim();
+    if (!school) return;
+    const norm = goldNormSchool(school);
+    if (!byNorm[norm]) { byNorm[norm] = { name: school, students: [] }; order.push(norm); }
+    byNorm[norm].students.push(t);
+  });
+  const out = [];
+  order.forEach((norm) => {
+    const g = byNorm[norm];
+    if (g.students.length < GOLD_MIN_STUDENTS_PER_SCHOOL) return;
+    const students = g.students.slice().sort((a, b) => {
+      const d = (Number(b.points) || 0) - (Number(a.points) || 0);
+      if (d) return d;
+      return String(a.uid || '') < String(b.uid || '') ? -1 : 1;
+    });
+    const points = students.reduce((s, t) => s + (Number(t.points) || 0), 0);
+    // Tên học sinh ở tab trường luôn che bớt (maskedName) — username/tên đầy
+    // đủ không bao giờ rời máy chủ qua goldBoard, kể cả với khách.
+    const top = students.slice(0, 3).map((t, i) => ({ uid: t.uid, maskedName: goldMaskName(t.username || t.name), points: Number(t.points) || 0, rank: i + 1, classNames: goldClassNames(t, classNameById) }));
+    const byClass = {};
+    const classOrder = [];
+    students.forEach((t) => {
+      (Array.isArray(t.classIds) ? t.classIds : []).forEach((cid) => {
+        if (!byClass[cid]) { byClass[cid] = { id: cid, students: [] }; classOrder.push(cid); }
+        byClass[cid].students.push(t);
+      });
+    });
+    const classes = classOrder.map((cid) => {
+      const cs = byClass[cid];
+      const cstudents = cs.students.slice().sort((a, b) => (Number(b.points) || 0) - (Number(a.points) || 0));
+      return {
+        id: cid,
+        name: (classNameById && classNameById[cid]) || 'Lớp học',
+        studentCount: cs.students.length,
+        points: cstudents.reduce((s, t) => s + (Number(t.points) || 0), 0),
+        top: cstudents.slice(0, 3).map((t, i) => ({ uid: t.uid, maskedName: goldMaskName(t.username || t.name), points: Number(t.points) || 0, rank: i + 1 })),
+      };
+    }).sort((a, b) => b.points - a.points);
+    out.push({ name: g.name, studentCount: students.length, points, top, classes });
+  });
+  out.sort((a, b) => b.points - a.points);
+  return out;
+}
+/* Doc goldTotals đầy đủ (ghi toàn bộ mỗi lần để update không mask cũng đúng). */
+function goldBuildTotals(uid, profile, classIds, prev, patch) {
+  const p = prev || {};
+  const pt = patch || {};
+  const daily = { ...(isObject(p.daily) ? p.daily : {}) };
+  if (isObject(pt.daily)) Object.assign(daily, pt.daily);
+  return {
+    uid,
+    name: cleanText((profile && (profile.name || profile.displayName)) || '', 120),
+    username: cleanText((profile && profile.username) || '', 120),
+    school: cleanText((profile && (profile.school || profile.workUnit)) || '', 200),
+    classIds: (classIds || []).map((c) => String(c)),
+    points: pt.points != null ? pt.points : (Number(p.points) || 0),
+    vouchers: pt.vouchers != null ? pt.vouchers : (Number(p.vouchers) || 0),
+    daily,
+    updatedAt: v2Date(Date.now()),
+  };
+}
+/* Liệt kê toàn bộ một collection (theo nextPageToken) — goldTotals có ~500 HS
+ * nên firestoreList (pageSize 200, không phân trang) sẽ thiếu. */
+async function goldListAll(admin, collection) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const url = `${documentsBase(admin.projectId)}/${collection}?pageSize=200${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`;
+    const data = await firestoreRequest(admin, url, { method: 'GET' });
+    (data.documents || []).forEach((d) => { const p = parseFirestoreDoc(d); if (p) out.push(p); });
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+/* Cộng điểm cho một học sinh: kiểm tra trùng (ledger) + trần 30/ngày, rồi ghi
+ * ledger (exists:false) + totals trong 1 commit. Trả {awarded} — 0 khi trùng
+ * hoặc đã đủ trần. Lỗi commit vì ledger đã tồn tại (đua) thì trả duplicate. */
+async function goldAward(admin, uid, profile, classIds, kind, points, refId) {
+  const dayId = goldDayId(Date.now());
+  const ledgerId = goldLedgerId(uid, dayId, kind, refId);
+  const existing = await firestoreGet(admin, `goldLedger/${ledgerId}`);
+  if (existing) return { ok: true, awarded: 0, duplicate: true, dayId };
+  const totals = await firestoreGet(admin, `goldTotals/${uid}`);
+  const dailySoFar = totals && isObject(totals.daily) ? (Number(totals.daily[dayId]) || 0) : 0;
+  const awarded = goldAwardAmount(points, dailySoFar);
+  if (awarded <= 0) return { ok: true, awarded: 0, capped: true, dayId };
+  const now = Date.now();
+  const next = goldBuildTotals(uid, profile, classIds, totals, { points: (Number(totals && totals.points) || 0) + awarded, daily: { [dayId]: dailySoFar + awarded } });
+  const ledger = { id: ledgerId, uid, dayId, kind, points: awarded, refId: String(refId), at: v2Date(now), school: next.school };
+  try {
+    await firestoreCommit(admin, [
+      updateWrite(admin, `goldLedger/${ledgerId}`, ledger, { exists: false }),
+      updateWrite(admin, `goldTotals/${uid}`, next),
+    ]);
+  } catch (e) {
+    const again = await firestoreGet(admin, `goldLedger/${ledgerId}`);
+    if (again) return { ok: true, awarded: 0, duplicate: true, dayId };
+    throw e;
+  }
+  return { ok: true, awarded, capped: awarded < points, dayId, dailyPoints: dailySoFar + awarded, points: next.points, vouchers: next.vouchers };
+}
+
 async function handler(req,res){
   setCors(req,res);
   if(req.method==='OPTIONS'){res.statusCode=204;res.end();return}
@@ -1103,10 +1261,21 @@ async function handler(req,res){
   try{
     const projectId=cleanText(process.env.FIREBASE_PROJECT_ID||DEFAULT_PROJECT_ID,120);
     const auth=(req.headers&&req.headers.authorization)||'';
-    let payload;try{payload=await verifyFirebaseToken(auth.startsWith('Bearer ')?auth.slice(7):'',projectId)}catch(_){throw new ApiError(401,'Phiên đăng nhập chưa hợp lệ.','exam-center/auth')}
     const body=await readBody(req), action=cleanText(body.action,40);
-    const admin=await getAdminAccess(req), profile=await requireApprovedUser(admin,payload.sub);
-    const classIds=await myClassIds(admin,payload.sub,profile);
+    // Bảng vàng (goldBoard) là công khai: khách chưa đăng nhập vẫn xem được
+    // bảng (tên che bớt). Đọc body trước để biết action rồi mới xác thực —
+    // token không hợp lệ thì goldBoard chạy chế độ khách, các action khác
+    // vẫn 401 như cũ; tài khoản chưa duyệt gọi goldBoard cũng chỉ xem như khách.
+    let payload=null;
+    try{payload=await verifyFirebaseToken(auth.startsWith('Bearer ')?auth.slice(7):'',projectId)}catch(_){
+      if(action!=='goldBoard')throw new ApiError(401,'Phiên đăng nhập chưa hợp lệ.','exam-center/auth');
+    }
+    const admin=await getAdminAccess(req);
+    let profile=null, classIds=[];
+    if(payload){
+      try{profile=await requireApprovedUser(admin,payload.sub);classIds=await myClassIds(admin,payload.sub,profile);}
+      catch(e){if(action!=='goldBoard')throw e;}
+    }
     let result;
     if(action==='list'){
       const [exams,rounds]=await Promise.all([firestoreList(admin,'examCenterExams'),firestoreList(admin,'examCenterRounds')]);
@@ -1417,6 +1586,11 @@ async function handler(req,res){
         await firestorePatch(admin,`attempts/${attemptId}`,next);
         const savedAttempt={...attempt,...next,submittedAt:now,gradedAt,officialScore};
         result={ok:true,resubmitted:false,result:v2ResultForStudent(savedAttempt,assignment,exam,keyDoc,now)};
+        // Bảng vàng: nộp bài đã chấm (không chờ chấm tự luận) thì +2 điểm.
+        // Best-effort: lỗi cộng điểm không làm hỏng kết quả nộp bài.
+        if(!graded.essayPending){
+          try{const g=await goldAward(admin,payload.sub,profile,classIds,'exam',GOLD_EXAM_POINTS,attemptId);result.goldAwarded=g.awarded;}catch(_){}
+        }
       }
     }else if(action==='v2GradeEssay'){
       // Chấm tự luận thủ công theo rubric. Gợi ý AI lấy qua /api/ai-grade
@@ -1478,9 +1652,18 @@ async function handler(req,res){
       storedResult.wrongQuestionIds=wrongQuestionIds;
       const patch={questionScores,officialScore,gradedAt:gradedAt==null?null:v2Date(gradedAt),gradedBy,result:storedResult,wrongQuestionIds,updatedAt:v2Date(now)};
       await firestorePatch(admin,`attempts/${attemptId}`,patch);
+      // Bảng vàng: bài có tự luận vừa được chấm xong hết (trước đó còn chờ)
+      // thì +2 điểm cho học sinh. Best-effort, không ảnh hưởng kết quả chấm.
+      let goldAwarded=0;
+      if(allScored&&attempt.essayPending===true){
+        try{
+          const stu=await firestoreGet(admin,`users/${attempt.studentUid}`);
+          if(stu){const stuClasses=await myClassIds(admin,attempt.studentUid,stu);const g=await goldAward(admin,attempt.studentUid,stu,stuClasses,'exam',GOLD_EXAM_POINTS,attemptId);goldAwarded=g.awarded;}
+        }catch(_){}
+      }
       const assignment=await firestoreGet(admin,`examAssignments/${attempt.assignmentId}`);
       const savedAttempt={...attempt,...patch,officialScore,gradedAt,result:storedResult};
-      result={ok:true,attemptId,officialScore,essayPending:!allScored,gradedComplete:allScored,result:v2ResultForStudent(savedAttempt,assignment,exam,keyDoc,now,{teacher:true})};
+      result={ok:true,attemptId,officialScore,essayPending:!allScored,gradedComplete:allScored,goldAwarded,result:v2ResultForStudent(savedAttempt,assignment,exam,keyDoc,now,{teacher:true})};
     }else if(action==='v2ProctorEvent'){
       const attemptId=cleanId(body.attemptId,160);
       const attempt=attemptId&&await firestoreGet(admin,`attempts/${attemptId}`);
@@ -1507,6 +1690,137 @@ async function handler(req,res){
       }
       await firestoreCommit(admin,writes);
       result={ok:true,eventId,violations,locked};
+    }else if(action==='goldBoard'){
+      // Công khai: payload/profile có thể null (khách). Trả top 10 (tên che),
+      // các trường có từ 3 HS có điểm, và me (nếu đã đăng nhập).
+      const totals=await goldListAll(admin,'goldTotals');
+      const classRows=await firestoreList(admin,'classes');
+      const classNameById={};
+      classRows.forEach((c)=>{if(c&&c.id)classNameById[c.id]=c.name||'Lớp học';});
+      const top=goldTopPersonal(totals);
+      const schools=goldGroupSchools(totals,classNameById);
+      let me=null;
+      if(payload&&payload.sub){
+        const mine=totals.find((t)=>t.uid===payload.sub);
+        const dayId=goldDayId(Date.now());
+        const checkedIn=mine?await firestoreGet(admin,`goldLedger/${goldLedgerId(payload.sub,dayId,'checkin',dayId)}`):null;
+        const rankIdx=top.findIndex((t)=>t.uid===payload.sub);
+        me={uid:payload.sub,name:(mine&&mine.name)||(profile?(profile.name||profile.displayName||''):'') ,points:mine?(Number(mine.points)||0):0,vouchers:mine?(Number(mine.vouchers)||0):0,dailyPoints:mine&&isObject(mine.daily)?(Number(mine.daily[dayId])||0):0,dailyCap:GOLD_DAILY_CAP,voucherCost:GOLD_VOUCHER_COST,checkedInToday:!!checkedIn,rank:rankIdx>=0?rankIdx+1:null};
+      }
+      const pubTop=top.map((t)=>({rank:t.rank,maskedName:goldMaskName(t.username||t.name),points:t.points,isMe:!!(payload&&payload.sub===t.uid),name:(payload&&payload.sub===t.uid)?(t.name||''):''}));
+      result={ok:true,top:pubTop,schools,me,empty:top.length===0};
+    }else if(action==='goldCheckin'){
+      if(!profile||profile.role!=='student')throw new ApiError(403,'Chỉ học sinh điểm danh tích điểm.','exam-center/forbidden');
+      const dayId=goldDayId(Date.now());
+      const r=await goldAward(admin,payload.sub,profile,classIds,'checkin',GOLD_CHECKIN_POINTS,dayId);
+      result={ok:true,...r,voucherCost:GOLD_VOUCHER_COST};
+    }else if(action==='goldCompleteMaterial'){
+      if(!profile||profile.role!=='student')throw new ApiError(403,'Chỉ học sinh tích điểm học liệu.','exam-center/forbidden');
+      const materialId=cleanId(body.materialId,80);
+      if(!materialId)throw new ApiError(400,'Thiếu mã tài liệu.','exam-center/invalid');
+      const mat=await firestoreGet(admin,`freeMaterials/${materialId}`);
+      if(!mat)throw new ApiError(404,'Không tìm thấy tài liệu.','exam-center/not-found');
+      if(mat.status!=='approved')throw new ApiError(400,'Tài liệu chưa được duyệt nên chưa tính điểm.','exam-center/invalid');
+      const r=await goldAward(admin,payload.sub,profile,classIds,'material',GOLD_MATERIAL_POINTS,materialId);
+      result={ok:true,...r,voucherCost:GOLD_VOUCHER_COST};
+    }else if(action==='goldMarkGoodQuestion'){
+      if(!profile||(profile.role!=='admin'&&profile.role!=='teacher'))throw new ApiError(403,'Chỉ giáo viên/quản trị đánh dấu câu hỏi hay.','exam-center/forbidden');
+      const threadId=cleanId(body.threadId,120), messageId=cleanId(body.messageId,120);
+      if(!threadId||!messageId)throw new ApiError(400,'Thiếu mã thread/tin nhắn.','exam-center/invalid');
+      const thread=await firestoreGet(admin,`chatThreads/${threadId}`);
+      if(!thread)throw new ApiError(404,'Không tìm thấy đoạn chat.','exam-center/not-found');
+      if(profile.role==='teacher'){
+        const inScope=classIds.includes(thread.classId)||thread.teacherId===payload.sub||thread.studentId===payload.sub;
+        if(!inScope)throw new ApiError(403,'Bạn chỉ đánh dấu câu hỏi trong lớp mình.','exam-center/forbidden');
+      }
+      const msg=await firestoreGet(admin,`chatMessages/${messageId}`);
+      if(!msg||msg.threadId!==threadId)throw new ApiError(404,'Không tìm thấy tin nhắn trong đoạn chat này.','exam-center/not-found');
+      if(msg.goodQuestion)throw new ApiError(400,'Tin nhắn này đã được đánh dấu câu hỏi hay.','exam-center/invalid');
+      const senderId=String(msg.senderId||'');
+      const sender=await firestoreGet(admin,`users/${senderId}`);
+      if(!sender||sender.role!=='student')throw new ApiError(400,'Chỉ câu hỏi của học sinh mới được đánh dấu.','exam-center/invalid');
+      const senderClasses=await myClassIds(admin,senderId,sender);
+      await firestorePatch(admin,`chatMessages/${messageId}`,{goodQuestion:true,goodQuestionBy:payload.sub,goodQuestionAt:v2Date(Date.now())});
+      const r=await goldAward(admin,senderId,sender,senderClasses,'question',GOLD_QUESTION_POINTS,messageId);
+      result={ok:true,...r,studentName:sender.name||'',studentUid:senderId};
+    }else if(action==='goldRedeemVoucher'){
+      if(!profile||profile.role!=='student')throw new ApiError(403,'Chỉ học sinh đổi voucher.','exam-center/forbidden');
+      const totals=await firestoreGet(admin,`goldTotals/${payload.sub}`);
+      const points=totals?(Number(totals.points)||0):0;
+      if(points<GOLD_VOUCHER_COST)throw new ApiError(400,`Cần đủ ${GOLD_VOUCHER_COST} điểm mới đổi được 1 voucher. Bạn đang có ${points} điểm.`,'exam-center/invalid');
+      const voucherId=v2NewId('vou_');
+      const now=Date.now();
+      const next=goldBuildTotals(payload.sub,profile,classIds,totals,{points:points-GOLD_VOUCHER_COST,vouchers:(Number(totals&&totals.vouchers)||0)+1});
+      await firestoreCommit(admin,[updateWrite(admin,`goldVouchers/${voucherId}`,{id:voucherId,uid:payload.sub,createdAt:v2Date(now),usedFor:'',usedAt:null}),updateWrite(admin,`goldTotals/${payload.sub}`,next)]);
+      result={ok:true,voucherId,points:next.points,vouchers:next.vouchers};
+    }else if(action==='goldVipExams'){
+      const exams=await firestoreList(admin,'exams');
+      const vip=exams.filter((x)=>x&&x.vip===true&&x.status==='ready');
+      const totals=(profile&&profile.role==='student')?await firestoreGet(admin,`goldTotals/${payload.sub}`):null;
+      let mine=[];
+      if(profile&&profile.role==='student'){
+        const all=await firestoreList(admin,'examAssignments');
+        mine=all.filter((a)=>a&&a.source==='gold-voucher'&&(a.studentUids||[]).includes(payload.sub));
+      }
+      const out=[];
+      for(const x of vip){
+        const qCount=(x.sections||[]).reduce((s,sec)=>s+((sec.questions||[]).reduce((a,q)=>a+((q&&q.type==='cluster'&&Array.isArray(q.questions))?q.questions.length:1),0)),0);
+        const asg=mine.find((a)=>a.examId===x.id);
+        let used=0, hasDoing=false;
+        if(asg){const atts=await v2AttemptsFor(admin,asg.id,payload.sub);used=atts.filter((a)=>a&&(a.status==='doing'||a.status==='submitted')).length;hasDoing=atts.some((a)=>a&&a.status==='doing');}
+        out.push({id:x.id,title:x.title||'Đề thi',subject:x.subject||'',grade:x.grade||'',minutes:Number(x.minutes)||0,questionCount:qCount,ownerName:x.ownerName||'',hasAccess:!!asg,assignmentId:asg?asg.id:'',attemptsUsed:used,hasDoing,maxAttempts:1});
+      }
+      result={ok:true,exams:out,vouchers:totals?(Number(totals.vouchers)||0):0,points:totals?(Number(totals.points)||0):0,voucherCost:GOLD_VOUCHER_COST};
+    }else if(action==='goldUseVoucher'){
+      if(!profile||profile.role!=='student')throw new ApiError(403,'Chỉ học sinh dùng voucher mở đề VIP.','exam-center/forbidden');
+      const examId=cleanId(body.examId,120);
+      if(!examId)throw new ApiError(400,'Thiếu mã đề.','exam-center/invalid');
+      const exam=await firestoreGet(admin,`exams/${examId}`);
+      if(!exam)throw new ApiError(400,'Không tìm thấy đề thi.','exam-center/not-found');
+      const totals=await firestoreGet(admin,`goldTotals/${payload.sub}`);
+      const all=await firestoreList(admin,'examAssignments');
+      const existing=all.find((a)=>a&&a.source==='gold-voucher'&&a.examId===examId&&(a.studentUids||[]).includes(payload.sub));
+      if(existing){
+        // Đề đã mở rồi thì vẫn vào được dù quản trị đã bỏ đánh dấu VIP sau
+        // đó — học sinh đã trả voucher cho đề này.
+        result={ok:true,assignment:v2PublicAssignment(existing,false),alreadyOpened:true,vouchers:totals?(Number(totals.vouchers)||0):0};
+      }else{
+        if(exam.vip!==true||exam.status!=='ready')throw new ApiError(400,'Đề này không phải đề VIP đang mở.','exam-center/invalid');
+        const vouchers=totals?(Number(totals.vouchers)||0):0;
+        if(vouchers<=0)throw new ApiError(400,'Bạn chưa có voucher. Đủ 20 điểm thì đổi 1 voucher để mở đề VIP.','exam-center/invalid');
+        const now=Date.now();
+        const assignmentId=v2NewId('asg_');
+        const assignment={id:assignmentId,examId,title:exam.title||'',subject:exam.subject||'',classIds:[],studentUids:[payload.sub],openAt:v2Date(now),closeAt:0,status:'scheduled',proctoringLevel:'off',violationThreshold:3,config:v2NormAssignmentConfig({config:{audienceMode:'students',maxAttempts:1,showScore:'after-finish',showAnswers:'never',minutes:0}}),ownerId:exam.ownerId||'',orgId:'',hasPassword:false,source:'gold-voucher',createdAt:v2Date(now),updatedAt:v2Date(now)};
+        const next=goldBuildTotals(payload.sub,profile,classIds,totals,{vouchers:vouchers-1});
+        const voucherDocs=await goldListAll(admin,'goldVouchers');
+        const open=voucherDocs.find((v)=>v&&v.uid===payload.sub&&!v.usedFor);
+        const writes=[updateWrite(admin,`examAssignments/${assignmentId}`,assignment)];
+        if(open)writes.push(updateWrite(admin,`goldVouchers/${open.id}`,{usedFor:examId,usedAt:v2Date(now)},{updateMask:['usedFor','usedAt']}));
+        writes.push(updateWrite(admin,`goldTotals/${payload.sub}`,next));
+        await firestoreCommit(admin,writes);
+        result={ok:true,assignment:v2PublicAssignment(assignment,false),alreadyOpened:false,vouchers:next.vouchers};
+      }
+    }else if(action==='goldSetVip'){
+      // Mặc định an toàn: CHỈ quản trị mới đánh dấu đề VIP. Đề v2 hiện chỉ sống
+      // trong localStorage nên đánh dấu VIP đồng thời XUẤT BẢN đề lên máy chủ
+      // (bản public đã tách đáp án + khóa đáp án), nếu không đề VIP không có
+      // ở đâu để học sinh mở. Chỉ đề Sẵn sàng mới đánh dấu VIP được.
+      if(!profile||profile.role!=='admin')throw new ApiError(403,'Chỉ quản trị hệ thống mới đánh dấu đề VIP.','exam-center/forbidden');
+      const examIn=isObject(body.exam)?body.exam:null;
+      const examId=examIn?cleanId(examIn.id,120):'';
+      if(!examId)throw new ApiError(400,'Thiếu dữ liệu đề.','exam-center/invalid');
+      const wantVip=body.vip===true;
+      if(!wantVip){
+        const existing=await firestoreGet(admin,`exams/${examId}`);
+        if(existing)await firestorePatch(admin,`exams/${examId}`,{vip:false,updatedAt:v2Date(Date.now())});
+        result={ok:true,vip:false,published:!!existing};
+      }else{
+        if(examIn.status!=='ready')throw new ApiError(400,'Đề phải ở trạng thái Sẵn sàng mới đánh dấu VIP được.','exam-center/invalid');
+        const split=splitV2Exam(examIn);
+        const pub={...split.publicExam,vip:true,ownerId:cleanText(examIn.ownerId||payload.sub,120),status:'ready',updatedAt:v2Date(Date.now())};
+        await firestoreCommit(admin,[updateWrite(admin,`exams/${examId}`,pub),updateWrite(admin,`examCenterKeys/${examId}`,split.answerKey)]);
+        result={ok:true,vip:true,published:true,examId};
+      }
     }else throw new ApiError(400,'Thao tác chưa hợp lệ.','exam-center/action');
     return sendJson(res,200,result);
   }catch(error){
@@ -1539,3 +1853,20 @@ module.exports.v2WithinGrace=v2WithinGrace;
 module.exports.v2PublicAssignmentConfig=v2PublicAssignmentConfig;
 module.exports.v2CleanAttemptExtras=v2CleanAttemptExtras;
 module.exports.v2ShufflePublicExam=v2ShufflePublicExam;
+// Bảng vàng người học (26/12/2026).
+module.exports.GOLD_CHECKIN_POINTS=GOLD_CHECKIN_POINTS;
+module.exports.GOLD_MATERIAL_POINTS=GOLD_MATERIAL_POINTS;
+module.exports.GOLD_EXAM_POINTS=GOLD_EXAM_POINTS;
+module.exports.GOLD_QUESTION_POINTS=GOLD_QUESTION_POINTS;
+module.exports.GOLD_DAILY_CAP=GOLD_DAILY_CAP;
+module.exports.GOLD_VOUCHER_COST=GOLD_VOUCHER_COST;
+module.exports.GOLD_TOP_N=GOLD_TOP_N;
+module.exports.GOLD_MIN_STUDENTS_PER_SCHOOL=GOLD_MIN_STUDENTS_PER_SCHOOL;
+module.exports.goldDayId=goldDayId;
+module.exports.goldMaskName=goldMaskName;
+module.exports.goldLedgerId=goldLedgerId;
+module.exports.goldNormSchool=goldNormSchool;
+module.exports.goldAwardAmount=goldAwardAmount;
+module.exports.goldTopPersonal=goldTopPersonal;
+module.exports.goldGroupSchools=goldGroupSchools;
+module.exports.goldBuildTotals=goldBuildTotals;

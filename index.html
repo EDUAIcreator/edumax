@@ -1921,6 +1921,119 @@ function EmFloatContact(){
   <button type="button" class="em-float-btn em-float-main" onClick=${()=>setOpen(!open)} aria-label="Liên hệ EduMax" aria-expanded=${open} style=${{background:'#b5121b'}}>💬</button>
  </div>`}
 
+/* ---------- Bảng vàng người học (26/12/2026) ----------
+   Khối tự hiện sau bảng xếp hạng tuần. Điểm thật từ máy chủ (goldBoard),
+   bắt đầu từ 0 — chưa có điểm thì hiện trạng thái trống trung thực, không
+   bịa số 0 làm bảng. Khách xem được (tên che bớt); điểm danh cần đăng nhập.
+   Tên học sinh khác luôn lấy maskedName từ máy chủ, không tự che ở client. */
+function EmxGoldBoard(){
+ const {go,user}=useA();
+ const [board,setBoard]=useState(null);
+ const [err,setErr]=useState('');
+ const [tab,setTab]=useState('personal');
+ const [schoolQ,setSchoolQ]=useState('');
+ const [openSchool,setOpenSchool]=useState('');
+ const [showHow,setShowHow]=useState(false);
+ const [busy,setBusy]=useState('');
+ const [msg,setMsg]=useState('');
+ const isStudent=user&&user.role==='student';
+ const norm=v=>String(v||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase();
+ const load=async()=>{
+  try{const FB=await __fbReady();const d=await FB.loadGoldBoard();setBoard(d);setErr('');}
+  catch(e){
+   /* Bảng là công khai nên không phụ thuộc Firebase client: nếu __fbReady()
+      chưa sẵn sàng (vd mạng chặn Firebase) thì gọi API trực tiếp không cần
+      token — bảng vẫn hiện, chỉ thiếu hàng "của mình" (me) cho tới khi
+      đăng nhập lại được. */
+   try{
+    const apiUrl=(typeof window!=='undefined'&&window.location&&window.location.origin?window.location.origin:'')+'/api/exam-center';
+    const r=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'goldBoard'})});
+    const d=await r.json();
+    if(!r.ok||d.ok===false)throw new Error((d&&d.message)||'Chưa tải được Bảng vàng người học.');
+    setBoard(d);setErr('');
+   }catch(e2){setErr(e&&e.message?e.message:'Chưa tải được Bảng vàng người học.');}
+  }
+ };
+ useEffect(()=>{load();},[]);
+ const checkin=async()=>{
+  if(!user){setMsg('Bạn cần đăng nhập để điểm danh và tích điểm.');return;}
+  if(!isStudent){setMsg('Điểm danh tích điểm chỉ dành cho học sinh.');return;}
+  setBusy('checkin');setMsg('');
+  try{
+   const FB=await __fbReady();const r=await FB.goldCheckin();
+   if(r.duplicate)setMsg('Bạn đã điểm danh hôm nay rồi.');
+   else if(r.capped)setMsg('Hôm nay bạn đã đủ 30 điểm rồi — điểm sẽ cộng tiếp vào ngày mai nhé!');
+   else setMsg('Điểm danh thành công! +'+(r.awarded||1)+' điểm vàng.');
+   await load();
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa điểm danh được. Hãy thử lại.');}
+  finally{setBusy('');}
+ };
+ const redeem=async()=>{
+  if(!isStudent)return;
+  setBusy('redeem');setMsg('');
+  try{
+   const FB=await __fbReady();const r=await FB.goldRedeemVoucher();
+   setMsg('Đã đổi 1 voucher! Bạn đang có '+r.vouchers+' voucher để mở đề VIP.');
+   await load();
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa đổi voucher được. Hãy thử lại.');}
+  finally{setBusy('');}
+ };
+ const me=board&&board.me?board.me:null;
+ const top=board&&Array.isArray(board.top)?board.top:[];
+ const schools=board&&Array.isArray(board.schools)?board.schools:[];
+ const q=norm(schoolQ);
+ const filteredSchools=schools.filter(s=>!q||norm(s.name).includes(q));
+ const selSchool=openSchool?schools.find(s=>s.name===openSchool):null;
+ return h`<section class="em-reveal em-home-sec" aria-label="Bảng vàng người học">
+  <div class="flex flex-wrap items-end justify-between gap-3 mb-5"><div class="min-w-0"><h2 class="em-h2">Bảng vàng người học</h2><p class="em-mut text-sm mt-1 max-w-xl">Top 10 bạn tích lũy nhiều điểm nhất. Điểm danh (+1), học kĩ học liệu (+1), làm đề nghiêm túc (+2), hỏi hay (+1); tối đa 30 điểm/ngày — đủ 20 điểm đổi 1 voucher mở đề VIP.</p></div></div>
+  ${err&&!board?h`<p class="text-sm text-red-700" role="alert">${err}</p>`:''}
+  ${!board?h`<p class="text-sm em-mut">Đang tải Bảng vàng…</p>`:h`<div>
+   <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Bảng vàng">
+    <button type="button" role="tab" aria-selected=${tab==='personal'} class=${tab==='personal'?btn:btn2} onClick=${()=>setTab('personal')}>Cá nhân</button>
+    <button type="button" role="tab" aria-selected=${tab==='school'} class=${tab==='school'?btn:btn2} onClick=${()=>setTab('school')}>Theo trường · lớp</button>
+    <span class="flex-1"></span>
+    <button type="button" class=${btn2} onClick=${()=>setShowHow(true)}>Hỏi đáp · cách tích điểm</button>
+   </div>
+   ${me?h`<p class="mt-3 text-sm">Bạn đang có <b class="tabular-nums">${me.points} điểm</b>${me.vouchers?h` · <b class="tabular-nums">${me.vouchers} voucher</b>`:''}${me.dailyPoints!=null?h` · hôm nay đã tích ${me.dailyPoints}/${me.dailyCap||30} điểm`:''}</p>`:''}
+   ${tab==='personal'?h`<div class="mt-4 grid gap-3">
+    ${board.empty?h`<p class="text-sm em-mut">Chưa có điểm nào — điểm danh hôm nay để lên bảng nhé!</p>`:top.map(x=>h`<div key=${x.uid||x.rank} class=${card+' em-hub-card !py-3 flex items-center gap-3'}><span class="em-rk ${x.rank<=3?'em-rk-top':''}">${x.rank}</span><span class="flex-1 font-semibold em-hub-card-title">${x.isMe?(x.name||'Bạn')+' (bạn)':x.maskedName}</span><span class="font-extrabold tabular-nums">${x.points} điểm</span></div>`)}
+    ${me&&me.rank==null&&me.points>0?h`<div class=${card+' em-hub-card !py-3 flex items-center gap-3'}><span class="em-rk">•</span><span class="flex-1 font-semibold em-hub-card-title">${me.name||'Bạn'} (bạn)</span><span class="font-extrabold tabular-nums">${me.points} điểm</span></div>`:''}
+   </div>`:h`<div class="mt-4 grid gap-3">
+    <input class=${inp} type="search" placeholder="Tìm trường…" aria-label="Tìm trường" value=${schoolQ} onInput=${e=>setSchoolQ(e.target.value)}/>
+    ${!filteredSchools.length?h`<p class="text-sm em-mut">${schools.length?'Không tìm thấy trường nào khớp.':'Chưa có trường nào đủ 3 học sinh có điểm.'}</p>`:filteredSchools.map(s=>h`<div key=${s.name} class=${card+' em-hub-card !py-3'}>
+     <button type="button" class="flex w-full items-center gap-3 text-left" onClick=${()=>setOpenSchool(openSchool===s.name?'':s.name)} aria-expanded=${openSchool===s.name}>
+      <span class="flex-1 font-semibold em-hub-card-title">${s.name}</span>
+      <span class="text-sm em-mut tabular-nums">${s.studentCount} học sinh</span>
+      <span class="font-extrabold tabular-nums">${s.points} điểm</span>
+      <span aria-hidden="true">${openSchool===s.name?'▾':'▸'}</span>
+     </button>
+     ${selSchool&&selSchool.name===s.name?h`<div class="mt-3 border-t border-[var(--line)] pt-3 grid gap-3">
+      ${selSchool.classes&&selSchool.classes.length?h`<div><p class="text-xs font-bold em-mut mb-2">Các lớp đứng đầu</p>${selSchool.classes.map(c=>h`<div key=${c.id} class="flex items-center gap-3 py-1 text-sm"><span class="flex-1 font-semibold">${c.name}</span><span class="em-mut tabular-nums">${c.studentCount} học sinh</span><span class="font-bold tabular-nums">${c.points} điểm</span></div>`)}</div>`:''}
+      <div><p class="text-xs font-bold em-mut mb-2">Học sinh đứng đầu</p>${selSchool.top.map(x=>h`<div key=${x.uid} class="flex items-center gap-3 py-1 text-sm"><span class="em-rk ${x.rank<=3?'em-rk-top':''}">${x.rank}</span><span class="flex-1 font-semibold">${x.maskedName}${x.classNames&&x.classNames.length?' · '+x.classNames.join(', '):''}</span><span class="font-bold tabular-nums">${x.points} điểm</span></div>`)}</div>
+     </div>`:''}
+    </div>`)}
+    <p class="text-xs em-mut">Bấm vào trường để xem các lớp và học sinh đứng đầu. Chỉ hiện trường có từ 3 học sinh có điểm.</p>
+   </div>`}
+   <div class="mt-4 flex flex-wrap gap-2">
+    <button type="button" class=${btn} disabled=${busy==='checkin'||(me&&me.checkedInToday)} onClick=${checkin}>${me&&me.checkedInToday?'Đã điểm danh hôm nay ✓':'Điểm danh hôm nay'}</button>
+    ${me&&me.points>=(me.voucherCost||20)?h`<button type="button" class=${btn2} disabled=${busy==='redeem'} onClick=${redeem}>Đổi 1 voucher (${me.voucherCost||20} điểm)</button>`:''}
+    ${!user?h`<button type="button" class=${btn2} onClick=${()=>go('login')}>Đăng nhập để tích điểm</button>`:''}
+   </div>
+   ${msg?h`<p class="mt-3 text-sm font-semibold" role="status">${msg}</p>`:''}
+  </div>`}
+  ${showHow?h`<div class="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4" role="dialog" aria-modal="true" aria-label="Cách tích điểm"><div class="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl dark:bg-zinc-900">
+   <div class="flex items-start justify-between gap-3"><b class="text-lg">Cách tích điểm vàng</b><button type="button" class=${btn2} onClick=${()=>setShowHow(false)} aria-label="Đóng">✕</button></div>
+   <ul class="mt-3 grid gap-2 text-sm leading-relaxed">
+    <li><b>Điểm danh (+1):</b> bấm "Điểm danh hôm nay" — 1 lần/ngày.</li>
+    <li><b>Học kĩ học liệu (+1):</b> mở một tài liệu trong mục Tài liệu miễn phí và bấm "Đã học kĩ tài liệu này" — 1 lần/tài liệu.</li>
+    <li><b>Làm đề nghiêm túc (+2):</b> nộp một bài làm đã chấm qua đề được giao — bài luyện tập trên máy mình không tính.</li>
+    <li><b>Hỏi hay (+1):</b> giáo viên đánh dấu câu hỏi của bạn trong chat lớp là "câu hỏi hay".</li>
+   </ul>
+   <p class="mt-3 text-sm em-mut leading-relaxed">Tối đa 30 điểm/ngày, cộng dồn qua ngày. Đủ 20 điểm đổi 1 voucher — voucher mở 1 đề VIP trong mục Luyện đề.</p>
+  </div></div>`:''}
+ </section>`;
+}
+
 function EmContactSection(){const {db}=useA();const F=db.footer||{};
  const [nm,setNm]=useState('');const [ph,setPh]=useState('');const [rl,setRl]=useState('Học sinh');const [ms,setMs]=useState('');const [done,setDone]=useState('');
  const send=()=>{if(!nm.trim()||!ms.trim()){setDone('Hãy nhập họ tên và lời nhắn.');return}if(!F.email){setDone('Hãy gọi hotline '+(F.phone||'của EduMax')+' để được cấp tài khoản.');return}const sub=encodeURIComponent('Xin cấp tài khoản EduMax — '+nm.trim());const body=encodeURIComponent('Họ tên: '+nm.trim()+'\nSĐT/Zalo: '+ph.trim()+'\nVai trò: '+rl+'\n\n'+ms.trim());window.location.href='mailto:'+F.email+'?subject='+sub+'&body='+body;setDone('Đã mở ứng dụng email của bạn với nội dung yêu cầu. Hãy gửi email để quản trị viên cấp tài khoản.')};
@@ -2077,6 +2190,7 @@ function HomeV2(){
    ${head('Bảng xếp hạng tuần','Top 5 học viên có điểm trung bình cao nhất trong tuần — tính theo điểm cao nhất của từng đề.','Xem tất cả',()=>goHubFn('arena',{tab:'bang-xep-hang'}))}
    ${top5.length?h`<div class="grid gap-3">${top5.map((x,i)=>h`<div key=${x.id} class=${card+' em-hub-card !py-3 flex items-center gap-3'}><span class="em-rk ${i<3?'em-rk-top':''}">${i+1}</span><${Avatar} name=${nm(x.id)} cls="h-9 w-9 text-xs"/><span class="flex-1 font-semibold em-hub-card-title">${nm(x.id)}${x.id===me?' (bạn)':''}</span>${i<3||x.id===me?h`<span class="font-extrabold tabular-nums">${x.score} điểm</span>`:''}</div>`)}</div>`:h`<${Empty} text="Bảng xếp hạng tuần chưa có dữ liệu."/>`}
   </section>
+  <${EmxGoldBoard}/>
   <section class="em-reveal em-home-sec" aria-label="Dành cho nhà trường và giáo viên">
    ${head('Dành cho nhà trường & giáo viên','EduMax hỗ trợ nhà trường tổ chức ôn luyện và thi thử ngay trên nền tảng.')}
    <div class="em-home-grid-3">
@@ -2877,6 +2991,8 @@ function LegacyFreeMaterialsPage(p){p=p||{};
  const [form,setForm]=useState({id:'',title:'',description:'',programId:'',subjectId:'',subjectName:'',classId:'',topic:'',fileUrl:'',storage:'link',fileId:'',chunkCount:0,mimeType:'',fileName:'',fileType:'pdf',fileSizeText:'',teacherId:'',teacherName:'',status:'pending'});
  const [selectedFile,setSelectedFile]=useState(null);
  const [preview,setPreview]=useState(null);
+ const [studiedIds,setStudiedIds]=useState([]);
+ const [goldMsg,setGoldMsg]=useState('');
  const run=async(fn)=>{setBusy(true);setErr('');try{return await fn()}catch(e){setErr(e.message||'Đã xảy ra lỗi. Hãy thử lại.')}finally{setBusy(false)}};
  const loadAll=async(force=false)=>{
   if(!force&&Date.now()-lastRefresh<10000){setErr('Hãy chờ 10 giây trước khi làm mới tiếp.');return}
@@ -2902,6 +3018,11 @@ function LegacyFreeMaterialsPage(p){p=p||{};
  const previewKind=m=>{const t=String(m.fileType||'').toLowerCase();if(t==='pdf')return'pdf';if(['png','jpg','jpeg','gif','webp'].includes(t))return'image';if(['mp4','webm'].includes(t))return'video';if(['mp3','wav','ogg'].includes(t))return'audio';if(['txt','md'].includes(t))return'text';return'frame'};
  const externalPreviewUrl=m=>{const url=String(m.fileUrl||'');const drive=url.match(/drive\.google\.com\/file\/d\/([^/]+)/);if(drive)return'https://drive.google.com/file/d/'+drive[1]+'/preview';if(/docs\.google\.com\/(document|spreadsheets|presentation)\/d\//.test(url))return url.replace(/\/(edit|view)(\?.*)?$/,'/preview');const t=String(m.fileType||'').toLowerCase();if(['docx','xlsx','pptx','doc','xls','ppt'].includes(t))return'https://view.officeapps.live.com/op/view.aspx?src='+encodeURIComponent(url);return url};
  const closePreview=()=>{if(preview&&preview.objectUrl)URL.revokeObjectURL(preview.objectUrl);setPreview(null)};
+ /* Bảng vàng (26/12/2026): học sinh bấm "Đã học kĩ tài liệu này" thì máy
+    chủ cộng +1 điểm vàng — 1 lần/tài liệu, chỉ tài liệu đã duyệt. Máy chủ
+    là nguồn đúng/sai (trả duplicate khi đã cộng rồi); danh sách studiedIds
+    ở đây chỉ để đổi nhãn nút ngay trong phiên. */
+ const markStudied=async(m)=>{if(busy||!m||!m.id)return;setBusy(true);setGoldMsg('');try{const FB=await __fbReady();const r=await FB.goldCompleteMaterial(m.id);if(!studiedIds.includes(m.id))setStudiedIds(x=>[...x,m.id]);if(r.duplicate)setGoldMsg('Tài liệu này đã cộng +1 điểm vàng rồi.');else if(r.capped)setGoldMsg('Hôm nay bạn đã đủ 30 điểm rồi — điểm sẽ cộng tiếp vào ngày mai nhé!');else setGoldMsg('Đã học kĩ tài liệu này! +'+(r.awarded||1)+' điểm vàng.')}catch(e){setGoldMsg(e.message||'Chưa cộng điểm được. Hãy thử lại.')}finally{setBusy(false)}};
  const openPreview=async(m)=>{setErr('');if(m.storage!=='firestore'){setPreview({material:m,url:externalPreviewUrl(m),kind:previewKind(m)});return}setPreview({material:m,loading:true,kind:previewKind(m)});try{const FB=await __fbReady();const loaded=await FB.loadFreeMaterialBlob(m);if(!loaded||!loaded.blob)throw new Error('Không đọc được file để xem trước.');const objectUrl=URL.createObjectURL(loaded.blob);setPreview({material:m,url:objectUrl,objectUrl,kind:previewKind(m)})}catch(e){setPreview(null);setErr(e.message||'Không mở được bản xem trước.')}};
  const setStatus=async(id,status)=>{await run(async()=>{const FB=await __fbReady();await FB.setFreeMaterialStatus(id,status);await loadAll(true)})};
  const remove=async(id)=>{if(!confirm('Xoá tài liệu miễn phí này?'))return;await run(async()=>{const FB=await __fbReady();await FB.deleteFreeMaterial(id);await loadAll(true)})};
@@ -2946,7 +3067,7 @@ function LegacyFreeMaterialsPage(p){p=p||{};
     ${canReview?h`<select class=${inp} value=${form.status} onChange=${e=>setForm({...form,status:e.target.value})}><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="hidden">Đã ẩn</option></select>`:h`<p class="text-xs em-mut">Tài liệu giáo viên gửi sẽ ở trạng thái chờ duyệt trước khi học sinh xem/tải.</p>`}
     <button class=${btn} disabled=${busy} onClick=${save}>Lưu tài liệu</button></div>`:h`<div class="${card}"><p class="text-sm em-mut">Chỉ tài liệu đã duyệt mới hiển thị tại đây. File nhỏ được tải trực tiếp từ EduMax; file lớn mở từ liên kết HTTPS do giáo viên cung cấp.</p></div>`}
   </section>
-  ${preview&&h`<div class="fixed inset-0 z-[90] grid bg-black/70 p-2 sm:p-5" role="dialog" aria-modal="true"><div class="mx-auto grid h-full w-full max-w-6xl grid-rows-[auto_1fr] overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-zinc-900"><div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3 sm:px-6"><div class="min-w-0"><b class="block truncate text-lg">${preview.material.title}</b><span class="text-xs em-mut">${preview.material.subjectName||''}${preview.material.fileSizeText?' · '+preview.material.fileSizeText:''}</span></div><div class="flex gap-2">${preview.material.storage==='firestore'?h`<button class=${btn} onClick=${()=>download(preview.material)}>Tải về</button>`:h`<a class=${btn} href=${preview.material.fileUrl} target="_blank" rel="noopener noreferrer">Tải về</a>`}<button class=${btn2} onClick=${closePreview}>Đóng</button></div></div><div class="min-h-0 bg-zinc-100 dark:bg-zinc-950">${preview.loading?h`<div class="grid h-full place-items-center text-sm em-mut">Đang mở tài liệu...</div>`:preview.kind==='image'?h`<img class="h-full w-full object-contain" src=${preview.url} alt=${preview.material.title}/>`:preview.kind==='video'?h`<video class="h-full w-full" src=${preview.url} controls></video>`:preview.kind==='audio'?h`<div class="grid h-full place-items-center p-6"><audio class="w-full max-w-xl" src=${preview.url} controls></audio></div>`:h`<iframe class="h-full w-full border-0" src=${preview.url} title=${preview.material.title} allow="fullscreen"></iframe>`}</div></div></div>`}
+  ${preview&&h`<div class="fixed inset-0 z-[90] grid bg-black/70 p-2 sm:p-5" role="dialog" aria-modal="true"><div class="mx-auto grid h-full w-full max-w-6xl grid-rows-[auto_1fr] overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-zinc-900"><div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3 sm:px-6"><div class="min-w-0"><b class="block truncate text-lg">${preview.material.title}</b><span class="text-xs em-mut">${preview.material.subjectName||''}${preview.material.fileSizeText?' · '+preview.material.fileSizeText:''}</span>${goldMsg?h`<p class="text-xs font-bold text-emerald-700" role="status">${goldMsg}</p>`:''}</div><div class="flex gap-2">${user&&user.role==='student'?h`${studiedIds.includes(preview.material.id)?h`<span class="self-center rounded-full bg-emerald-100 px-3 py-2 text-xs font-extrabold text-emerald-700">Đã cộng +1 điểm vàng ✓</span>`:h`<button class=${btn2} disabled=${busy} onClick=${()=>markStudied(preview.material)}>Đã học kĩ tài liệu này (+1 điểm vàng)</button>`}`:''}${preview.material.storage==='firestore'?h`<button class=${btn} onClick=${()=>download(preview.material)}>Tải về</button>`:h`<a class=${btn} href=${preview.material.fileUrl} target="_blank" rel="noopener noreferrer">Tải về</a>`}<button class=${btn2} onClick=${closePreview}>Đóng</button></div></div><div class="min-h-0 bg-zinc-100 dark:bg-zinc-950">${preview.loading?h`<div class="grid h-full place-items-center text-sm em-mut">Đang mở tài liệu...</div>`:preview.kind==='image'?h`<img class="h-full w-full object-contain" src=${preview.url} alt=${preview.material.title}/>`:preview.kind==='video'?h`<video class="h-full w-full" src=${preview.url} controls></video>`:preview.kind==='audio'?h`<div class="grid h-full place-items-center p-6"><audio class="w-full max-w-xl" src=${preview.url} controls></audio></div>`:h`<iframe class="h-full w-full border-0" src=${preview.url} title=${preview.material.title} allow="fullscreen"></iframe>`}</div></div></div>`}
  </div>`}
 
 const practiceNorm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D').toLowerCase();
@@ -4518,6 +4639,10 @@ function ClassChatPage(){
  const pickImage=file=>{if(!file)return;if(!String(file.type||'').startsWith('image/')){setErr('Chỉ gửi được file ảnh trong hộp chat lớp học.');return}if(file.size>10*1024*1024){setErr('Ảnh tối đa 10MB trước khi nén.');return}const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,720/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*scale);c.height=Math.round(img.height*scale);c.getContext('2d').drawImage(img,0,0,c.width,c.height);setImage(c.toDataURL('image/jpeg',.82));URL.revokeObjectURL(url)};img.src=url};
  const react=async(m,e)=>{try{const FB=await __fbReady();const reactions=await FB.toggleChatReaction(threadId,m.id,e);setMessages(ms=>ms.map(x=>x.id===m.id?{...x,reactions}:x))}catch(ex){setErr(ex.message||'Không thả được cảm xúc.')}};
  const pin=m=>{const next=pinned.includes(m.id)?pinned.filter(x=>x!==m.id):[...pinned,m.id];setPinned(next);localStorage.setItem('edumax_cc_pinned',JSON.stringify(next))};
+ /* Bảng vàng (26/12/2026): giáo viên/quản trị đánh dấu một câu hỏi của học
+    sinh là "câu hỏi hay" — máy chủ cộng +1 điểm vàng cho học sinh đó
+    (1 lần/tin nhắn, kiểm tra phạm vi lớp ở máy chủ). */
+ const markGood=async(m)=>{if(busy)return;setBusy(true);try{const FB=await __fbReady();const r=await FB.goldMarkGoodQuestion(threadId,m.id);setMessages(ms=>ms.map(x=>x.id===m.id?{...x,goodQuestion:true}:x));setToast('Đã đánh dấu câu hỏi hay — '+(r.studentName||'học sinh')+' +'+(r.awarded||1)+' điểm vàng.')}catch(e){setErr(e.message||'Chưa đánh dấu được câu hỏi hay.')}finally{setBusy(false)}};
  const members=[...(cls.teacherIds||[]).map(id=>({id,name:'Giáo viên phụ trách',role:'Giáo viên'})),...(cls.studentIds||[]).map(id=>({id,name:'Học sinh '+String(id).slice(-4),role:'Học sinh'}))];
  return h`<div class="relative overflow-hidden rounded-[2rem] bg-white shadow-xl dark:bg-slate-950">
   ${toast&&h`<div class="absolute bottom-5 right-5 z-30 rounded-2xl bg-slate-950 px-4 py-3 text-sm font-bold text-white shadow-xl">${toast} <button class="ml-2 underline" onClick=${()=>setToast('')}>Đóng</button></div>`}
@@ -4545,6 +4670,7 @@ function ClassChatPage(){
       </div>
       <div class="mt-1 flex flex-wrap items-center gap-1 text-xs text-slate-500 ${mine?'justify-end':''}">${['👍','❤️','😆','👏'].map(e=>h`<button key=${e} class="rounded-full bg-white px-2 py-1 shadow-sm dark:bg-slate-900" onClick=${()=>react(m,e)}>${e} ${Object.values(m.reactions||{}).filter(x=>x===e).length||''}</button>`)}
        <button class="px-2 font-bold" onClick=${()=>setReply({senderName:name,text:m.text||'Ảnh'})}>Trả lời</button><button class="px-2 font-bold" onClick=${()=>pin(m)}>${pinned.includes(m.id)?'Bỏ ghim':'Ghim'}</button>
+       ${m.goodQuestion?h`<span class="rounded-full bg-amber-100 px-2 py-1 font-extrabold text-amber-700">⭐ Câu hỏi hay (+1 điểm vàng)</span>`:isStaff&&m.senderRole==='student'&&!m.recalled?h`<button class="px-2 font-bold text-amber-600" disabled=${busy} onClick=${()=>markGood(m)}>⭐ Câu hỏi hay (+1 điểm vàng)</button>`:''}
        ${mine&&h`<span>${m.status||'Đã gửi'} · Đã xem</span>`}</div>
       </div></article>`}):h`<div class="grid h-full min-h-72 place-items-center text-center"><div><p class="text-5xl">💬</p><p class="mt-3 font-extrabold">Chưa có tin nhắn trong lớp này</p><p class="text-sm text-slate-500">Khi học sinh gửi câu hỏi cho giáo viên, hội thoại sẽ hiện tại đây.</p></div></div>`}
      ${poll&&h`<div class="mx-auto max-w-md rounded-3xl bg-white p-4 shadow dark:bg-slate-900"><p class="font-extrabold">📊 Bình chọn nhanh: Mức độ hiểu bài?</p>${['Rất hiểu','Hiểu','Cần giảng lại'].map((x,i)=>h`<button key=${x} class="mt-2 block w-full rounded-2xl bg-sky-50 p-3 text-left font-bold dark:bg-slate-800" onClick=${()=>setPoll({...poll,vote:i})}>${x} ${poll.vote===i?'✓':''}</button>`)}</div>`}
@@ -4605,6 +4731,11 @@ function emxDefault(){
    db.subjects do shim làm phẳng từ programs[].subjects (loadCatalog có
    cache catalogVersion). Mỗi môn: {id, name, grades?: ['6'..'12']}
    (grades rỗng = mọi lớp). Trả về [] khi chưa có danh mục. */
+/* Chuẩn hóa tên hiển thị: gộp khoảng trắng + bỏ khoảng trắng đầu/cuối.
+   (Hàm này từng bị thiếu — bản đẩy 00:38 sập trang chủ vì
+   emxCatalogSubjects gọi emNorm mà không có định nghĩa; chỉ sập khi danh
+   mục có môn thật nên lần mở thử jsdom với danh mục trống không bắt được.) */
+function emNorm(s){return String(s==null?'':s).replace(/\s+/g,' ').trim()}
 function emxCatalogSubjects(db){
  const list=(db&&Array.isArray(db.subjects))?db.subjects:[];
  return list.filter(s=>s&&s.name).map(s=>({id:s.id||emNormSlug(s.name),name:emNorm(s.name),grades:Array.isArray(s.grades)?s.grades.map(String):[]}));
@@ -8501,6 +8632,9 @@ function emx2NewExam(opts) {
       ? opts.keyboards.map(function (k) { return String(k); }).filter(function (k) { return k === 'basic' || k === 'math' || k === 'rich'; })
       : ['basic'],
     status: 'draft',
+    /* Bảng vàng (26/12/2026): đề VIP mở bằng voucher. Mặc định false; chỉ
+       quản trị mới đánh dấu VIP (goldSetVip) — đề mới/bản sao không tự VIP. */
+    vip: false,
     folderId: null,
     minutes: minutes,
     minSubmitMinutes: minSubmit,
@@ -8995,6 +9129,7 @@ function emx2PaperToExam(paper, frameworks) {
     tfScale: emx2DefaultTfScale(),
     keyboards: ['basic'],
     status: 'draft',
+    vip: false, /* Bảng vàng: đề chuyển từ kho cũ không tự VIP. */
     folderId: null,
     minutes: Number(p.minutes) || (fw ? Number(fw.minutes) || 0 : 0),
     scale: Number(p.scale) || (fw ? Number(fw.scale) || 10 : 10),
@@ -9092,6 +9227,7 @@ function emx2CloneExam(exam) {
   c.id = emx2Id('ex');
   c.title = (exam.title || 'Đề thi') + ' (bản sao)';
   c.status = 'draft';
+  c.vip = false; /* Bảng vàng: bản sao không tự VIP — quản trị đánh dấu lại nếu cần. */
   c.version = 1;
   c.updatedAt = emx2Now();
   c.createdAt = emx2Now();
@@ -10530,6 +10666,22 @@ function Emx2ExamsPage(){
   ex.ownerId=user?user.uid||user.id||'':'';ex.ownerName=user?(user.name||user.email||''):'';ex.minutes=ex.minutes||45;
   saveStore({...store,exams:[...store.exams,ex]});setShowCreate(false);setMsg('Đã tạo đề nháp “'+t+'”. Mở trang soạn để thêm câu hỏi.');openAuthor(ex.id)};
  const cloneExam=ex=>{try{const c=emx2CloneExam(ex);saveStore({...store,exams:[...store.exams,c]});setMsg('Đã nhân bản “'+ex.title+'” thành “'+(c.title||'')+'”.')}catch(e){setMsg('Nhân bản thất bại: '+((e&&e.message)||e))}};
+ /* Bảng vàng (26/12/2026): chỉ quản trị mới đánh dấu đề VIP. Đánh dấu VIP
+    đồng thời xuất bản đề lên máy chủ (goldSetVip) để học sinh mở bằng
+    voucher; chỉ đề Sẵn sàng mới đánh dấu được. Mặc định an toàn này đổi
+    sang "giáo viên tự đánh dấu đề mình" được bằng một câu của Chloe. */
+ const toggleVip=async(ex)=>{
+  if(role!=='admin'){setMsg('Chỉ quản trị hệ thống mới đánh dấu đề VIP.');return;}
+  if(!ex.vip&&ex.status!=='ready'){setMsg('Đề phải ở trạng thái Sẵn sàng mới đánh dấu VIP được. Hãy mở đề và bấm "Sẵn sàng" trước.');return;}
+  const want=!ex.vip;
+  try{
+   const FB=await __fbReady();
+   await FB.goldSetVip(ex,want);
+   patchExam(ex.id,{vip:want});
+   setMenuId(null);
+   setMsg(want?'Đã đánh dấu "'+(ex.title||'Đề thi')+'" là đề VIP — học sinh dùng 1 voucher để mở.':'Đã bỏ đánh dấu VIP cho "'+(ex.title||'Đề thi')+'".');
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa đổi trạng thái VIP được. Hãy thử lại.');}
+ };
  const shuffleExamDo=()=>{if(!shuffleExam)return;const code=shuffleCode.trim()||('B'+String(Math.floor(100+Math.random()*900)));try{const v=emx2ShuffleVariant(shuffleExam,code);saveStore({...store,exams:[...store.exams,v]});setMsg('Đã tạo phiên bản đảo mã '+code+' từ “'+shuffleExam.title+'”.')}catch(e){setMsg('Tạo phiên bản đảo thất bại: '+((e&&e.message)||e))}setShuffleExam(null);setShuffleCode('')};
  const exportText=ex=>{try{dlFile((ex.title||'de-thi').replace(/[\\/:*?"<>|]/g,'-')+'.txt',emx2ExportText(ex),'text/plain;charset=utf-8');setMsg('Đã tải file text của “'+ex.title+'”.')}catch(e){setMsg('Xuất file thất bại: '+((e&&e.message)||e))}};
  /* Xuất PDF qua cửa sổ in của trình duyệt (quy ước đã dùng cho phiếu HS/giấy khen):
@@ -10555,7 +10707,7 @@ function Emx2ExamsPage(){
  if(!emx2CanManage(user,role))return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Đề thi</h1><div class=${card}><p class="font-bold">Trang này chỉ dành cho giáo viên.</p><p class="text-sm em-mut mt-1">Bạn đang xem với vai trò ${emx2RoleLabel(role)}${!user?' (chưa đăng nhập)':''}. Vui lòng đăng nhập bằng tài khoản giáo viên, tổ trưởng, ban giám hiệu hoặc quản trị để tạo và quản lý đề thi. Học sinh và phụ huynh xem đề ở mục Luyện đề / Kỳ thi.</p></div></section>`;
  const examCard=ex=>{const n=emx2CountQuestions(ex);const total=emx2Total(ex);const folder=(store.folders||[]).find(f=>f.id===ex.folderId);
   return h`<div key=${ex.id} class=${card} draggable="true" onDragStart=${()=>setDragId(ex.id)} onDragEnd=${()=>setDragId(null)}>
-   <div class="flex flex-wrap justify-between gap-2"><div class="min-w-0"><b class="block">${ex.title||'(Chưa đặt tên đề)'}</b><p class="text-sm em-mut">${ex.subject||''}${ex.grade?' · Lớp '+ex.grade:''}${folder?' · Thư mục: '+folder.name:''}</p>
+   <div class="flex flex-wrap justify-between gap-2"><div class="min-w-0"><b class="block">${ex.title||'(Chưa đặt tên đề)'}${ex.vip?h` <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-700">VIP</span>`:''}</b><p class="text-sm em-mut">${ex.subject||''}${ex.grade?' · Lớp '+ex.grade:''}${folder?' · Thư mục: '+folder.name:''}</p>
    <p class="text-sm mt-1">${n} câu · ${ex.minutes||0} phút · Tổng ${total} điểm · Giao ${ex.assignCount||0} lượt · Đã nộp ${ex.submitCount||0} bài</p>
    <p class="text-xs em-mut">Cập nhật: ${fmt(ex.updatedAt||ex.createdAt)} · <span class="font-bold">${EMX2_STATUS_LABEL[ex.status]||ex.status||'Nháp'}</span>${ex.archived?' · Đã lưu trữ':''}</p>
    ${(ex.sharedWith||[]).length?h`<p class="text-xs em-mut">Đã chia sẻ với: ${(ex.sharedWith||[]).map(s=>s.name).join(', ')}</p>`:''}</div>
@@ -10570,6 +10722,7 @@ function Emx2ExamsPage(){
       <button class=${btn2} onClick=${()=>{exportPdf(ex);setMenuId(null)}}>Xuất PDF (in)</button>
       <button class=${btn2} onClick=${()=>{setShareExam(ex);setShareName('');setShareOrgs([]);setMenuId(null)}}>Chia sẻ</button>
       <button class=${btn2} onClick=${()=>{patchExam(ex.id,{archived:!ex.archived});setMenuId(null);setMsg(ex.archived?'Đã khôi phục đề.':'Đã lưu trữ đề — xem lại ở mục “Đề đã lưu trữ”.')}}>${ex.archived?'Khôi phục':'Lưu trữ'}</button>
+      ${role==='admin'?h`<button class=${btn2} onClick=${()=>toggleVip(ex)}>${ex.vip?'Bỏ đánh dấu VIP':'Đánh dấu đề VIP'}</button>`:''}
      </div>
      <label class="flex flex-wrap gap-2 items-center text-sm">Chuyển vào thư mục:
       <select class=${inp} style=${{maxWidth:'240px'}} value=${ex.folderId||''} onChange=${e=>moveExamToFolder(ex.id,e.target.value)}>
@@ -10636,7 +10789,7 @@ function Emx2ExamsPage(){
   </div></div>
   ${exams.length?(view==='table'
    ?h`<div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:'var(--brand,#b5121b)',color:'#fff'}}><th class="text-left p-3">Tên đề</th><th class="text-left p-3">Môn</th><th class="text-left p-3">Câu</th><th class="text-left p-3">Thời gian</th><th class="text-left p-3">Lượt giao</th><th class="text-left p-3">Bài nộp</th><th class="text-left p-3">Cập nhật</th><th class="text-left p-3">Trạng thái</th><th class="text-left p-3"></th></tr></thead><tbody>
-    ${exams.map((ex,i)=>h`<tr key=${ex.id} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''} draggable="true" onDragStart=${()=>setDragId(ex.id)} onDragEnd=${()=>setDragId(null)}><td class="p-3 font-bold">${ex.title||'(Chưa đặt tên)'}</td><td class="p-3">${ex.subject||''}${ex.grade?' · '+ex.grade:''}</td><td class="p-3">${emx2CountQuestions(ex)}</td><td class="p-3">${ex.minutes||0} phút</td><td class="p-3">${ex.assignCount||0}</td><td class="p-3">${ex.submitCount||0}</td><td class="p-3">${fmt(ex.updatedAt||ex.createdAt)}</td><td class="p-3">${EMX2_STATUS_LABEL[ex.status]||ex.status||'Nháp'}</td><td class="p-3"><div class="flex gap-2"><button class=${btn2} onClick=${()=>openAuthor(ex.id)}>Sửa</button><button class=${btn2} onClick=${()=>setPreviewExam(ex)}>Xem trước</button><button class=${btn2} onClick=${()=>setMenuId(menuId===ex.id?null:ex.id)}>⋯</button></div>${menuId===ex.id?h`<div class="flex flex-wrap gap-2 mt-2"><button class=${btn2} onClick=${()=>{setAssignExam(ex);setMenuId(null)}}>Giao đề</button><button class=${btn2} onClick=${()=>{setGradeExam(ex);setMenuId(null)}}>Chấm bài</button><button class=${btn2} onClick=${()=>{cloneExam(ex);setMenuId(null)}}>Nhân bản</button><button class=${btn2} onClick=${()=>{setShuffleExam(ex);setShuffleCode('');setMenuId(null)}}>Tạo phiên bản đảo</button><button class=${btn2} onClick=${()=>{exportText(ex);setMenuId(null)}}>Xuất file text</button><button class=${btn2} onClick=${()=>{exportPdf(ex);setMenuId(null)}}>Xuất PDF (in)</button><button class=${btn2} onClick=${()=>{setShareExam(ex);setMenuId(null)}}>Chia sẻ</button><button class=${btn2} onClick=${()=>{patchExam(ex.id,{archived:!ex.archived});setMenuId(null)}}>${ex.archived?'Khôi phục':'Lưu trữ'}</button></div>`:''}</td></tr>`)}</tbody></table></div>`
+    ${exams.map((ex,i)=>h`<tr key=${ex.id} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''} draggable="true" onDragStart=${()=>setDragId(ex.id)} onDragEnd=${()=>setDragId(null)}><td class="p-3 font-bold">${ex.title||'(Chưa đặt tên)'}${ex.vip?h` <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-700">VIP</span>`:''}</td><td class="p-3">${ex.subject||''}${ex.grade?' · '+ex.grade:''}</td><td class="p-3">${emx2CountQuestions(ex)}</td><td class="p-3">${ex.minutes||0} phút</td><td class="p-3">${ex.assignCount||0}</td><td class="p-3">${ex.submitCount||0}</td><td class="p-3">${fmt(ex.updatedAt||ex.createdAt)}</td><td class="p-3">${EMX2_STATUS_LABEL[ex.status]||ex.status||'Nháp'}</td><td class="p-3"><div class="flex gap-2"><button class=${btn2} onClick=${()=>openAuthor(ex.id)}>Sửa</button><button class=${btn2} onClick=${()=>setPreviewExam(ex)}>Xem trước</button><button class=${btn2} onClick=${()=>setMenuId(menuId===ex.id?null:ex.id)}>⋯</button></div>${menuId===ex.id?h`<div class="flex flex-wrap gap-2 mt-2"><button class=${btn2} onClick=${()=>{setAssignExam(ex);setMenuId(null)}}>Giao đề</button><button class=${btn2} onClick=${()=>{setGradeExam(ex);setMenuId(null)}}>Chấm bài</button><button class=${btn2} onClick=${()=>{cloneExam(ex);setMenuId(null)}}>Nhân bản</button><button class=${btn2} onClick=${()=>{setShuffleExam(ex);setShuffleCode('');setMenuId(null)}}>Tạo phiên bản đảo</button><button class=${btn2} onClick=${()=>{exportText(ex);setMenuId(null)}}>Xuất file text</button><button class=${btn2} onClick=${()=>{exportPdf(ex);setMenuId(null)}}>Xuất PDF (in)</button><button class=${btn2} onClick=${()=>{setShareExam(ex);setMenuId(null)}}>Chia sẻ</button><button class=${btn2} onClick=${()=>{patchExam(ex.id,{archived:!ex.archived});setMenuId(null)}}>${ex.archived?'Khôi phục':'Lưu trữ'}</button>${role==='admin'?h`<button class=${btn2} onClick=${()=>toggleVip(ex)}>${ex.vip?'Bỏ đánh dấu VIP':'Đánh dấu đề VIP'}</button>`:''}</div>`:''}</td></tr>`)}</tbody></table></div>`
    :h`<div class="grid gap-3">${exams.map(examCard)}</div>`)
   :h`<${Empty} text=${showArchived?'Không có đề nào đã lưu trữ.':'Chưa có đề nào khớp bộ lọc. Bấm “+ Tạo đề thi” để soạn đề đầu tiên.'}/>`}
   ${assignExam?h`<${Emx2AssignWizard} exam=${assignExam} user=${user} role=${role} classes=${classes} onClose=${()=>setAssignExam(null)} onSaved=${(m)=>{setAssignExam(null);setStore(emx2LoadStore());setMsg(m)}}/>`:''}
@@ -19435,6 +19588,50 @@ function emHubTabs(tabs,cur,onPick){return h`<div class="em-hub-chips" role="tab
    theo bộ tài liệu); tab SP Lab giữ nguyên phòng lab, không có chip lọc
    (môi trường code có tab riêng). Mục 'Đề luyện tập theo chương trình'
    giữ lại trang Practice cũ (đề trực tuyến theo chương trình). */
+/* ----- Đề VIP — Bảng vàng (26/12/2026) -----
+   Đề do quản trị đánh dấu VIP (chỉ đề Sẵn sàng). Học sinh dùng 1 voucher
+   (20 điểm vàng) để mở 1 đề; mỗi đề VIP chỉ làm 1 lượt. Đề đã mở rồi thì
+   bấm "Vào thi" không tốn voucher nữa (goldUseVoucher trả lại assignment
+   cũ). Phòng thi v2 mở bằng assignment máy chủ + exam stub; startRoom gọi
+   v2StartAttempt lấy đề thật đã tách đáp án. */
+function EmxVipExams(p){
+ p=p||{};
+ const {user}=useA();
+ const setDoing=p.setDoing||function(){};
+ const [data,setData]=useState(null);
+ const [err,setErr]=useState('');
+ const [busy,setBusy]=useState('');
+ const [msg,setMsg]=useState('');
+ const isStudent=user&&user.role==='student';
+ const load=async()=>{
+  try{const FB=await __fbReady();const d=await FB.goldVipExams();setData(d);setErr('');}
+  catch(e){setErr(e&&e.message?e.message:'Chưa tải được danh sách đề VIP.');}
+ };
+ useEffect(()=>{if(user)load();},[]);
+ const openVip=async(x)=>{
+  if(!isStudent)return;
+  setBusy(x.id);setMsg('');
+  try{
+   const FB=await __fbReady();
+   const r=await FB.goldUseVoucher(x.id);
+   if(r.alreadyOpened)setMsg('Đề này bạn đã mở bằng voucher rồi — vào thi ngay, không tốn thêm voucher.');
+   else setMsg('Đã dùng 1 voucher để mở đề. Bạn còn '+r.vouchers+' voucher.');
+   await load();
+   setDoing({assignment:r.assignment,exam:{id:x.id,title:x.title,subject:x.subject,minutes:x.minutes,sections:[]}});
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa mở được đề VIP. Hãy thử lại.');}
+  finally{setBusy('');}
+ };
+ if(!user)return h`<p class="text-sm em-mut">Đăng nhập bằng tài khoản học sinh để xem đề VIP.</p>`;
+ return h`<section class="grid gap-3"><div><h2 class="text-xl font-extrabold">Đề VIP <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-700">VIP</span></h2><p class="text-sm em-mut">Đề đặc biệt do quản trị đánh dấu — dùng 1 voucher (20 điểm vàng) để mở 1 đề. Mỗi đề VIP chỉ làm 1 lượt.</p></div>
+  ${data&&isStudent?h`<p class="text-sm">Bạn đang có <b class="tabular-nums">${data.vouchers||0} voucher</b>${(data.points||0)>0?h` · <b class="tabular-nums">${data.points} điểm vàng</b>`:''} — đủ 20 điểm thì đổi 1 voucher ở khối Bảng vàng trên trang chủ.</p>`:''}
+  ${err?h`<p class="text-sm text-red-700" role="alert">${err}</p>`:''}
+  ${!data?h`<p class="text-sm em-mut">Đang tải đề VIP…</p>`:!data.exams||!data.exams.length?h`<p class="text-sm em-mut">Chưa có đề VIP nào. Quản trị sẽ đánh dấu đề VIP trong thời gian tới.</p>`:data.exams.map(x=>h`<div key=${x.id} class=${card+' em-hub-card'}><div class="flex flex-wrap justify-between gap-2"><div class="min-w-0"><b class="em-hub-card-title">${x.title}</b><p class="text-sm em-mut">${x.subject||''}${x.grade?' · Lớp '+x.grade:''} · ${x.minutes||0} phút · ${x.questionCount||0} câu${x.ownerName?' · '+x.ownerName:''}</p>${x.hasAccess?h`<p class="text-sm"><span class="font-bold" style=${{color:'var(--brand,#b5121b)'}}>Đã mở bằng voucher</span>${x.attemptsUsed>0?(' · Đã làm '+x.attemptsUsed+'/'+x.maxAttempts+' lượt'):''}</p>`:''}</div>
+   ${isStudent?h`${x.hasDoing?h`<button class=${btn} disabled=${busy===x.id} onClick=${()=>openVip(x)}>Tiếp tục làm bài</button>`:x.hasAccess&&x.attemptsUsed>=x.maxAttempts?h`<button class=${btn2} disabled>Đã làm xong</button>`:x.hasAccess?h`<button class=${btn} disabled=${busy===x.id} onClick=${()=>openVip(x)}>Vào thi</button>`:data.vouchers>0?h`<button class=${btn} disabled=${busy===x.id} onClick=${()=>openVip(x)}>Dùng 1 voucher để mở</button>`:h`<button class=${btn2} disabled>Cần 1 voucher (${data.voucherCost||20} điểm)</button>`}`:h`<p class="text-sm em-mut self-center">Chỉ học sinh mở đề VIP bằng voucher.</p>`}
+  </div></div>`)}
+  ${msg?h`<p class="text-sm font-semibold" role="status">${msg}</p>`:''}
+ </section>`;
+}
+
 function EmxPracticeHub(){
  const ctx=useA();const {hubQ,goHub,db,user}=ctx;const q0=hubQ||{};
  const role=(ctx&&ctx.role)||(user&&user.role)||'guest';
@@ -19493,6 +19690,7 @@ function EmxPracticeHub(){
         </section>`
        :h`<p class="text-sm em-mut">Chưa có đề nào được giao cho bạn trên máy này.</p>`)
      :h`<p class="text-sm em-mut">Đăng nhập bằng tài khoản học sinh để xem đề được giao.</p>`}
+   <${EmxVipExams} setDoing=${setDoing}/>
    <${EmxPapersPage} fSubject=${monName} fQ=${q} fGrade=${lop} fYear=${nam} fLevel=${dokho}/>
    <section class="grid gap-3"><div><h2 class="text-xl font-extrabold">Đề luyện tập theo chương trình</h2><p class="text-sm em-mut">Đề trực tuyến theo chương trình đang chọn — bấm Luyện tập hoặc Thi thử.</p></div><${Practice}/></section></div>`:''}
  ${tab==='chu-de'?h`<${FreeMaterialsPage} initQ=${q} initSubject=${dbSubjId||monName} initYear=${nam}/>`:''}

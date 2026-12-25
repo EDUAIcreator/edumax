@@ -6155,6 +6155,38 @@ async function callExamCenterApi(action, payload = {}) {
   });
 }
 
+/* ----- Bảng vàng người học (26/12/2026) -----
+ * loadGoldBoard() là công khai: khách chưa đăng nhập vẫn xem được bảng
+ * (tên che bớt). Chỉ gắn Bearer khi đã đăng nhập; token hết hạn thì gọi
+ * không token để máy chủ trả bảng ở chế độ khách. Các action còn lại đi
+ * qua callExamCenterApi (yêu cầu đăng nhập + hồ sơ đã duyệt như cũ). */
+async function loadGoldBoard() {
+  return guard(async () => {
+    let token = '';
+    try { if (currentUser) token = await currentUser.getIdToken(); } catch (_) { token = ''; }
+    let response;
+    try {
+      response = await fetch('/api/exam-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ action: 'goldBoard' }),
+      });
+    } catch (error) {
+      throw new EduMaxError('edumax/gold-network', 'Không tải được Bảng vàng người học.', error);
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) throw new EduMaxError(data.code || 'edumax/gold-api', data.message || 'Máy chủ chưa tải được Bảng vàng người học.');
+    return data;
+  });
+}
+async function goldCheckin() { return callExamCenterApi('goldCheckin'); }
+async function goldCompleteMaterial(materialId) { return callExamCenterApi('goldCompleteMaterial', { materialId }); }
+async function goldMarkGoodQuestion(threadId, messageId) { return callExamCenterApi('goldMarkGoodQuestion', { threadId, messageId }); }
+async function goldRedeemVoucher() { return callExamCenterApi('goldRedeemVoucher'); }
+async function goldVipExams() { return callExamCenterApi('goldVipExams'); }
+async function goldUseVoucher(examId) { return callExamCenterApi('goldUseVoucher', { examId }); }
+async function goldSetVip(exam, vip) { return callExamCenterApi('goldSetVip', { exam, vip: vip === true }); }
+
 function practiceArgObject(first, second, key) {
   if (first && typeof first === 'object' && !Array.isArray(first)) return first;
   return { [key]: first, ...(second && typeof second === 'object' ? second : {}) };
@@ -6651,6 +6683,14 @@ const EduMaxFirebase = {
   saveExamBlueprint,
   callPracticeApi,
   callExamCenterApi,
+  loadGoldBoard,
+  goldCheckin,
+  goldCompleteMaterial,
+  goldMarkGoodQuestion,
+  goldRedeemVoucher,
+  goldVipExams,
+  goldUseVoucher,
+  goldSetVip,
   uploadEssayPhoto,
   getEssayPhotoUrl,
   deleteEssayPhoto,
