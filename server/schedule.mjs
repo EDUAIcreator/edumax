@@ -11,6 +11,19 @@
 import { all, one, run, uid, now } from './db.mjs';
 import { notify } from './notify.mjs';
 import { E } from './auth.mjs';
+import { sendSchedulePush } from './push.mjs';
+/** Gửi thông báo trong trang; nếu thông báo thật sự mới được tạo (không trùng)
+ * thì đẩy thêm Web Push tới các thiết bị đã đăng ký của người nhận. */
+const notifySched = (userId, kind, title, body, ref, pushInfo) => {
+  const r = notify(userId, kind, title, body, ref);
+  if (r?.changes === 1 && pushInfo) sendSchedulePush(userId, pushInfo).catch(e => console.error('push', e?.message || e));
+  return r;
+};
+const subjOf = (kind, id, fallback) => {
+  if (kind === 'school') { const r = one('SELECT subj.name n FROM sched_sessions s LEFT JOIN subjects subj ON subj.id=s.subject_id WHERE s.id=?', id); return r?.n || fallback; }
+  return fallback;
+};
+
 /* parseCsv: bản sao y hệt hàm cùng tên trong server/knowledge.mjs (phần 5,
  * chưa lên web) — chỉ tách văn bản CSV/TSV, không dùng logic bản đồ kiến thức.
  * Khi phần 5 lên web, có thể nhập lại từ knowledge.mjs và bỏ bản sao này. */
@@ -191,7 +204,8 @@ export function checkConflicts(classId, startAt, durationMin, excludeId = null) 
 }
 function notifySession(s, kind, title, body, ver) {
   const ref = `sched:school:${s.id}:v${ver}`;
-  for (const id of sessionRecipients(s)) notify(id, kind, title, body, ref);
+  const pushInfo = { subject: subjOf('school', s.id, s.title), startAt: s.start_at, room: s.room, key: keyOf('school', s.id), kind };
+  for (const id of sessionRecipients(s)) notifySched(id, kind, title, body, ref, pushInfo);
 }
 /** Tạo hoặc sửa buổi thi tại trường. Trả về {id, warns}. Sửa thì tăng phiên
  * bản, gửi thông báo đổi lịch ghi rõ cũ → mới, và bỏ nhắc cũ chưa đọc. */
@@ -319,7 +333,8 @@ function remindDue(nowMs, startAt, milestone) {
 }
 function sendReminder(kind, id, ver, milestone, startAt, title, room, recipients) {
   const ref = `schedrem:${kind}:${id}:${milestone}:v${ver}`;
-  for (const uid2 of recipients) notify(uid2, 'sched_remind', `Nhắc lịch thi: ${title}`, `Buổi thi ${MILESTONE_LABEL[milestone]} (${dt(startAt)}${room ? ` · Phòng ${room}` : ''}).`, ref);
+  const pushInfo = { subject: subjOf(kind, id, title), startAt, room, key: keyOf(kind, id), kind: 'remind' };
+  for (const uid2 of recipients) notifySched(uid2, 'sched_remind', `Nhắc lịch thi: ${title}`, `Buổi thi ${MILESTONE_LABEL[milestone]} (${dt(startAt)}${room ? ` · Phòng ${room}` : ''}).`, ref, pushInfo);
 }
 /** Một lần quét: nhắc mốc đến hạn, báo kỳ thi trực tuyến vừa mở, phát hiện
  * đổi giờ kỳ thi. Trả về số lượng đã gửi (để test và theo dõi). */
@@ -338,7 +353,7 @@ export function sweepSchedule(at = now()) {
       run("DELETE FROM notices WHERE ref LIKE 'schedrem:contest:' || ? || ':%' AND read=0", c.id);
       const recips = contestRecipients(c);
       const oldT = oldOpen ? dt(Number(oldOpen)) : 'chưa rõ';
-      for (const id of recips) notify(id, 'sched_change', `Đổi lịch thi: ${c.title}`, `Đổi giờ mở từ ${oldT} sang ${c.open_at ? dt(c.open_at) : 'mở ngay'}.`, `sched:contest:${c.id}:v${contestVer(c)}`);
+      for (const id of recips) notifySched(id, 'sched_change', `Đổi lịch thi: ${c.title}`, `Đổi giờ mở từ ${oldT} sang ${c.open_at ? dt(c.open_at) : 'mở ngay'}.`, `sched:contest:${c.id}:v${contestVer(c)}`, { subject: c.title, startAt: c.open_at ?? c.created, room: '', key: keyOf('contest', c.id), kind: 'change' });
       changed += recips.length;
     }
     if (c.open_at && c.open_at > at) { // chưa mở: nhắc mốc theo giờ mở
@@ -348,7 +363,7 @@ export function sweepSchedule(at = now()) {
       const recent = (c.open_at && at - c.open_at < 36e5) || (!c.open_at && at - c.created < 36e5);
       if (recent && !openNotified('contest:' + c.id)) {
         markOpenNotified('contest:' + c.id);
-        for (const id of contestRecipients(c)) notify(id, 'sched_open', `Kỳ thi vừa mở: ${c.title}`, 'Kỳ thi đã mở, bạn có thể vào làm ngay.', `sched:contest:${c.id}:v${contestVer(c)}`);
+        for (const id of contestRecipients(c)) notifySched(id, 'sched_open', `Kỳ thi vừa mở: ${c.title}`, 'Kỳ thi đã mở, bạn có thể vào làm ngay.', `sched:contest:${c.id}:v${contestVer(c)}`, { subject: c.title, startAt: c.open_at ?? c.created, room: '', key: keyOf('contest', c.id), kind: 'open' });
         opened += contestRecipients(c).length;
       }
     }

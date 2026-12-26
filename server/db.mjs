@@ -89,7 +89,10 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='seen'")
 // --- Lịch thi (server/schedule.mjs): bảng mới + migration, giữ dữ liệu cũ ---
 db.exec(`CREATE TABLE IF NOT EXISTS sched_sessions(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), start_at INTEGER NOT NULL, duration_min INTEGER NOT NULL DEFAULT 60, room TEXT DEFAULT '', notes TEXT DEFAULT '', items TEXT DEFAULT '', remind TEXT NOT NULL DEFAULT '["1d","1h"]', created_by TEXT REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1, cancelled INTEGER DEFAULT 0, created INTEGER, updated INTEGER);
 CREATE INDEX IF NOT EXISTS i_sched_class ON sched_sessions(class_id, start_at);
-CREATE TABLE IF NOT EXISTS sched_state(key TEXT PRIMARY KEY, ver TEXT, notified_open INTEGER DEFAULT 0);`);
+CREATE TABLE IF NOT EXISTS sched_state(key TEXT PRIMARY KEY, ver TEXT, notified_open INTEGER DEFAULT 0);
+-- Web Push (server/push.mjs): đăng ký thiết bị nhận nhắc lịch thi --
+CREATE TABLE IF NOT EXISTS push_subs(id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, device TEXT DEFAULT '', created INTEGER, UNIQUE(user_id, endpoint));
+CREATE INDEX IF NOT EXISTS i_push_user ON push_subs(user_id);`);
 // Migration: cột remind cho contests (mốc nhắc JSON, mặc định ["1d","1h"]).
 if (!db.prepare("SELECT 1 FROM pragma_table_info('contests') WHERE name='remind'").get()) db.exec("ALTER TABLE contests ADD COLUMN remind TEXT");
 

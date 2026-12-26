@@ -13,6 +13,7 @@ import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './no
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor } from './multiclass.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
+import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV --- */
 import { xlsxBuffer } from './xlsx.mjs';
@@ -1696,3 +1697,11 @@ def('codeSavePrefs', ANY, (u, d) => {
   return {};
 });
 def('codeSolved', ANY, (u, d) => { limit('codesolved' + u.id, 30, 6e4); recordActivity(u.id, 'code', String(d.ref || 'python')); return { day: vnDay() }; });
+
+/* ---------- Web Push cho nhắc lịch thi (server/push.mjs) ---------- */
+// Khóa VAPID lấy từ biến môi trường (xem scripts/gen-vapid.mjs). Học sinh chỉ
+// đăng ký khi tự bấm "Bật nhắc lịch thi" (không tự xin quyền). Đăng xuất thì
+// service worker tự hủy đăng ký của thiết bị đó (xem public/sw.js).
+def('pushStatus', ANY, (u, d) => pushStatusFor(u, d));
+def('pushSubscribe', ANY, (u, d) => savePushSub(u, d));
+def('pushUnsubscribe', ANY, (u, d) => { run('DELETE FROM push_subs WHERE user_id=? AND endpoint=?', u.id, String(d.endpoint || '')); return { ok: true }; });
