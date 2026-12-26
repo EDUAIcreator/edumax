@@ -6,7 +6,7 @@ if (!one("SELECT 1 FROM users WHERE role='admin'")) {
   const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
   console.log(`\n==============================================\n  TÀI KHOẢN QUẢN TRỊ ĐẦU TIÊN (chỉ hiện một lần)\n  Tên đăng nhập: ${username}\n  Mật khẩu tạm : ${process.env.ADMIN_PASSWORD ? '(lấy từ ADMIN_PASSWORD)' : pass}\n==============================================`);
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.csv': 'text/csv; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.csv': 'text/csv; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 const CSP = "default-src 'self'; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 const cache = new Map();
 function statics(req, res, path) {
