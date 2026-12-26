@@ -21,8 +21,10 @@ import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, 
 
 migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu trước nếu có dữ liệu cũ)
 // --- Làm đề (Phần 1): cấu hình kỳ thi (mẫu, lượt, định hướng, công bố riêng) ---
-import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, DEFAULT_CONFIG } from './exam-config.mjs';
+import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shufflePartsOf } from './exam-config.mjs';
+import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
+migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
 
 export const API = {};
 const def = (name, roles, fn, open = false) => API[name] = { roles, fn, open };
@@ -497,9 +499,15 @@ function cleanQs(u, list) {
   });
 }
 const cleanG = g => Object.fromEntries(Object.entries(g || {}).filter(([k]) => /^(mc|tf|short|essay)(_ICT|_CS)?$/.test(k)).map(([k, v]) => [k, Math.max(0, Math.min(10, Math.round(Number(v || 0) * 100) / 100)) || 0]));
+/* --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): thứ tự phần I → IV. --- */
+const TORD = { mc: 0, tf: 1, short: 2, essay: 3 };
 def('exam', T, (u, d) => { const e = exam(u, d.id); return { ...e, questions: J(e.questions), groups: J(e.groups), share_meta: J(e.share_meta), subject: one('SELECT name FROM subjects WHERE id=?', e.subject_id)?.name, used: one('SELECT count(DISTINCT contest_id) n FROM sets WHERE exam_id=? AND contest_id IS NOT NULL', e.id).n, source: e.source_file && one('SELECT id,name FROM files WHERE id=? AND deleted IS NULL', e.source_file), problems: examProblems(J(e.questions), J(e.groups)) }; });
 def('saveExam', T, (u, d) => {
   const qs = cleanQs(u, d.questions), g = cleanG(d.groups), ready = d.status === 'ready'; const title = str(d.title, 200, 'tên đề');
+  // --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): lưu câu theo thứ tự
+  // phần I → II → III → IV (sắp xếp ổn định, giữ nguyên thứ tự trong phần).
+  // Đề cũ tự xếp lại khi mở soạn / mở làm bài, không bắt làm lại đề. ---
+  qs.sort((a, b) => (TORD[a.type] ?? 9) - (TORD[b.type] ?? 9));
   if (ready) { const p = examProblems(qs, g); if (p.length) throw new E(p.slice(0, 6).join('\n')); subj(d.subject_id); }
   if (d.folder_id) own(u, 'folders', d.folder_id); if (d.source_file) own(u, 'files', d.source_file);
   const v = [title, d.subject_id ? subj(d.subject_id) : null, grd(d.grade), int(d.duration, 1, 600, 'Thời gian (phút)'), d.folder_id || null, ready ? 'ready' : 'draft', JSON.stringify(qs), JSON.stringify(g)];
@@ -682,8 +690,12 @@ const ORD = ['mc', 'tf', 'short', 'essay'];
 function begin(u, s, kind, branch, deadline, cfg = null) {
   const cur = one('SELECT * FROM attempts WHERE set_id=? AND user_id=? AND kind=? AND submitted IS NULL', s.id, u.id, kind); if (cur && !fresh(cur.id).submitted) return { id: cur.id };
   const qs = J(s.content), br = branches(qs); if (br.length === 2 && !br.includes(branch)) throw new E('Vui lòng chọn nhánh ICT hoặc CS.');
-  let list = ORD.flatMap(t => { const x = activeQs(qs, branch).filter(q => q.type === t); return s.shuffle ? mix(x) : x; }); const o = {};
-  if (s.shuffle) for (const q of list) if (q.type === 'mc' && (cfg?.shuffle_o ?? true)) o[q.id] = mix(q.options.map((_, i) => i));
+  // --- Chia đề thành 4 phần theo loại câu + đảo trong từng phần (Chloe 21:51/21:54):
+  // đảo câu hỏi và đáp án chỉ trong phạm vi từng phần, không đảo xuyên phần;
+  // đáp án đúng đi theo đáp án qua cơ chế ord có sẵn (o[q.id] lưu thứ tự gốc). ---
+  const sp = shufflePartsOf(cfg, s.shuffle);
+  let list = ORD.flatMap(t => { const x = activeQs(qs, branch).filter(q => q.type === t); return sp[typePartOf({ type: t })].q ? mix(x) : x; }); const o = {};
+  for (const q of list) { if (!sp[typePartOf(q)].o) continue; if (q.type === 'mc' || q.type === 'tf') o[q.id] = mix(q.options.map((_, i) => i)); }
   const id = uid(); run('INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,branch,config) VALUES(?,?,?,?,?,?,?,?,?)', id, s.id, u.id, kind, now(), deadline, JSON.stringify({ q: list.map(q => q.id), o }), br.length === 2 ? branch : null, cfg ? JSON.stringify(cfg) : null); return { id };
 }
 function gate(u, c) {
@@ -705,7 +717,7 @@ def('contestInfo', ANY, (u, d) => {
   // --- Làm đề (Phần 2): định hướng ấn định cho người xem (nếu có) ---
   const myClasses = u.role === 'student' ? classIdsOf(c).filter(id => member(u, id)) : [];
   const fixedBranch = u.role === 'student' ? branchFor(cfg, myClasses) : null;
-  return { title: c.title, code: c.code, teacher: c.teacher, class_name: c.class_name, open_at: eff.open_at, close_at: eff.close_at, monitor: c.monitor, reveal: c.reveal, max: cfg.max_attempts, config: cfg, mode: cfg.mode, fixedBranch, state: u.role === 'student' ? studentState(u, c) : state(c), student: u.role === 'student', classes, my_open: eff.open_at, my_close: eff.close_at, sets: all('SELECT id,title,duration,content,groups FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => { const q = J(s.content), g = J(s.groups), b = branches(q), a = all("SELECT id,submitted,score,deadline FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' ORDER BY started", s.id, u.id).map(x => fresh(x.id)); const doing = a.find(x => !x.submitted); return { id: s.id, title: s.title, duration: s.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], used: a.filter(x => x.submitted).length, doing: doing?.id, doingLeft: doing ? Math.max(0, Math.ceil((doing.deadline - now()) / 6e4)) : null, final: finalScore(a.filter(x => x.submitted), cfg.score_mode), attempts: a.filter(x => x.submitted).map(x => ({ id: x.id, score: x.score, submitted: x.submitted })) }; }) };
+  return { title: c.title, code: c.code, teacher: c.teacher, class_name: c.class_name, open_at: eff.open_at, close_at: eff.close_at, monitor: c.monitor, reveal: c.reveal, max: cfg.max_attempts, config: cfg, mode: cfg.mode, fixedBranch, state: u.role === 'student' ? studentState(u, c) : state(c), student: u.role === 'student', classes, my_open: eff.open_at, my_close: eff.close_at, sets: all('SELECT id,title,duration,content,groups FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => { const q = J(s.content), g = J(s.groups), b = branches(q), a = all("SELECT id,submitted,score,deadline FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' ORDER BY started", s.id, u.id).map(x => fresh(x.id)); const doing = a.find(x => !x.submitted); return { id: s.id, title: s.title, duration: s.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], parts: typePartGroups(q, g, b.length === 2 ? 'max' : null), branchParts: b.length === 2 ? { ICT: typePartGroups(q, g, 'ICT'), CS: typePartGroups(q, g, 'CS') } : null, used: a.filter(x => x.submitted).length, doing: doing?.id, doingLeft: doing ? Math.max(0, Math.ceil((doing.deadline - now()) / 6e4)) : null, final: finalScore(a.filter(x => x.submitted), cfg.score_mode), attempts: a.filter(x => x.submitted).map(x => ({ id: x.id, score: x.score, submitted: x.submitted })) }; }) };
 });
 def('startAttempt', S, (u, d) => {
   const s = setOf(d.set_id); if (!s?.contest_id) deny(); const c = gate(u, one('SELECT * FROM contests WHERE id=?', s.contest_id)), st = studentState(u, c); if (!d.agree) throw new E('Vui lòng xác nhận đã đọc thông tin trước khi bắt đầu.');
@@ -717,7 +729,7 @@ def('startAttempt', S, (u, d) => {
   return tx(() => { const cur = one("SELECT id FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NULL", s.id, u.id); if (cur && !fresh(cur.id).submitted) return { id: cur.id }; const done = all("SELECT submitted,score FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NOT NULL ORDER BY submitted DESC", s.id, u.id); const cap = cfg.max_attempts; if (cap != null && done.length >= cap) throw new E('Bạn đã dùng hết lượt làm.'); if (cfg.wait_min > 0 && done.length && done[0].submitted + cfg.wait_min * 6e4 > now()) throw new E(`Hãy nghỉ ${cfg.wait_min} phút trước lượt làm tiếp theo.`); const extra = one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', s.contest_id, u.id)?.minutes || 0; return begin(u, s, 'contest', branch, Math.min(now() + (s.duration + extra) * 6e4, studentCloseCap(u, c) ?? Infinity), cfg); });
 });
 const linked = id => all('SELECT m.* FROM materials m WHERE m.public=1 AND m.deleted IS NULL').some(m => J(m.links).some(l => l.kind === 'exam' && l.id === id));
-def('practiceInfo', ANY, (u, d) => { const e = practiceExam(u, d.id), q = J(e.questions), g = J(e.groups), b = branches(q), open = one("SELECT a.id,a.deadline FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NULL ORDER BY a.started DESC", e.id, u.id); return { id: e.id, title: e.title, duration: e.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], doing: open?.id, doingLeft: open ? Math.max(0, Math.ceil((open.deadline - now()) / 6e4)) : null, history: all("SELECT a.id,a.score,a.submitted FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 10", e.id, u.id) }; });
+def('practiceInfo', ANY, (u, d) => { const e = practiceExam(u, d.id), q = J(e.questions), g = J(e.groups), b = branches(q), open = one("SELECT a.id,a.deadline FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NULL ORDER BY a.started DESC", e.id, u.id); return { id: e.id, title: e.title, duration: e.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], parts: typePartGroups(q, g, b.length === 2 ? 'max' : null), branchParts: b.length === 2 ? { ICT: typePartGroups(q, g, 'ICT'), CS: typePartGroups(q, g, 'CS') } : null, doing: open?.id, doingLeft: open ? Math.max(0, Math.ceil((open.deadline - now()) / 6e4)) : null, history: all("SELECT a.id,a.score,a.submitted FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 10", e.id, u.id) }; });
 // --- Làm đề (Phần 3): kiểm tra từng câu — chỉ ở chế độ Luyện tập, chỉ đúng 1 câu của chính lượt làm ---
 def('checkAnswer', S, (u, d) => {
   const a = mine(u, d.id); if (a.submitted) throw new E('Bài đã nộp.');
@@ -738,7 +750,7 @@ def('attempt', ANY, (u, d) => {
   const by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord);
   // --- Làm đề (Phần 1): bản chụp cấu hình của lượt làm (đã khóa), hoặc cấu hình hiện tại của kỳ thi ---
   const cfg = a.config ? J(a.config) : (s.contest_id ? configOf({ id: s.contest_id, reveal: s.reveal, max_attempts: s.max_attempts }) : { ...DEFAULT_CONFIG, mode: 'practice' });
-  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : 'Luyện tập', now: now(), deadline: a.deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], questions: o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })) }; }) };
+  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : 'Luyện tập', now: now(), deadline: a.deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: typePartGroups(J(s.content), J(s.groups), a.branch), questions: o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })) }; }) };
 });
 def('saveAttempt', ANY, (u, d) => {
   const a = mine(u, d.id); if (a.submitted) return { submitted: true }; const qs = new Map(J(setOf(a.set_id).content).map(q => [q.id, q])), ok = new Set(J(a.ord).q), sv = J(a.saved), ts = J(a.times);
@@ -758,7 +770,10 @@ const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.re
 def('result', ANY, (u, d) => {
   const a = fresh(d.id); if (!a) deny(); const s = setOf(a.set_id), boss = a.user_id !== u.id; if (boss && !(s.contest_id && a.kind === 'contest' && (adm(u) || s.c_owner === u.id))) deny(); if (!a.submitted && !boss) return { open: true };
   const show = boss || revealed(a, s), keys = J(s.answers), r = grade(J(s.content), keys, J(s.groups), J(a.saved), a.branch, J(a.manual)), sv = J(a.saved), by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord), st = one('SELECT name,username FROM users WHERE id=?', a.user_id);
-  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, reveal: s.reveal, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? a.score : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })), given: sv[id] ?? null, key: keys[id], ...r.detail[id] }; }) : null };
+  // --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): kết quả tính theo
+  // phần I/II/III/IV thay vì theo định hướng môn Tin (I/II/IIb) như trước. ---
+  const parts = show ? (() => { const m = new Map(); for (const id of o.q) { const q = by.get(id), p = typePartOf(q), d = r.detail[id], e = m.get(p) || { key: p, label: TYPE_PART_LABELS[p], pts: 0, max: 0, correct: 0, total: 0 }; e.pts = Math.round((e.pts + (d?.pts || 0)) * 100) / 100; e.max = Math.round((e.max + (d?.max || 0)) * 100) / 100; if (d?.pct === 100) e.correct++; e.total++; m.set(p, e); } return [...m.values()]; })() : null;
+  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, reveal: s.reveal, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? a.score : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })), given: sv[id] ?? null, key: keys[id], ...r.detail[id] }; }) : null };
 });
 def('gradeEssay', T, (u, d) => {
   const a = fresh(d.id), s = a && setOf(a.set_id); if (!a?.submitted || !s.contest_id || (s.c_owner !== u.id && !adm(u))) deny(); const m = J(a.manual), sv = J(a.saved), r0 = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
@@ -792,6 +807,11 @@ def('monitor', T, (u, d) => {
   const b = classId ? bestFor(c.id, [...inClass]) : best(c.id);
   return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, classStats, class_id: classId, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
 });
+// --- Làm đề (Phần 6): bộ đề ---
+def('saveExamSet', 'ta', (u, d) => { const r = saveExamSet(u, d); log(u, 'lưu bộ đề', r.id); return r; });
+def('examSets', 'ta', u => listExamSets(u));
+def('deleteExamSet', 'ta', (u, d) => { deleteExamSet(u, d.id); log(u, 'xóa bộ đề', d.id); });
+def('examSet', ANY, (u, d) => setDetail(u, d.id, d.exam_id || null));
 def('itemStats', T, (u, d) => {
   const c = contest(u, d.id);
   // --- Giao cho nhiều lớp (Phần A): thống kê câu theo lớp đang chọn ---

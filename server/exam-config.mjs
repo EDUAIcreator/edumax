@@ -19,7 +19,7 @@ export const DEFAULT_CONFIG = {
   template: 'custom', mode: 'exam', score_mode: 'best', max_attempts: 1,
   wait_min: 0, late_min: null, remind_mins: [10, 5, 1],
   branch_mode: 'student', branch: null, branch_by_class: {},
-  display: 'all', shuffle_q: false, shuffle_o: true, allow_back: true,
+  display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, allow_back: true,
   reveal_score: null, reveal_answers: null, reveal_explain: null, reveal_analysis: null,
 };
 export const TEMPLATES = [
@@ -48,7 +48,7 @@ export function normalizeConfig(input = {}, legacy = {}) {
   if (d.branch_by_class && typeof d.branch_by_class === 'object')
     for (const [k, v] of Object.entries(d.branch_by_class)) if (['ICT', 'CS'].includes(v)) cfg.branch_by_class[k] = v;
   if (d.display === 'one') cfg.display = 'one';
-  cfg.shuffle_q = d.shuffle_q === true; cfg.shuffle_o = d.shuffle_o !== false; cfg.allow_back = d.allow_back !== false;
+  cfg.shuffle_q = d.shuffle_q === true; cfg.shuffle_o = d.shuffle_o !== false; cfg.shuffle_parts = normalizeShuffleParts(d.shuffle_parts); cfg.allow_back = d.allow_back !== false;
   for (const k of ['reveal_score', 'reveal_answers', 'reveal_explain', 'reveal_analysis'])
     if (['after', 'closed', 'never'].includes(d[k])) cfg[k] = d[k];
   // Mẫu có sẵn chỉ điền giá trị mặc định cho các mục chưa được chỉ định.
@@ -116,6 +116,88 @@ export function partGroups(questions, branch) {
   const out = [];
   for (const q of questions) { const p = partOf(q, branch); if (!out.some(x => x.part === p)) out.push({ part: p, label: PART_LABELS[p], ids: [] }); out.find(x => x.part === p).ids.push(q.id); }
   return out;
+}
+
+/* ---------- Chia đề thành 4 phần theo LOẠI CÂU (Chloe 21:51) ----------
+ * Cách nhóm CHÍNH trong cả tạo đề và làm bài, cho mọi môn:
+ *   Phần I. Trắc nghiệm khách quan nhiều lựa chọn (mc)
+ *   Phần II. Trắc nghiệm đúng/sai (tf)
+ *   Phần III. Trắc nghiệm trả lời ngắn (short)
+ *   Phần IV. Phần tự luận (essay)
+ * Phần không có câu thì không hiện. Nhóm theo định hướng môn Tin (partOf /
+ * partGroups ở trên) vẫn giữ nguyên — hai cách nhóm cùng tồn tại: nhóm theo
+ * loại câu là nhóm chính, chọn nhánh ICT/CS vẫn như cũ.
+ * branch: null = đếm mọi câu (soạn đề); 'ICT'/'CS' = chỉ câu học sinh đó
+ * làm; 'max' = câu chung + max(ICT, CS) — dùng cho trang trước khi làm khi
+ * học sinh chưa chọn nhánh (cùng cách tính điểm của totalPoints). */
+export const TYPE_PARTS = [
+  { key: 'I', type: 'mc', label: 'Phần I. Trắc nghiệm khách quan nhiều lựa chọn', short: 'Phần I' },
+  { key: 'II', type: 'tf', label: 'Phần II. Trắc nghiệm đúng/sai', short: 'Phần II' },
+  { key: 'III', type: 'short', label: 'Phần III. Trắc nghiệm trả lời ngắn', short: 'Phần III' },
+  { key: 'IV', type: 'essay', label: 'Phần IV. Phần tự luận', short: 'Phần IV' },
+];
+export const TYPE_PART_LABELS = Object.fromEntries(TYPE_PARTS.map(p => [p.key, p.label]));
+export const PART_BY_TYPE = Object.fromEntries(TYPE_PARTS.map(p => [p.type, p.key]));
+export function typePartOf(q) { return PART_BY_TYPE[q.type] || 'I'; }
+function partCount(qs, type, branch) {
+  if (!branch) return qs.filter(q => q.type === type).length;
+  if (branch === 'max') {
+    if (branches(qs).length !== 2) return qs.filter(q => q.type === type).length;
+    const common = qs.filter(q => q.type === type && !(q.branch && ['ICT', 'CS'].includes(q.branch))).length;
+    const ict = qs.filter(q => q.type === type && q.branch === 'ICT').length;
+    const cs = qs.filter(q => q.type === type && q.branch === 'CS').length;
+    return common + Math.max(ict, cs);
+  }
+  return activeQs(qs, branch).filter(q => q.type === type).length;
+}
+function partPoints(g, type, branch) {
+  const n = t => Number(g[t] || 0);
+  if (branch && ['ICT', 'CS'].includes(branch)) return n(type) + n(type + '_' + branch);
+  return n(type) + Math.max(n(type + '_ICT'), n(type + '_CS'));
+}
+/** Các phần không trống, theo thứ tự I → IV: { part, type, label, short, n, pts }. */
+export function typePartGroups(questions, groups, branch = null) {
+  const qs = questions || [], g = groups || {}, out = [];
+  for (const p of TYPE_PARTS) {
+    const n = partCount(qs, p.type, branch);
+    if (n) out.push({ part: p.key, type: p.type, label: p.label, short: p.short, n, pts: partPoints(g, p.type, branch) });
+  }
+  return out;
+}
+
+/* ---------- Đảo câu hỏi và đáp án TRONG TỪNG PHẦN (Chloe 21:54) ----------
+ * Giáo viên bật/tắt riêng từng phần, riêng đảo câu hỏi (q) và đảo đáp án (o).
+ * Chỉ đảo trong phạm vi phần: câu không nhảy sang phần khác; số câu vẫn
+ * chạy liên tục qua các phần. Trả lời ngắn và tự luận không có đáp án để đảo.
+ * Mặc định: TẮT hết — giữ hành vi đảo đang có của app (shuffle_q=false nên
+ * trước đây mặc định không đảo gì cả).
+ * shuffle_parts = null (đề cũ, chưa có cài đặt riêng từng phần): giữ đúng
+ * hành vi cũ — đảo câu hỏi khi cờ shuffle của bộ đề bật; đảo phương án
+ * trắc nghiệm chỉ khi đã đảo câu hỏi; các ý Đúng/Sai không đảo. */
+export function normalizeShuffleParts(d) {
+  if (!d || typeof d !== 'object') return null;
+  const out = {};
+  for (const p of TYPE_PARTS) {
+    const v = d[p.key];
+    out[p.key] = { q: v?.q === true, o: (p.type === 'mc' || p.type === 'tf') ? v?.o === true : false };
+  }
+  return out;
+}
+/** Công tắc đảo hiệu lực cho một lượt làm (cfg = cấu hình đã chuẩn hóa hoặc
+ * null; setShuffle = cờ shuffle của bộ đề/kỳ thi). */
+export function shufflePartsOf(cfg, setShuffle) {
+  if (cfg?.shuffle_parts && typeof cfg.shuffle_parts === 'object') {
+    const out = {};
+    for (const p of TYPE_PARTS) { const v = cfg.shuffle_parts[p.key]; out[p.key] = { q: v?.q === true, o: (p.type === 'mc' || p.type === 'tf') ? v?.o === true : false }; }
+    return out;
+  }
+  const q = !!setShuffle, o = q && (cfg?.shuffle_o ?? true);
+  return { I: { q, o }, II: { q, o: false }, III: { q, o: false }, IV: { q, o: false } };
+}
+/** Có công tắc đảo nào đang bật không (để ghi cờ shuffle của kỳ thi). */
+export function anyShuffle(cfg) {
+  if (cfg?.shuffle_parts && typeof cfg.shuffle_parts === 'object') return Object.values(cfg.shuffle_parts).some(v => v?.q || v?.o);
+  return cfg?.shuffle_q === true;
 }
 
 /* ---------- Cơ chế 5 trạng thái câu — DÙNG CHUNG với agent "màu trạng thái câu" (Phần B) ----------

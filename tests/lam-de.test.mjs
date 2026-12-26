@@ -362,3 +362,57 @@ test('câu Đúng/Sai 500 ký tự + đoạn mã dài + bảng 6 cột: lưu và
   const r = await s1('result', { id: a.id });
   assert.equal(r.score, 10);
 });
+
+/* ---------- Làm đề — Phần 6: bộ đề ---------- */
+let exE1, exE2, set6;
+test('bộ đề chuẩn bị: 2 đề mới (1 giao qua kỳ thi, 1 luyện qua ngân hàng)', async () => {
+  const sid = (await A('subjects')).find(s => s.name === 'Tin học').id;
+  exE1 = (await A('saveExam', { title: 'Đề bộ 1', subject_id: sid, grade: 12, duration: 15, questions: [mc(1), mc(2), mc(3), mc(4)], groups: { mc: 10 }, status: 'ready' })).id;
+  exE2 = (await A('saveExam', { title: 'Đề bộ 2', subject_id: sid, grade: 12, duration: 15, questions: [mc(1), mc(2), mc(3), mc(4)], groups: { mc: 10 }, status: 'ready' })).id;
+  await A('shareExam', { id: exE2, kind: 'Kiểm tra chương', scope: 'student', topic: 'Ôn tập' });
+  await admin('reviewExam', { id: exE2, ok: true });
+  set6 = (await A('saveExamSet', { title: 'Đề chính thức 2025', items: [{ exam_id: exE1, code: '0503' }, { exam_id: exE2, code: '0504' }] })).id;
+});
+
+test('bộ đề: xem / mã trùng bị chặn / thiếu mã bị chặn / giáo viên khác không sửa/xóa được', async () => {
+  const list = await A('examSets');
+  assert.equal(list.length, 1); assert.equal(list[0].title, 'Đề chính thức 2025'); assert.equal(list[0].count, 2);
+  await A.no('saveExamSet', { title: 'Trùng mã', items: [{ exam_id: exE1, code: '0503' }, { exam_id: exE2, code: '0503' }] });
+  await A.no('saveExamSet', { title: 'Thiếu mã', items: [{ exam_id: exE1, code: '' }] });
+  await Bt.no('saveExamSet', { id: set6, title: 'Đổi tên trộm', items: [{ exam_id: exE1, code: '0503' }] });
+  await Bt.no('deleteExamSet', { id: set6 });
+  const d = await s1('examSet', { id: set6 });
+  assert.equal(d.items[0].code, '0503'); assert.equal(d.items[0].state, 'todo'); assert.equal(d.items[0].best, null);
+  assert.equal(d.items[0].count, 4, 'đề bộ 1 có 4 câu');
+  const nav = await s1('examSet', { id: set6, exam_id: exE2 });
+  assert.deepEqual(nav.nav, { i: 2, total: 2, prev: exE1, next: null });
+});
+
+test('bộ đề: trạng thái Chưa làm / Đang làm / Đã xong + điểm cao nhất theo lượt tốt nhất', async () => {
+  // Học sinh luyện dở đề exE2 rồi nộp.
+  const p = await s1('startPractice', { id: exE2 });
+  let d = await s1('examSet', { id: set6 });
+  assert.equal(d.items[1].state, 'doing', 'đang luyện dở exE2');
+  await s1('submitAttempt', { id: p.id });
+  // Kỳ thi trên exE1: làm đúng 2/4 câu = 5 điểm, rồi làm lại đúng hết = 10.
+  const con = await mkContest(A, exE1, { max_attempts: 3 }, { title: 'bo-de' });
+  const info = await s1('contestInfo', { code: (await A('monitor', { id: con })).code });
+  const half = async () => {
+    const at = await s1('startAttempt', { set_id: info.sets[0].id, agree: true });
+    const att = await s1('attempt', { id: at.id });
+    const t = Date.now();
+    const changes = att.questions.map((q, i) => { const n = +String(q.text).replace(/\D+/g, ''); return { id: q.id, v: i < 2 ? n % 4 : (n % 4 + 1) % 4, t }; });
+    await s1('saveAttempt', { id: at.id, changes });
+    await s1('submitAttempt', { id: at.id });
+  };
+  await half();
+  d = await s1('examSet', { id: set6 });
+  assert.equal(d.items[0].state, 'done'); assert.equal(d.items[0].best, 5, 'đúng 2/4 câu × 2,5 = 5 điểm');
+  assert.equal(d.items[1].state, 'done', 'đã nộp bài luyện exE2');
+  const a2 = await s1('startAttempt', { set_id: info.sets[0].id, agree: true });
+  await submitAnswers(s1, a2.id, 'full');
+  d = await s1('examSet', { id: set6 });
+  assert.equal(d.items[0].best, 10, 'làm lại đúng hết thì điểm cao nhất lên 10');
+  await A('deleteExamSet', { id: set6 });
+  assert.deepEqual(await A('examSets'), []);
+});
