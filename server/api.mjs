@@ -4,6 +4,7 @@ import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
+import { streakSummary, recordMistakeReview, isDay } from './streak.mjs';
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
@@ -28,7 +29,7 @@ const grd = v => int(v, 6, 12, 'Khối lớp');
 /* ---------- Tài khoản ---------- */
 export const pub = u => u && { id: u.id, username: u.username, name: u.name, role: u.role, status: u.status, must: !!u.must_change, prefs: J(u.prefs) || {}, created: u.created, login_at: u.login_at };
 def('me', ANY, u => ({ ...pub(u), devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n }), true);
-def('setPrefs', ANY, (u, d) => { run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ dark: !!d.dark, theme: int(d.theme, 0, 5, 'Bảng màu') }), u.id); }, true);
+def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {}; run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak }), u.id); }, true);
 def('changePassword', ANY, (u, d) => {
   limit('cp' + u.id, 10, 6e5);
   if (!check(d.old || '', u.pass)) throw new E('Mật khẩu hiện tại không đúng.');
@@ -324,7 +325,7 @@ function syncMistakes(u) {
 def('mistakes', S, u => { syncMistakes(u); const t = vnDate(), r = all('SELECT m.*,s.name subject FROM mistakes m LEFT JOIN subjects s ON s.id=m.subject_id WHERE m.user_id=? ORDER BY m.mastered,m.due', u.id); return { today: t, list: r.map(m => ({ id: m.id, question: J(m.question), subject: m.subject, source: m.source, stage: m.stage, due: m.due, mastered: !!m.mastered, ready: !m.mastered && m.due <= t })) }; });
 def('answerMistake', S, (u, d) => {
   const m = one('SELECT * FROM mistakes WHERE id=? AND user_id=?', d.id, u.id); if (!m) deny(); const q = J(m.question), k = J(m.answer), ok = percent(q, k, d.v) === 100;
-  if (!m.mastered && m.due <= vnDate()) { const st = ok ? m.stage + 1 : 0, done = st >= STEPS.length; run('UPDATE mistakes SET stage=?,mastered=?,due=? WHERE id=?', st, done, vnDate(now() + STEPS[Math.min(st, 4)] * DAY), m.id); /* ---- Bảng vàng (phần 2): cộng điểm ôn đủ câu sai ---- */ try { maybeAwardMistake(u.id); } catch (e) { console.error('golden mistake award', e); } return { ok, key: k, mastered: done, next: done ? null : STEPS[st] }; } return { ok, key: k, early: true };
+  if (!m.mastered && m.due <= vnDate()) { recordMistakeReview(u.id, m, ok); const st = ok ? m.stage + 1 : 0, done = st >= STEPS.length; run('UPDATE mistakes SET stage=?,mastered=?,due=? WHERE id=?', st, done, vnDate(now() + STEPS[Math.min(st, 4)] * DAY), m.id); /* ---- Bảng vàng (phần 2): cộng điểm ôn đủ câu sai ---- */ try { maybeAwardMistake(u.id); } catch (e) { console.error('golden mistake award', e); } return { ok, key: k, mastered: done, next: done ? null : STEPS[st] }; } return { ok, key: k, early: true };
 });
 
 /* ---------- Học liệu ---------- */
@@ -402,7 +403,32 @@ export function csv(u, kind, id) {
   deny();
 }
 
+/* ---------- Chuỗi học tập ----------
+ * Mọi con số do server/streak.mjs tính từ hoạt động thật. Chuỗi chỉ học sinh
+ * đó và giáo viên của lớp thấy; không có bảng xếp hạng chuỗi. */
+def('streak', 's', u => ({ ...streakSummary(u.id), hidden: !!(J(u.prefs)?.hideStreak) }));
+def('studentStreak', 'ta', (u, d) => {
+  const t = one(`SELECT * FROM users WHERE id=? AND role='student'`, d.user_id); if (!t) deny();
+  if (!adm(u) && !one(`SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.teacher_id=?`, t.id, u.id)) deny();
+  return { student: { id: t.id, name: t.name, username: t.username }, ...streakSummary(t.id, { teacher: true }) };
+});
+def('classStreaks', 'ta', (u, d) => {
+  cls(u, d.class_id);
+  return all(`SELECT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' ORDER BY u.name`, d.class_id).map(s => { const x = streakSummary(s.id, { teacher: true }); return { ...s, current: x.current, longest: x.longest, total: x.total, studied: x.studied }; });
+});
+def('classBreaks', 'ta', (u, d) => { cls(u, d.class_id); return all(`SELECT * FROM class_breaks WHERE class_id=? ORDER BY start_day`, d.class_id); });
+def('saveBreak', 'ta', (u, d) => {
+  cls(u, d.class_id);
+  const s = String(d.start || ''), e = String(d.end || '');
+  if (!isDay(s) || !isDay(e) || e < s) throw new E('Ngày nghỉ chưa hợp lệ.');
+  if (Date.parse(e) - Date.parse(s) > 180 * 864e5) throw new E('Một kỳ nghỉ tối đa 180 ngày.');
+  const id = uid(); run(`INSERT INTO class_breaks(id,class_id,start_day,end_day,label,created_by,created) VALUES(?,?,?,?,?,?,?)`, id, d.class_id, s, e, str(d.label, 80) || 'Nghỉ lễ', u.id, now());
+  log(u, 'đặt kỳ nghỉ cho lớp', d.class_id); return { id };
+});
+def('deleteBreak', 'ta', (u, d) => { const b = one(`SELECT * FROM class_breaks WHERE id=?`, d.id); if (!b) deny(); cls(u, b.class_id); run(`DELETE FROM class_breaks WHERE id=?`, d.id); });
+
 /* ================= Bảng vàng người học — phần 2: điểm tích lũy =================
+
    Điểm tích lũy tách hoàn toàn khỏi điểm học tập và chuỗi học tập. Máy chủ tự
    cộng từ hoạt động thật; trình duyệt không bao giờ gửi số điểm lên. */
 import { awardAttendance, recordRead, goldenMine, historyFor, getRates, setRates, revokePoints, recomputeTotals, markGoodQuestion, maybeAwardExam, maybeAwardMistake, RATE_DEFS, GOLDEN_BADGES } from './golden.mjs';

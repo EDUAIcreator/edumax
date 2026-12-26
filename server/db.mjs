@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS topics(id TEXT PRIMARY KEY, subject_id TEXT REFERENCE
 CREATE TABLE IF NOT EXISTS materials(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT, descr TEXT, body TEXT, subject_id TEXT, topic_id TEXT, grade INTEGER, public INTEGER, attachments TEXT, links TEXT, deleted INTEGER, created INTEGER, updated INTEGER);
 CREATE TABLE IF NOT EXISTS saved(user_id TEXT, kind TEXT, item_id TEXT, PRIMARY KEY(user_id,kind,item_id));
 CREATE TABLE IF NOT EXISTS mistakes(id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, qid TEXT, question TEXT, answer TEXT, subject_id TEXT, source TEXT, stage INTEGER DEFAULT 0, due TEXT, mastered INTEGER DEFAULT 0, UNIQUE(user_id,qid));
+CREATE TABLE IF NOT EXISTS streak_days(user_id TEXT REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, source TEXT, at INTEGER, PRIMARY KEY(user_id, day));
+CREATE INDEX IF NOT EXISTS i_streak_user ON streak_days(user_id);
+CREATE TABLE IF NOT EXISTS mistake_reviews(id TEXT PRIMARY KEY, mistake_id TEXT REFERENCES mistakes(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, due TEXT, at INTEGER, ok INTEGER);
+CREATE INDEX IF NOT EXISTS i_mrev_user ON mistake_reviews(user_id, at);
+CREATE TABLE IF NOT EXISTS class_breaks(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, start_day TEXT, end_day TEXT, label TEXT, created_by TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS badges(user_id TEXT REFERENCES users(id) ON DELETE CASCADE, key TEXT, at INTEGER, PRIMARY KEY(user_id, key));
 CREATE TABLE IF NOT EXISTS essays(id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), class_id TEXT REFERENCES classes(id), title TEXT, due INTEGER, questions TEXT, status TEXT DEFAULT 'draft', published INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS essay_subs(id TEXT PRIMARY KEY, essay_id TEXT REFERENCES essays(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, answers TEXT DEFAULT '{}', submitted INTEGER, scores TEXT DEFAULT '{}', comments TEXT DEFAULT '{}', graded INTEGER DEFAULT 0, updated INTEGER, UNIQUE(essay_id,user_id));
 CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, created INTEGER);
