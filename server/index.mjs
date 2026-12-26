@@ -1,6 +1,8 @@
 import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { join, extname, normalize } from 'node:path'; import { gzipSync } from 'node:zlib';
 import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
 import { API, register, sweep, csv, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
+/* --- Trạng thái hoạt động (phần 1): ghi "đã đăng nhập" khác với "đã vào nhưng chưa có nhịp tim nào" (xem server/activity.mjs) --- */
+import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
 import { startScheduleSweep } from './schedule.mjs';
 const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
@@ -44,7 +46,7 @@ const server = createServer(async (req, res) => {
     const name = path.slice(5);
     if (name === 'upload') { if (!full) throw new E('Vui lòng đăng nhập.', 401); return json(200, await upload(req, u, url.searchParams.get('kind'), url.searchParams.get('name'))); }
     const d = await body(req);
-    if (name === 'login') { const x = login(d.username, d.pass, ip); return json(200, pub(x), ck(session(x), 1209600)); }
+    if (name === 'login') { const x = login(d.username, d.pass, ip); recordLogin(x.id); return json(200, pub(x), ck(session(x), 1209600)); }
     if (name === 'register') { register(d, ip); return json(200, {}); }
     if (name === 'logout') { if (u) run('DELETE FROM sessions WHERE token=?', u.token); return json(200, {}, ck('', 0)); }
     const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404); if (!u) throw new E('Vui lòng đăng nhập.', 401);

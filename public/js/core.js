@@ -59,3 +59,23 @@ export const tabs = (list, cur) => html`<div class="tabs" role="tablist">${list.
 export const seg = (list, cur, a = 'seg') => html`<div class="seg">${list.map(([k, t]) => html`<button type="button" data-a="${a}" data-k="${k}" aria-pressed="${String(k) === String(cur)}">${t}</button>`)}</div>`;
 export const reload = () => dispatchEvent(new Event('edumax-reload'));
 export const onLeave = f => dispatchEvent(new CustomEvent('edumax-leave', { detail: f }));
+
+/* ================= Trạng thái hoạt động — nhịp tim (phần 2) — bắt đầu ================
+ * Trình duyệt báo hoạt động tối đa mỗi phút một lần, chỉ khi tab đang mở phía
+ * trước VÀ có bấm/gõ/cuộn trong 2 phút qua. Đang làm bài thi hoặc đang xem
+ * video trong học liệu thì vẫn tính (không cần bấm thêm). Máy chủ dùng giờ
+ * của máy chủ và chỉ cộng 1 phút mỗi nhịp — không gửi số phút lên. Mở nhiều
+ * tab hay nhiều máy cũng chỉ tính một lần (máy chủ chặn trùng trong 55 giây).
+ * Mất mạng thì nhịp đó bỏ qua, không làm hỏng trang. */
+let actLastInput = Date.now();
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(ev, () => { actLastInput = Date.now(); }, { passive: true });
+addEventListener('scroll', () => { actLastInput = Date.now(); }, { passive: true, capture: true });
+function actShouldPing() {
+  if (document.hidden || !st.me || st.me.role !== 'student' || st.me.must) return false;
+  if (location.hash.startsWith('#/lam-bai/')) return true; // đang làm bài thi
+  if (document.querySelector('#main iframe')) return true; // đang xem video trong học liệu
+  return Date.now() - actLastInput < 120e3;
+}
+function actTick() { if (actShouldPing()) api('activityPing', {}).catch(() => { }); }
+setInterval(actTick, 60e3); setTimeout(actTick, 15e3);
+/* ================= Trạng thái hoạt động — nhịp tim — hết ================= */

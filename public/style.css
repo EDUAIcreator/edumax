@@ -168,3 +168,15 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 .badge-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.badge{display:inline-flex;gap:7px;align-items:center;border:1px solid var(--line);border-radius:20px;padding:3px 12px 3px 3px;font-size:13.5px}.badge img{width:30px;height:30px;border-radius:50%;border:3px solid var(--ring,#38BDF8);flex:none}.badge b{font-weight:650}
 .streak-new{animation:streakPop .5s ease}
 @keyframes streakPop{from{transform:scale(.94);opacity:0}}
+
+/* ================= Trạng thái hoạt động (phần 1) — bắt đầu ================= */
+/* Chấm + chữ cạnh tên học sinh: xanh = đang hoạt động/đang làm bài, cam = lâu
+   chưa vào, xám = chưa từng đăng nhập/không rõ. Dùng biến màu theo giao diện
+   nên sáng/tối đều đọc được. */
+.act{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut);white-space:normal}
+.act i{width:8px;height:8px;border-radius:50%;background:var(--mut);flex:none}
+.act-active,.act-doing{color:var(--ok)}
+.act-active i,.act-doing i{background:var(--ok)}
+.act-idle{color:var(--warn)}
+.act-idle i{background:var(--warn)}
+/* ================= Trạng thái hoạt động (phần 1) — hết ================= */

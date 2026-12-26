@@ -6,6 +6,8 @@ import { grade, examProblems, problems, split, branches, activeQs, answered, per
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { streakSummary, recordMistakeReview, isDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
+import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity } from './activity.mjs';
+migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
@@ -93,7 +95,9 @@ def('classDetail', ANY, (u, d) => {
   const sc = classScores(c.id), mem = all('SELECT u.id,u.name,u.username,u.status ustatus,m.status,m.joined FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=?', c.id).map(m => ({ ...m, ...sc.of(m.id) })).sort((a, b) => a.name.localeCompare(b.name, 'vi')), act = mem.filter(m => m.status === 'active');
   const rk = act.filter(m => m.avg !== null).sort((a, b) => b.avg - a.avg); rk.forEach((m, i) => m.rank = i && Math.abs(rk[i - 1].avg - m.avg) < 1e-9 ? rk[i - 1].rank : i + 1);
   const show = !st || c.show_rank;
-  return { ...c, code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ name: m.name, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests: contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id) };
+  /* --- Trạng thái hoạt động (phần 1): học sinh không thấy trạng thái của bạn
+     khác — chỉ giáo viên lớp + quản trị viên nhận được bản đồ này. --- */
+  return { ...c, code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ name: m.name, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests: contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id) };
 });
 def('joinClass', S, (u, d) => {
   limit('join' + u.id, 15, 6e5); const c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code || '').trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.');
@@ -242,7 +246,7 @@ export function finish(a, reason, at) {
   /* ---- Bảng vàng (phần 2): cộng điểm làm đề nghiêm túc, không chặn nộp bài ---- */
   try { maybeAwardExam({ ...a, submitted: at }, s, r); } catch (e) { console.error('golden exam award', e); }
 }
-export function sweep() { maybeDailyBackup(); for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
+export function sweep() { maybeDailyBackup(); /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];
@@ -308,7 +312,10 @@ def('gradeEssay', T, (u, d) => {
 def('monitor', T, (u, d) => {
   const c = contest(u, d.id); sweep(); const b = best(c.id), rows = all("SELECT a.*,s.title set_title,s.content,s.pos,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id).map(a => { const q = new Map(J(a.content).map(x => [x.id, x])), sv = J(a.saved), l = J(a.ord).q; return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, set: a.set_title, submitted: a.submitted, reason: a.reason, done: l.filter(i => answered(q.get(i), sv[i])).length, count: l.length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null }; });
   const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).map(m => ({ ...m, submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
-  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
+  /* --- Trạng thái hoạt động (phần 1): chấm + chữ cạnh tên học sinh trong
+     bảng giám sát; giáo viên chỉ thấy học sinh của lớp mình (luật ở đây). --- */
+  const presence = presenceMap([...new Set([...rows.map(r => r.user_id), ...mems.map(m => m.id)])]);
+  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
 });
 def('itemStats', T, (u, d) => {
   const c = contest(u, d.id); return all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => {
@@ -478,6 +485,21 @@ def('goldenBoard', ANY, (u, d) => {
   return { ...data, globalOff: globalPublicOff() };
 });
 
+
+/* ---------- Trạng thái hoạt động & chuyên cần ----------
+ * Nhịp tim do trình duyệt gửi tối đa mỗi phút một lần; máy chủ chỉ cộng 1
+ * phút mỗi nhịp và dùng giờ của máy chủ (xem server/activity.mjs). Học sinh
+ * không thấy trạng thái của bạn khác; giáo viên chỉ xem lớp mình. */
+def('activityPing', ANY, (u, d) => { if (u.role !== 'student') return { ok: true }; return recordPing(u.id); });
+def('myActivity', S, u => myActivity(u.id));
+def('classAttendance', 'ta', (u, d) => { cls(u, d.class_id); return classAttendance(d.class_id); });
+def('studentActivity', 'ta', (u, d) => {
+  const t = one(`SELECT * FROM users WHERE id=? AND role='student'`, d.user_id); if (!t) deny();
+  if (!adm(u) && !one(`SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.teacher_id=?`, t.id, u.id)) deny();
+  return { student: { id: t.id, name: t.name, username: t.username }, ...studentDetail(t.id) };
+});
+def('activityNudge', 'ta', (u, d) => { cls(u, d.class_id); if (!Array.isArray(d.user_ids) || !d.user_ids.length) throw new E('Hãy chọn ít nhất một học sinh.'); return nudgeStudents(u, d.class_id, d.user_ids, d.text); });
+def('teacherAttention', 'ta', u => teacherAttention(u));
 /* ---------- Mục 1–3: sao lưu, thêm giờ / mở lại / thi bù / nhiều lớp, thông báo ---------- */
 def('backups', 'a', () => listBackups());
 def('backupNow', 'a', (u, d) => { const r = runBackup(true); log(u, 'sao lưu dữ liệu', r.name); return r; });
