@@ -150,7 +150,7 @@ function cleanQs(u, list) {
     if (q.image && !one("SELECT 1 FROM files WHERE id=? AND kind='img'", q.image)) q.image = null;
     const r = { id, type: q.type, text: String(q.text ?? '').normalize('NFC').slice(0, 20000), explain: big(q.explain), branch: ['ICT', 'CS'].includes(q.branch) ? q.branch : 'common', image: q.image || null };
     if (q.type === 'mc' || q.type === 'tf') r.options = (Array.isArray(q.options) ? q.options : []).slice(0, 8).map(big);
-    if (q.type === 'mc') r.answer = Number.isInteger(q.answer) ? q.answer : null; if (q.type === 'tf') r.answer = (Array.isArray(q.answer) ? q.answer : []).slice(0, 8).map(x => typeof x === 'boolean' ? x : null); if (q.type === 'short') r.answer = str(q.answer, 1000); if (q.type === 'essay') r.guide = big(q.guide); return r;
+    if (q.type === 'mc') r.answer = Number.isInteger(q.answer) ? q.answer : null; if (q.type === 'tf') r.answer = (Array.isArray(q.answer) ? q.answer : []).slice(0, 8).map(x => typeof x === 'boolean' ? x : null); if (q.type === 'short') r.answer = str(q.answer, 1000); if (q.type === 'essay') { r.guide = big(q.guide); const p = Number(q.pts); r.pts = Number.isFinite(p) ? Math.max(0, Math.min(10, Math.round(p * 100) / 100)) : null; } return r;
   });
 }
 const cleanG = g => Object.fromEntries(Object.entries(g || {}).filter(([k]) => /^(mc|tf|short|essay)(_ICT|_CS)?$/.test(k)).map(([k, v]) => [k, Math.max(0, Math.min(10, Math.round(Number(v || 0) * 100) / 100)) || 0]));
@@ -170,15 +170,16 @@ def('trash', T, u => [...all("SELECT id,title name,deleted,'exam' kind FROM exam
 def('restoreItem', T, (u, d) => { const t = { exam: 'exams', file: 'files', material: 'materials' }[d.kind]; if (!t) deny(); own(u, t, d.id); run(`UPDATE ${t} SET deleted=NULL WHERE id=?`, d.id); if (t === 'exams') run("UPDATE exams SET status='draft' WHERE id=?", d.id); });
 def('purgeItem', T, (u, d) => { const t = { exam: 'exams', file: 'files', material: 'materials' }[d.kind]; if (!t) deny(); if (!own(u, t, d.id).deleted) deny(); run(`DELETE FROM ${t} WHERE id=?`, d.id); if (t === 'files') run('UPDATE exams SET source_file=NULL WHERE source_file=?', d.id); });
 const withProblems = r => r.map(q => ({ ...q, id: uid() }));
-def('parseText', T, (u, d) => withProblems(parseQuestions(textLines(String(d.text || '').slice(0, 1e6)))));
+def('parseText', T, (u, d) => { const qs = parseQuestions(textLines(String(d.text || '').slice(0, 1e6))); return { questions: withProblems(qs), essayTotal: qs.essayTotal ?? null }; });
 def('parseWord', T, (u, d) => {
   const f = own(u, 'files', d.id); if (f.kind !== 'word' || f.deleted) deny(); if (/\.doc$/i.test(f.name)) return { name: f.name, questions: [], old: true };
   let r; try { r = readDocx(readFileSync(join(FILES, f.id))); } catch { throw new E('Không đọc được file Word. File có thể bị hỏng hoặc có mật khẩu; hãy mở bằng Word và lưu lại dạng .docx.'); }
-  const ids = {}, qs = parseQuestions(r.lines).map(q => {
+  const parsed = parseQuestions(r.lines), essayTotal = parsed.essayTotal ?? null;
+  const ids = {}, qs = parsed.map(q => {
     const imgs = []; const strip = s => String(s).replace(/\uE000(\d+)\uE001/g, (_, i) => { imgs.push(+i); return ''; }).trim();
     q.text = strip(q.text); q.options = q.options.map(strip); q.explain = strip(q.explain); if (q.guide) q.guide = strip(q.guide);
     if (imgs.length) { const i = imgs[0]; ids[i] ??= saveBuffer(u, 'img', r.images[i].name, r.images[i].data); if (ids[i]) q.image = ids[i]; else q.warn.push('Ảnh trong câu có định dạng chưa hỗ trợ, hãy chèn lại'); if (imgs.length > 1) q.warn.push('Câu có nhiều ảnh, chỉ giữ ảnh đầu tiên'); } return q;
-  }); return { name: f.name, questions: withProblems(qs) };
+  }); return { name: f.name, questions: withProblems(qs), essayTotal };
 });
 
 /* ---------- Ngân hàng đề ---------- */

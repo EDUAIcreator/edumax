@@ -1,4 +1,4 @@
-import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { DatabaseSync } from 'node:sqlite'; import { zip } from './zip.mjs';
+import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdtempSync, rmSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { DatabaseSync } from 'node:sqlite'; import { zip } from './zip.mjs';
 const PORT = 3900 + Math.floor(Math.random() * 90), B = `http://localhost:${PORT}`, dir = mkdtempSync(join(tmpdir(), 'edumax-')); let srv, db;
 const client = () => { let c = ''; const f = async (n, d = {}, o = {}) => { const r = await fetch(`${B}/api/${n}`, { method: 'POST', headers: { 'X-EduMax': '1', cookie: c, ...(o.h || {}) }, body: o.raw || JSON.stringify(d) }), s = r.headers.get('set-cookie'); if (s) c = s.split(';')[0]; const j = await r.json(); f.status = r.status; if (!r.ok && !o.err) throw new Error(`${n}: ${j.error}`); return j; }; f.no = async (n, d) => { const j = await f(n, d, { err: 1 }); assert.ok(f.status >= 400, n + ' phải bị từ chối'); return j.error; }; f.get = p => fetch(B + p, { headers: { cookie: c } }); return f; };
 const P = 'matkhau-kiem-thu', admin = client(), A = client(), Bt = client(), s1 = client(), s2 = client(); let cls, sid, ex, con, u1;
@@ -51,5 +51,27 @@ test('ngân hàng, học liệu, tệp', async () => {
 });
 test('tự luận: hướng dẫn và điểm chỉ hiện sau công bố', async () => {
   const d = { title: 'TL', class_id: cls, questions: [{ text: 'Q', max: 10, guide: 'BIMAT' }] }; await A.no('saveEssay', { ...d, questions: [{ text: 'Q', max: 9 }] }); const { id } = await A('saveEssay', d); await s1.no('essay', { id }); await A('essayAction', { id, do: 'open' }); await A.no('saveEssay', { ...d, id }); const e = await s1('essay', { id }); assert.ok(!/BIMAT/.test(JSON.stringify(e))); await s2.no('essay', { id }); const q = e.questions[0].id; await s1('saveEssaySub', { id, answers: { [q]: { text: 'bài' } }, submit: true }); await A.no('essayAction', { id, do: 'publish' }); const s = (await A('essay', { id })).subs.find(x => x.submitted); await A.no('gradeEssaySub', { id: s.id, scores: { [q]: 11 } }); await A('gradeEssaySub', { id: s.id, scores: { [q]: 8.5 }, comments: { [q]: 'Tốt' } }); assert.equal((await s1('essay', { id })).scores, null); await A('essayAction', { id, do: 'publish' }); assert.equal((await s1('essay', { id })).total, 8.5);
+});
+test('luồng Word tự luận: nhập → giao → làm → chấm, không lộ hướng dẫn', async () => {
+  const docxBuf = readFileSync(new URL('../public/mau-de-tu-luan.docx', import.meta.url));
+  const w = await A('upload?kind=word&name=mau-de-tu-luan.docx', 0, { raw: docxBuf });
+  const r = await A('parseWord', { id: w.id });
+  assert.equal(r.questions.length, 3); assert.equal(r.essayTotal, 4);
+  assert.equal(r.questions[0].type, 'mc'); assert.equal(r.questions[0].answer, 1);
+  assert.equal(r.questions[1].type, 'essay'); assert.equal(r.questions[1].pts, 3); assert.match(r.questions[1].guide, /Tính đúng đạo hàm/);
+  assert.equal(r.questions[2].type, 'essay'); assert.equal(r.questions[2].pts, 1);
+  const base = { title: 'Đề tự luận mẫu', subject_id: sid, grade: 12, duration: 30, questions: r.questions };
+  assert.match(await A.no('saveExam', { ...base, groups: { mc: 6, essay: 3 }, status: 'ready' }), /lệch 1/);
+  const ex2 = await A('saveExam', { ...base, groups: { mc: 6, essay: 4 }, status: 'ready' });
+  const con2 = (await A('createContest', { title: 'KT tự luận', class_id: cls, sets: [{ exam_id: ex2.id }], max_attempts: 1, monitor: 'none', reveal: 'after' })).id;
+  const m2 = await A('monitor', { id: con2 }), i2 = await s1('contestInfo', { code: m2.code }), a2 = await s1('startAttempt', { set_id: i2.sets[0].id, agree: true });
+  const w2 = await s1('attempt', { id: a2.id }); assert.ok(!/BIMAT|Tính đúng đạo hàm|Nêu đúng và có giải thích|"guide"|"answer"|"key"/.test(JSON.stringify(w2)));
+  const ch2 = w2.questions.map(q => ({ id: q.id, t: 100, v: q.type === 'mc' ? 1 : 'Bài làm của em' }));
+  await s1('saveAttempt', { id: a2.id, changes: ch2 }); await s1('submitAttempt', { id: a2.id });
+  let r2 = await s1('result', { id: a2.id }); assert.equal(r2.score, null); assert.equal(r2.auto, 6); assert.equal(r2.pending, true);
+  const e1 = w2.questions.find(q => q.type === 'essay' && q.pts === 3).id, e2 = w2.questions.find(q => q.type === 'essay' && q.pts === 1).id;
+  await A.no('gradeEssay', { id: a2.id, points: { [e1]: 3.5 } });
+  const g = await A('gradeEssay', { id: a2.id, points: { [e1]: 2, [e2]: 1 } }); assert.equal(g.score, 9);
+  r2 = await s1('result', { id: a2.id }); assert.equal(r2.score, 9);
 });
 test('tổng quan và tìm nhanh chạy cho mọi vai trò', async () => { for (const c of [admin, A, Bt, s1, s2]) { await c('home'); await c('search'); await c('feedback'); await c('essays'); await c('contests'); await c('materials'); } for (const n of ['library', 'trash']) await A(n); await admin('review'); });

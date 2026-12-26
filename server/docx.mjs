@@ -95,14 +95,31 @@ export function readDocx(buf) {
 }
 export const textLines = s => String(s).normalize('NFC').split(/\r?\n/).map(t => ({ t, m: '0'.repeat(t.length) }));
 const DS = s => [...s.matchAll(/đúng|sai|[đdsĐDS]/gi)].map(x => !/^s/i.test(x[0]));
+// Nhận diện tiêu đề phần tự luận và tiêu đề hướng dẫn chấm.
+const PRE = '(?:phần\\s*)?(?:(?:[IVX]+|\\d+|[A-D])\\s*[.:)\\-–]*\\s+)?(?:phần\\s+)?(?:câu\\s+hỏi\\s+|bài\\s+tập\\s+)?';
+const H_ESSAY = new RegExp(`^${PRE}tự\\s*luận(?![\\p{L}])`, 'iu'), H_OBJ = new RegExp(`^${PRE}trắc\\s*nghiệm(?![\\p{L}])`, 'iu');
+const H_GUIDE = /^(?:bảng\s+)?(?:đáp\s*án|hướng\s*dẫn\s*chấm|biểu\s*điểm|thang\s*điểm)(?:\s*(?:và|,|-|–)\s*(?:hướng\s*dẫn\s*chấm|biểu\s*điểm|thang\s*điểm))?(?:\s*(?:phần\s*)?tự\s*luận)?\s*[:.]?$/iu;
+const KEYROW = /^(?:\s*(?:câu\s*)?\d+\s*[.:\-)]?\s*(?:(?:[ĐDS][\s,]*){4}|[A-H])(?![\p{L}\d])[\s,;|]*)+$/iu;
 /** Tách câu hỏi theo quy tắc trong trang hướng dẫn. */
 export function parseQuestions(lines) {
-  const qs = [], table = {}; let q = null, branch = 'common', mode = 'text', inKey = false;
+  const qs = [], table = {}; let q = null, branch = 'common', mode = 'text', inKey = false, essay = false, guide = false, essayTotal = null;
   const cut = (l, re) => { const hits = [...l.t.matchAll(re)].map(x => ({ i: x.index + x[1].length, k: x[2], b: x.index + x[0].length })); return hits.map((h, i) => { const e = hits[i + 1]?.i ?? l.t.length; return { k: h.k, start: h.i, t: l.t.slice(h.b, e).trim(), mk: l.m.slice(h.i, e).includes('1') }; }); };
   for (const l of lines) {
     const t = l.t.trim(); let m;
-    if ((m = /^câu\s*(\d+)\s*[.:)]\s*/i.exec(t))) {
-      inKey = false; const rest = t.slice(m[0].length); q = { no: +m[1], branch, text: '', opts: [], items: [], ans: null, explain: '', warn: [] }; qs.push(q); mode = 'text';
+    // Dòng như "B. Tự luận" có thể là phương án B của câu đang đọc, không phải tiêu đề phần.
+    const isOpt = q && !q.essay && /^[A-D][.)]/.test(t) && t[0] === String.fromCharCode(65 + q.opts.length);
+    if (t.length < 160 && !isOpt && H_ESSAY.test(t)) { essay = true; guide = guide || inKey; inKey = false; q = null; branch = 'common'; const tm = /\(([\d.,]+)\s*(?:điểm|đ)\)/i.exec(t); if (tm) essayTotal = Number(tm[1].replace(',', '.')); continue; }
+    if (essay && t.length < 160 && H_OBJ.test(t)) { essay = false; q = null; inKey = guide; continue; }
+    if (H_GUIDE.test(t) && (essay || /tự\s*luận/i.test(t))) { essay = true; guide = true; mode = 'exp'; continue; }
+    if (essay && guide && KEYROW.test(t)) { for (const x of t.matchAll(/(\d+)\s*[.:\-)]?\s*((?:[ĐDS][\s,]*){4}|[A-H])/gi)) table[+x[1]] = x[2].trim(); continue; }
+    if (essay && guide && (m = /^(?:(?:câu|bài)\s*)?(\d+)\s*(?:\([^)]*\)\s*)?(?:[.:)]\s*|\t\s*|$)/i.exec(t))) {
+      const old = qs.find(x => x.essay && x.no === +m[1]), row = /^\d/.test(t);
+      if (old && (!row || t.includes('\t') || old !== q)) { q = old; mode = 'exp'; q.explain += (q.explain ? '\n' : '') + t.slice(m[0].length).replace(/\t+/g, ' · '); continue; }
+    }
+    if ((m = /^(câu|bài)\s*(\d+)\s*(\(\s*([\d.,]+)\s*(?:điểm|đ)\s*\))?\s*([.:)])?\s*/i.exec(t)) && (m[3] || m[5]) && (essay || /^c/i.test(m[1]))) {
+      const pts = m[4] ? Number(m[4].replace(',', '.')) : null; m[1] = m[2];
+      if (essay) { inKey = false; guide = false; q = { no: +m[1], branch: 'common', essay: true, pts, text: t.slice(m[0].length).trim(), opts: [], items: [], ans: null, explain: '', warn: [] }; qs.push(q); mode = 'text'; continue; }
+      inKey = false; const rest = t.slice(m[0].length); q = { no: +m[1], branch, text: '', opts: [], items: [], ans: null, explain: '', warn: [], pts }; qs.push(q); mode = 'text';
       const off = l.t.indexOf(t) + m[0].length; const r = { t: l.t.slice(off), m: l.m.slice(off) };
       const o = cut(r, /(\t|\s{2,})([A-H])[.)]\s*/g);
       if (o.length >= 2 && o[0].k === 'A') { q.text = r.t.slice(0, o[0].start).trim(); q.opts = o; mode = 'opt'; } else q.text = rest;
@@ -116,6 +133,12 @@ export function parseQuestions(lines) {
     if ((m = /^(?:phần\s+(?:riêng\s*)?[:.\-–]?\s*)?(ICT|CS)\b/i.exec(t)) && t.length < 90 && !(q && mode === 'exp')) { branch = m[1].toUpperCase(); q = null; continue; }
     if (/^phần\s+([IVX]+|\d+)\b/i.test(t)) { q = null; continue; }
     if (!q) continue;
+    if (q.essay) {
+      if ((m = /^(?:lời\s*giải|giải\s*thích|đáp\s*án|gợi\s*ý(?:\s*(?:trả\s*lời|chấm))?|hướng\s*dẫn(?:\s*(?:chấm|giải|trả\s*lời))?|biểu\s*điểm|thang\s*điểm)\s*[:.]\s*(.*)$/i.exec(t))) { q.explain += (q.explain ? '\n' : '') + m[1]; mode = 'exp'; }
+      else if (mode === 'exp') q.explain += '\n' + l.t.trimEnd().replace(/\t+/g, ' · ');
+      else q.text += '\n' + l.t.trimEnd();
+      continue;
+    }
     if ((m = /^đáp\s*án(?:\s*đúng)?\s*[:.]\s*(.+)$/i.exec(t))) { q.ans = m[1].trim(); mode = 'ans'; continue; }
     if ((m = /^(?:lời\s*giải|giải\s*thích|hướng\s*dẫn\s*giải)\s*[:.]?\s*(.*)$/i.exec(t))) { q.explain = m[1]; mode = 'exp'; continue; }
     if (mode === 'exp') { q.explain += '\n' + l.t.trimEnd(); continue; }
@@ -126,9 +149,10 @@ export function parseQuestions(lines) {
     if (!t) { if (mode === 'text' && q.text) q.text += '\n'; continue; }
     if (mode === 'opt') q.opts[q.opts.length - 1].t += '\n' + l.t.trimEnd(); else if (mode === 'item') q.items[q.items.length - 1].t += '\n' + l.t.trimEnd(); else if (mode === 'text') q.text += (q.text ? '\n' : '') + l.t.trimEnd();
   }
-  const last = {}; qs.forEach((x, i) => last[x.no] = (last[x.no] || 0) + 1);
-  return qs.map(x => {
+  const last = {}; qs.filter(x => !x.essay).forEach(x => last[x.no] = (last[x.no] || 0) + 1);
+  const out = qs.map(x => {
     const r = { type: 'mc', branch: x.branch, text: x.text.trim(), explain: x.explain.trim(), options: [], warn: x.warn }, k = last[x.no] === 1 ? table[x.no] : null;
+    if (x.essay) { r.type = 'essay'; r.branch = 'common'; r.guide = r.explain; r.explain = ''; if (x.pts != null) r.pts = x.pts; if (/cần gõ lại|cần chèn lại/.test(r.text + r.guide)) r.warn.push('Có công thức hoặc hình cần làm lại'); return r; }
     const pick = (src, eq) => { const v = src.filter(s => s !== null); if (!v.length) { r.warn.push('Chưa nhận diện được đáp án'); return null; } if (v.some(s => !eq(s, v[0]))) { r.warn.push('Các nguồn đáp án mâu thuẫn, hãy tự chọn'); return null; } return v[0]; };
     if (table[x.no] && last[x.no] > 1) r.warn.push('Số câu bị trùng nên không dùng bảng đáp án cuối file');
     if (x.opts.length >= 2) {
@@ -141,8 +165,10 @@ export function parseQuestions(lines) {
       r.answer = pick([a?.length === 4 ? a : null, b?.length === 4 ? b : null, mk.some(Boolean) ? mk : null], (p, s) => p.join() === s.join()) || [null, null, null, null];
       if (r.options.length !== 4) r.warn.push('Câu Đúng/Sai cần đủ 4 ý');
     } else if (x.ans) { r.type = 'short'; r.answer = x.ans; }
-    else { r.type = 'essay'; r.guide = r.explain; r.explain = ''; r.warn.push('Không có phương án hay đáp án, tạm xếp là tự luận'); }
+    else { r.type = 'essay'; r.guide = r.explain; r.explain = ''; if (x.pts != null) r.pts = x.pts; r.warn.push('Không có phương án hay đáp án, tạm xếp là tự luận'); }
     if (/cần gõ lại|cần chèn lại/.test(r.text + r.options.join() + r.explain)) r.warn.push('Có công thức hoặc hình cần làm lại');
     return r;
   });
+  if (essayTotal != null) out.essayTotal = essayTotal;
+  return out;
 }

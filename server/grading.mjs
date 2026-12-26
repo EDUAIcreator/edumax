@@ -7,7 +7,7 @@ const TF = [0, 10, 25, 50, 100];
 const cents = v => BigInt(Math.round(Number(v || 0) * 100));
 const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a || 1n; };
 const add = ([a, b], [c, d]) => { const n = a * d + c * b, m = b * d, g = gcd(n < 0n ? -n : n, m); return [n / g, m / g]; };
-const toNum = ([n, d]) => Number((2n * n + d) / (2n * d)) / 100;
+const toNum = ([n, d]) => n === 0n ? 0 : Number((2n * n + d) / (2n * d)) / 100;
 export const normShort = s => String(s ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ').replace(/−/g, '-').replace(/(\d)\s*,\s*(\d)/g, '$1.$2').replace(/^\+/, '');
 const numEq = (a, b) => { const r = /^-?\d+(\.\d+)?$/; return r.test(a) && r.test(b) && Number(a) === Number(b); };
 export const shortOk = (key, v) => { const x = normShort(v); return !!x && String(key).split(';').map(normShort).filter(Boolean).some(k => k === x || numEq(k, x)); };
@@ -22,16 +22,17 @@ export function percent(q, key, v) {
 export function grade(content, keys, groups, saved, branch, manual = {}) {
   const qs = activeQs(content, branch), count = {};
   for (const q of qs) count[gkey(q)] = (count[gkey(q)] || 0) + 1;
+  const em = essayMaxes(qs, groups);
   let auto = [0n, 1n], sum = [0n, 1n], correct = 0, pending = false; const detail = {};
   for (const q of qs) {
     const g = gkey(q), tot = cents(groups[g]), n = BigInt(count[g]), max = toNum([tot, n]);
     if (q.type === 'essay') {
-      const m = manual[q.id];
-      if (!answered(q, saved[q.id])) { detail[q.id] = { max, pts: 0, pct: 0 }; continue; }
-      if (typeof m !== 'number') { pending = true; detail[q.id] = { max, pts: null, pct: null }; continue; }
-      const pts = m >= max ? [tot, n] : [cents(m), 1n];
-      sum = add(sum, pts); if (m >= max) correct++;
-      detail[q.id] = { max, pts: Math.min(m, max), pct: max ? Math.min(100, m / max * 100) : 0 }; continue;
+      const m = manual[q.id], mf = em.get(q.id) || [tot, n], maxE = toNum(mf);
+      if (!answered(q, saved[q.id])) { detail[q.id] = { max: maxE, pts: 0, pct: 0 }; continue; }
+      if (typeof m !== 'number') { pending = true; detail[q.id] = { max: maxE, pts: null, pct: null }; continue; }
+      const pts = m >= maxE ? mf : [cents(m), 1n];
+      sum = add(sum, pts); if (m >= maxE) correct++;
+      detail[q.id] = { max: maxE, pts: Math.min(m, maxE), pct: maxE ? Math.min(100, m / maxE * 100) : 0 }; continue;
     }
     const pct = percent(q, keys[q.id], saved[q.id]), pts = [tot * BigInt(pct), n * 100n];
     auto = add(auto, pts); sum = add(sum, pts); if (pct === 100) correct++;
@@ -65,14 +66,40 @@ export function examProblems(qs, groups) {
   const t = totalPoints(qs, groups);
   if (!t.equal) out.push('Tổng điểm nhánh ICT và CS phải bằng nhau');
   if (Math.abs(t.total - 10) > 1e-9) out.push(`Tổng điểm bài là ${String(t.total).replace('.', ',')}, cần đúng 10`);
+  out.push(...essayPointProblems(qs, groups));
   return out;
 }
 /** Tách phần học sinh được thấy khỏi đáp án. */
 export function split(qs) {
   const content = [], keys = {};
   for (const q of qs) {
-    content.push({ id: q.id, type: q.type, text: q.text, options: q.options || [], branch: q.branch || 'common', image: q.image || null });
+    content.push({ id: q.id, type: q.type, text: q.text, options: q.options || [], branch: q.branch || 'common', image: q.image || null, ...(q.type === 'essay' ? { pts: q.pts ?? null } : {}) });
     keys[q.id] = { answer: q.answer ?? null, explain: q.explain || '', guide: q.guide || '' };
   }
   return { content, keys };
+}
+/** Điểm tối đa từng câu tự luận, dạng phân số [tử (xu), mẫu]: câu ghi điểm thì
+ * giữ nguyên điểm đó; câu không ghi điểm chia đều phần còn lại của nhóm. */
+export function essayMaxes(qs, groups) {
+  const m = new Map(), byKey = {};
+  for (const q of qs) if (q.type === 'essay') (byKey[gkey(q)] ||= []).push(q);
+  for (const [g, list] of Object.entries(byKey)) {
+    const tot = cents(groups[g] || 0), assigned = list.filter(q => q.pts != null), sumA = assigned.reduce((a, q) => a + cents(q.pts), 0n), rest = list.filter(q => q.pts == null), rem = tot - sumA > 0n ? tot - sumA : 0n;
+    for (const q of assigned) m.set(q.id, [cents(q.pts), 1n]);
+    for (const q of rest) m.set(q.id, [rem, BigInt(rest.length)]);
+  }
+  return m;
+}
+const fmtPt = v => String(Math.round(v * 100) / 100).replace('.', ',');
+/** Báo lệch khi tổng điểm riêng của câu tự luận khác điểm nhóm (câu chưa ghi điểm
+ * thì chia đều phần còn lại nên luôn khớp; tổng đã ghi vượt nhóm cũng bị báo). */
+export function essayPointProblems(qs, groups) {
+  const out = [], byKey = {};
+  for (const q of qs) if (q.type === 'essay') (byKey[gkey(q)] ||= []).push(q);
+  for (const [g, list] of Object.entries(byKey)) {
+    const total = Number(groups[g] || 0), assigned = list.filter(q => q.pts != null), sum = assigned.reduce((a, q) => a + Number(q.pts), 0), d = Math.round((sum - total) * 100) / 100;
+    if (!assigned.length) continue;
+    if (sum > total + 0.005 || (assigned.length === list.length && Math.abs(d) > 0.005)) out.push(`Tự luận: tổng điểm các câu là ${fmtPt(sum)}, điểm nhóm là ${fmtPt(total)} — lệch ${fmtPt(Math.abs(d))} điểm`);
+  }
+  return out;
 }
