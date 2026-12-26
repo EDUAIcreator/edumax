@@ -6,58 +6,45 @@
 <title>Phòng code · EduMax</title>
 <meta name="description" content="Phòng code EduMax: viết và chạy Python, SQL, HTML/CSS/JS ngay trong trình duyệt.">
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/vendor/codemirror/codemirror.css">
-<link rel="stylesheet" href="/vendor/codemirror/addon/dialog/dialog.css">
-<link rel="stylesheet" href="/vendor/codemirror/theme/material-darker.css">
 <link rel="stylesheet" href="/code/code.css">
-<script src="/vendor/codemirror/codemirror.js" defer></script>
-<script src="/vendor/codemirror/mode/python/python.js" defer></script>
-<script src="/vendor/codemirror/mode/clike/clike.js" defer></script>
-<script src="/vendor/codemirror/mode/sql/sql.js" defer></script>
-<script src="/vendor/codemirror/mode/xml/xml.js" defer></script>
-<script src="/vendor/codemirror/mode/css/css.js" defer></script>
-<script src="/vendor/codemirror/mode/javascript/javascript.js" defer></script>
-<script src="/vendor/codemirror/mode/htmlmixed/htmlmixed.js" defer></script>
-<script src="/vendor/codemirror/addon/edit/closebrackets.js" defer></script>
-<script src="/vendor/codemirror/addon/edit/matchbrackets.js" defer></script>
-<script src="/vendor/codemirror/addon/dialog/dialog.js" defer></script>
-<script src="/vendor/codemirror/addon/search/searchcursor.js" defer></script>
-<script src="/vendor/codemirror/addon/search/search.js" defer></script>
-<script src="/vendor/codemirror/addon/comment/comment.js" defer></script>
-<script src="/vendor/codemirror/addon/selection/active-line.js" defer></script>
 <script src="/code/examples.js" defer></script>
 <script src="/code/samples.js" defer></script>
-<script src="/code/code.js" defer></script>
+<script src="/code/code.js" type="module" defer></script>
 </head>
 <body>
 <a class="skip" href="#editorWrap">Đến ô soạn mã</a>
 <header class="chead">
-  <a class="brand" href="/#/"><img src="/logo.png" alt="EduMax" width="34" height="34"><span>EduMax<small>Phòng code</small></span></a>
+  <a class="brand" href="/#/"><img src="/logo-cut.webp" alt="EduMax" width="34" height="34"><span>Phòng code</span></a>
   <div class="langs" role="group" aria-label="Ngôn ngữ">
     <button type="button" data-lang="python" aria-pressed="true">Python</button>
-    <button type="button" data-lang="cpp" aria-pressed="false">C++ <span class="soon">Sắp có</span></button>
     <button type="button" data-lang="sql" aria-pressed="false">SQL</button>
-    <button type="button" data-lang="html" aria-pressed="false">HTML/CSS/JS</button>
+    <button type="button" data-lang="html" aria-pressed="false">HTML &amp; CSS</button>
   </div>
   <div class="ctools">
-    <button type="button" id="btnRun" class="btn pri">Chạy <kbd>Ctrl+Enter</kbd></button>
-    <button type="button" id="btnStop" class="btn" disabled>Dừng</button>
+    <span id="fileName" class="fname" title="Tên tệp đang mở">main.py</span>
+    <span id="runState" class="mut sm" role="status">Python sẵn sàng</span>
+    <button type="button" id="btnFormat" class="btn" title="Định dạng lại mã (thụt lề + dọn khoảng trắng)">Định dạng</button>
+    <span id="saveState" class="mut sm" role="status">Đã lưu</span>
+    <button type="button" id="btnRestore" class="btn" title="Đưa mã về mẫu ban đầu của ngôn ngữ này">Khôi phục mẫu</button>
+    <button type="button" id="btnDownload" class="btn">Tải về</button>
     <button type="button" id="btnFontDown" class="btn" aria-label="Chữ nhỏ lại">A−</button>
     <button type="button" id="btnFontUp" class="btn" aria-label="Chữ lớn lên">A+</button>
     <button type="button" id="btnDark" class="btn" aria-label="Đổi giao diện sáng/tối">Tối</button>
+    <button type="button" id="btnRun" class="btn run">Chạy <kbd>Ctrl+Enter</kbd></button>
     <span id="meName" class="mut sm"></span>
   </div>
 </header>
 <div class="mtabs" role="tablist" aria-label="Khu vực">
   <button type="button" role="tab" data-mtab="code" aria-selected="true">Mã</button>
+  <button type="button" role="tab" data-mtab="input" aria-selected="false">Dữ liệu vào</button>
   <button type="button" role="tab" data-mtab="out" aria-selected="false">Kết quả</button>
-  <button type="button" role="tab" data-mtab="left" aria-selected="false">Đề bài</button>
+  <button type="button" role="tab" data-mtab="left" aria-selected="false">Bài của em</button>
 </div>
 <main class="layout" id="layout">
-  <aside id="leftPanel" class="left" aria-label="Ví dụ và tệp">
-    <div class="ltabs" role="tablist" aria-label="Ví dụ và tệp của tôi">
+  <aside id="leftPanel" class="left" aria-label="Ví dụ và bài của em">
+    <div class="ltabs" role="tablist" aria-label="Ví dụ và bài của tôi">
       <button type="button" role="tab" data-ltab="ex" aria-selected="true">Ví dụ</button>
-      <button type="button" role="tab" data-ltab="files" aria-selected="false">Tệp của tôi</button>
+      <button type="button" role="tab" data-ltab="files" aria-selected="false">Bài của em</button>
     </div>
     <div id="exList" class="exlist"></div>
     <div id="fileList" class="filelist" hidden>
@@ -65,12 +52,13 @@
         <button type="button" id="btnNew" class="btn min">Mới</button>
         <button type="button" id="btnDup" class="btn min">Nhân bản</button>
         <button type="button" id="btnRename" class="btn min">Đổi tên</button>
-        <button type="button" id="btnDownload" class="btn min">Tải về</button>
+        <button type="button" id="btnDelete" class="btn min">Xóa</button>
         <button type="button" id="btnOpen" class="btn min">Mở tệp…</button>
         <input type="file" id="fileInput" accept=".py,.sql,.html,.cpp,.c,.h,.css,.js" hidden>
       </div>
       <ul id="projects" class="plist"></ul>
       <p class="mut sm" id="quota"></p>
+      <p class="mut sm">Bài lưu theo tài khoản, mở máy khác vẫn có. Mất mạng thì lưu tạm trên máy rồi đồng bộ lại.</p>
     </div>
     <div id="exDetail" class="exdetail" hidden></div>
   </aside>
@@ -81,16 +69,25 @@
       <button type="button" role="tab" data-htab="css" aria-selected="false">CSS</button>
       <button type="button" role="tab" data-htab="js" aria-selected="false">JavaScript</button>
     </div>
-    <div id="cppNote" class="note" hidden>C++ đang được chuẩn bị, sẽ chạy được ở giai đoạn 5. Bạn vẫn có thể soạn mã và xem ví dụ.</div>
-    <div id="editorWrap"><textarea id="editor" aria-label="Ô soạn mã"></textarea></div>
+    <div id="editorWrap"><div id="editor" aria-label="Ô soạn mã"></div></div>
     <p id="escHint" class="hint" hidden>Đã nhấn Esc — nhấn Tab để thoát khỏi ô soạn mã.</p>
-    <div id="stdinBox" hidden>
-      <label class="f" for="stdin"><span>Dữ liệu vào — cho hàm input()</span><small>Mỗi dòng là một lần nhập. Viết sẵn trước khi bấm Chạy.</small></label>
-      <textarea id="stdin" rows="3" placeholder="Ví dụ:&#10;An&#10;15"></textarea>
-    </div>
   </section>
   <div class="grip" id="gripR" role="separator" aria-orientation="vertical" aria-label="Đổi độ rộng cột phải" tabindex="0"></div>
-  <section id="rightPanel" class="right" aria-label="Kết quả">
+  <section id="rightPanel" class="right" aria-label="Dữ liệu vào và kết quả">
+    <div id="pyBox">
+      <div id="stdinWrap">
+        <label class="f" for="stdin"><span>Dữ liệu đầu vào</span><small>Mỗi dòng là một lần nhập (input()). Viết sẵn trước khi bấm Chạy.</small></label>
+        <textarea id="stdin" rows="6" placeholder="Ví dụ:&#10;An&#10;15"></textarea>
+      </div>
+      <div id="outWrap">
+        <div class="out-head"><b>Kết quả</b><span id="runTime" class="mut sm"></span><button type="button" id="btnClearOut" class="btn min">Xóa</button></div>
+        <div id="progress" class="progress" hidden>
+          <div class="pbar"><i id="progressFill"></i></div>
+          <span id="progressText" class="sm"></span>
+        </div>
+        <pre id="output" class="output" aria-live="polite"></pre>
+      </div>
+    </div>
     <div id="sqlBox" hidden>
       <label class="f" for="sampleSel"><span>Cơ sở dữ liệu mẫu</span></label>
       <div class="frow">
@@ -112,6 +109,7 @@
         </ul>
       </details>
       <div id="schema" class="schema"></div>
+      <div id="sqlOut" class="sqlout"></div>
     </div>
     <div id="viewBox" hidden>
       <label class="f" for="viewSel"><span>Khổ xem trước</span></label>
@@ -120,13 +118,6 @@
         <option value="phone">Điện thoại (390 px)</option>
       </select>
     </div>
-    <div class="out-head"><b>Kết quả</b><span id="runStatus" class="mut sm" role="status"></span></div>
-    <div id="progress" class="progress" hidden>
-      <div class="pbar"><i id="progressFill"></i></div>
-      <span id="progressText" class="sm"></span>
-    </div>
-    <pre id="output" class="output" aria-live="polite"></pre>
-    <div id="sqlOut" class="sqlout"></div>
     <div id="previewWrap" class="preview-wrap" hidden>
       <iframe id="preview" sandbox="allow-scripts" title="Xem trước trang web"></iframe>
     </div>

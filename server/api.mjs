@@ -4,7 +4,7 @@ import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
-import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders } from './streak.mjs';
+import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
 import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity } from './activity.mjs';
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
@@ -1653,3 +1653,46 @@ def('musicSeasonSave', 'a', (u, d) => saveSeason(u, d));
 def('musicSeasonDelete', 'a', (u, d) => deleteSeason(u, d.id));
 def('setContestMusic', T, (u, d) => { const c = contest(u, d.id); run('UPDATE contests SET music_off=? WHERE id=?', d.music_off ? 1 : 0, c.id); return { music_off: !!d.music_off }; });
 def('musicExamState', ANY, (u, d) => examState(u, d.attempt_id));
+
+/* ================= Phòng code v2 (phần 1+2) =================
+ * Bài lưu THEO TÀI KHOẢN trên máy chủ (mở máy khác vẫn có); mất mạng thì
+ * client lưu tạm vào IndexedDB rồi đồng bộ lại khi có mạng. Giới hạn
+ * 200 KB/bài, 100 bài/người (giữ như bản cũ). codeSolved ghi ngày học
+ * chuỗi khi chạy xong một bài — recordActivity chỉ ghi tối đa 1 dòng mỗi
+ * học sinh mỗi ngày (PRIMARY KEY của streak_days). */
+const CODE_LANGS = ['python', 'sql', 'html', 'cpp'];
+const CODE_MAX_BYTES = 200 * 1024, CODE_MAX_PROJECTS = 100;
+const codeSize = c => new TextEncoder().encode(JSON.stringify(c || {})).length;
+const codeRow = r => r ? { id: r.id, lang: r.lang, name: r.name, code: J(r.code) || {}, stdin: r.stdin || '', updated: r.updated } : null;
+def('codeList', ANY, u => all('SELECT id,lang,name,updated,code FROM code_projects WHERE user_id=? ORDER BY updated DESC', u.id).map(r => ({ id: r.id, lang: r.lang, name: r.name, updated: r.updated, bytes: codeSize(J(r.code)) })));
+def('codeGet', ANY, (u, d) => { const r = one('SELECT * FROM code_projects WHERE id=? AND user_id=?', String(d.id || ''), u.id); if (!r) throw new E('Không tìm thấy bài này.'); return codeRow(r); });
+def('codeSave', ANY, (u, d) => {
+  const lang = String(d.lang || '');
+  if (!CODE_LANGS.includes(lang)) throw new E('Ngôn ngữ không hợp lệ.');
+  const name = String(d.name || '').trim().slice(0, 80) || 'Bài ' + lang;
+  const code = d.code && typeof d.code === 'object' ? d.code : {};
+  if (codeSize(code) > CODE_MAX_BYTES) throw new E('Bài đã vượt 200 KB — hãy xóa bớt mã rồi lưu lại.');
+  const stdin = String(d.stdin || '').slice(0, 20000);
+  const id = String(d.id || '');
+  if (id) {
+    const r = one('SELECT user_id FROM code_projects WHERE id=?', id);
+    if (r && r.user_id !== u.id) throw new E('Không tìm thấy bài này.');
+    run(`INSERT INTO code_projects(id,user_id,lang,name,code,stdin,updated,created) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET lang=excluded.lang,name=excluded.name,code=excluded.code,stdin=excluded.stdin,updated=excluded.updated`, id, u.id, lang, name, JSON.stringify(code), stdin, now(), now());
+    return { id };
+  }
+  if (one('SELECT count(*) n FROM code_projects WHERE user_id=?', u.id).n >= CODE_MAX_PROJECTS) throw new E('Đã đủ 100 bài. Hãy xóa bớt bài cũ trước.');
+  const nid = uid();
+  run('INSERT INTO code_projects(id,user_id,lang,name,code,stdin,updated,created) VALUES(?,?,?,?,?,?,?,?)', nid, u.id, lang, name, JSON.stringify(code), stdin, now(), now());
+  return { id: nid };
+});
+def('codeDelete', ANY, (u, d) => { const r = one('SELECT id FROM code_projects WHERE id=? AND user_id=?', String(d.id || ''), u.id); if (!r) throw new E('Không tìm thấy bài này.'); run('DELETE FROM code_projects WHERE id=?', r.id); return {}; });
+def('codePrefs', ANY, u => { const r = one('SELECT * FROM code_prefs WHERE user_id=?', u.id); return r ? { tab: r.tab, splitL: r.split_l, splitR: r.split_r, font: r.font } : {}; });
+def('codeSavePrefs', ANY, (u, d) => {
+  const tab = ['python', 'sql', 'html'].includes(d.tab) ? d.tab : null;
+  const splitL = d.splitL == null ? null : int(d.splitL, 180, 560, 'Độ rộng cột trái');
+  const splitR = d.splitR == null ? null : int(d.splitR, 260, 720, 'Độ rộng cột phải');
+  const font = d.font == null ? null : int(d.font, 12, 20, 'Cỡ chữ');
+  run(`INSERT INTO code_prefs(user_id,tab,split_l,split_r,font,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET tab=excluded.tab,split_l=excluded.split_l,split_r=excluded.split_r,font=excluded.font,updated=excluded.updated`, u.id, tab, splitL, splitR, font, now());
+  return {};
+});
+def('codeSolved', ANY, (u, d) => { limit('codesolved' + u.id, 30, 6e4); recordActivity(u.id, 'code', String(d.ref || 'python')); return { day: vnDay() }; });

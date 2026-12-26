@@ -1,10 +1,11 @@
-/* Phòng code — dùng cùng tông màu và chữ với EduMax, không động vào style.css. */
-:root{--p:#1d4e89;--pd:#163d6c;--ps:#e6eef8;--bg:#f4f6f8;--card:#fff;--ink:#17212e;--mut:#566274;--line:#dbe1e8;--soft:#eef1f5;--ok:#17734a;--oks:#e3f4ec;--warn:#8a5700;--warns:#fdf1da;--bad:#b3261e;--bads:#fce9e7;--acc:#e4572e;--sh:0 1px 2px #1021360d,0 4px 14px #1021360a;--r:12px;--on:#fff;--cm-fs:15px;color-scheme:light}
+/* Phòng code v2 — dùng cùng tông màu và chữ với EduMax, không động vào style.css.
+   Màu chính: xanh đậm #0154AB (lấy từ logo), điểm nhấn cam #E4572E. */
+:root{--p:#0154AB;--pd:#013d86;--ps:#e6eef8;--bg:#f4f6f8;--card:#fff;--ink:#17212e;--mut:#566274;--line:#dbe1e8;--soft:#eef1f5;--ok:#17734a;--oks:#e3f4ec;--warn:#8a5700;--warns:#fdf1da;--bad:#b3261e;--bads:#fce9e7;--acc:#e4572e;--sh:0 1px 2px #1021360d,0 4px 14px #1021360a;--r:12px;--on:#fff;--cm-fs:15px;color-scheme:light}
 [data-dark="1"]{--bg:#11161d;--card:#1a212b;--ink:#e8edf3;--mut:#a3afbd;--line:#303b49;--soft:#232c38;--p:#8bb8ee;--pd:#a9cbf4;--ps:#22344b;--ok:#74d3a4;--oks:#173629;--warn:#f0c064;--warns:#3a2e14;--bad:#ff9d95;--bads:#432220;--on:#0e1721;--sh:0 1px 2px #0006;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 "Be Vietnam Pro","Segoe UI",system-ui,-apple-system,Roboto,"Noto Sans",sans-serif;display:flex;flex-direction:column;overflow:hidden}
-[hidden]{display:none!important} /* .htabs và vài khối khác đặt display riêng, sẽ lấn thuộc tính hidden nếu không có dòng này */
+[hidden]{display:none!important}
 h1{font-size:28px;margin:0}h2{font-size:18px;margin:0 0 12px}p{margin:0 0 10px}
 a{color:var(--p)}.mut{color:var(--mut)}.sm{font-size:13.5px}
 :focus-visible{outline:3px solid var(--p);outline-offset:2px}
@@ -24,8 +25,8 @@ code{background:var(--soft);border-radius:5px;padding:1px 5px;font:.92em ui-mono
 .langs{display:flex;gap:4px;flex-wrap:wrap}
 .langs button{border:1px solid var(--line);background:var(--card);border-radius:9px;padding:7px 13px;font-weight:600;color:var(--mut)}
 .langs button[aria-pressed="true"]{background:var(--ps);border-color:var(--p);color:var(--pd)}
-.soon{font-size:11.5px;font-weight:700;background:var(--warns);color:var(--warn);border-radius:6px;padding:1px 6px;margin-left:4px}
 .ctools{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fname{font-weight:700;font-family:ui-monospace,Consolas,Menlo,monospace;font-size:14.5px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn{display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:38px;padding:7px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600;text-decoration:none;color:var(--ink);white-space:nowrap}
 .btn:hover{border-color:var(--mut)}
 .btn.pri{background:var(--p);border-color:var(--p);color:var(--on)}
@@ -33,6 +34,13 @@ code{background:var(--soft);border-radius:5px;padding:1px 5px;font:.92em ui-mono
 .btn.min{min-height:32px;padding:4px 11px;font-size:14px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn kbd{margin-left:2px}
+.btn.run{background:#17734a;border-color:#17734a;color:#fff}
+.btn.run:hover{background:#125c3b}
+.btn.run kbd{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.45);color:#fff}
+.btn.stop{background:#b3261e;border-color:#b3261e;color:#fff}
+.btn.stop:hover{background:#8f1d17}
+#saveState.ok{color:var(--ok);font-weight:600}
+#saveState.warn{color:var(--warn);font-weight:600}
 
 /* Tab trên điện thoại */
 .mtabs{display:none}
@@ -50,8 +58,8 @@ code{background:var(--soft);border-radius:5px;padding:1px 5px;font:.92em ui-mono
 
 /* Cột trái */
 .ltabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
-.ltabs button,.htabs button{border:0;background:none;padding:9px 12px;font-weight:600;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap}
-.ltabs button[aria-selected="true"],.htabs button[aria-selected="true"]{color:var(--p);border-color:var(--p)}
+.ltabs button{border:0;background:none;padding:9px 12px;font-weight:600;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap}
+.ltabs button[aria-selected="true"]{color:var(--p);border-color:var(--p)}
 .exlist h3{font-size:14px;color:var(--mut);margin:14px 0 6px}
 .exlist h3:first-child{margin-top:0}
 .exitem{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 12px;margin-bottom:7px}
@@ -72,18 +80,24 @@ code{background:var(--soft);border-radius:5px;padding:1px 5px;font:.92em ui-mono
 .plist .del{border:0;background:none;color:var(--mut);border-radius:7px;padding:4px 8px}
 .plist .del:hover{background:var(--bads);color:var(--bad)}
 
-/* Giữa: trình soạn */
+/* Giữa: trình soạn (CodeMirror 6) */
 .htabs{display:flex;gap:4px;border-bottom:1px solid var(--line);background:var(--card);padding:0 10px;flex:none}
+.htabs button{border:0;background:none;padding:9px 12px;font-weight:600;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap}
+.htabs button[aria-selected="true"]{color:var(--p);border-color:var(--p)}
 #editorWrap{flex:1;min-height:0;position:relative}
-#editorWrap .CodeMirror{position:absolute;inset:0;height:100%;font-size:var(--cm-fs);background:var(--card);color:var(--ink)}
-.CodeMirror{font-family:ui-monospace,Consolas,Menlo,monospace}
-.CodeMirror-gutters{background:var(--soft);border-right:1px solid var(--line)}
-[data-dark="1"] #editorWrap .CodeMirror{background:#1a212b;color:#e8edf3}
-[data-dark="1"] .CodeMirror-gutters{background:#232c38}
+#editor{position:absolute;inset:0}
+#editor .cm-editor{height:100%;background:var(--card);color:var(--ink);font-size:var(--cm-fs)}
+#editor .cm-content{font-family:ui-monospace,Consolas,Menlo,monospace;font-variant-ligatures:none}
+#editor .cm-gutters{background:var(--soft);border-right:1px solid var(--line);color:var(--mut)}
+#editor .cm-activeLineGutter{background:var(--soft)}
+#editor .cm-errline{background:var(--bads)}
+#editor .cm-errline.cm-activeLine{background:#fbd9d5}
+[data-dark="1"] #editor .cm-editor{background:#1a212b;color:#e8edf3}
+[data-dark="1"] #editor .cm-gutters{background:#232c38}
+[data-dark="1"] #editor .cm-errline{background:#432220}
+[data-dark="1"] #editor .cm-errline.cm-activeLine{background:#552a27}
 .hint{margin:0;padding:8px 14px;background:var(--warns);color:var(--warn);font-weight:600;flex:none}
-.note{border-radius:10px;padding:12px 15px;background:var(--ps);margin:12px 12px 0;flex:none}
-#stdinBox{flex:none;padding:12px 14px;background:var(--card);border-top:1px solid var(--line)}
-#stdinBox textarea{width:100%;min-height:64px}
+#stdinWrap textarea{width:100%;min-height:96px}
 label.f,.f{display:block;margin-bottom:8px}
 .f>span{display:block;font-weight:600;margin-bottom:5px;font-size:14.5px}
 .f>small{display:block;color:var(--mut);margin-top:4px}
@@ -92,7 +106,7 @@ input[type=text],select,textarea{width:100%;border:1px solid #8b98a8;border-radi
 textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,Consolas,Menlo,monospace}
 
 /* Cột phải */
-.out-head{display:flex;gap:10px;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.out-head{display:flex;gap:10px;justify-content:space-between;align-items:center;margin:12px 0 8px}
 .progress{margin-bottom:10px}
 .pbar{height:8px;background:var(--soft);border-radius:9px;overflow:hidden}
 .pbar i{display:block;height:100%;width:0;background:var(--p);transition:width .2s}
@@ -100,6 +114,7 @@ textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,Consolas,Menlo
 .output:empty::before{content:"Chưa có kết quả. Bấm Chạy để xem.";color:var(--mut);font-family:inherit}
 .output .err{color:var(--bad);font-weight:600}
 .output .ok{color:var(--ok);font-weight:600}
+.output .hintline{color:var(--bad);font-weight:400;margin-top:8px;display:block}
 .sqlout table{border-collapse:collapse;width:100%;margin-bottom:14px;font-size:14px}
 .sqlout th,.sqlout td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .sqlout th{background:var(--soft)}
@@ -113,7 +128,7 @@ textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,Consolas,Menlo
 .sqldiff{margin:10px 0;font-size:14px}
 .sqldiff summary{cursor:pointer;font-weight:600}
 .sqldiff ul{margin:8px 0 0;padding-left:20px}
-.preview-wrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.preview-wrap{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff;margin-top:12px}
 .preview-wrap iframe{display:block;width:100%;height:420px;border:0;background:#fff}
 .preview-wrap.phone iframe{width:390px;max-width:100%;height:640px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .console-box{margin-top:14px}
@@ -128,7 +143,7 @@ textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,Consolas,Menlo
 .dlg h2{margin:0 0 8px}
 .dlg .frow{margin-top:16px}
 
-/* Điện thoại: tab Mã | Kết quả | Đề bài */
+/* Điện thoại: tab Mã | Dữ liệu vào | Kết quả | Bài của em */
 @media(max-width:900px){
   body{overflow:auto}
   .layout{display:block;flex:none}
@@ -139,11 +154,15 @@ textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,Consolas,Menlo
   .left,.right{border:0}
   #editorWrap{height:calc(100dvh - 210px);min-height:320px}
   .layout[data-mtab="code"] .left,.layout[data-mtab="code"] .right{display:none}
+  .layout[data-mtab="input"] .left,.layout[data-mtab="input"] .center{display:none}
+  .layout[data-mtab="input"] #outWrap,.layout[data-mtab="input"] #sqlBox,.layout[data-mtab="input"] #viewBox,.layout[data-mtab="input"] #previewWrap,.layout[data-mtab="input"] #consoleBox{display:none}
   .layout[data-mtab="out"] .left,.layout[data-mtab="out"] .center{display:none}
+  .layout[data-mtab="out"] #stdinWrap{display:none}
   .layout[data-mtab="left"] .center,.layout[data-mtab="left"] .right{display:none}
   .chead{padding:8px 10px;gap:8px}
   .brand small{display:none}
   .ctools .btn kbd{display:none}
+  .fname{max-width:120px}
   .preview-wrap iframe{height:360px}
   .preview-wrap.phone iframe{height:560px}
 }

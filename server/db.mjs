@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS badges(user_id TEXT REFERENCES users(id) ON DELETE CA
 /* --- Chuỗi học tập (phần 3): mốc đã ăn mừng, một dòng mỗi học sinh mỗi ngày ---
    Ghi lúc ăn mừng để tải lại trang hay đổi máy cũng không chạy lại. */
 CREATE TABLE IF NOT EXISTS streak_celebrations(user_id TEXT REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, milestone INTEGER, at INTEGER, PRIMARY KEY(user_id, day));
+CREATE TABLE IF NOT EXISTS code_projects(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, lang TEXT NOT NULL CHECK(lang IN('python','sql','html','cpp')), name TEXT NOT NULL, code TEXT NOT NULL DEFAULT '{}', stdin TEXT DEFAULT '', updated INTEGER NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS i_codeproj_user ON code_projects(user_id, updated);
+CREATE TABLE IF NOT EXISTS code_prefs(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, tab TEXT, split_l INTEGER, split_r INTEGER, font INTEGER, updated INTEGER);
 /* ---------- Bản đồ kiến thức ---------- */
 CREATE TABLE IF NOT EXISTS k_topics(id TEXT PRIMARY KEY, subject_id TEXT NOT NULL REFERENCES subjects(id), grade INTEGER NOT NULL, name TEXT NOT NULL, pos INTEGER DEFAULT 0, owner TEXT REFERENCES users(id), created INTEGER);
 CREATE TABLE IF NOT EXISTS k_reqs(id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES k_topics(id) ON DELETE CASCADE, name TEXT NOT NULL, pos INTEGER DEFAULT 0, owner TEXT REFERENCES users(id), created INTEGER);

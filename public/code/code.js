@@ -1,59 +1,109 @@
-/* Phòng code EduMax — chạy hoàn toàn trong trình duyệt, máy chủ không chạy mã.
-   Python: Pyodide trong Web Worker. SQL: sql.js trong Web Worker.
-   HTML/CSS/JS: xem trước trong iframe sandbox, không đọc được dữ liệu EduMax. */
+/* Phòng code EduMax v2 — CodeMirror 6, lưu bài theo tài khoản trên máy chủ,
+   Python chạy bằng Pyodide trong Web Worker, SQL bằng sql.js, HTML xem
+   trước trong iframe sandbox. Mã chỉ chạy trong trình duyệt, máy chủ
+   không chạy mã học sinh. */
+import { createCodeEditor } from '/vendor/codemirror6/codemirror6.js';
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const LANGS = { python: 'Python', cpp: 'C++', sql: 'SQL', html: 'HTML/CSS/JS' };
-const MODES = { python: 'text/x-python', cpp: 'text/x-c++src', sql: 'text/x-sql', html: 'text/html', css: 'text/css', js: 'text/javascript' };
-const EXTS = { py: 'python', sql: 'sql', cpp: 'cpp', c: 'cpp', h: 'cpp', html: 'html', css: 'html', js: 'html' };
-const MAX_BYTES = 200 * 1024, MAX_PROJECTS = 100, RUN_TIMEOUT = 5000, OUT_LIMIT = 20000;
+const LANGS = { python: 'Python', sql: 'SQL', html: 'HTML/CSS/JS' };
+const FILE_NAMES = { python: 'main.py', sql: 'query.sql', html: 'index.html', css: 'style.css', js: 'script.js', cpp: 'main.cpp' };
+const MAX_BYTES = 200 * 1024, MAX_PROJECTS = 100, RUN_TIMEOUT = 10000, OUT_LIMIT = 1000000;
 const PY_ERR = {
   SyntaxError: 'Lỗi cú pháp: Python không hiểu câu lệnh. Kiểm tra dấu hai chấm, dấu ngoặc và chính tả.',
   IndentationError: 'Lỗi thụt dòng: các dòng trong cùng một khối phải thụt vào giống nhau (thường 4 khoảng trắng).',
   NameError: 'Tên chưa được định nghĩa: kiểm tra chính tả của biến hoặc hàm, hoặc biến chưa được gán giá trị.',
   TypeError: 'Lỗi kiểu dữ liệu: ví dụ cộng số với chữ, hoặc gọi hàm với sai kiểu dữ liệu.',
-  ZeroDivisionError: 'Lỗi chia cho 0: không thể chia một số cho 0.',
+  ValueError: 'Lỗi giá trị: dữ liệu nhập vào không đúng dạng, ví dụ nhập chữ vào chỗ cần số.',
   IndexError: 'Lỗi chỉ số: vị trí trong danh sách vượt quá số phần tử có sẵn.',
-  EOFError: 'Chương trình cần nhập dữ liệu (input()) nhưng ô "Dữ liệu vào" đã hết dòng. Hãy viết sẵn dữ liệu vào rồi chạy lại.',
-  ValueError: 'Lỗi giá trị: dữ liệu nhập vào không đúng dạng, ví dụ nhập chữ vào chỗ cần số.'
+  ZeroDivisionError: 'Lỗi chia cho 0: không thể chia một số cho 0.',
 };
-let me = null, lang = 'python', htab = 'html', cm = null, escArmed = false;
-let project = null, projects = [], saveTimer = null, running = false, runTimer = null, runStart = 0;
+const TEMPLATES = {
+  python: 'print("Xin chào Việt Nam!")\nprint("Mình đang học Python ở Phòng code.")\n',
+  sql: '-- Viết câu lệnh SQL ở đây, rồi bấm Chạy.\nSELECT * FROM Sach;\n',
+  html: '<h1>Xin chào!</h1>\n<p>Trang web đầu tiên của mình.</p>\n',
+  css: 'body { font-family: sans-serif; padding: 16px; }\nh1 { color: #0154AB; }\n',
+  js: 'console.log("Xin chào!");\n',
+};
+let me = null, lang = 'python', htab = 'html', editor = null, escArmed = false;
+let project = null, projects = [], saveTimer = null, prefsTimer = null, running = false, runTimer = null, runStart = 0;
 let pyWorker = null, pyState = 'idle'; // idle | loading | ready | dead
 let sqlWorker = null, sqlState = 'idle', sqlBytes = null, sqlSample = 'library', sqlDirty = false;
-const docs = {};
-const blankCode = () => ({ py: '', cpp: '', sql: '', html: '', css: '', js: '' });
-const fieldOf = () => lang === 'html' ? htab : lang;
+let online = navigator.onLine;
 const live = m => { $('#live').textContent = m; };
 const fmtTime = ms => (ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' giây';
+const codeBytes = c => new TextEncoder().encode(JSON.stringify(c || {})).length;
 
-/* ---------- IndexedDB: dự án lưu theo từng người dùng ---------- */
+/* ---------- Gọi API EduMax ---------- */
+async function api(name, body = {}) {
+  const r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('Lỗi ' + r.status));
+  return j;
+}
+
+/* ---------- IndexedDB v2: bộ đệm ngoại tuyến + hàng đợi đồng bộ ---------- */
 let idbP = null;
 function idb() {
   if (idbP) return idbP;
   idbP = new Promise((ok, no) => {
-    const req = indexedDB.open('edumax-code', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('projects', { keyPath: 'key' });
+    const req = indexedDB.open('edumax-code-v2', 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore('projects', { keyPath: 'id' }); req.result.createObjectStore('meta', { keyPath: 'key' }); };
     req.onsuccess = () => ok(req.result);
     req.onerror = () => no(req.error);
   });
   return idbP;
 }
-const idbTx = (mode, fn) => idb().then(db => new Promise((ok, no) => {
-  const tx = db.transaction('projects', mode), st = tx.objectStore('projects');
+const idbTx = (store, mode, fn) => idb().then(db => new Promise((ok, no) => {
+  const tx = db.transaction(store, mode), st = tx.objectStore(store);
   const r = fn(st);
   tx.oncomplete = () => ok(r && r.result !== undefined ? r.result : undefined);
   tx.onerror = () => no(tx.error);
 }));
-const idbPut = p => idbTx('readwrite', st => st.put(p));
-const idbDel = key => idbTx('readwrite', st => st.delete(key));
-const idbAll = () => idb().then(db => new Promise((ok, no) => {
-  const req = db.transaction('projects', 'readonly').objectStore('projects').getAll();
-  req.onsuccess = () => ok(req.result.filter(p => p.owner === me.username));
-  req.onerror = () => no(req.error);
-}));
-const codeBytes = c => new TextEncoder().encode(JSON.stringify(c || {})).length;
+const idbPutProject = p => idbTx('projects', 'readwrite', st => st.put(p));
+const idbDelProject = id => idbTx('projects', 'readwrite', st => st.delete(id));
+const idbAllProjects = () => idbTx('projects', 'readonly', st => st.getAll());
+const idbPutMeta = (key, value) => idbTx('meta', 'readwrite', st => st.put({ key, value }));
+const idbGetMeta = key => idbTx('meta', 'readonly', st => st.get(key)).then(r => r?.value);
+
+/* Chuyển bài cũ (IndexedDB v1 'edumax-code', chỉ lưu trên trình duyệt) lên
+   máy chủ — chạy một lần cho mỗi tài khoản, giữ nguyên kho cũ làm dự phòng. */
+async function migrateOld() {
+  try {
+    if (await idbGetMeta('migrated:' + me.username)) return;
+    const old = await new Promise(res => {
+      const q = indexedDB.open('edumax-code', 1);
+      // Hồ sơ chưa từng mở Phòng code v1: kho được tạo mới, TRỐNG, không có
+      // store 'projects' — gọi transaction() sẽ ném NotFoundError và treo
+      // luôn lời hứa (init await mãi, danh sách bài trên máy chủ không tải).
+      q.onsuccess = () => {
+        try {
+          if (!q.result.objectStoreNames.contains('projects')) { res([]); return; }
+          const tx = q.result.transaction('projects', 'readonly'); const r = tx.objectStore('projects').getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]);
+        } catch { res([]); }
+      };
+      q.onerror = () => res([]);
+    });
+    const mine = old.filter(p => p.owner === me.username);
+    if (!mine.length) { await idbPutMeta('migrated:' + me.username, 1); return; }
+    // Lấy danh sách trên máy chủ để không chuyển trùng (theo id và theo tên+ngôn ngữ).
+    let have = new Set(), haveNames = new Set();
+    try { const rows = await api('codeList'); have = new Set(rows.map(p => p.id)); haveNames = new Set(rows.map(p => p.lang + '::' + p.name)); } catch { /* mất mạng: thử lại lần sau */ }
+    let moved = 0;
+    for (const p of mine) {
+      if (have.has(p.id) || haveNames.has(p.lang + '::' + p.name)) continue;
+      try {
+        const code = normCode(p.code); // chuẩn hóa khóa v1 ('py' → 'python') trước khi đưa lên máy chủ
+        await api('codeSave', { id: p.id, lang: p.lang, name: p.name, code, stdin: '' });
+        await idbPutProject({ id: p.id, lang: p.lang, name: p.name, code, stdin: '', updatedAt: p.updatedAt || Date.now(), pendingSync: 0 });
+        moved++;
+      } catch { /* bài nào lỗi thì để lại kho cũ, không chặn bài khác */ }
+    }
+    await idbPutMeta('migrated:' + me.username, 1);
+    if (moved) { projects = await listProjects(); renderProjects(); say(`Đã chuyển ${moved} bài cũ của bạn lên máy chủ.`); }
+  } catch { /* không có mạng hoặc kho cũ trống thì bỏ qua, thử lại lần sau */ }
+}
 
 /* ---------- Hộp thoại ---------- */
 function dlg({ title, text, field, fieldLabel, okText = 'Đồng ý', value = '' }) {
@@ -64,7 +114,7 @@ function dlg({ title, text, field, fieldLabel, okText = 'Đồng ý', value = ''
   $('#dlgFieldLabel').textContent = fieldLabel || '';
   $('#dlgField').value = value;
   $('#dlgOk').textContent = okText;
-  $('#dlgOk').value = 'ok'; // form method=dialog trả về value của nút bấm; nếu không đặt, returnValue sẽ là nhãn nút và onClose không nhận ra là "đồng ý"
+  $('#dlgOk').value = 'ok';
   $('#dlgCancel').hidden = false;
   return new Promise(res => {
     const close = v => { d.removeEventListener('close', onClose); res(v); };
@@ -75,7 +125,8 @@ function dlg({ title, text, field, fieldLabel, okText = 'Đồng ý', value = ''
     (field ? $('#dlgField') : $('#dlgOk')).focus();
   });
 }
-const say = m => { $('#runStatus').textContent = m; live(m); };
+const say = m => { $('#runState').textContent = m; live(m); };
+const saySave = (m, cls) => { const el = $('#saveState'); el.textContent = m; el.className = 'mut sm ' + (cls || ''); };
 
 /* ---------- Giao diện sáng/tối (chung khóa localStorage với app EduMax) ---------- */
 function themePrefs() { try { return JSON.parse(localStorage.getItem('edumax-theme')) || {}; } catch { return {}; } }
@@ -84,128 +135,221 @@ function applyTheme() {
   document.documentElement.dataset.dark = p.dark ? '1' : '0';
   document.documentElement.dataset.theme = p.theme || 0;
   $('#btnDark').textContent = p.dark ? 'Sáng' : 'Tối';
-  if (cm) cm.setOption('theme', p.dark ? 'material-darker' : 'default');
+  if (editor) editor.setDark(!!p.dark);
 }
 
-/* ---------- Trình soạn mã ---------- */
+/* ---------- Trình soạn mã (CodeMirror 6) ---------- */
 function buildEditor() {
-  for (const [k, mode] of Object.entries(MODES)) docs[k] = CodeMirror.Doc('', mode);
-  cm = CodeMirror.fromTextArea($('#editor'), {
-    lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: false,
-    autoCloseBrackets: true, matchBrackets: true, styleActiveLine: true,
-    lineWrapping: true, theme: themePrefs().dark ? 'material-darker' : 'default',
-    extraKeys: {
-      'Ctrl-Enter': () => run(),
-      'Cmd-Enter': () => run(),
-      'Esc': () => { escArmed = true; $('#escHint').hidden = false; },
-      'Tab': c => {
-        if (escArmed) { escArmed = false; $('#escHint').hidden = true; c.getInputField().blur(); $('#btnRun').focus(); }
-        else c.execCommand('insertTab');
-      }
-    }
+  editor = createCodeEditor($('#editor'), {
+    lang, value: '', dark: !!themePrefs().dark, fontSize: prefs.font || 15, tabSize: lang === 'python' ? 4 : 2,
+    onChange: () => { if (!project) return; project.code[fieldOf()] = editor.getValue(); scheduleSave(); },
+    onRun: () => run(),
+    onSave: () => saveNow(),
+    onEsc: armed => { escArmed = armed; $('#escHint').hidden = !armed; },
+    onLeave: () => $('#btnRun').focus(),
   });
-  cm.on('change', () => {
-    if (!project) return;
-    project.code[fieldOf()] = cm.getValue();
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveProject, 800);
-  });
-  cm.on('keydown', () => { escArmed = false; $('#escHint').hidden = true; });
 }
 
-/* ---------- Dự án ---------- */
+/* ---------- Lựa chọn riêng theo tài khoản (tab, tỉ lệ khung, cỡ chữ) ---------- */
+let prefs = { tab: 'python', splitL: null, splitR: null, font: 15 };
+function localPrefsKey() { return 'edumax-code-v2-prefs:' + (me ? me.username : ''); }
+function readLocalPrefs() { try { return JSON.parse(localStorage.getItem(localPrefsKey())) || {}; } catch { return {}; } }
+async function loadPrefs() {
+  let p = {};
+  try { p = await api('codePrefs'); } catch { /* mất mạng: dùng bản lưu trên máy */ }
+  const local = readLocalPrefs();
+  prefs = { tab: p.tab || local.tab || 'python', splitL: p.splitL ?? local.splitL ?? null, splitR: p.splitR ?? local.splitR ?? null, font: p.font ?? local.font ?? 15 };
+  try { localStorage.setItem(localPrefsKey(), JSON.stringify(prefs)); } catch {}
+  if (prefs.splitL) document.documentElement.style.setProperty('--lw', prefs.splitL + 'px');
+  if (prefs.splitR) document.documentElement.style.setProperty('--rw', prefs.splitR + 'px');
+  document.documentElement.style.setProperty('--cm-fs', prefs.font + 'px');
+}
+function savePrefs() {
+  clearTimeout(prefsTimer);
+  prefsTimer = setTimeout(async () => {
+    try { localStorage.setItem(localPrefsKey(), JSON.stringify(prefs)); } catch {}
+    try { await api('codeSavePrefs', { tab: prefs.tab, splitL: prefs.splitL, splitR: prefs.splitR, font: prefs.font }); } catch { /* mất mạng: đã lưu trên máy, đồng bộ ở lần sau */ }
+  }, 500);
+}
+
+/* ---------- Dự án ("Bài của em") — lưu trên máy chủ, bộ đệm khi mất mạng ---------- */
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+const blankCode = () => ({ python: '', sql: '', html: '', css: '', js: '' });
+// Bản cũ (v1) lưu mã Python dưới khóa 'py' (và 'cpp' cho C++); bản v2 dùng
+// khóa 'python'. Chuẩn hóa khi đọc để bài cũ không bị "mất" (mở ra trống
+// vì khóa 'py' không còn được đọc). Ưu tiên nội dung 'python' nếu đã có.
+function normCode(c) {
+  const code = { ...blankCode(), ...(c || {}) };
+  if ((code.python == null || code.python === '') && typeof code.py === 'string' && code.py !== '') code.python = code.py;
+  delete code.py; delete code.cpp;
+  return code;
+}
+const fieldOf = () => lang === 'html' ? htab : lang;
+const fileNameOf = () => FILE_NAMES[fieldOf()] || 'main.py';
 function newProject(l, code, name) {
   const n = projects.filter(p => p.lang === l).length + 1;
-  return { key: me.username + '::' + newId(), id: newId(), owner: me.username, lang: l, name: name || `Bài ${LANGS[l]} ${n}`, code: { ...blankCode(), ...(code || {}) }, updatedAt: Date.now() };
+  return { id: newId(), lang: l, name: name || `Bài ${LANGS[l]} ${n}`, code: normCode(code), stdin: '', updatedAt: Date.now() };
 }
-async function saveProject() {
+async function listProjects() {
+  try {
+    const rows = await api('codeList');
+    for (const r of rows) await idbPutProject({ id: r.id, lang: r.lang, name: r.name, code: null, stdin: '', updatedAt: r.updated, pendingSync: 0 });
+    return rows.map(r => ({ id: r.id, lang: r.lang, name: r.name, updatedAt: r.updated, bytes: r.bytes }));
+  } catch {
+    const cached = await idbAllProjects();
+    return cached.filter(p => p.code).map(p => ({ id: p.id, lang: p.lang, name: p.name, updatedAt: p.updatedAt, bytes: codeBytes(p.code) }));
+  }
+}
+function scheduleSave() {
+  saySave('Đang soạn…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 2000);
+}
+async function saveNow() {
   if (!project) return;
-  if (codeBytes(project.code) > MAX_BYTES) { say('Dự án đã vượt 200 KB — hãy xóa bớt mã rồi lưu lại.'); return; }
+  clearTimeout(saveTimer);
+  project.code[fieldOf()] = editor.getValue();
+  project.stdin = $('#stdin').value;
+  if (codeBytes(project.code) > MAX_BYTES) { saySave('Bài đã vượt 200 KB — hãy xóa bớt mã rồi lưu lại.', 'warn'); return; }
   project.updatedAt = Date.now();
-  try { await idbPut(project); renderProjects(); $('#quota').textContent = `${projects.length}/${MAX_PROJECTS} dự án · tối đa 200 KB mỗi dự án`; }
-  catch { say('Không lưu được nháp trên trình duyệt này (bộ nhớ đầy hoặc bị chặn).'); }
+  saySave('Đang lưu…');
+  try {
+    const r = await api('codeSave', { id: project.id, lang: project.lang, name: project.name, code: project.code, stdin: project.stdin });
+    project.id = r.id;
+    await idbPutProject({ ...project, pendingSync: 0 });
+    saySave('Đã lưu', 'ok');
+    renderProjects();
+    $('#quota').textContent = `${projects.length}/${MAX_PROJECTS} bài · tối đa 200 KB mỗi bài`;
+  } catch {
+    // Mất mạng: lưu tạm trên máy, đồng bộ lại khi có mạng.
+    await idbPutProject({ ...project, pendingSync: 1 });
+    saySave('Chưa có mạng — đã lưu tạm trên máy', 'warn');
+    renderProjects();
+  }
 }
-function openProject(p) {
-  if (project) project.code[fieldOf()] = cm.getValue();
-  project = p;
-  lang = p.lang;
+/* Đồng bộ các bài đang chờ (khi vừa có mạng lại). */
+async function syncPending() {
+  if (!navigator.onLine) return;
+  const cached = await idbAllProjects();
+  const pending = cached.filter(p => p.pendingSync);
+  for (const p of pending) {
+    try {
+      await api('codeSave', { id: p.id, lang: p.lang, name: p.name, code: p.code || {}, stdin: p.stdin || '' });
+      await idbPutProject({ ...p, pendingSync: 0 });
+    } catch { /* vẫn lỗi thì giữ lại chờ lần sau */ }
+  }
+  if (pending.length) { projects = await listProjects(); renderProjects(); saySave('Đã đồng bộ lại các bài lưu tạm', 'ok'); }
+}
+async function openProject(p, full) {
+  if (project) { project.code[fieldOf()] = editor.getValue(); project.stdin = $('#stdin').value; await saveNow(); }
+  let data = full;
+  if (!data) {
+    try { data = await api('codeGet', { id: p.id }); }
+    catch {
+      const cached = await idbAllProjects();
+      data = cached.find(x => x.id === p.id) || null;
+      if (!data) { say('Không mở được bài này (chưa có mạng và chưa lưu tạm trên máy).'); return; }
+    }
+  }
+  project = { id: data.id, lang: data.lang, name: data.name, code: normCode(data.code), stdin: data.stdin || '', updatedAt: data.updated || Date.now() };
+  lang = project.lang;
+  if (lang === 'html') htab = 'html';
   syncLangUI();
-  cm.swapDoc(docs[fieldOf()]);
-  cm.setValue(p.code[fieldOf()] || '');
-  docs[fieldOf()].clearHistory();
-  cm.focus();
+  editor.setLang(fieldOf(), lang === 'python' ? 4 : 2);
+  editor.setValue(project.code[fieldOf()] || '');
+  editor.setErrorLine(null);
+  $('#stdin').value = project.stdin || '';
   renderProjects();
+  updateFileName();
 }
 async function loadProjects() {
-  projects = await idbAll();
+  projects = await listProjects();
   projects.sort((a, b) => b.updatedAt - a.updatedAt);
-  const last = projects.find(p => p.lang === 'python');
-  project = last || newProject('python');
-  if (!last) { await idbPut(project); projects.unshift(project); }
-  renderProjects();
+  const last = projects.find(p => p.lang === (prefs.tab || 'python')) || projects.find(p => p.lang === 'python');
+  if (last) { await openProject(last); }
+  else {
+    project = newProject(prefs.tab || 'python');
+    projects.unshift(project);
+    await idbPutProject({ ...project, pendingSync: online ? 0 : 1 });
+    if (online) { try { const r = await api('codeSave', { id: project.id, lang: project.lang, name: project.name, code: project.code, stdin: '' }); project.id = r.id; } catch {} }
+    renderProjects();
+    updateFileName();
+  }
 }
 function renderProjects() {
   const list = projects.filter(p => p.lang === lang);
-  $('#projects').innerHTML = list.length ? '' : '<li class="mut sm">Chưa có tệp nào. Mã bạn soạn sẽ tự lưu thành nháp.</li>';
+  $('#projects').innerHTML = list.length ? '' : '<li class="mut sm">Chưa có bài nào. Mã bạn soạn sẽ tự lưu thành bài của em.</li>';
   for (const p of list) {
     const li = document.createElement('li');
     li.className = project && p.id === project.id ? 'on' : '';
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'name';
-    b.innerHTML = esc(p.name) + '<small>' + new Date(p.updatedAt).toLocaleDateString('vi-VN') + ' · ' + Math.max(1, Math.round(codeBytes(p.code) / 1024)) + ' KB</small>';
+    b.innerHTML = esc(p.name) + '<small>' + new Date(p.updatedAt).toLocaleDateString('vi-VN') + ' · ' + Math.max(1, Math.round((p.bytes ?? codeBytes(p.code)) / 1024)) + ' KB</small>';
     b.onclick = () => openProject(p);
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'del'; del.textContent = 'Xóa'; del.setAttribute('aria-label', 'Xóa ' + p.name);
     del.onclick = async () => {
-      if (!await dlg({ title: 'Xóa dự án?', text: `"${p.name}" sẽ bị xóa khỏi trình duyệt này.`, okText: 'Xóa' })) return;
-      await idbDel(p.key);
+      if (!await dlg({ title: 'Xóa bài?', text: `"${p.name}" sẽ bị xóa khỏi tài khoản của bạn (cả trên máy chủ và trên máy này).`, okText: 'Xóa' })) return;
+      try { await api('codeDelete', { id: p.id }); } catch { /* mất mạng: vẫn xóa bản tạm, máy chủ sẽ xóa ở lần đồng bộ sau */ }
+      await idbDelProject(p.id);
       projects = projects.filter(x => x.id !== p.id);
-      if (project && project.id === p.id) { project = null; await loadProjects(); setLang(lang); }
+      if (project && project.id === p.id) { project = null; await loadProjects(); }
       renderProjects();
     };
     li.append(b, del);
     $('#projects').append(li);
   }
-  $('#quota').textContent = `${projects.length}/${MAX_PROJECTS} dự án · tối đa 200 KB mỗi dự án`;
+  $('#quota').textContent = `${projects.length}/${MAX_PROJECTS} bài · tối đa 200 KB mỗi bài`;
 }
+function updateFileName() { $('#fileName').textContent = fileNameOf(); }
 
 /* ---------- Ngôn ngữ ---------- */
 function syncLangUI() {
   $$('.langs [data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
   $('#htmlTabs').hidden = lang !== 'html';
-  $('#cppNote').hidden = lang !== 'cpp';
-  $('#stdinBox').hidden = lang !== 'python';
+  $('#pyBox').hidden = lang !== 'python';
   $('#sqlBox').hidden = lang !== 'sql';
   $('#viewBox').hidden = lang !== 'html';
-  $('#btnRun').disabled = lang === 'cpp';
+  $('#previewWrap').hidden = lang !== 'html';
+  $('#consoleBox').hidden = lang !== 'html';
   $('#btnRun').innerHTML = lang === 'html' ? 'Xem trước <kbd>Ctrl+Enter</kbd>' : 'Chạy <kbd>Ctrl+Enter</kbd>';
   $$('#htmlTabs [data-htab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.htab === htab)));
-  cm.setOption('indentUnit', lang === 'python' ? 4 : 2);
-  cm.setOption('tabSize', lang === 'python' ? 4 : 2);
+  if (!running) say(LANGS[lang] + ' sẵn sàng');
+  updateFileName();
   renderExamples();
 }
 async function setLang(l) {
-  if (project) { project.code[fieldOf()] = cm.getValue(); await saveProject(); }
+  if (l === lang) return;
+  if (project) { project.code[fieldOf()] = editor.getValue(); project.stdin = $('#stdin').value; await saveNow(); }
   lang = l;
+  prefs.tab = l;
+  savePrefs();
   const last = projects.filter(p => p.lang === l).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  project = last || newProject(l);
-  if (!last) { await idbPut(project); projects.unshift(project); }
-  syncLangUI();
-  cm.swapDoc(docs[fieldOf()]);
-  cm.setValue(project.code[fieldOf()] || '');
-  docs[fieldOf()].clearHistory();
-  renderProjects();
+  if (last) await openProject(last);
+  else {
+    project = newProject(l);
+    projects.unshift(project);
+    await idbPutProject({ ...project, pendingSync: online ? 0 : 1 });
+    if (online) { try { const r = await api('codeSave', { id: project.id, lang: project.lang, name: project.name, code: project.code, stdin: '' }); project.id = r.id; } catch {} }
+    syncLangUI();
+    editor.setLang(fieldOf(), l === 'python' ? 4 : 2);
+    editor.setValue(project.code[fieldOf()] || '');
+    editor.setErrorLine(null);
+    $('#stdin').value = '';
+    renderProjects();
+  }
+  updateFileName();
   if (l === 'sql') ensureSql(false);
 }
 function setHtab(t) {
-  if (project) project.code[fieldOf()] = cm.getValue();
+  if (project) project.code[fieldOf()] = editor.getValue();
   htab = t;
   syncLangUI();
-  cm.swapDoc(docs[t]);
-  cm.setValue(project.code[t] || '');
-  docs[t].clearHistory();
-  cm.focus();
+  editor.setLang(t, 2);
+  editor.setValue(project.code[t] || '');
+  editor.setErrorLine(null);
+  editor.focus();
+  updateFileName();
 }
 
 /* ---------- Ví dụ ---------- */
@@ -215,7 +359,7 @@ function renderExamples() {
   const h = document.createElement('h3');
   h.textContent = 'Ví dụ ' + LANGS[lang];
   box.append(h);
-  for (const ex of CODE_EXAMPLES[lang] || []) {
+  for (const ex of (typeof CODE_EXAMPLES !== 'undefined' ? CODE_EXAMPLES[lang] : []) || []) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'exitem';
     b.innerHTML = '<b>' + esc(ex.title) + '</b><span>' + esc(ex.desc) + '</span>';
@@ -224,34 +368,38 @@ function renderExamples() {
   }
   const p = document.createElement('p');
   p.className = 'mut sm';
-  p.textContent = lang === 'cpp' ? 'C++ đang được chuẩn bị, sẽ chạy được ở giai đoạn 5.' : 'Bấm một ví dụ để mở vào trình soạn.';
+  p.textContent = 'Bấm một ví dụ để mở vào trình soạn.';
   box.append(p);
 }
 async function showExample(ex) {
   const code = lang === 'html' ? { html: ex.html || '', css: ex.css || '', js: ex.js || '' } : { [lang]: ex.code || '' };
   const p = newProject(lang, code, 'Ví dụ: ' + ex.title);
-  if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 dự án. Hãy xóa bớt dự án cũ trước.'); return; }
-  if (project) project.code[fieldOf()] = cm.getValue();
+  if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 bài. Hãy xóa bớt bài cũ trước.'); return; }
+  if (project) { project.code[fieldOf()] = editor.getValue(); project.stdin = $('#stdin').value; await saveNow(); }
   project = p;
-  await idbPut(p);
   projects.unshift(p);
+  await idbPutProject({ ...p, pendingSync: online ? 0 : 1 });
+  if (online) { try { const r = await api('codeSave', { id: p.id, lang: p.lang, name: p.name, code: p.code, stdin: '' }); project.id = r.id; } catch {} }
   syncLangUI();
-  cm.swapDoc(docs[fieldOf()]);
-  cm.setValue(project.code[fieldOf()] || '');
-  docs[fieldOf()].clearHistory();
+  editor.setLang(fieldOf(), lang === 'python' ? 4 : 2);
+  editor.setValue(project.code[fieldOf()] || '');
+  editor.setErrorLine(null);
   renderProjects();
+  updateFileName();
   const d = $('#exDetail');
   d.hidden = false;
   d.innerHTML = '<h3>' + esc(ex.title) + '</h3><p class="mut sm">' + esc(ex.desc) + '</p><div class="try"><b>Thử sửa</b>' + esc(ex.try) + '</div>';
   if (innerWidth <= 900) setMtab('code');
-  cm.focus();
+  editor.focus();
 }
 
 /* ---------- Chạy ---------- */
 function setRunning(on) {
   running = on;
-  $('#btnRun').disabled = on || lang === 'cpp';
-  $('#btnStop').disabled = !on;
+  const btn = $('#btnRun');
+  btn.disabled = false;
+  if (on) { btn.classList.remove('run'); btn.classList.add('stop'); btn.innerHTML = 'Dừng'; }
+  else { btn.classList.remove('stop'); btn.classList.add('run'); btn.innerHTML = lang === 'html' ? 'Xem trước <kbd>Ctrl+Enter</kbd>' : 'Chạy <kbd>Ctrl+Enter</kbd>'; }
 }
 function showProgress(done, total, label) {
   const w = $('#progress');
@@ -260,7 +408,6 @@ function showProgress(done, total, label) {
   $('#progressFill').style.width = Math.min(100, Math.round(done / total * 100)) + '%';
   $('#progressText').textContent = (label || 'Đang tải') + ' — ' + Math.round(done / 1024) + '/' + Math.round(total / 1024) + ' KB';
 }
-function outHtml(html) { $('#output').innerHTML = html; }
 function outText(t, cls) {
   const pre = $('#output');
   pre.textContent = '';
@@ -268,6 +415,24 @@ function outText(t, cls) {
   if (cls) s.className = cls;
   s.textContent = t;
   pre.append(s);
+  return pre;
+}
+function outError(original, hint, mainLine) {
+  const pre = $('#output');
+  pre.textContent = '';
+  if (mainLine) { const m = document.createElement('span'); m.className = 'err'; m.textContent = mainLine + '\n'; pre.append(m); }
+  if (original) { const o = document.createElement('span'); o.className = 'err'; o.style.fontWeight = '400'; o.textContent = original; pre.append(o); }
+  if (hint) { const h = document.createElement('span'); h.className = 'hintline'; h.textContent = 'Gợi ý: ' + hint; pre.append(h); }
+  return pre;
+}
+function errLineOf(text) {
+  const m = [...String(text || '').matchAll(/File "<exec>", line (\d+)/g)];
+  return m.length ? +m[m.length - 1][1] : null;
+}
+function pyExplain(err) {
+  if (/__TOO_MUCH_OUTPUT__/.test(err)) return { hint: 'Chương trình in quá nhiều (giới hạn 1 MB), đã dừng lại.' };
+  const m = /(\w+Error)\s*:/.exec(err);
+  return m && PY_ERR[m[1]] ? { hint: PY_ERR[m[1]] } : {};
 }
 function killWorker(which) {
   if (which === 'py' && pyWorker) { pyWorker.terminate(); pyWorker = null; pyState = 'dead'; }
@@ -276,31 +441,33 @@ function killWorker(which) {
   showProgress();
 }
 async function run() {
-  if (running) return;
-  if (lang === 'cpp') return;
+  if (running) { stopRun(); return; }
   if (lang === 'html') { renderPreview(); return; }
-  if (project) project.code[fieldOf()] = cm.getValue();
+  if (project) { project.code[fieldOf()] = editor.getValue(); project.stdin = $('#stdin').value; }
   if (lang === 'python') return runPython();
   if (lang === 'sql') return runSql();
 }
-function pyExplain(err) {
-  if (/__TOO_MUCH_OUTPUT__/.test(err)) return 'Chương trình in quá nhiều (giới hạn ' + OUT_LIMIT.toLocaleString('vi-VN') + ' ký tự), đã dừng lại.';
-  const m = /(\w+Error)\s*:/.exec(err);
-  return m && PY_ERR[m[1]] ? PY_ERR[m[1]] : '';
+function stopRun() {
+  clearTimeout(runTimer);
+  if (lang === 'python') { killWorker('py'); outText('Đã dừng chương trình.', 'err'); }
+  if (lang === 'sql') { killWorker('sql'); outText('Đã dừng truy vấn.', 'err'); }
+  say(LANGS[lang] + ' sẵn sàng');
 }
 function runPython() {
-  const code = cm.getValue();
+  const code = editor.getValue();
   if (!code.trim()) { outText('Chưa có mã để chạy.', 'err'); return; }
   setRunning(true);
-  $('#sqlOut').innerHTML = '';
+  editor.setErrorLine(null);
+  const sqlOut = $('#sqlOut'); if (sqlOut) sqlOut.innerHTML = '';
   outText('');
+  $('#runTime').textContent = '';
   say('Đang tải Python…');
   runStart = Date.now();
   const stdin = $('#stdin').value;
   const to = () => {
     killWorker('py');
-    outText('Chương trình chạy quá 5 giây, đã dừng lại. Trang vẫn hoạt động bình thường — hãy kiểm tra vòng lặp của bạn.', 'err');
-    say('Đã dừng vì chạy quá 5 giây.');
+    outText('Chương trình chạy quá 10 giây, đã dừng lại. Trang vẫn hoạt động bình thường — hãy kiểm tra vòng lặp của bạn.', 'err');
+    say('Đã dừng vì chạy quá 10 giây.');
   };
   const onMsg = e => {
     const d = e.data || {};
@@ -312,19 +479,31 @@ function runPython() {
       setRunning(false);
       showProgress();
       const dur = fmtTime(Date.now() - runStart);
+      $('#runTime').textContent = dur;
       if (d.type === 'done') {
         outText((d.out || '') + (d.out && !d.out.endsWith('\n') ? '\n' : '') + '— Chạy xong trong ' + dur + '.', 'ok');
         say('Chạy xong trong ' + dur + '.');
+        // Ghi ngày học chuỗi (mỗi học sinh tối đa 1 ngày; lỗi mạng thì bỏ qua).
+        api('codeSolved', { ref: project ? project.id : 'python' }).catch(() => {});
       } else {
-        const pre = $('#output');
-        pre.textContent = '';
-        if (d.out) { const o = document.createElement('span'); o.textContent = d.out; pre.append(o); }
-        const er = document.createElement('span');
-        er.className = 'err';
-        er.textContent = (d.out ? '\n' : '') + d.error;
-        pre.append(er);
-        const ex = pyExplain(d.error);
-        if (ex) { const x = document.createElement('div'); x.className = 'err'; x.style.cssText = 'font-weight:400;margin-top:8px'; x.textContent = 'Gợi ý: ' + ex; pre.append(x); }
+        // Kết quả vượt 1 MB: worker cắt ở 1 MB và gửi kèm phần đầu — hiển thị
+        // rõ cho học sinh, không lộ mã lỗi nội bộ '__TOO_MUCH_OUTPUT__'.
+        if (d.error && d.error.includes('__TOO_MUCH_OUTPUT__')) {
+          outText((d.out || '') + '\n— Kết quả đã vượt quá 1 MB nên đã dừng lại, chỉ giữ lại 1 MB đầu tiên. Hãy in ít hơn hoặc ghi ra từng phần.', 'ok');
+          say('Kết quả đã vượt quá 1 MB.');
+          if (innerWidth <= 900) setMtab('out');
+          return;
+        }
+        const line = errLineOf(d.error);
+        if (line) editor.setErrorLine(line);
+        if (d.eof) {
+          // Thiếu dòng nhập: báo đúng câu quy định, giữ nguyên thông báo gốc.
+          outError(d.error, '', 'Chương trình cần thêm dữ liệu đầu vào');
+        } else {
+          const ex = pyExplain(d.error);
+          outError(d.error, ex.hint || '');
+        }
+        if (d.out) { const pre = $('#output'); const o = document.createElement('span'); o.textContent = d.out; pre.prepend(o); }
         say('Chương trình báo lỗi.');
       }
       if (innerWidth <= 900) setMtab('out');
@@ -365,16 +544,16 @@ async function ensureSql(showProg) {
   return true;
 }
 function runSql() {
-  const sql = cm.getValue();
-  if (!sql.trim()) { outText('Chưa có câu lệnh SQL để chạy.', 'err'); return; }
+  const sql = editor.getValue();
+  const sqlStatus = (t, cls) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = t; $('#sqlOut').append(p); };
+  if (!sql.trim()) { sqlStatus('Chưa có câu lệnh SQL để chạy.', 'err'); return; }
   setRunning(true);
   $('#sqlOut').innerHTML = '';
-  outText('');
   say('Đang tải SQLite…');
   const to = () => {
     killWorker('sql');
-    outText('Truy vấn chạy quá 5 giây, đã dừng lại. Trang vẫn hoạt động bình thường — hãy kiểm tra câu lệnh của bạn (ví dụ vòng lặp đệ quy không có điểm dừng).', 'err');
-    say('Đã dừng vì chạy quá 5 giây.');
+    sqlStatus('Truy vấn chạy quá 10 giây, đã dừng lại. Trang vẫn hoạt động bình thường — hãy kiểm tra câu lệnh của bạn (ví dụ vòng lặp đệ quy không có điểm dừng).', 'err');
+    say('Đã dừng vì chạy quá 10 giây.');
   };
   const onMsg = e => {
     const d = e.data || {};
@@ -396,7 +575,7 @@ function runSql() {
       clearTimeout(runTimer);
       setRunning(false);
       showProgress();
-      outText('Lỗi SQL: ' + d.error, 'err');
+      sqlStatus('Lỗi SQL: ' + d.error, 'err');
       say('Truy vấn báo lỗi.');
     }
   };
@@ -407,21 +586,24 @@ function runSql() {
       const iv = setInterval(() => { if (sqlState === 'ready') { clearInterval(iv); res(true); } if (sqlState === 'dead') { clearInterval(iv); res(false); } }, 100);
       setTimeout(() => { clearInterval(iv); res(sqlState === 'ready'); }, 30000);
     });
-    if (!await waitReady()) { setRunning(false); outText('Không khởi động được SQLite. Hãy tải lại trang và thử lại.', 'err'); return; }
+    if (!await waitReady()) { setRunning(false); sqlStatus('Không khởi động được SQLite. Hãy tải lại trang và thử lại.', 'err'); return; }
     sqlWorker.onmessage = onMsg;
     say('Đang chạy SQL…');
     runStart = Date.now();
     runTimer = setTimeout(to, RUN_TIMEOUT);
     sqlWorker.postMessage({ type: 'run', sql });
   };
-  go().catch(err => { clearTimeout(runTimer); setRunning(false); outText('Không chạy được SQL: ' + err.message, 'err'); });
+  go().catch(err => { clearTimeout(runTimer); setRunning(false); sqlStatus('Không chạy được SQL: ' + err.message, 'err'); });
 }
 function renderSqlResults(d) {
   const box = $('#sqlOut');
   box.innerHTML = '';
   const sets = d.results || [];
   if (!sets.length) {
-    outText('Đã chạy xong. Số dòng thay đổi: ' + (d.changed ?? 0) + '.', 'ok');
+    const p = document.createElement('p');
+    p.className = 'ok';
+    p.textContent = 'Đã chạy xong. Số dòng thay đổi: ' + (d.changed ?? 0) + '.';
+    box.append(p);
     return;
   }
   for (const s of sets) {
@@ -434,7 +616,10 @@ function renderSqlResults(d) {
       shown.map(r => '<tr>' + r.map(v => '<td>' + esc(v === null ? 'NULL' : v) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' + note;
     box.append(wrap);
   }
-  outText('Trả về ' + sets.reduce((a, s) => a + (s.values || []).length, 0) + ' dòng.', 'ok');
+  const p = document.createElement('p');
+  p.className = 'ok';
+  p.textContent = 'Trả về ' + sets.reduce((a, s) => a + (s.values || []).length, 0) + ' dòng.';
+  box.append(p);
 }
 function renderSchema(schema) {
   const box = $('#schema');
@@ -448,11 +633,10 @@ function renderSchema(schema) {
 }
 
 /* ---------- HTML/CSS/JS: xem trước trong iframe sandbox ----------
- * Không dùng srcdoc/blob: tài liệu nạp qua đó KẾ THỪA CSP của trang cha
- * (script-src 'self' 'wasm-unsafe-eval', không unsafe-inline) nên mọi
- * <script> nội tuyến trong khung xem trước đều bị chặn. Khung xem trước
- * là một trang riêng (/code/preview.html) được tải bằng điều hướng thường,
- * nhận CSP_PREVIEW riêng từ máy chủ và nhận mã qua postMessage. */
+ * Khung xem trước là một trang riêng (/code/preview.html) được tải bằng
+ * điều hướng thường, nhận CSP_PREVIEW riêng từ máy chủ và nhận mã qua
+ * postMessage. Iframe có sandbox="allow-scripts" (không allow-same-origin)
+ * nên mã trong khung không đọc được cookie/DOM/API hay gọi mạng. */
 let previewReady = false;
 function renderPreview() {
   const html = project.code.html || '', css = project.code.css || '', js = project.code.js || '';
@@ -471,15 +655,21 @@ function renderPreview() {
   if (innerWidth <= 900) setMtab('out');
 }
 
-/* ---------- Kéo đổi độ rộng cột ---------- */
-function grip(el, cssVar, min, max, isLeft) {
+/* ---------- Kéo đổi độ rộng cột (nhớ theo tài khoản) ---------- */
+function grip(el, cssVar, min, max, isLeft, prefKey) {
   const move = e => {
     const r = $('#layout').getBoundingClientRect();
     let v = isLeft ? e.clientX - r.left : r.right - e.clientX;
     v = Math.max(min, Math.min(max, v));
     document.documentElement.style.setProperty(cssVar, v + 'px');
   };
-  const up = () => { el.classList.remove('dragging'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); try { localStorage.setItem('edumax-code-' + cssVar, document.documentElement.style.getPropertyValue(cssVar)); } catch {} };
+  const up = () => {
+    el.classList.remove('dragging');
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    const v = parseInt(document.documentElement.style.getPropertyValue(cssVar)) || 0;
+    if (v) { prefs[prefKey] = v; savePrefs(); }
+  };
   el.addEventListener('pointerdown', e => {
     e.preventDefault();
     el.classList.add('dragging');
@@ -492,7 +682,9 @@ function grip(el, cssVar, min, max, isLeft) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const d = (e.key === 'ArrowRight' ? 1 : -1) * (isLeft ? 1 : -1) * 20;
-      document.documentElement.style.setProperty(cssVar, Math.max(min, Math.min(max, cur + d)) + 'px');
+      const v = Math.max(min, Math.min(max, cur + d));
+      document.documentElement.style.setProperty(cssVar, v + 'px');
+      prefs[prefKey] = v; savePrefs();
     }
   });
 }
@@ -501,7 +693,7 @@ function grip(el, cssVar, min, max, isLeft) {
 function setMtab(t) {
   $('#layout').dataset.mtab = t;
   $$('.mtabs [data-mtab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mtab === t)));
-  if (t === 'code') setTimeout(() => cm.refresh(), 30);
+  if (t === 'code') setTimeout(() => editor && editor.focus(), 30);
 }
 
 /* ---------- Khởi động ---------- */
@@ -514,14 +706,12 @@ async function init() {
     if (me.status !== 'active' || me.must) { location.href = '/#/'; return; }
   } catch { location.href = '/#/dang-nhap'; return; }
   $('#meName').textContent = me.name + ' · ' + ({ s: 'Học sinh', t: 'Giáo viên', a: 'Quản trị viên' }[me.role[0]] || '');
+  await loadPrefs();
   buildEditor();
-  try {
-    const lw = localStorage.getItem('edumax-code---lw'), rw = localStorage.getItem('edumax-code---rw');
-    if (lw) document.documentElement.style.setProperty('--lw', lw);
-    if (rw) document.documentElement.style.setProperty('--rw', rw);
-  } catch {}
-  grip($('#gripL'), '--lw', 200, 480, true);
-  grip($('#gripR'), '--rw', 300, 640, false);
+  if (prefs.splitL) document.documentElement.style.setProperty('--lw', prefs.splitL + 'px');
+  if (prefs.splitR) document.documentElement.style.setProperty('--rw', prefs.splitR + 'px');
+  grip($('#gripL'), '--lw', 200, 480, true, 'splitL');
+  grip($('#gripR'), '--rw', 300, 640, false, 'splitR');
   $$('.langs [data-lang]').forEach(b => b.addEventListener('click', () => { if (b.dataset.lang !== lang) setLang(b.dataset.lang); }));
   $$('#htmlTabs [data-htab]').forEach(b => b.addEventListener('click', () => setHtab(b.dataset.htab)));
   $$('.mtabs [data-mtab]').forEach(b => b.addEventListener('click', () => setMtab(b.dataset.mtab)));
@@ -529,63 +719,49 @@ async function init() {
     const t = b.dataset.ltab;
     $$('.ltabs [data-ltab]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
     $('#exList').hidden = t !== 'ex';
+    $('#exDetail').hidden = t !== 'ex' ? true : $('#exDetail').hidden;
     $('#fileList').hidden = t !== 'files';
   }));
   $('#btnRun').addEventListener('click', run);
-  $('#btnStop').addEventListener('click', () => {
-    clearTimeout(runTimer);
-    if (lang === 'python') { killWorker('py'); outText('Đã dừng chương trình.', 'err'); }
-    if (lang === 'sql') { killWorker('sql'); outText('Đã dừng truy vấn.', 'err'); }
-    say('Đã dừng.');
-  });
+  $('#btnClearOut').addEventListener('click', () => { $('#output').textContent = ''; $('#runTime').textContent = ''; editor.setErrorLine(null); });
   $('#btnDark').addEventListener('click', () => {
     const p = { ...themePrefs(), dark: !themePrefs().dark };
     try { localStorage.setItem('edumax-theme', JSON.stringify(p)); } catch {}
     applyTheme();
   });
   const setFs = d => {
-    const cur = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--cm-fs')) || 15;
+    const cur = prefs.font || 15;
     const v = Math.max(12, Math.min(20, cur + d));
+    prefs.font = v;
     document.documentElement.style.setProperty('--cm-fs', v + 'px');
-    cm.refresh();
+    editor.setFontSize(v);
+    savePrefs();
   };
   $('#btnFontDown').addEventListener('click', () => setFs(-1));
   $('#btnFontUp').addEventListener('click', () => setFs(1));
-  $('#btnNew').addEventListener('click', async () => {
-    if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 dự án. Hãy xóa bớt dự án cũ trước.'); return; }
-    if (project) project.code[fieldOf()] = cm.getValue();
-    project = newProject(lang);
-    await idbPut(project);
-    projects.unshift(project);
-    cm.swapDoc(docs[fieldOf()]);
-    cm.setValue('');
-    docs[fieldOf()].clearHistory();
-    renderProjects();
-    cm.focus();
-  });
-  $('#btnDup').addEventListener('click', async () => {
+  $('#btnFormat').addEventListener('click', () => {
     if (!project) return;
-    if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 dự án. Hãy xóa bớt dự án cũ trước.'); return; }
-    const p = { ...structuredClone(project), id: newId(), key: me.username + '::' + newId(), name: project.name + ' (bản sao)', updatedAt: Date.now() };
-    project = p;
-    await idbPut(p);
-    projects.unshift(p);
-    renderProjects();
-    say('Đã nhân bản thành "' + p.name + '".');
+    editor.format();
+    project.code[fieldOf()] = editor.getValue();
+    scheduleSave();
+    say('Đã định dạng lại mã.');
   });
-  $('#btnRename').addEventListener('click', async () => {
+  $('#btnRestore').addEventListener('click', async () => {
     if (!project) return;
-    const name = await dlg({ title: 'Đổi tên dự án', field: true, fieldLabel: 'Tên mới', value: project.name, okText: 'Đổi tên' });
-    if (!name || !String(name).trim()) return;
-    project.name = String(name).trim().slice(0, 80);
-    await saveProject();
+    const field = fieldOf();
+    if (!await dlg({ title: 'Khôi phục mẫu?', text: 'Mã đang soạn sẽ được đưa về mẫu ban đầu của ' + (LANGS[lang] || lang) + '. Bạn vẫn có thể bấm Hoàn tác bằng Ctrl+Z ngay sau đó.', okText: 'Khôi phục' })) return;
+    const template = lang === 'html' ? (TEMPLATES[field] || '') : (TEMPLATES[lang] || '');
+    editor.setValue(template);
+    project.code[field] = template;
+    await saveNow();
+    say('Đã khôi phục mẫu.');
   });
   $('#btnDownload').addEventListener('click', () => {
     if (!project) return;
-    project.code[fieldOf()] = cm.getValue();
+    project.code[fieldOf()] = editor.getValue();
     const c = project.code;
     let name, text, type = 'text/plain';
-    if (lang === 'python') { name = project.name + '.py'; text = c.py; }
+    if (lang === 'python') { name = project.name + '.py'; text = c.python; }
     else if (lang === 'cpp') { name = project.name + '.cpp'; text = c.cpp; }
     else if (lang === 'sql') { name = project.name + '.sql'; text = c.sql; }
     else { name = project.name + '.html'; text = '<!doctype html>\n<html lang="vi">\n<head>\n<meta charset="utf-8">\n<title>' + project.name.replace(/[<>&]/g, '') + '</title>\n<style>\n' + c.css + '\n</style>\n</head>\n<body>\n' + c.html + '\n<script>\n' + c.js + '\n</script>\n</body>\n</html>\n'; type = 'text/html'; }
@@ -595,6 +771,51 @@ async function init() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
+  $('#btnNew').addEventListener('click', async () => {
+    if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 bài. Hãy xóa bớt bài cũ trước.'); return; }
+    if (project) { project.code[fieldOf()] = editor.getValue(); project.stdin = $('#stdin').value; await saveNow(); }
+    project = newProject(lang);
+    projects.unshift(project);
+    await idbPutProject({ ...project, pendingSync: online ? 0 : 1 });
+    if (online) { try { const r = await api('codeSave', { id: project.id, lang: project.lang, name: project.name, code: project.code, stdin: '' }); project.id = r.id; } catch {} }
+    editor.setValue('');
+    editor.setErrorLine(null);
+    $('#stdin').value = '';
+    renderProjects();
+    updateFileName();
+    editor.focus();
+  });
+  $('#btnDup').addEventListener('click', async () => {
+    if (!project) return;
+    if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 bài. Hãy xóa bớt bài cũ trước.'); return; }
+    project.code[fieldOf()] = editor.getValue();
+    project.stdin = $('#stdin').value;
+    const p = { ...structuredClone(project), id: newId(), name: project.name + ' (bản sao)', updatedAt: Date.now() };
+    project = p;
+    projects.unshift(p);
+    await idbPutProject({ ...p, pendingSync: online ? 0 : 1 });
+    if (online) { try { const r = await api('codeSave', { id: p.id, lang: p.lang, name: p.name, code: p.code, stdin: p.stdin }); project.id = r.id; } catch {} }
+    renderProjects();
+    updateFileName();
+    say('Đã nhân bản thành "' + p.name + '".');
+  });
+  $('#btnRename').addEventListener('click', async () => {
+    if (!project) return;
+    const name = await dlg({ title: 'Đổi tên bài', field: true, fieldLabel: 'Tên mới', value: project.name, okText: 'Đổi tên' });
+    if (!name || !String(name).trim()) return;
+    project.name = String(name).trim().slice(0, 80);
+    await saveNow();
+    updateFileName();
+  });
+  $('#btnDelete').addEventListener('click', async () => {
+    if (!project) return;
+    if (!await dlg({ title: 'Xóa bài?', text: `"${project.name}" sẽ bị xóa khỏi tài khoản của bạn (cả trên máy chủ và trên máy này).`, okText: 'Xóa' })) return;
+    try { await api('codeDelete', { id: project.id }); } catch {}
+    await idbDelProject(project.id);
+    projects = projects.filter(x => x.id !== project.id);
+    project = null;
+    await loadProjects();
+  });
   $('#btnOpen').addEventListener('click', () => $('#fileInput').click());
   $('#fileInput').addEventListener('change', async e => {
     const f = e.target.files[0];
@@ -602,25 +823,28 @@ async function init() {
     if (!f) return;
     if (f.size > MAX_BYTES) { say('Tệp quá 200 KB, không mở được.'); return; }
     const ext = f.name.split('.').pop().toLowerCase();
+    const EXTS = { py: 'python', sql: 'sql', cpp: 'cpp', c: 'cpp', h: 'cpp', html: 'html', css: 'html', js: 'html' };
     const l = EXTS[ext];
     if (!l) { say('Chỉ mở được tệp .py, .sql, .html, .cpp, .css, .js.'); return; }
-    if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 dự án. Hãy xóa bớt dự án cũ trước.'); return; }
+    if (projects.length >= MAX_PROJECTS) { say('Đã đủ 100 bài. Hãy xóa bớt bài cũ trước.'); return; }
     const text = await f.text();
     const code = {};
     if (l === 'html' && ext === 'css') code.css = text;
     else if (l === 'html' && ext === 'js') code.js = text;
     else if (l === 'html') code.html = text;
     else code[l] = text;
-    if (project) project.code[fieldOf()] = cm.getValue();
+    if (project) { project.code[fieldOf()] = editor.getValue(); project.stdin = $('#stdin').value; await saveNow(); }
     project = newProject(l, code, f.name.replace(/\.[^.]+$/, ''));
-    await idbPut(project);
     projects.unshift(project);
+    await idbPutProject({ ...project, pendingSync: online ? 0 : 1 });
+    if (online) { try { const r = await api('codeSave', { id: project.id, lang: project.lang, name: project.name, code: project.code, stdin: '' }); project.id = r.id; } catch {} }
     lang = l;
     syncLangUI();
-    cm.swapDoc(docs[fieldOf()]);
-    cm.setValue(project.code[fieldOf()] || '');
-    docs[fieldOf()].clearHistory();
+    editor.setLang(fieldOf(), l === 'python' ? 4 : 2);
+    editor.setValue(project.code[fieldOf()] || '');
+    editor.setErrorLine(null);
     renderProjects();
+    updateFileName();
     say('Đã mở ' + f.name + '.');
   });
   $('#sampleSel').addEventListener('change', async e => {
@@ -633,9 +857,8 @@ async function init() {
     killWorker('sql');
     sqlState = 'idle';
     $('#sqlOut').innerHTML = '';
-    outText('');
     await ensureSql(true);
-    say('Đã chuyển sang cơ sở dữ liệu mẫu ' + CODE_SAMPLES[v].name + '.');
+    say('Đã chuyển sang cơ sở dữ liệu mẫu ' + (typeof CODE_SAMPLES !== 'undefined' ? CODE_SAMPLES[v].name : v) + '.');
   });
   $('#btnResetDb').addEventListener('click', async () => {
     if (!await dlg({ title: 'Khôi phục dữ liệu mẫu?', text: 'Mọi thay đổi bạn đã làm trên cơ sở dữ liệu mẫu sẽ mất.', okText: 'Khôi phục' })) return;
@@ -650,20 +873,26 @@ async function init() {
         if (d.bytes) sqlBytes = d.bytes;
         sqlDirty = false;
         if (d.schema) renderSchema(d.schema);
-        outText('Đã khôi phục dữ liệu mẫu ' + CODE_SAMPLES[sqlSample].name + '.', 'ok');
+        const p = document.createElement('p');
+        p.className = 'ok';
+        p.textContent = 'Đã khôi phục dữ liệu mẫu ' + (typeof CODE_SAMPLES !== 'undefined' ? CODE_SAMPLES[sqlSample].name : sqlSample) + '.';
+        $('#sqlOut').append(p);
         say('Đã khôi phục dữ liệu mẫu.');
       }
-      if (d.type === 'error') { setRunning(false); showProgress(); outText('Không khôi phục được: ' + d.error, 'err'); }
+      if (d.type === 'error') { setRunning(false); showProgress(); const p = document.createElement('p'); p.className = 'err'; p.textContent = 'Không khôi phục được: ' + d.error; $('#sqlOut').append(p); }
     };
     const go = async () => {
       await ensureSql(true);
       sqlWorker.onmessage = onMsg;
       sqlWorker.postMessage({ type: 'reset', sample: sqlSample });
     };
-    go().catch(err => { setRunning(false); outText('Không khôi phục được: ' + err.message, 'err'); });
+    go().catch(err => { setRunning(false); const p = document.createElement('p'); p.className = 'err'; p.textContent = 'Không khôi phục được: ' + err.message; $('#sqlOut').append(p); });
   });
   $('#viewSel').addEventListener('change', () => { if (lang === 'html') renderPreview(); });
-  $('#stdin').addEventListener('input', () => {});
+  $('#stdin').addEventListener('input', () => { if (project) { project.stdin = $('#stdin').value; scheduleSave(); } });
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); }
+  });
   addEventListener('message', e => {
     if (e.source !== $('#preview').contentWindow || !e.data || !e.data.edumaxConsole) return;
     const box = $('#consoleOut');
@@ -674,12 +903,22 @@ async function init() {
     box.append(line);
     box.scrollTop = box.scrollHeight;
   });
+  addEventListener('online', () => { online = true; saySave('Đã có mạng — đang đồng bộ…'); syncPending(); });
+  addEventListener('offline', () => { online = false; saySave('Chưa có mạng — bài sẽ lưu tạm trên máy', 'warn'); });
+  await migrateOld(); // chuyển bài cũ lên máy chủ TRƯỚC khi mở danh sách bài (tránh trùng tên)
   await loadProjects();
+  lang = prefs.tab && LANGS[prefs.tab] ? prefs.tab : 'python';
+  if (project && project.lang !== lang) { /* loadProjects đã mở bài theo tab đã lưu */ }
   syncLangUI();
-  cm.swapDoc(docs[fieldOf()]);
-  cm.setValue(project.code[fieldOf()] || '');
+  editor.setLang(fieldOf(), lang === 'python' ? 4 : 2);
+  editor.setValue(project ? project.code[fieldOf()] || '' : '');
+  editor.setErrorLine(null);
+  if (project) $('#stdin').value = project.stdin || '';
   renderExamples();
+  renderProjects();
+  updateFileName();
   setMtab('code');
   if (lang === 'sql') ensureSql(false);
+  await syncPending();
 }
 init();
