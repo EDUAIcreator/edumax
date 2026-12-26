@@ -5,7 +5,7 @@
  * không tạo tài khoản. Module thuần (không chạm DB): máy chủ truyền isTaken()
  * vào để kiểm tra trùng với toàn bộ tài khoản + trong đợt. Không dùng fold()
  * ở đây: hàm bỏ dấu riêng, xử lý rõ đ/Đ → d. */
-import { run } from './db.mjs';
+import { run, one, now } from './db.mjs';
 
 /** Bỏ dấu tiếng Việt để tạo tên đăng nhập: thường, liền, chỉ a-z0-9.
  * 'Đỗ Duy Bình' → 'doduybinh'. Gõ dấu tổ hợp hay nhiều dấu cách đều được. */
@@ -112,6 +112,28 @@ export function dobFromStored(v) {
   if (iso) { const p = parseDob(`${iso[3]}/${iso[2]}/${iso[1]}`); return p.dob || null; }
   const p = parseDob(s);
   return p.dob || null;
+}
+
+/* --- Bí danh tên cũ (delta 22:11): sau khi đổi tên, tên cũ còn dùng được
+ * 30 ngày để đăng nhập (nhập tên cũ + đúng mật khẩu thì vào được, sau đó
+ * hiện tên mới). Tên cũ không cấp cho người khác trong thời gian này.
+ * Bảng tạo lúc import (giống notices) để mọi đường vào đều có bảng. --- */
+export const ALIAS_DAYS = 30;
+export const ALIAS_MS = ALIAS_DAYS * 864e5;
+run(`CREATE TABLE IF NOT EXISTS username_aliases(old_username TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, new_username TEXT NOT NULL, expires_at INTEGER NOT NULL)`);
+run(`CREATE INDEX IF NOT EXISTS i_alias_user ON username_aliases(user_id)`);
+/** Tên cũ còn hạn bí danh không (đang trong 30 ngày sau đổi tên). */
+export function isAliasActive(u) {
+  u = String(u || '').trim().toLowerCase();
+  if (!u) return false;
+  return !!one('SELECT 1 FROM username_aliases WHERE old_username=? AND expires_at>?', u, now());
+}
+/** Tên đăng nhập đã có người dùng (tài khoản hiện tại) hoặc đang là bí danh
+ * tên cũ còn hạn — không cấp cho người khác. */
+export function isUsernameTaken(u) {
+  u = String(u || '').trim().toLowerCase();
+  if (!u) return false;
+  return !!one('SELECT 1 FROM users WHERE username=?', u) || isAliasActive(u);
 }
 
 /* --- Đổi tên hàng loạt (phần 4): tài khoản nào chưa có ngày sinh lưu thì

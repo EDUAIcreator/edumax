@@ -30,7 +30,7 @@ test('2 cột cũ vẫn dùng được; tiêu đề và dòng trống được b
 });
 test('lỗi: sai lớp, trùng tên, mật khẩu ngắn, tên đã tồn tại — không tạo tài khoản nào', async () => {
   const pv = await A('bulkStudents', { class_id: cls, rows: [R8('Nguyễn Văn Sai', 'saikhac', 'tinhoc10', '10A2'), R8('Trùng Nhau', 'trung1', 'tinhoc10'), R8('Trùng Nhau Hai', 'trung1', 'tinhoc10'), R8('Ngắn Quá', 'nganqua', '123'), R8('Đã Có', 'damhuuan', 'tinhoc10')] });
-  assert.deepEqual(pv.rows.map(r => r.err || ''), ['Lớp trong file (10A2) khác lớp đang nhập (10A1)', 'Mật khẩu dùng chung cho nhiều em — hãy để trống để hệ thống tạo riêng từng em', 'Trùng trong danh sách', 'Mật khẩu tạm phải từ 6 đến 64 ký tự', 'Tên đăng nhập đã tồn tại']);
+  assert.deepEqual(pv.rows.map(r => r.err || ''), ['Lớp trong file (10A2) khác lớp đang nhập (10A1)', '', 'Trùng trong danh sách', 'Mật khẩu tạm phải từ 6 đến 64 ký tự', 'Tên đăng nhập đã tồn tại']);
   await A.no('bulkStudents', { class_id: cls, rows: [R8('Nguyễn Văn Sai', 'saikhac', 'tinhoc10', '10A2')], confirm: true });
   assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE username='saikhac'").get().n, 0);
 });

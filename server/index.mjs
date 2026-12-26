@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { join, extname, normalize } from 'node:path'; import { gzipSync } from 'node:zlib';
 import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
-import { API, register, sweep, csv, xlsxExport, vnDate, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
+import { API, register, registerPreview, sweep, csv, xlsxExport, vnDate, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
 /* --- Trạng thái hoạt động (phần 1): ghi "đã đăng nhập" khác với "đã vào nhưng chưa có nhịp tim nào" (xem server/activity.mjs) --- */
 import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
@@ -50,8 +50,9 @@ const server = createServer(async (req, res) => {
     const name = path.slice(5);
     if (name === 'upload') { if (!full) throw new E('Vui lòng đăng nhập.', 401); return json(200, await upload(req, u, url.searchParams.get('kind'), url.searchParams.get('name'))); }
     const d = await body(req);
-    if (name === 'login') { const x = login(d.username, d.pass, ip); recordLogin(x.id); return json(200, pub(x), ck(session(x), 1209600)); }
-    if (name === 'register') { register(d, ip); return json(200, {}); }
+    if (name === 'login') { const x = login(d.username, d.pass, ip); recordLogin(x.id); return json(200, { ...pub(x), renamedTo: x._renamedTo || null }, ck(session(x), 1209600)); }
+    if (name === 'register') { const r = register(d, ip); return json(200, { username: r?.username || null }); }
+    if (name === 'registerPreview') { return json(200, registerPreview(d, ip)); }
     if (name === 'logout') { if (u) run('DELETE FROM sessions WHERE token=?', u.token); return json(200, {}, ck('', 0)); }
     const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404); if (!u) throw new E('Vui lòng đăng nhập.', 401);
     if (!a.open && !full) throw new E(u.must_change ? 'Vui lòng đổi mật khẩu trước.' : 'Tài khoản đang chờ duyệt.', 403); if (!a.roles.includes(u.role[0])) throw new E('Bạn không có quyền làm việc này.', 403);
@@ -62,3 +63,4 @@ setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 30000).u
 startScheduleSweep(); // Lịch thi: quét nhắc 3d/1d/1h + kỳ thi vừa mở, mỗi 60 giây
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Cổng ${PORT} đang được dùng. Đặt biến PORT khác rồi chạy lại.` : e); process.exit(1); });
 server.listen(PORT, () => console.log(`\nEduMax đang chạy tại http://localhost:${PORT}\nNhấn Ctrl + C để dừng.\n`));
+

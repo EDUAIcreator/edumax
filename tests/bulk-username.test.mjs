@@ -153,7 +153,7 @@ test('mẫu 2 cột cũ vẫn dùng được (tên do giáo viên gõ, không c�
 });
 
 /* ---------- Phần 3: mật khẩu ---------- */
-test('mật khẩu tạm không được là ngày sinh, tên đăng nhập, họ tên hay mật khẩu chung', async () => {
+test('mật khẩu tạm không được là ngày sinh, tên đăng nhập, họ tên; mật khẩu chung từ file được phép (Chloe 22:55)', async () => {
   const pv = await A('bulkStudents', { class_id: clsA, rows: [
     R8('Hoàng Văn Nam', '11/10/2011', '', '11102011'),
     R8('Hoàng Văn Nam', '11/10/2011', 'nam.hoang', 'nam.hoang'),
@@ -165,10 +165,24 @@ test('mật khẩu tạm không được là ngày sinh, tên đăng nhập, h�
     'Mật khẩu tạm không được là ngày sinh',
     'Mật khẩu tạm không được trùng tên đăng nhập',
     'Mật khẩu tạm không được là họ tên',
-    'Mật khẩu dùng chung cho nhiều em — hãy để trống để hệ thống tạo riêng từng em',
-    'Mật khẩu dùng chung cho nhiều em — hãy để trống để hệ thống tạo riêng từng em',
+    '',
+    '',
   ]);
   await A.no('bulkStudents', { class_id: clsA, rows: [R8('Hoàng Văn Nam', '11/10/2011', '', '11102011')], confirm: true });
+  // 3 em cùng một mật khẩu trong file → cả 3 tạo được với đúng mật khẩu đó
+  const b3 = await A('bulkStudents', { class_id: clsA, rows: [
+    R8('Trần Thị Lan', '02/02/2011', '', 'matkhau-chung-1'),
+    R8('Trần Thị Hoa', '03/03/2011', '', 'matkhau-chung-1'),
+    R8('Phạm Văn Chung', '04/04/2011', '', 'matkhau-chung-1'),
+  ], confirm: true });
+  assert.deepEqual(b3.rows.map(r => r.pass), ['matkhau-chung-1', 'matkhau-chung-1', 'matkhau-chung-1']);
+  assert.deepEqual(b3.rows.map(r => r.username), ['tranthilan0202', 'tranthihoa0303', 'phamvanchung0404']);
+  // Mật khẩu chung nhưng trùng ngày sinh của một em → chỉ em đó lỗi, em kia vẫn qua (lệnh cấm kia vẫn giữ)
+  const pv2 = await A('bulkStudents', { class_id: clsA, rows: [
+    R8('Hoàng Văn Nam', '11/10/2011', '', '11102011'),
+    R8('Ngô Văn Khác', '05/05/2011', '', '11102011'),
+  ] });
+  assert.deepEqual(pv2.rows.map(r => r.err || ''), ['Mật khẩu tạm không được là ngày sinh', '']);
   // Trống mật khẩu → hệ thống tạo ngẫu nhiên riêng từng em, không trùng nhau
   const b = await A('bulkStudents', { class_id: clsA, rows: [R8('Bùi Quốc Anh', '04/04/2011'), R8('Bùi Quốc Bảo', '05/05/2011')], confirm: true });
   assert.equal(b.rows[0].pass.length, 12);

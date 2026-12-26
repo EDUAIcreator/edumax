@@ -1,5 +1,6 @@
 import { scryptSync, randomBytes, timingSafeEqual, createHash, randomInt } from 'node:crypto';
 import { one, run, all, uid, now } from './db.mjs';
+import { notify } from './notify.mjs';
 export class E extends Error { constructor(msg, code = 400) { super(msg); this.code = code; } }
 const N = 32768;
 export function hash(p) { const s = randomBytes(16); return `${s.toString('hex')}:${scryptSync(p.normalize('NFC'), s, 32, { N, r: 8, p: 1, maxmem: 64e6 }).toString('hex')}`; }
@@ -15,13 +16,30 @@ const hits = new Map();
 export function limit(key, max, ms) { const t = now(), a = (hits.get(key) || []).filter(x => x > t - ms); if (a.length >= max) throw new E('Thao tác quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.', 429); a.push(t); hits.set(key, a); if (hits.size > 5000) for (const [k, v] of hits) if (v.at(-1) < t - 36e5) hits.delete(k); }
 export function login(username, pass, ip) {
   username = String(username || '').trim().toLowerCase(); limit('u' + username, 10, 6e5);
-  const u = one('SELECT * FROM users WHERE username=?', username), ok = check(pass || '', u?.pass || DUMMY);
+  let u = one('SELECT * FROM users WHERE username=?', username), ok = check(pass || '', u?.pass || DUMMY);
+  let usedAlias = null;
+  if (!u || !ok) {
+    /* --- Bí danh tên cũ (delta 22:11): trong 30 ngày sau đổi tên, nhập tên
+       cũ + đúng mật khẩu thì vẫn vào được. Sai mật khẩu thì báo lỗi chung,
+       không lộ tên mới (không phân biệt "không có tài khoản" với "sai mật
+       khẩu" ở bất kỳ nhánh nào). --- */
+    const a = one('SELECT * FROM username_aliases WHERE old_username=? AND expires_at>?', username, now());
+    if (a) {
+      const u2 = one('SELECT * FROM users WHERE id=?', a.user_id);
+      if (u2 && check(pass || '', u2.pass)) { u = u2; ok = true; usedAlias = a; }
+    }
+  }
   /* --- Chặn dò mật khẩu (phần 3): giới hạn theo từng tài khoản (10 lần/10
      phút), và theo IP chỉ tính lần SAI — đăng nhập đúng của cả trường dùng
      chung Wi-Fi không bao giờ bị khóa theo IP. --- */
   if (!u || !ok) { limit('ip' + ip, 1000, 6e5); throw new E('Sai tên đăng nhập hoặc mật khẩu.', 401); }
   if (u.status === 'locked') throw new E('Tài khoản đang bị khóa. Hãy liên hệ quản trị viên.', 403);
-  hits.delete('u' + username); return u;
+  hits.delete('u' + username);
+  if (usedAlias) {
+    u._renamedTo = u.username; // tên hiện tại (mới nhất) — tên lưu trong bí danh có thể đã cũ nếu đổi lần nữa
+    notify(u.id, 'account', 'Tên đăng nhập của bạn đã đổi', `Tên đăng nhập mới của bạn là ${u.username}. Từ nay hãy dùng tên mới để đăng nhập. Mật khẩu không đổi.`, 'rename-alias:' + usedAlias.old_username);
+  }
+  return u;
 }
 export const nameOk = s => /^[a-z0-9._-]{3,40}$/.test(s);
 export function makeUser({ username, name, role, status = 'active', pass, must = 0, dob = null }) {
@@ -37,6 +55,9 @@ export function makeUser({ username, name, role, status = 'active', pass, must =
     if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) throw new E('Ngày sinh không tồn tại (ví dụ 31/02).');
   }
   if (one('SELECT 1 FROM users WHERE username=?', username)) throw new E(`Tên đăng nhập "${username}" đã có người dùng.`);
+  /* --- Bí danh tên cũ (delta 22:11): tên cũ còn hạn 30 ngày thì không cấp
+     cho người khác. --- */
+  if (one('SELECT 1 FROM username_aliases WHERE old_username=? AND expires_at>?', username, now())) throw new E(`Tên đăng nhập "${username}" đang được giữ cho học sinh vừa đổi tên (30 ngày).`);
   const id = uid(); run('INSERT INTO users(id,username,name,role,status,pass,must_change,dob,created) VALUES(?,?,?,?,?,?,?,?,?)', id, username, name, role, status, hash(pass), must, dob || null, now()); return id;
 }
 export const log = (u, action, target) => run('INSERT INTO audit(user_id,action,target,at) VALUES(?,?,?,?)', u.id, action, target, now());
