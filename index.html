@@ -24026,8 +24026,10 @@ function EmRemovedRedirect(p){
 }
 function EmxPracticeRoute(){
  const a=useA()||{};const user=a.user;
- const [notice,setNotice]=useState(()=>{try{return sessionStorage.getItem(EM_REMOVED_NOTICE_KEY)||''}catch(e){return ''}});
- const label=notice?(EM_REMOVED_NAMES[notice]||'Trang này'):'';
+ const readNotice=()=>{try{return sessionStorage.getItem(EM_REMOVED_NOTICE_KEY)||''}catch(e){return ''}};
+ const [notice,setNotice]=useState(readNotice);
+ useEffect(()=>{const sync=()=>setNotice(readNotice());window.addEventListener('hashchange',sync);return ()=>window.removeEventListener('hashchange',sync)},[]);
+ const label=notice?(EM_REMOVED_NAMES[notice]||'Trang này'):'';'';
  const dismiss=()=>{try{sessionStorage.removeItem(EM_REMOVED_NOTICE_KEY)}catch(e){}setNotice('')};
  const body=user?h`<${EmxPracticeHub}/>`:h`<${Login}/>`;
  return h`<div class="grid gap-3">${notice?h`<div class="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950 px-4 py-3 text-sm" role="status"><span class="flex-1"><b>Trang ${label} đã được gỡ (26/12/2026).</b> Kỳ thi và thư viện Đề thi đã bỏ, chỉ còn Luyện đề — đề đã xuất bản và đề được giao vẫn xem được ở đây sau khi đăng nhập.</span><button type="button" class="shrink-0 font-bold px-2" aria-label="Đóng thông báo" onClick=${dismiss}>×</button></div>`:null}${body}</div>`;
