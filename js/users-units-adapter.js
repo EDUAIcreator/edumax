@@ -266,6 +266,15 @@
     return callApi('mergeClasses', data || {});
   }
 
+  // 26/12/2026: xóa lớp (chỉ quản trị hệ thống, theo chốt reset của Chloe
+  // 13:12 — xóa hết 8 lớp để tạo mới). classIds: mảng id lớp cụ thể, KHÔNG
+  // có cờ xóa tất cả. Không có nút gọi hàm này trên giao diện — chỉ chạy
+  // khi quản trị xác nhận đợt reset. Server trả
+  // {deleted, skipped, backup} (backup = full doc lớp đã xóa).
+  async function deleteClasses(classIds) {
+    return callApi('deleteClasses', { classIds: classIds || [] });
+  }
+
   var api = {
     API_URL: API_URL,
     BRAND: BRAND,
@@ -298,6 +307,7 @@
     bulkUpdateAccounts: bulkUpdateAccounts,
     updateAccount: updateAccount,
     mergeClasses: mergeClasses,
+    deleteClasses: deleteClasses,
     notDeployed: notDeployed,
   };
 

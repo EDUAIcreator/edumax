@@ -94,6 +94,11 @@ function canServerAction(action, role) {
   // Gộp lớp trùng tên (26/12/2026): chỉ quản trị hệ thống. Chloe chọn lớp
   // giữ cho từng nhóm ở công cụ trong app; máy chủ không tự chọn.
   if (action === 'mergeClasses') return UU_ADMIN_ROLE_SET.has(r);
+  // Xóa lớp (26/12/2026 — đợt reset theo chốt của Chloe 13:12: xóa hết 8
+  // lớp để tạo mới; chỉ quản trị hệ thống. Bỏ quy tắc "không xóa tài liệu
+  // lớp trên Firebase" CHỈ cho đợt này; công cụ gộp lớp + shim vẫn giữ
+  // quy tắc đó cho thao tác thường ngày, và web không có nút xóa lớp).
+  if (action === 'deleteClasses') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'bulkDeleteAccounts' || action === 'bulkUpdateAccounts') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
   // 26/12/2026 (sửa "không sửa được tài khoản"): sửa 1 tài khoản qua
   // server — quản trị sửa mọi tài khoản; giáo viên chỉ học sinh lớp mình
@@ -1266,6 +1271,82 @@ async function runBulkDelete(opts) {
     }
   }
   return { deleted, skipped };
+}
+
+// Xây writes xóa 1 lớp (thuần — dùng ở handler và test). Trả {writes, summary}.
+//  - Xóa doc classes/{id}.
+//  - Xóa enrollments + teachingAssignments trỏ tới lớp đó (không còn lớp
+//    thì không còn tư cách thành viên/phân công).
+//  - Gỡ classId khỏi mảng classes của các user còn trỏ tới nó (KHÔNG xóa
+//    tài khoản nào — chỉ gỡ liên kết lớp).
+//  - Gỡ classId khỏi mảng classIds của examAssignments (nếu còn — dữ liệu
+//    thi đã xóa 25/12 nên thường rỗng).
+// Chỉ chạm đúng các mảng tham chiếu; không đụng trường nào khác của user/lớp.
+function deleteClassTargetWrites(admin, cls, enrollments, teachingAssignments, examAssignments, users) {
+  const id = cls && cls.id;
+  const writes = [deleteWrite(admin, `classes/${id}`)];
+  const summary = { enrollments: 0, assignments: 0, examAssignments: 0, users: 0 };
+  (enrollments || []).filter((e) => e && e.id && e.classId === id).forEach((e) => {
+    writes.push(deleteWrite(admin, `enrollments/${e.id}`));
+    summary.enrollments++;
+  });
+  (teachingAssignments || []).filter((a) => a && a.id && a.classId === id).forEach((a) => {
+    writes.push(deleteWrite(admin, `teachingAssignments/${a.id}`));
+    summary.assignments++;
+  });
+  (examAssignments || []).forEach((a) => {
+    if (!a || !a.id || !Array.isArray(a.classIds) || a.classIds.indexOf(id) < 0) return;
+    const next = a.classIds.filter((cid) => cid !== id);
+    writes.push(updateWrite(admin, `examAssignments/${a.id}`, { classIds: next }, { updateMask: { fieldPaths: ['classIds'] } }));
+    summary.examAssignments++;
+  });
+  (users || []).forEach((u) => {
+    if (!u || !u.id || !Array.isArray(u.classes) || u.classes.indexOf(id) < 0) return;
+    const next = u.classes.filter((cid) => cid !== id);
+    writes.push(updateWrite(admin, `users/${u.id}`, { classes: next }, { updateMask: { fieldPaths: ['classes'] } }));
+    summary.users++;
+  });
+  return { writes, summary };
+}
+
+// Xóa từng lớp trong classIds (commit qua commitFn để test được; handler
+// truyền firestoreCommit thật; getFn tùy chọn để test chèn dữ liệu giả —
+// mặc định đọc Firestore thật qua firestoreGet). Một lớp lỗi đọc/ghi thì
+// vào skipped kèm lý do, các lớp khác vẫn xóa tiếp — không sập cả đợt.
+// Trả {deleted: [{id, name, school, summary}], skipped: [{id, reason}],
+// backup: [full class docs đã xóa]}.
+async function runDeleteClasses(opts) {
+  const admin = opts.admin;
+  const classIds = opts.classIds || [];
+  const enrollments = opts.enrollments || [];
+  const teachingAssignments = opts.teachingAssignments || [];
+  const examAssignments = opts.examAssignments || [];
+  const users = opts.users || [];
+  const getFn = opts.getFn || firestoreGet;
+  const commit = opts.commitFn || firestoreCommit;
+  const deleted = [];
+  const skipped = [];
+  const backup = [];
+  for (const id of classIds) {
+    let cls = null;
+    try {
+      cls = await getFn(admin, `classes/${id}`);
+    } catch (e) {
+      skipped.push({ id, reason: 'Lỗi khi đọc lớp: ' + ((e && e.message) || e) });
+      continue;
+    }
+    if (!cls) { skipped.push({ id, reason: 'Không tìm thấy lớp.' }); continue; }
+    const full = Object.assign({}, cls, { id: cls.id || id });
+    const built = deleteClassTargetWrites(admin, full, enrollments, teachingAssignments, examAssignments, users);
+    try {
+      await commit(admin, built.writes, 'commit xóa lớp ' + id);
+      deleted.push({ id, name: full.name || '', school: full.school || '', summary: built.summary });
+      backup.push(full);
+    } catch (e) {
+      skipped.push({ id, reason: 'Lỗi khi xóa: ' + ((e && e.message) || e) });
+    }
+  }
+  return { deleted, skipped, backup };
 }
 
 // Kiểm tra patch sửa hàng loạt (thuần — dùng ở handler và test).
@@ -2922,6 +3003,38 @@ async function handler(req, res) {
         await writeAudit(admin, { actorUid: payload.sub, action: 'class.merge', target: keepId, orgId: '', before: { mergedIds: mergeIds }, after: { name: keptCls.name || '', moved: plan.summary } });
       } catch (e) { /* audit lỗi không chặn gộp lớp */ }
       result = { ok: true, kept: { id: keepId, name: keptCls.name || '', school: keptCls.school || '' }, mergedIds: mergeIds, renamed: plan.summary.renamed, moved: plan.summary };
+    } else if (action === 'deleteClasses') {
+      // 26/12/2026: xóa lớp — CHỈ quản trị hệ thống, CHỈ theo chốt reset
+      // của Chloe lúc 13:12 (xóa hết 8 lớp để tạo mới lại). Bỏ quy tắc
+      // "không xóa tài liệu lớp trên Firebase" CHỈ cho đợt này; thao tác
+      // thường ngày (gộp lớp, shim) vẫn giữ quy tắc đó và web không có nút
+      // xóa lớp. Bên gọi liệt kê từng id cụ thể — KHÔNG có cờ xóa tất cả.
+      // Mỗi lớp: đọc doc trước (trả về làm backup), xóa doc classes/{id},
+      // dọn enrollments + teachingAssignments trỏ tới nó, gỡ classId khỏi
+      // users.classes và examAssignments.classIds. KHÔNG xóa tài khoản nào.
+      // Một lớp lỗi thì vào skipped, các lớp khác vẫn xóa. Audit: 1 mục
+      // tổng + 1 mục/lớp vào auditLogs.
+      if (!canServerAction('deleteClasses', profile.role)) {
+        throw new ApiError(403, 'Chỉ quản trị hệ thống xóa được lớp.', 'users-units/forbidden');
+      }
+      const classIds = (Array.isArray(body.classIds) ? body.classIds : []).map((x) => cleanId(x, 80)).filter(Boolean);
+      if (!classIds.length || classIds.length > 200) throw new ApiError(400, 'Chọn từ 1 đến 200 lớp mỗi lần.', 'users-units/invalid');
+      // GIỚI HẠN: firestoreList lấy tối đa 200 tài liệu/collection — trên
+      // 200 lớp/HS thì xóa có thể sót tham chiếu ngoài 200 dòng đầu (cùng
+      // giới hạn đã ghi ở mergeClasses).
+      const dEnrollments = await firestoreList(admin, 'enrollments');
+      const dAssignments = await firestoreList(admin, 'teachingAssignments');
+      let dExamAssignments = [];
+      try { dExamAssignments = await firestoreList(admin, 'examAssignments'); } catch (_) { dExamAssignments = []; }
+      const dUsers = await firestoreList(admin, 'users');
+      const delRes = await runDeleteClasses({ admin, classIds, enrollments: dEnrollments, teachingAssignments: dAssignments, examAssignments: dExamAssignments, users: dUsers });
+      try {
+        await writeAudit(admin, { actorUid: payload.sub, action: 'classes.bulk-delete', target: delRes.deleted.map((d) => d.id).join(','), orgId: '', before: null, after: { count: delRes.deleted.length, deleted: delRes.deleted.map((d) => ({ id: d.id, name: d.name, school: d.school })), skipped: delRes.skipped.length } });
+        for (const d of delRes.deleted) {
+          await writeAudit(admin, { actorUid: payload.sub, action: 'class.delete', target: d.id, orgId: '', before: { name: d.name, school: d.school }, after: { status: 'deleted' } });
+        }
+      } catch (e) { /* audit lỗi không chặn kết quả xóa */ }
+      result = { ok: true, deleted: delRes.deleted, skipped: delRes.skipped, backup: delRes.backup };
     } else if (action === 'bulkDeleteAccounts') {
       // 23:45 ngày 25/12/2026: xóa hàng loạt tài khoản (tối đa 200/lần).
       // - Quản trị: mọi tài khoản TRỪ tài khoản Quản trị hệ thống (chặn
@@ -3150,6 +3263,9 @@ module.exports.profileCompleteness = profileCompleteness;
 module.exports.validateBulkDelete = validateBulkDelete;
 module.exports.bulkDeleteTargetWrites = bulkDeleteTargetWrites;
 module.exports.runBulkDelete = runBulkDelete;
+// Xóa lớp (26/12/2026 — đợt reset theo chốt của Chloe 13:12).
+module.exports.deleteClassTargetWrites = deleteClassTargetWrites;
+module.exports.runDeleteClasses = runDeleteClasses;
 module.exports.firestoreList = firestoreList;
 module.exports.validateBulkUpdatePatch = validateBulkUpdatePatch;
 module.exports.deleteWrite = deleteWrite;
