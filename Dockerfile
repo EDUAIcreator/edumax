@@ -8,5 +8,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 ENV DATA_DIR=/app/data TRUST_PROXY=1 PORT=3000
 USER node
 EXPOSE 3000
-VOLUME /app/data
+# Khong dung VOLUME o day: Railway khong ho tro lenh VOLUME trong Dockerfile,
+# o dia ben cua Railway da gan san vao /app/data (bien DATA_DIR).
 CMD ["node","--disable-warning=ExperimentalWarning","server/index.mjs"]
