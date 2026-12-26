@@ -96,3 +96,55 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 .take .stick{top:92px}.take .qc{scroll-margin-top:92px}@media(max-width:520px){.tb{gap:8px}.tb>img{display:none}.tb small{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bar{padding:9px 10px}.bar .btn{padding:6px 11px;min-height:38px;font-size:14.5px}.bar #dirty{flex-basis:100%}}
 
 @media(max-width:480px){.login .sea{height:180px}.auth-card{padding:22px 20px 18px}.auth-card h1{font-size:23px}}
+
+/* ================= Bảng vàng người học — phần 2: điểm tích lũy ================= */
+.gold-card .gold-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.gold-frame{font-size:13px;font-weight:650;color:var(--fc,#94A3B8);border:1.5px solid var(--fc,#94A3B8);border-radius:20px;padding:2px 10px}
+.gold-nums{display:flex;gap:28px;margin:10px 0 4px}
+.gold-nums b{display:block;font-size:30px;font-family:Lexend,inherit;line-height:1.1}
+.gold-nums span{font-size:13px;color:var(--mut)}
+.gold-badges{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.gold-badge{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:20px;padding:3px 10px 3px 3px;font-size:13px}
+.gold-badge-ring{width:22px;height:22px;border-radius:50%;border:3px solid var(--ring,#38BDF8);flex:none;background:#fff}
+.gold-hist{list-style:none;margin:0;padding:0}
+.gold-hist li{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.gold-hist li:last-child{border-bottom:0}
+.gold-dot{width:9px;height:9px;border-radius:50%;background:var(--dc,var(--mut));flex:none}
+.gold-hist-label{flex:1;min-width:0}
+.gold-hist b.ok{color:var(--ok)}
+.gold-hist b.bad{color:var(--bad)}
+/* ================= Hết Bảng vàng người học — phần 2 ================= */
+
+/* ================= Bảng vàng người học — phần 5: riêng tư ================= */
+.gold-avatars{display:flex;gap:8px;flex-wrap:wrap}
+.gold-av{display:flex;flex-direction:column;align-items:center;gap:4px;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:8px 6px;min-width:64px;cursor:pointer;font-size:12px;color:var(--ink)}
+.gold-av.sel{border-color:var(--p);background:var(--soft)}
+.gold-av-img svg{width:44px;height:44px;display:block;border-radius:50%}
+.gold-switch{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}
+.gold-switch input{width:20px;height:20px;accent-color:var(--p)}
+.gold-prev{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--soft)}
+.gold-prev .gold-av-img svg{width:52px;height:52px}
+.gold-prev b{display:block}
+.gold-prev .sub{display:block;color:var(--mut);font-size:13px}
+.gold-prev .mut{margin-left:auto}
+/* ================= Hết Bảng vàng người học — phần 5 ================= */
+
+/* ================= Giao cho nhiều lớp (Phần A) ================= */
+/* Ô giờ riêng từng lớp trong bảng giao bài / thêm-bớt lớp. */
+.tw td input[type="datetime-local"]{width:100%;min-width:160px}
+@media (max-width:900px){.tw td input[type="datetime-local"]{min-width:130px}}
+/* ================= Hết Giao cho nhiều lớp (Phần A) ================= */
+
+/* ================= Bảng vàng người học — phần 3: bảng cá nhân ================= */
+.gold-list{list-style:none;margin:0;padding:0}
+.gold-row{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.gold-row:last-child{border-bottom:0}
+.gold-rank{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--soft);color:var(--mut);flex:none;font-size:14px}
+.gold-rank.r1{background:#D4A017;color:#fff}
+.gold-rank.r2{background:#8A97A5;color:#fff}
+.gold-rank.r3{background:#B07845;color:#fff}
+.gold-row .gold-av-img{width:40px;height:40px}
+.gold-nick{flex:1;min-width:0;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gold-pts{white-space:nowrap}
+.gold-me{border-color:var(--p)}
+/* ================= Hết Bảng vàng người học — phần 3 ================= */

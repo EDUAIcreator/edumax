@@ -215,6 +215,8 @@ const setOf = id => one('SELECT s.*,c.owner c_owner,c.class_id,c.reveal,c.closed
 export function finish(a, reason, at) {
   const s = setOf(a.set_id), r = grade(J(s.content), J(s.answers), J(s.groups), J(a.saved), a.branch, J(a.manual));
   run('UPDATE attempts SET submitted=?,reason=?,score=?,auto=?,correct=?,total=? WHERE id=? AND submitted IS NULL', at, reason, r.score, r.auto, r.correct, r.total, a.id);
+  /* ---- Bảng vàng (phần 2): cộng điểm làm đề nghiêm túc, không chặn nộp bài ---- */
+  try { maybeAwardExam({ ...a, submitted: at }, s, r); } catch (e) { console.error('golden exam award', e); }
 }
 export function sweep() { for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
@@ -292,7 +294,7 @@ function syncMistakes(u) {
 def('mistakes', S, u => { syncMistakes(u); const t = vnDate(), r = all('SELECT m.*,s.name subject FROM mistakes m LEFT JOIN subjects s ON s.id=m.subject_id WHERE m.user_id=? ORDER BY m.mastered,m.due', u.id); return { today: t, list: r.map(m => ({ id: m.id, question: J(m.question), subject: m.subject, source: m.source, stage: m.stage, due: m.due, mastered: !!m.mastered, ready: !m.mastered && m.due <= t })) }; });
 def('answerMistake', S, (u, d) => {
   const m = one('SELECT * FROM mistakes WHERE id=? AND user_id=?', d.id, u.id); if (!m) deny(); const q = J(m.question), k = J(m.answer), ok = percent(q, k, d.v) === 100;
-  if (!m.mastered && m.due <= vnDate()) { const st = ok ? m.stage + 1 : 0, done = st >= STEPS.length; run('UPDATE mistakes SET stage=?,mastered=?,due=? WHERE id=?', st, done, vnDate(now() + STEPS[Math.min(st, 4)] * DAY), m.id); return { ok, key: k, mastered: done, next: done ? null : STEPS[st] }; } return { ok, key: k, early: true };
+  if (!m.mastered && m.due <= vnDate()) { const st = ok ? m.stage + 1 : 0, done = st >= STEPS.length; run('UPDATE mistakes SET stage=?,mastered=?,due=? WHERE id=?', st, done, vnDate(now() + STEPS[Math.min(st, 4)] * DAY), m.id); /* ---- Bảng vàng (phần 2): cộng điểm ôn đủ câu sai ---- */ try { maybeAwardMistake(u.id); } catch (e) { console.error('golden mistake award', e); } return { ok, key: k, mastered: done, next: done ? null : STEPS[st] }; } return { ok, key: k, early: true };
 });
 
 /* ---------- Học liệu ---------- */
@@ -357,3 +359,49 @@ export function csv(u, kind, id) {
   if (kind === 'class') { const c = API.classDetail.fn(u, { id }), sets = all('SELECT s.id,s.title,c.title ct,(SELECT count(*) FROM sets WHERE contest_id=c.id) n FROM sets s JOIN contests c ON c.id=s.contest_id WHERE c.class_id=? ORDER BY c.created,s.pos', id), sc = {}; for (const r of all("SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE c.class_id=? AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY 1,2", id)) sc[r.user_id + r.set_id] = r.s; return sheet([['Họ tên', 'Tên đăng nhập', ...sets.map(s => s.n > 1 ? `${s.ct} – ${s.title}` : s.ct), 'Điểm trung bình'], ...c.students.map(m => [m.name, m.username, ...sets.map(s => sc[m.id + s.id]), m.avg === null ? null : Math.round(m.avg * 100) / 100])]); }
   deny();
 }
+
+/* ================= Bảng vàng người học — phần 2: điểm tích lũy =================
+   Điểm tích lũy tách hoàn toàn khỏi điểm học tập và chuỗi học tập. Máy chủ tự
+   cộng từ hoạt động thật; trình duyệt không bao giờ gửi số điểm lên. */
+import { awardAttendance, recordRead, goldenMine, historyFor, getRates, setRates, revokePoints, recomputeTotals, markGoodQuestion, maybeAwardExam, maybeAwardMistake, RATE_DEFS, GOLDEN_BADGES } from './golden.mjs';
+def('goldenMine', S, u => goldenMine(u.id));
+def('goldenAttend', S, u => { const r = awardAttendance(u.id); return { ...r, rates: getRates() }; });
+def('goldenRead', S, (u, d) => { const m = material(u, d.material_id); return recordRead(u.id, m.id); });
+def('goldenHistory', ANY, (u, d) => {
+  const target = d.user_id && d.user_id !== u.id ? d.user_id : u.id;
+  if (target !== u.id) {
+    const t = one('SELECT * FROM users WHERE id=?', target); if (!t) deny();
+    if (!adm(u) && !(u.role === 'teacher' && one('SELECT 1 FROM members mb JOIN classes c ON c.id=mb.class_id WHERE mb.user_id=? AND c.teacher_id=?', target, u.id))) throw new E('Chỉ xem được lịch sử điểm của học sinh lớp mình.', 403);
+  }
+  return { list: historyFor(target), total: one('SELECT coalesce(total,0) n FROM golden_totals WHERE user_id=?', target)?.n || 0 };
+});
+def('goldenRates', 'a', (u, d) => d.rates ? setRates(d.rates) : { rates: getRates(), defs: RATE_DEFS });
+def('goldenRevoke', 'a', (u, d) => revokePoints(u, d.user_id, d.points, d.reason));
+def('goldenRecompute', 'a', (u, d) => recomputeTotals(d.user_id || null));
+def('goldenBadges', ANY, () => GOLDEN_BADGES);
+def('qaGood', T, (u, d) => markGoodQuestion(u, d.thread_id, d.good !== false));
+
+/* ================= Bảng vàng người học — phần 5: riêng tư =================
+   Học sinh KHÔNG công khai theo mặc định. Bảng công khai chỉ hiện biệt danh,
+   ảnh đại diện mẫu và điểm — không tên thật, tên đăng nhập, lớp, trường. */
+import { getProfile, setProfile, previewFor, isVisibleOnBoard, reportNickname, listReports, resolveReport, setNicknameAdmin, setClassOff, classesOffFor, setGlobalOff, globalPublicOff, AVATAR_KEYS } from './golden.mjs';
+def('goldenProfile', S, u => { const p = getProfile(u.id); return { nickname: p.nickname, avatar: p.avatar, public: !!p.public, visible: isVisibleOnBoard(u.id), total: one('SELECT coalesce(total,0) n FROM golden_totals WHERE user_id=?', u.id)?.n || 0, avatars: AVATAR_KEYS }; });
+def('goldenSetProfile', S, (u, d) => { const r = setProfile(u, d); return { ...r, visible: isVisibleOnBoard(u.id) }; });
+def('goldenPreview', S, u => previewFor(u.id));
+def('goldenReport', ANY, (u, d) => reportNickname(u, d.nickname, d.reason));
+def('goldenReports', 'a', () => ({ list: listReports() }));
+def('goldenReportDone', 'a', (u, d) => resolveReport(d.id));
+def('goldenSetNickname', 'a', (u, d) => setNicknameAdmin(u, d.user_id, d.nickname));
+def('goldenClassOff', T, (u, d) => setClassOff(u, d.class_id, d.off !== false));
+def('goldenClassesOff', T, u => ({ list: classesOffFor(u), globalOff: globalPublicOff() }));
+def('goldenGlobalOff', 'a', (u, d) => setGlobalOff(d.off !== false));
+
+/* ================= Bảng vàng người học — phần 3: bảng cá nhân =================
+   Bảng cho người đã đăng nhập (có thêm hạng của mình). API công khai chỉ-đọc
+   nằm ở server/index.mjs (GET /api/golden-board), không qua def này. */
+import { boardData } from './golden.mjs';
+def('goldenBoard', ANY, (u, d) => {
+  const period = ['week', 'month', 'all'].includes(d?.period) ? d.period : 'week';
+  const data = boardData(period, u.id);
+  return { ...data, globalOff: globalPublicOff() };
+});

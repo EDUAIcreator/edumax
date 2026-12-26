@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { join, extname, normalize } from 'node:path'; import { gzipSync } from 'node:zlib';
 import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
 import { API, register, sweep, csv, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
+import { publicGoldenBoard } from './golden.mjs';
 const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
 if (!one("SELECT 1 FROM users WHERE role='admin'")) {
   const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
@@ -26,6 +27,9 @@ const server = createServer(async (req, res) => {
       if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
       const [, , k, id] = path.split('/'), t = csv(u, k, id); return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}.csv"`, 'Cache-Control': 'no-store' }).end(t);
     }
+    /* Bảng vàng người học — API công khai chỉ-đọc (phần 3): chỉ trả biệt danh,
+     * ảnh mẫu, khung và điểm; không id/tên/lớp. Giới hạn 30 lần/phút/IP, cache 60 giây. */
+    if (path === '/api/golden-board' && req.method === 'GET') return json(200, publicGoldenBoard(url.searchParams.get('period'), ip));
     if (req.method !== 'POST') return json(405, { error: 'Phương thức không hợp lệ.' });
     const o = req.headers.origin; if (req.headers['x-edumax'] !== '1' || (o && new URL(o).host !== req.headers.host)) throw new E('Yêu cầu không hợp lệ.', 403);
     const name = path.slice(5);
