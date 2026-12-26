@@ -2,6 +2,7 @@ import { createServer } from 'node:http'; import { readFileSync, existsSync } fr
 import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
 import { API, register, sweep, csv, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
 import { publicGoldenBoard } from './golden.mjs';
+import { startScheduleSweep } from './schedule.mjs';
 const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
 if (!one("SELECT 1 FROM users WHERE role='admin'")) {
   const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
@@ -44,5 +45,6 @@ const server = createServer(async (req, res) => {
   } catch (e) { if (e instanceof E) json(e.code, { error: e.message }); else { console.error(new Date().toISOString(), req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: 'Máy chủ gặp lỗi. Vui lòng thử lại.' }); } }
 });
 setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 30000).unref();
+startScheduleSweep(); // Lịch thi: quét nhắc 3d/1d/1h + kỳ thi vừa mở, mỗi 60 giây
 server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Cổng ${PORT} đang được dùng. Đặt biến PORT khác rồi chạy lại.` : e); process.exit(1); });
 server.listen(PORT, () => console.log(`\nEduMax đang chạy tại http://localhost:${PORT}\nNhấn Ctrl + C để dừng.\n`));

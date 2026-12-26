@@ -54,6 +54,13 @@ export function tx(fn) {
   db.exec('BEGIN IMMEDIATE');
   try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
+// --- Lịch thi (server/schedule.mjs): bảng mới + migration, giữ dữ liệu cũ ---
+db.exec(`CREATE TABLE IF NOT EXISTS sched_sessions(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), start_at INTEGER NOT NULL, duration_min INTEGER NOT NULL DEFAULT 60, room TEXT DEFAULT '', notes TEXT DEFAULT '', items TEXT DEFAULT '', remind TEXT NOT NULL DEFAULT '["1d","1h"]', created_by TEXT REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1, cancelled INTEGER DEFAULT 0, created INTEGER, updated INTEGER);
+CREATE INDEX IF NOT EXISTS i_sched_class ON sched_sessions(class_id, start_at);
+CREATE TABLE IF NOT EXISTS sched_state(key TEXT PRIMARY KEY, ver TEXT, notified_open INTEGER DEFAULT 0);`);
+// Migration: cột remind cho contests (mốc nhắc JSON, mặc định ["1d","1h"]).
+if (!db.prepare("SELECT 1 FROM pragma_table_info('contests') WHERE name='remind'").get()) db.exec("ALTER TABLE contests ADD COLUMN remind TEXT");
+
 if (!one('SELECT 1 FROM subjects'))
   for (const n of ['Toán', 'Ngữ văn', 'Tiếng Anh', 'Vật lí', 'Hóa học', 'Sinh học', 'Lịch sử', 'Địa lí', 'Tin học', 'Công nghệ', 'Giáo dục kinh tế và pháp luật'])
     run('INSERT INTO subjects(id,name,system) VALUES(?,?,1)', uid(), n);

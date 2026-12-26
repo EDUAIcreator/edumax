@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
-import { readDocx, parseQuestions, textLines } from './docx.mjs';
+import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
+import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { saveBuffer } from './files.mjs';
 
 export const API = {};
@@ -511,3 +512,74 @@ def('createMakeup', T, (u, d) => {
   log(u, 'tạo thi bù', id); return { id };
 });
 
+/* ---------- Lịch thi: đọc file .xlsx/.csv đã tải lên (bản sao y hệt hàm cùng
+ * tên trong server/knowledge.mjs, phần 5 chưa lên web; chỉ tách bảng, không
+ * dùng logic bản đồ kiến thức) ---------- */
+const decodeEnt = s => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (a, x) => x[0] === '#' ? String.fromCodePoint(/^#x/i.test(x) ? parseInt(x.slice(2), 16) : +x.slice(1)) : ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[x] ?? a);
+const colOf = r => { const m = /^[A-Z]+/.exec(r); let n = 0; for (const ch of m[0]) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
+export function parseXlsx(buf) {
+  const z = unzip(buf);
+  const ss = [];
+  const ssXml = z.get('xl/sharedStrings.xml');
+  if (ssXml) for (const si of ssXml().toString('utf8').matchAll(/<si>([\s\S]*?)<\/si>/g))
+    ss.push([...si[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(m => decodeEnt(m[1])).join(''));
+  let name = 'xl/worksheets/sheet1.xml';
+  if (!z.get(name)) { const cands = [...z.keys()].filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort(); name = cands[0]; }
+  if (!name) throw new E('Không tìm thấy bảng tính trong file.');
+  const xml = z.get(name)().toString('utf8');
+  const rows = [];
+  for (const row of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+    const cells = [];
+    for (const cm of row[1].matchAll(/<c\s+([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cm[1], body = cm[3] || '';
+      const r = /r="([A-Z]+\d+)"/.exec(attrs)?.[1]; if (!r) continue;
+      const t = /t="(\w+)"/.exec(attrs)?.[1];
+      const v = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
+      const is = /<is>([\s\S]*?)<\/is>/.exec(body);
+      let val = '';
+      if (t === 's' && v !== undefined) val = ss[+v] ?? '';
+      else if (t === 'inlineStr' && is) val = [...is[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(m => decodeEnt(m[1])).join('');
+      else if (v !== undefined) val = decodeEnt(v);
+      cells[colOf(r)] = val;
+    }
+    if (cells.some(c => String(c ?? '').trim())) rows.push(cells.map(c => c ?? ''));
+  }
+  if (!rows.length) throw new E('File không có dòng dữ liệu nào.');
+  return rows;
+}
+function readImportFile(u, fileId) {
+  const f = one('SELECT * FROM files WHERE id=? AND deleted IS NULL', fileId);
+  if (!f || (f.owner !== u.id && u.role !== 'admin')) throw new E('Không tìm thấy tệp.');
+  const buf = readFileSync(join(FILES, f.id));
+  if (/\.xlsx$/i.test(f.name)) return parseXlsx(buf);
+  if (/\.csv$/i.test(f.name)) return parseCsv(buf.toString('utf8'));
+  throw new E('Chỉ nhận file .xlsx hoặc .csv.');
+}
+
+/* ---------- Lịch thi (server/schedule.mjs) ---------- */
+// Hai loại buổi thi: lịch thi tại trường (giáo viên nhập, bảng sched_sessions)
+// và kỳ thi trực tuyến (lấy từ contests, không nhập lại). Thông báo dùng chung
+// bảng notices và hàm notify() của notify.mjs; mốc nhắc 3d/1d/1h, mặc định 1d+1h.
+// Bộ quét nhắc chạy mỗi phút qua startScheduleSweep() (xem WIRING.md); mỗi
+// action lịch thi cũng gọi lazySweep() để nhắc vẫn chạy khi chưa nối dòng đó.
+def('schedule', ANY, (u, d) => {
+  lazySweep();
+  const from = Number(d.from), to = Number(d.to);
+  if ((Number.isFinite(from) && Number.isFinite(to)) && (to - from > 366 * DAY || to <= from)) throw new E('Khoảng thời gian không hợp lệ.');
+  return listSessions(u, { from: Number.isFinite(from) ? from : undefined, to: Number.isFinite(to) ? to : undefined, class_id: d.class_id || undefined, subject_id: d.subject_id || undefined, kind: d.kind || undefined });
+});
+def('scheduleSession', ANY, (u, d) => { lazySweep(); const s = sessionDetail(u, d.key); if (!s) deny(); return s; });
+def('scheduleUpcoming', ANY, u => { lazySweep(); return upcomingFor(u); });
+def('saveSession', T, (u, d) => saveSession(u, d));
+def('cancelSession', T, (u, d) => cancelSession(u, d.id));
+def('setContestRemind', T, (u, d) => setContestRemind(u, d.contest_id, d.remind));
+def('scheduleIcs', ANY, (u, d) => { const r = icsFor(u, d.key); if (!r) deny(); return r; });
+def('scheduleReads', T, (u, d) => { const r = readCounts(u, d.key); if (!r) deny(); return r; });
+def('importSchedule', T, (u, d) => {
+  const rows = d.file_id ? readImportFile(u, d.file_id) : parsePaste(String(d.text || ''));
+  return { rows: rowsToSessions(u, rows) };
+});
+def('importScheduleConfirm', T, (u, d) => {
+  if (!Array.isArray(d.rows) || !d.rows.length) throw new E('Không có dòng nào để nhập.');
+  return importSessions(u, d.rows);
+});
