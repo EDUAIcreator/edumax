@@ -14,6 +14,10 @@ import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './no
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor } from './multiclass.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { saveBuffer } from './files.mjs';
+/* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV --- */
+import { xlsxBuffer } from './xlsx.mjs';
+/* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
+import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, migrateRenames, computeRenameAll } from './username.mjs';
 
 migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu trước nếu có dữ liệu cũ)
 // --- Làm đề (Phần 1): cấu hình kỳ thi (mẫu, lượt, định hướng, công bố riêng) ---
@@ -38,7 +42,7 @@ const grd = v => int(v, 6, 12, 'Khối lớp');
 
 /* ---------- Tài khoản ---------- */
 export const pub = u => u && { id: u.id, username: u.username, name: u.name, role: u.role, status: u.status, must: !!u.must_change, prefs: J(u.prefs) || {}, created: u.created, login_at: u.login_at };
-def('me', ANY, u => ({ ...pub(u), devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n }), true);
+def('me', ANY, u => ({ ...pub(u), dob: u.dob || null, devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n }), true);
 def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {}; run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak }), u.id); }, true);
 def('changePassword', ANY, (u, d) => {
   limit('cp' + u.id, 10, 6e5);
@@ -56,7 +60,7 @@ export function register(d, ip) {
   if (c) notify(c.teacher_id, 'pending', `Học sinh xin vào lớp ${c.name}`, `${d.name} vừa gửi yêu cầu vào lớp. Mở tab Học sinh của lớp để duyệt.`, `join:${c.id}:${nid}`);
 }
 def('users', 'a', (u, d) => all('SELECT id,username,name,role,status,created FROM users ORDER BY status=\'pending\' DESC, created DESC'));
-def('createUser', 'a', (u, d) => { if (!['student', 'teacher', 'admin'].includes(d.role)) throw new E('Vai trò không hợp lệ.'); const p = tempPass(); makeUser({ username: d.username, name: d.name, role: d.role, pass: p, must: 1 }); log(u, 'tạo tài khoản', d.username); return { pass: p }; });
+def('createUser', 'a', (u, d) => { if (!['student', 'teacher', 'admin'].includes(d.role)) throw new E('Vai trò không hợp lệ.'); let dob = null; /* --- Ngày sinh trong danh sách lớp (phần 1): tạo một tài khoản cũng lưu ngày sinh nếu có. --- */ if (d.dob !== undefined && d.dob !== null && String(d.dob).trim() !== '') { const p = parseDob(d.dob); if (p.error) throw new E(p.error); dob = dobIso(p.dob); } const p = tempPass(); makeUser({ username: d.username, name: d.name, role: d.role, pass: p, must: 1, dob }); log(u, 'tạo tài khoản', d.username); return { pass: p }; });
 def('setUserStatus', 'a', (u, d) => { if (d.id === u.id) throw new E('Bạn không thể khóa chính mình.'); if (!['active', 'locked'].includes(d.status)) throw new E('Trạng thái không hợp lệ.'); run('UPDATE users SET status=? WHERE id=?', d.status, d.id); if (d.status === 'locked') run('DELETE FROM sessions WHERE user_id=?', d.id); if (d.status === 'active') notify(d.id, 'pending', 'Tài khoản của bạn đã được duyệt', 'Bạn đã có thể đăng nhập và vào lớp để nhận bài.', 'approved:' + d.id); log(u, d.status === 'active' ? 'duyệt/mở tài khoản' : 'khóa tài khoản', d.id); });
 def('resetPassword', T, (u, d) => {
   const x = one('SELECT * FROM users WHERE id=?', d.id); if (!x) deny();
@@ -99,7 +103,7 @@ function classScores(cid) {
 def('classDetail', ANY, (u, d) => {
   sweep();
   const c = one('SELECT c.*,t.name teacher FROM classes c JOIN users t ON t.id=c.teacher_id WHERE c.id=?', d.id), st = u.role === 'student'; if (!c || (st ? !member(u, c.id) : !adm(u) && c.teacher_id !== u.id)) deny();
-  const sc = classScores(c.id), mem = all('SELECT u.id,u.name,u.username,u.status ustatus,m.status,m.joined FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=?', c.id).map(m => ({ ...m, ...sc.of(m.id) })).sort((a, b) => a.name.localeCompare(b.name, 'vi')), act = mem.filter(m => m.status === 'active');
+  const sc = classScores(c.id), mem = all('SELECT u.id,u.name,u.username,u.dob,u.status ustatus,m.status,m.joined FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=?', c.id).map(m => ({ ...m, ...sc.of(m.id) })).sort((a, b) => a.name.localeCompare(b.name, 'vi')), act = mem.filter(m => m.status === 'active');
   const rk = act.filter(m => m.avg !== null).sort((a, b) => b.avg - a.avg); rk.forEach((m, i) => m.rank = i && Math.abs(rk[i - 1].avg - m.avg) < 1e-9 ? rk[i - 1].rank : i + 1);
   const show = !st || c.show_rank;
   /* --- Trạng thái hoạt động (phần 1): học sinh không thấy trạng thái của bạn
@@ -119,31 +123,216 @@ def('addMembers', T, (u, d) => {
   for (const n of [...new Set((d.names || []).map(x => String(x).trim().toLowerCase()).filter(Boolean))].slice(0, 200)) { const x = one("SELECT * FROM users WHERE username=? AND role='student' AND status='active'", n); if (!x) { bad.push(n); continue; } run("INSERT INTO members VALUES(?,?,'active',?) ON CONFLICT DO UPDATE SET status='active'", d.class_id, x.id, now()); ok++; }
   return { ok, bad };
 });
+/* --- Ngày sinh trong danh sách lớp (phần 2): giáo viên bổ sung/sửa ngày
+ * sinh cho học sinh trong lớp mình; quản trị viên sửa được mọi lớp. Học
+ * sinh không sửa ngày sinh (chỉ xem ngày sinh của mình qua `me`). Ngày
+ * sai như 31/02 thì báo lỗi, không tự đoán; luôn hiểu ngày trước, tháng sau. --- */
+def('setUserDob', T, (u, d) => {
+  const x = one('SELECT id, username, name, role FROM users WHERE id=?', d.user_id);
+  if (!x || x.role !== 'student') deny();
+  if (!adm(u) && !one("SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.teacher_id=?", x.id, u.id)) deny();
+  const p = parseDob(d.dob);
+  if (p.error) throw new E(p.error);
+  if (!p.dob) throw new E('Nhập ngày sinh (ngày/tháng/năm).');
+  const iso = dobIso(p.dob);
+  run('UPDATE users SET dob=? WHERE id=?', iso, x.id);
+  log(u, 'sửa ngày sinh', x.username);
+  return { dob: iso };
+});
+/* --- Tạo tài khoản hàng loạt: tên đăng nhập theo quy tắc mới (họ tên +
+ * ngày/tháng sinh) — xem server/username.mjs. Máy chủ quyết định tên cuối
+ * cùng: xem trước chỉ là gợi ý, lúc xác nhận sẽ tính lại trong transaction
+ * nên hai giáo viên tạo cùng lúc cũng không trùng. TẤT CẢ tên đăng nhập đều
+ * phải kèm ngày tháng sinh (Chloe, 21:14): mẫu 8 cột thiếu ngày sinh thì
+ * dòng đó lỗi, không tạo; chỉ định dạng 2 cột cũ (tên đăng nhập, họ tên —
+ * không có cột ngày sinh) mới dùng tên do giáo viên gõ.
+ * --- Ngày sinh trong danh sách lớp (phần 1): ngày sinh trong file được LƯU
+ * vào hồ sơ (YYYY-MM-DD) để đổi tên đăng nhập sau này. --- */
+const dobIso = d => d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : null;
 def('bulkStudents', T, (u, d) => {
   cls(u, d.class_id); const rows = d.rows || []; if (!rows.length) throw new E('Chưa có học sinh nào.'); if (rows.length > 50) throw new E('Mỗi đợt tối đa 50 học sinh.');
   const cname = one('SELECT name FROM classes WHERE id=?', d.class_id)?.name || '';
+  const mode = d.mode === 'file' ? 'file' : 'dob'; // kiểu 'name' (chỉ họ tên) đã bỏ 21:14 — mọi tên đều kèm ngày sinh
   const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
   const isHead = r => /ho ten|ten dang nhap/.test(fold(r[0] || ''));
   const list = rows.filter(r => Array.isArray(r) && r.some(x => String(x ?? '').trim()) && !isHead(r));
   if (!list.length) throw new E('Chưa có học sinh nào.');
-  const seen = new Set(), out = list.map(r => {
-    let username = '', name = '', pass = '', err = '';
+  const myClasses = u.role === 'admin' ? null : new Set(all('SELECT id FROM classes WHERE teacher_id=?', u.id).map(c => c.id));
+  const classesOf = id => all('SELECT c.id, c.name FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=?', id);
+  const sameInfo = ex => {
+    const cl = classesOf(ex.id), detail = u.role === 'admin' || (myClasses && cl.some(c => myClasses.has(c.id)));
+    return { id: ex.id, username: ex.username, name: detail ? ex.name : null, classes: detail ? cl.map(c => c.name) : [], detail };
+  };
+  const linkMap = new Map((d.link || []).map(x => [Number(x.i), String(x.id)]).filter(([i]) => Number.isInteger(i)));
+  const newIdx = new Set((d.createNew || []).map(Number).filter(n => Number.isInteger(n)));
+  const parsed = list.map((r, i) => {
+    let username = '', name = '', pass = '', dobRaw = '', err = '';
     if (r.length >= 6) { // Mẫu 8 cột: Họ tên, Ngày sinh, Giới tính, Lớp, Trường học, Email/tên đăng nhập, SĐT phụ huynh, Mật khẩu tạm
-      name = String(r[0] || '').normalize('NFC').trim(); username = String(r[5] || '').trim().toLowerCase(); pass = String(r[7] || '').trim();
+      name = String(r[0] || '').normalize('NFC').trim(); dobRaw = r[1]; username = String(r[5] || '').trim().toLowerCase(); pass = String(r[7] || '').trim();
       const fc = String(r[3] || '').trim();
       if (fc && fold(fc).replace(/\s+/g, '') !== fold(cname).replace(/\s+/g, '')) err = `Lớp trong file (${fc}) khác lớp đang nhập (${cname})`;
     } else { username = String(r[0] || '').trim().toLowerCase(); name = r.slice(1).join(',').normalize('NFC').trim(); } // 2 cột cũ
     if (!err && !name) err = 'Thiếu họ tên';
-    if (!err && !username) username = fold(name).replace(/[^a-z0-9]+/g, '').slice(0, 40); // Tự tạo từ họ tên
-    if (!err && !nameOk(username)) err = 'Tên đăng nhập không hợp lệ';
+    let dob = null;
+    if (!err && dobRaw !== '' && dobRaw != null) { const p = parseDob(dobRaw); if (p.error) err = p.error; else dob = p.dob; }
+    if (!err && r.length >= 6 && !dob && !linkMap.has(i)) err = 'Thiếu ngày sinh — tên đăng nhập phải kèm ngày tháng sinh'; // mẫu 8 cột: bắt buộc có ngày sinh (trừ dòng thêm tài khoản cũ vào lớp)
     if (!err && pass && (pass.length < 6 || pass.length > 64)) err = 'Mật khẩu tạm phải từ 6 đến 64 ký tự';
-    if (!err && seen.has(username)) err = 'Trùng trong danh sách';
-    else if (!err && one('SELECT 1 FROM users WHERE username=?', username)) err = 'Tên đăng nhập đã tồn tại';
-    seen.add(username); return { username, name, pass: pass || null, err };
+    return { name, dob, username, fromFile: !!username, pass, err, notes: [], same: null };
   });
-  if (!d.confirm) return { rows: out.map(({ username, name, err }) => ({ username, name, err })) };
-  if (out.some(r => r.err)) throw new E('Danh sách còn dòng lỗi, chưa tạo tài khoản nào.');
-  tx(() => { for (const r of out) { r.pass = r.pass || tempPass(); const id = makeUser({ username: r.username, name: r.name, role: 'student', pass: r.pass, must: 1 }); run("INSERT INTO members VALUES(?,?,'active',?)", d.class_id, id, now()); } }); log(u, 'tạo hàng loạt', String(out.length)); return { rows: out };
+  const takenBatch = new Set();
+  const isTaken = un => takenBatch.has(un) || !!one('SELECT 1 FROM users WHERE username=?', un);
+  parsed.forEach((p, i) => {
+    if (p.err) return;
+    if (linkMap.has(i)) { // Thêm tài khoản cũ vào lớp: không cấp tên mới, chỉ kiểm tra lại tài khoản cũ
+      const ex = one("SELECT id, username, name FROM users WHERE id=? AND role='student'", linkMap.get(i));
+      if (!ex) { p.err = 'Tài khoản cũ không còn tồn tại.'; return; }
+      if (fold(ex.name) !== fold(p.name)) { p.err = 'Tài khoản cũ không khớp họ tên.'; return; }
+      p.same = sameInfo(ex); p.username = ex.username; return;
+    }
+    if (p.username) { // Tên trong file (hoặc đã sửa tay ở màn hình xem trước)
+      if (!nameOk(p.username)) { p.err = 'Tên đăng nhập không hợp lệ'; return; }
+      const ex = one('SELECT id, username, name FROM users WHERE username=?', p.username);
+      if (ex && fold(ex.name) === fold(p.name)) {
+        if (newIdx.has(i)) { p.username = ''; p.fromFile = false; } // Chọn "tạo mới" dù trùng tên: cấp tên khác bên dưới
+        else { p.same = sameInfo(ex); return; }
+      } else if (ex) { p.err = 'Tên đăng nhập đã tồn tại'; return; }
+      if (p.username) {
+        if (takenBatch.has(p.username)) { p.err = 'Trùng trong danh sách'; return; }
+        takenBatch.add(p.username); return;
+      }
+    }
+    const base = baseFromName(p.name, p.dob);
+    if (!base) { p.err = 'Thiếu họ tên'; return; }
+    const a = allocateUsername({ base, dob: p.dob, isTaken });
+    if (a.error) { p.err = a.error; return; }
+    p.username = a.username; p.notes = a.notes; takenBatch.add(a.username);
+    if (p.dob && !newIdx.has(i)) { // Tên gốc đã bị người cùng họ tên + ngày sinh dùng → hỏi "cùng một em?"
+      const ex = one('SELECT id, username, name FROM users WHERE username=?', base);
+      if (ex && fold(ex.name) === fold(p.name) && ex.username !== p.username) p.same = sameInfo(ex);
+    }
+  });
+  /* --- Mật khẩu tạm (phần 3): vì tên đăng nhập dễ đoán, mật khẩu trong file
+     không được là ngày sinh, tên đăng nhập, họ tên hay mật khẩu dùng chung
+     cho nhiều em. Trống thì hệ thống tạo ngẫu nhiên riêng từng em (lúc xác
+     nhận). Giữ hành vi cũ: mật khẩu trong file khác các trường hợp trên vẫn
+     được dùng (test bulk-import cũ yêu cầu vậy). --- */
+  const passCount = {};
+  for (const p of parsed) if (p.pass) passCount[p.pass] = (passCount[p.pass] || 0) + 1;
+  for (const p of parsed) {
+    if (p.err || !p.pass) continue;
+    const low = p.pass.toLowerCase();
+    if (dobForms(p.dob).some(f => f && low === f.toLowerCase())) { p.err = 'Mật khẩu tạm không được là ngày sinh'; continue; }
+    if (low === p.username.toLowerCase()) { p.err = 'Mật khẩu tạm không được trùng tên đăng nhập'; continue; }
+    if (low === slugName(p.name)) { p.err = 'Mật khẩu tạm không được là họ tên'; continue; }
+    if (passCount[p.pass] > 1) { p.err = 'Mật khẩu dùng chung cho nhiều em — hãy để trống để hệ thống tạo riêng từng em'; continue; }
+  }
+  const pubRow = p => ({ username: p.username, name: p.name, dob: p.dob ? dobText(p.dob) : '', err: p.err, notes: p.notes, same: p.same });
+  if (!d.confirm) return { rows: parsed.map(pubRow), mode };
+  if (parsed.some(p => p.err)) throw new E('Danh sách còn dòng lỗi, chưa tạo tài khoản nào.');
+  if (parsed.some((p, i) => p.same && !linkMap.has(i) && !newIdx.has(i))) throw new E('Còn dòng chưa chọn "thêm vào lớp" hay "tạo mới".');
+  const out = tx(() => parsed.map((p, i) => {
+    if (linkMap.has(i)) {
+      const ex = one("SELECT id, username, name FROM users WHERE id=? AND role='student' AND status<>'locked'", linkMap.get(i));
+      if (!ex) throw new E('Tài khoản cũ không còn tồn tại.');
+      const cl = classesOf(ex.id);
+      if (u.role !== 'admin' && !cl.some(c => myClasses.has(c.id))) throw new E('Không thể thêm tài khoản ngoài lớp của bạn.');
+      run("INSERT INTO members VALUES(?,?,'active',?) ON CONFLICT DO UPDATE SET status='active'", d.class_id, ex.id, now());
+      log(u, 'thêm học sinh cũ vào lớp', ex.username);
+      return { ...pubRow(p), username: ex.username, linked: true, pass: null };
+    }
+    let finalUser = p.username;
+    if (!p.fromFile) { // Tính lại tên trong transaction (hai giáo viên tạo cùng lúc cũng không trùng)
+      const base = baseFromName(p.name, p.dob);
+      const a = allocateUsername({ base, dob: p.dob, isTaken: un => !!one('SELECT 1 FROM users WHERE username=?', un) });
+      if (a.error) throw new E(a.error);
+      finalUser = a.username;
+    } else if (one('SELECT 1 FROM users WHERE username=?', finalUser)) throw new E(`Tên đăng nhập "${finalUser}" đã có người dùng trong lúc chờ xác nhận.`);
+    const pass = p.pass || tempPass();
+    const id = makeUser({ username: finalUser, name: p.name, role: 'student', pass, must: 1, dob: dobIso(p.dob) });
+    run("INSERT INTO members VALUES(?,?,'active',?)", d.class_id, id, now());
+    return { ...pubRow(p), username: finalUser, pass };
+  }));
+  log(u, 'tạo hàng loạt', String(out.filter(r => !r.linked).length));
+  return { rows: out };
+});
+
+/* --- Đổi tên đăng nhập hàng loạt (phần 4, quản trị viên) ---
+ * Chloe chốt 20:30: đổi luôn TOÀN BỘ tài khoản học sinh đang có sang quy tắc
+ * mới khi công cụ xong. Chloe chốt 21:14: TẤT CẢ tên đăng nhập phải kèm ngày
+ * tháng sinh — tài khoản nào chưa có ngày sinh lưu thì KHÔNG đổi tên, liệt
+ * kê riêng "cần bổ sung ngày sinh trước khi đổi tên" (giáo viên bổ sung ngày
+ * sinh trong danh sách lớp rồi mới đổi — Chloe, 21:16). Ngày sinh hiện chỉ
+ * dùng tạm lúc tạo, chưa lưu vào hệ thống nên phần lớn tài khoản đang có sẽ
+ * rơi vào nhóm này; renamePreview đọc ngày sinh ĐÃ LƯU (cột `dob` của bảng
+ * users) khi cột đó tồn tại — phần lưu ngày sinh do agent khác làm, ở đây chỉ
+ * ĐỌC (không tạo cột, không ghi ngày sinh). Chỉ đổi cột username (lớp/bài
+ * làm/điểm/mật khẩu giữ nguyên); học sinh nhận thông báo tên mới (bảng
+ * notices). Việc đổi tên CHỈ xảy ra khi quản trị bấm xác nhận trong công cụ
+ * (chạy một lần sau khi lên web), KHÔNG chạy tự động khi khởi động/triển khai. --- */
+migrateRenames();
+def('renamePreview', 'a', u => {
+  const students = all("SELECT id, name, username, created FROM users WHERE role='student' ORDER BY created, name");
+  const hasDobCol = all("PRAGMA table_info(users)").some(c => c.name === 'dob'); // cột do phần lưu ngày sinh thêm; chưa có thì mọi tài khoản đều thiếu ngày sinh
+  const savedDob = hasDobCol ? new Map(all("SELECT id, dob FROM users WHERE role='student'").map(r => [r.id, r.dob])) : new Map();
+  const rows = computeRenameAll(students.map(s => ({ ...s, dob: savedDob.get(s.id) ?? null, classes: all('SELECT c.name FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=?', s.id).map(c => c.name) })), un => !!one("SELECT 1 FROM users WHERE username=? AND role<>'student'", un));
+  return { rows, total: rows.length, changed: rows.filter(r => r.changed).length, missingDob: rows.filter(r => r.missingDob).length, needsDob: rows.filter(r => r.needsDob).length };
+});
+def('renameApply', 'a', (u, d) => {
+  const rows = d.rows || [];
+  if (!rows.length) throw new E('Chưa có tài khoản nào để đổi tên.');
+  const batch = uid(), applied = [], skipped = [];
+  let unchanged = 0;
+  tx(() => {
+    const ids = rows.map(r => String(r.id));
+    const byId = new Map(all(`SELECT id, username, name, role FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids).map(x => [x.id, x]));
+    const seenNew = new Set(), todo = [];
+    for (const r of rows) {
+      const ex = byId.get(String(r.id)), nu = String(r.newUsername || '').trim().toLowerCase();
+      if (!ex || ex.role !== 'student') { skipped.push({ id: r.id, reason: 'Tài khoản không còn tồn tại.' }); continue; }
+      if (!nameOk(nu)) { skipped.push({ id: r.id, reason: `Tên mới "${nu}" không hợp lệ.` }); continue; }
+      if (nu === ex.username) { unchanged++; continue; }
+      if (seenNew.has(nu)) { skipped.push({ id: r.id, reason: `Tên mới "${nu}" trùng trong danh sách.` }); continue; }
+      const holder = one('SELECT id FROM users WHERE username=?', nu);
+      if (holder && holder.id !== ex.id && !byId.has(holder.id)) { skipped.push({ id: r.id, reason: `Tên mới "${nu}" đã có người dùng.` }); continue; }
+      seenNew.add(nu); todo.push({ ex, nu });
+    }
+    if (todo.length) {
+      const ph = i => '__rn__' + batch.slice(0, 8) + '_' + i; // tên tạm duy nhất theo đợt
+      todo.forEach((t, i) => run('UPDATE users SET username=? WHERE id=?', ph(i), t.ex.id));
+      todo.forEach(t => {
+        run('UPDATE users SET username=? WHERE id=?', t.nu, t.ex.id);
+        run('INSERT INTO username_renames(id,batch_id,user_id,old_username,new_username,by_id,at) VALUES(?,?,?,?,?,?,?)', uid(), batch, t.ex.id, t.ex.username, t.nu, u.id, now());
+        notify(t.ex.id, 'account', 'Tên đăng nhập của bạn đã đổi', `Tên đăng nhập mới của bạn là ${t.nu}. Mật khẩu không đổi, lớp và bài làm được giữ nguyên.`, 'rename:' + batch + ':' + t.ex.id);
+        applied.push({ id: t.ex.id, oldUsername: t.ex.username, newUsername: t.nu });
+      });
+      log(u, 'đổi tên hàng loạt', batch);
+    }
+  });
+  return { batch_id: batch, applied, skipped, unchanged };
+});
+def('renameHistory', 'a', u => all(`SELECT r.batch_id, MAX(r.at) at, u2.name by_name, COUNT(*) n, SUM(r.undone) undone FROM username_renames r LEFT JOIN users u2 ON u2.id=r.by_id GROUP BY r.batch_id ORDER BY at DESC LIMIT 20`).map(h => ({ batch_id: h.batch_id, at: h.at, by: h.by_name || '', count: h.n, undone: h.undone })));
+def('renameUndo', 'a', (u, d) => {
+  const rows = all('SELECT * FROM username_renames WHERE batch_id=? AND undone=0 ORDER BY at', d.batch_id);
+  const restored = [], skipped = [];
+  if (rows.length) {
+    const restorable = [];
+    for (const r of rows) {
+      const holder = one('SELECT id FROM users WHERE username=?', r.old_username);
+      if (holder && holder.id !== r.user_id) skipped.push({ id: r.user_id, reason: `Tên cũ ${r.old_username} đã có người dùng khác.` });
+      else restorable.push(r);
+    }
+    if (restorable.length) tx(() => {
+      restorable.forEach(r => run('UPDATE users SET username=? WHERE id=?', '__rn__' + String(d.batch_id).slice(0, 8) + '_' + r.user_id.slice(0, 8), r.user_id));
+      restorable.forEach(r => {
+        run('UPDATE users SET username=? WHERE id=?', r.old_username, r.user_id);
+        run('UPDATE username_renames SET undone=1 WHERE id=?', r.id);
+        notify(r.user_id, 'account', 'Tên đăng nhập của bạn đã được khôi phục', `Tên đăng nhập của bạn trở lại thành ${r.old_username}. Mật khẩu không đổi.`, 'rename-undo:' + d.batch_id + ':' + r.user_id);
+        restored.push({ id: r.user_id, username: r.old_username });
+      });
+    });
+    if (restored.length) log(u, 'hoàn tác đổi tên', String(d.batch_id));
+  }
+  return { restored, skipped };
 });
 
 /* ---------- Thư viện và đề ---------- */
@@ -554,16 +743,24 @@ def('home', ANY, u => {
 });
 def('search', ANY, u => ({ classes: API.classes.fn(u).filter(c => c.mine !== 'pending').map(c => [c.id, c.name]), exams: u.role === 'student' ? [] : API.library.fn(u).exams.map(e => [e.id, e.title]), materials: API.materials.fn(u).list.map(m => [m.id, m.title]) }));
 
-/* ---------- Xuất CSV ---------- */
-const cell = v => { let s = v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', ',') : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-const sheet = rows => '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
+/* ---------- Xuất CSV / XLSX ---------- */
+const cell = (v, sep) => { let s = v === null || v === undefined ? '' : typeof v === 'number' ? (sep === ';' ? String(v).replace('.', ',') : String(v)) : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+const sheet = (rows, sep = ';') => '\ufeff' + rows.map(r => r.map(v => cell(v, sep)).join(sep)).join('\r\n');
 const dt = t => t ? new Date(t).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '';
-export function csv(u, kind, id, classId) {
+/* Dữ liệu xuất chung cho CSV và XLSX: hàng đầu là tiêu đề, số giữ nguyên kiểu
+ * số để file .xlsx tính được; phân quyền giữ nguyên qua monitor/classDetail. */
+function exportData(u, kind, id, classId) {
   if (u.role === 'student') deny();
   // --- Giao cho nhiều lớp (Phần A): CSV theo lớp đang chọn + cột Lớp ---
-  if (kind === 'contest') { const m = API.monitor.fn(u, { id, class_id: classId || undefined }); const clsOf = uid => all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? AND cc.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status=\'active\')', id, uid).map(r => r.name).join(', '); return sheet([['Họ tên', 'Tên đăng nhập', 'Lớp', 'Bộ đề', 'Trạng thái', 'Đã làm', 'Số câu', 'Số câu đúng', 'Điểm', 'Số lần rời trang', 'Rời trang (giây)', 'Bắt đầu', 'Nộp lúc'], ...m.rows.map(r => [r.name, r.username, clsOf(r.user_id), r.set, r.submitted ? r.score === null ? 'Chờ chấm' : 'Đã nộp' : 'Đang làm', r.done, r.count, r.correct, r.score, r.leaves, Math.round(r.away / 1000), dt(r.started), dt(r.submitted)])]); }
-  if (kind === 'class') { const c = API.classDetail.fn(u, { id }), JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', sets = all(`SELECT s.id,s.title,c.title ct,(SELECT count(*) FROM sets WHERE contest_id=c.id) n FROM sets s JOIN contests c ON c.id=s.contest_id WHERE ${JC} ORDER BY c.created,s.pos`, id, id), sc = {}; for (const r of all(`SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE ${JC} AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY 1,2`, id, id)) sc[r.user_id + r.set_id] = r.s; return sheet([['Họ tên', 'Tên đăng nhập', ...sets.map(s => s.n > 1 ? `${s.ct} – ${s.title}` : s.ct), 'Điểm trung bình'], ...c.students.map(m => [m.name, m.username, ...sets.map(s => sc[m.id + s.id]), m.avg === null ? null : Math.round(m.avg * 100) / 100])]); }
+  if (kind === 'contest') { const m = API.monitor.fn(u, { id, class_id: classId || undefined }); const clsOf = uid => all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? AND cc.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status=\'active\')', id, uid).map(r => r.name).join(', '); return { name: 'Kết quả kỳ thi', rows: [['Họ tên', 'Tên đăng nhập', 'Lớp', 'Bộ đề', 'Trạng thái', 'Đã làm', 'Số câu', 'Số câu đúng', 'Điểm', 'Số lần rời trang', 'Rời trang (giây)', 'Bắt đầu', 'Nộp lúc'], ...m.rows.map(r => [r.name, r.username, clsOf(r.user_id), r.set, r.submitted ? r.score === null ? 'Chờ chấm' : 'Đã nộp' : 'Đang làm', r.done, r.count, r.correct, r.score, r.leaves, Math.round(r.away / 1000), dt(r.started), dt(r.submitted)])] }; }
+  if (kind === 'class') { const c = API.classDetail.fn(u, { id }), JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', sets = all(`SELECT s.id,s.title,c.title ct,(SELECT count(*) FROM sets WHERE contest_id=c.id) n FROM sets s JOIN contests c ON c.id=s.contest_id WHERE ${JC} ORDER BY c.created,s.pos`, id, id), sc = {}; for (const r of all(`SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE ${JC} AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY 1,2`, id, id)) sc[r.user_id + r.set_id] = r.s; return { name: 'Bảng điểm', rows: [['Họ tên', 'Tên đăng nhập', ...sets.map(s => s.n > 1 ? `${s.ct} – ${s.title}` : s.ct), 'Điểm trung bình'], ...c.students.map(m => [m.name, m.username, ...sets.map(s => sc[m.id + s.id]), m.avg === null ? null : Math.round(m.avg * 100) / 100])] }; }
   deny();
+}
+export function csv(u, kind, id, classId, sep = ';') { return sheet(exportData(u, kind, id, classId).rows, sep); }
+/** File .xlsx thật cho bảng điểm / kết quả kỳ thi: cột điểm là số thật. */
+export function xlsxExport(u, kind, id, classId) {
+  const d = exportData(u, kind, id, classId);
+  return xlsxBuffer({ name: d.name, widths: d.rows[0].map((_, i) => i === 0 ? 30 : i === 1 ? 18 : 22), header: d.rows[0], rows: d.rows.slice(1) });
 }
 
 /* ---------- Chuỗi học tập ----------

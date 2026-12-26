@@ -294,3 +294,16 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .act-idle{color:var(--warn)}
 .act-idle i{background:var(--warn)}
 /* ================= Trạng thái hoạt động (phần 1) — hết ================= */
+/* ================= Tên đăng nhập hàng loạt (phần 2) — bắt đầu ================= */
+.tw tr.hl-warn td{background:var(--warns)}
+.tw input.uedit{width:100%;min-width:180px;font-family:Consolas,monospace;border:1px solid transparent;background:transparent;border-radius:6px;padding:3px 6px;color:var(--ink)}
+.tw input.uedit:focus{border-color:var(--p);background:var(--card);outline:none}
+.tw input.uedit.dup{border-color:var(--bad);background:var(--bads)}
+.tw .dupw{display:none;color:var(--bad);font-size:12px;margin-top:2px}
+.tw .dupw.on{display:block}
+.tw .notes .tag{white-space:normal;text-align:left}
+/* ================= Tên đăng nhập hàng loạt (phần 2) — hết ================= */
+/* ================= Ngày sinh trong danh sách lớp (phần 2) — bắt đầu ================= */
+.dob-cell{white-space:nowrap}
+.dob-cell .btn{min-height:30px;padding:2px 10px}
+/* ================= Ngày sinh trong danh sách lớp (phần 2) — hết ================= */

@@ -12,7 +12,7 @@ mkdirSync(FILES, { recursive: true });
 const db = new DatabaseSync(join(DATA, 'edumax.db'));
 db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN('student','teacher','admin')),
-  status TEXT NOT NULL DEFAULT 'active', pass TEXT NOT NULL, must_change INTEGER DEFAULT 0, prefs TEXT DEFAULT '{}', created INTEGER);
+  status TEXT NOT NULL DEFAULT 'active', pass TEXT NOT NULL, must_change INTEGER DEFAULT 0, prefs TEXT DEFAULT '{}', dob TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER, expires INTEGER);
 CREATE TABLE IF NOT EXISTS classes(id TEXT PRIMARY KEY, teacher_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, school TEXT, grade INTEGER, descr TEXT,
   code TEXT NOT NULL UNIQUE, archived INTEGER DEFAULT 0, show_rank INTEGER DEFAULT 1, created INTEGER);
@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS mistake_reviews(id TEXT PRIMARY KEY, mistake_id TEXT 
 CREATE INDEX IF NOT EXISTS i_mrev_user ON mistake_reviews(user_id, at);
 CREATE TABLE IF NOT EXISTS class_breaks(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, start_day TEXT, end_day TEXT, label TEXT, created_by TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS badges(user_id TEXT REFERENCES users(id) ON DELETE CASCADE, key TEXT, at INTEGER, PRIMARY KEY(user_id, key));
+/* --- Chuỗi học tập (phần 3): mốc đã ăn mừng, một dòng mỗi học sinh mỗi ngày ---
+   Ghi lúc ăn mừng để tải lại trang hay đổi máy cũng không chạy lại. */
+CREATE TABLE IF NOT EXISTS streak_celebrations(user_id TEXT REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, milestone INTEGER, at INTEGER, PRIMARY KEY(user_id, day));
 /* ---------- Bản đồ kiến thức ---------- */
 CREATE TABLE IF NOT EXISTS k_topics(id TEXT PRIMARY KEY, subject_id TEXT NOT NULL REFERENCES subjects(id), grade INTEGER NOT NULL, name TEXT NOT NULL, pos INTEGER DEFAULT 0, owner TEXT REFERENCES users(id), created INTEGER);
 CREATE TABLE IF NOT EXISTS k_reqs(id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES k_topics(id) ON DELETE CASCADE, name TEXT NOT NULL, pos INTEGER DEFAULT 0, owner TEXT REFERENCES users(id), created INTEGER);
@@ -90,3 +93,8 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('contests') WHERE name='remind'
 if (!one('SELECT 1 FROM subjects'))
   for (const n of ['Toán', 'Ngữ văn', 'Tiếng Anh', 'Vật lí', 'Hóa học', 'Sinh học', 'Lịch sử', 'Địa lí', 'Tin học', 'Công nghệ', 'Giáo dục kinh tế và pháp luật'])
     run('INSERT INTO subjects(id,name,system) VALUES(?,?,1)', uid(), n);
+// --- Ngày sinh trong danh sách lớp (phần 1): lưu ngày sinh (YYYY-MM-DD) của
+// học sinh để đổi tên đăng nhập sau này. Tài khoản cũ chưa có ngày sinh thì
+// để NULL — giáo viên bổ sung sau ở danh sách lớp. Sao lưu trước khi thêm
+// cột: node scripts/backup.mjs --force. ---
+if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='dob'").get()) db.exec("ALTER TABLE users ADD COLUMN dob TEXT");
