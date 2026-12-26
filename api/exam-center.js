@@ -889,6 +889,73 @@ function v2ShufflePublicExam(publicExam, assignment) {
   return ex;
 }
 
+/* ----- Xuất bản đề v2 lên máy chủ (Đợt 1, 26/12/2026) -----
+ * Đề v2 trước đây chỉ sống trong localStorage 'edumax_exam_v2' của một trình
+ * duyệt nên tạo trên máy tính thì điện thoại không thấy, học sinh không bao
+ * giờ thấy. Xuất bản ghi BẢN PUBLIC (đã tách đáp án bằng splitV2Exam) vào
+ * exams/{id} + khóa đáp án vào examCenterKeys/{id} — học sinh chỉ đọc đề qua
+ * assignment, đáp án không bao giờ xuống trình duyệt học sinh (P0). Xuất bản
+ * lại cùng id thì cập nhật, không tạo trùng. Bản xuất bản là bản phân phối:
+ * muốn sửa tiếp thì sửa bản local gốc rồi xuất bản lại (không có bản khôi
+ * phục riêng cho chủ đề trong đợt này). */
+function v2PublishCheck(profile, exam, existing, uid) {
+  if (!profile || (profile.role !== 'admin' && profile.role !== 'teacher')) return { ok: false, status: 403, code: 'exam-center/forbidden', message: 'Chỉ giáo viên/quản trị xuất bản đề thi.' };
+  const id = exam && typeof exam.id === 'string' ? exam.id.trim() : '';
+  if (!id) return { ok: false, status: 400, code: 'exam-center/invalid', message: 'Thiếu mã đề.' };
+  if (exam.status !== 'ready') return { ok: false, status: 400, code: 'exam-center/invalid', message: 'Đề phải ở trạng thái Sẵn sàng mới xuất bản được.' };
+  const ownerId = (existing && existing.ownerId) || exam.ownerId || uid || '';
+  if (profile.role === 'teacher' && ownerId !== uid) return { ok: false, status: 403, code: 'exam-center/forbidden', message: 'Bạn chỉ xuất bản đề của mình.' };
+  return { ok: true, examId: id, ownerId: ownerId };
+}
+/* Bản public + khóa đáp án để ghi lên máy chủ. Giữ vip/assignCount/
+ * submitCount/publishedAt đã có (xuất bản lại không reset số liệu). */
+function v2PublishDoc(exam, uid, existing, nowMs) {
+  const split = splitV2Exam(exam);
+  const now = Number(nowMs) || Date.now();
+  const pub = {
+    ...split.publicExam,
+    ownerId: cleanText((existing && existing.ownerId) || exam.ownerId || uid || '', 120),
+    ownerName: cleanText(exam.ownerName || (existing && existing.ownerName) || '', 200),
+    status: 'ready',
+    vip: !!(existing && existing.vip),
+    assignCount: Number((existing && existing.assignCount) || 0),
+    submitCount: Number((existing && existing.submitCount) || 0),
+    publishedAt: (existing && existing.publishedAt) || v2Date(now),
+    publishedBy: cleanText(uid || '', 120),
+    updatedAt: v2Date(now),
+  };
+  return { pub: pub, answerKey: split.answerKey };
+}
+/* Meta đề để gửi xuống client (danh sách quản lý + Kỳ thi): chỉ trường hiển
+ * thị, KHÔNG bao giờ kèm sections/questions (đáp án nằm trong đó nếu đề gốc
+ * chưa tách — và bản public cũng không cần gửi nguyên đề xuống danh sách). */
+function v2PublicExamMeta(pub) {
+  if (!pub) return null;
+  const qCount = (pub.sections || []).reduce((s, sec) => s + ((sec.questions || []).reduce((a, q) => a + ((q && q.type === 'cluster' && Array.isArray(q.questions)) ? q.questions.length : 1), 0)), 0);
+  return {
+    id: pub.id || '', title: pub.title || 'Đề thi', subject: pub.subject || '', grade: pub.grade || '',
+    minutes: Number(pub.minutes) || 0, questionCount: qCount, ownerName: pub.ownerName || '',
+    status: pub.status || '', vip: pub.vip === true,
+    publishedAt: pub.publishedAt || null, updatedAt: pub.updatedAt || null,
+    assignCount: Number(pub.assignCount) || 0,
+  };
+}
+/* Ghi audit phía server cho exam-center (cùng hình dạng auditLogs của
+ * users-units.js; KHÔNG ghi đáp án/mật khẩu vào before/after). */
+async function v2WriteAudit(admin, entry) {
+  const id = 'audit_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const clean = {
+    id, at: Date.now(),
+    actorUid: cleanText(entry.actorUid, 120), action: cleanText(entry.action, 120),
+    target: cleanText(entry.target, 200), orgId: cleanText(entry.orgId || '', 120),
+    before: entry.before == null ? null : entry.before,
+    after: entry.after == null ? null : entry.after,
+    device: cleanText(entry.device || '', 120),
+  };
+  await firestoreCommit(admin, [updateWrite(admin, `auditLogs/${id}`, clean)]);
+  return clean;
+}
+
 /* ----- Phạm vi / cửa sổ / hạn nộp ----- */
 
 function v2StudentInAssignment(assignment, uid, classIds) {
@@ -1262,19 +1329,21 @@ async function handler(req,res){
     const projectId=cleanText(process.env.FIREBASE_PROJECT_ID||DEFAULT_PROJECT_ID,120);
     const auth=(req.headers&&req.headers.authorization)||'';
     const body=await readBody(req), action=cleanText(body.action,40);
-    // Bảng vàng (goldBoard) là công khai: khách chưa đăng nhập vẫn xem được
-    // bảng (tên che bớt). Đọc body trước để biết action rồi mới xác thực —
-    // token không hợp lệ thì goldBoard chạy chế độ khách, các action khác
-    // vẫn 401 như cũ; tài khoản chưa duyệt gọi goldBoard cũng chỉ xem như khách.
+    // Bảng vàng (goldBoard) và danh sách đề đã xuất bản (v2ListPublishedExams)
+    // là công khai: khách chưa đăng nhập vẫn xem được bảng (tên che bớt) /
+    // danh sách đề. Đọc body trước để biết action rồi mới xác thực —
+    // token không hợp lệ thì hai action công khai chạy chế độ khách, các
+    // action khác vẫn 401 như cũ; tài khoản chưa duyệt gọi hai action công
+    // khai cũng chỉ xem như khách.
     let payload=null;
     try{payload=await verifyFirebaseToken(auth.startsWith('Bearer ')?auth.slice(7):'',projectId)}catch(_){
-      if(action!=='goldBoard')throw new ApiError(401,'Phiên đăng nhập chưa hợp lệ.','exam-center/auth');
+      if(action!=='goldBoard'&&action!=='v2ListPublishedExams')throw new ApiError(401,'Phiên đăng nhập chưa hợp lệ.','exam-center/auth');
     }
     const admin=await getAdminAccess(req);
     let profile=null, classIds=[];
     if(payload){
       try{profile=await requireApprovedUser(admin,payload.sub);classIds=await myClassIds(admin,payload.sub,profile);}
-      catch(e){if(action!=='goldBoard')throw e;}
+      catch(e){if(action!=='goldBoard'&&action!=='v2ListPublishedExams')throw e;}
     }
     let result;
     if(action==='list'){
@@ -1800,6 +1869,42 @@ async function handler(req,res){
         await firestoreCommit(admin,writes);
         result={ok:true,assignment:v2PublicAssignment(assignment,false),alreadyOpened:false,vouchers:next.vouchers};
       }
+    }else if(action==='v2PublishExam'){
+      // Xuất bản đề v2 lên máy chủ (Đợt 1, 26/12/2026): bản public tách đáp
+      // án vào exams/{id} + khóa đáp án vào examCenterKeys/{id} + audit.
+      // Xuất bản lại cùng id thì cập nhật (updateWrite không precondition
+      // nên tạo mới được nếu chưa có, ghi đè toàn bộ nếu đã có).
+      if(!profile||(profile.role!=='admin'&&profile.role!=='teacher'))throw new ApiError(403,'Chỉ giáo viên/quản trị xuất bản đề thi.','exam-center/forbidden');
+      const examIn=isObject(body.exam)?body.exam:null;
+      if(!examIn)throw new ApiError(400,'Thiếu dữ liệu đề.','exam-center/invalid');
+      const examId=cleanId(examIn.id,120);
+      const existing=examId?await firestoreGet(admin,`exams/${examId}`):null;
+      const chk=v2PublishCheck(profile,examIn,existing,payload.sub);
+      if(!chk.ok)throw new ApiError(chk.status||403,chk.message,chk.code);
+      if(profile.role==='teacher'){
+        const tas=await firestoreList(admin,'teachingAssignments');
+        const allowed=teacherAllowedSubjects(profile,tas,payload.sub);
+        if(!allowed.length)throw new ApiError(403,'Tài khoản của bạn chưa được ghi môn dạy — liên hệ quản trị hệ thống để được ghi môn trước khi xuất bản đề.','exam-center/subject-forbidden');
+        if(!allowed.includes(examIn.subject))throw new ApiError(403,`Giáo viên chỉ được xuất bản đề môn ${allowed.join(', ')}. Môn '${examIn.subject}' không thuộc môn dạy của bạn.`,'exam-center/subject-forbidden');
+      }
+      const doc=v2PublishDoc(examIn,payload.sub,existing,Date.now());
+      await firestoreCommit(admin,[updateWrite(admin,`exams/${chk.examId}`,doc.pub),updateWrite(admin,`examCenterKeys/${chk.examId}`,doc.answerKey)]);
+      await v2WriteAudit(admin,{actorUid:payload.sub,action:'exam.publish',target:chk.examId,orgId:'',before:existing?{status:existing.status||'',vip:!!existing.vip,assignCount:Number(existing.assignCount)||0}:null,after:{title:examIn.title||'',subject:examIn.subject||'',status:'ready',kind:existing?'republish':'publish'}});
+      result={ok:true,examId:chk.examId,published:true,updated:!!existing,publishedAt:doc.pub.publishedAt};
+    }else if(action==='v2ListMyExams'){
+      // Đề của mình đã xuất bản (quản trị thấy tất cả). Trả meta + cờ
+      // published để trang quản lý gộp với đề local chưa đồng bộ.
+      if(!profile||(profile.role!=='admin'&&profile.role!=='teacher'))throw new ApiError(403,'Chỉ giáo viên/quản trị xem đề của mình.','exam-center/forbidden');
+      const all=await firestoreList(admin,'exams');
+      const mine=profile.role==='admin'?all:all.filter((x)=>x&&x.ownerId===payload.sub);
+      result={ok:true,exams:mine.map((x)=>({...v2PublicExamMeta(x),published:true}))};
+    }else if(action==='v2ListPublishedExams'){
+      // CÔNG KHAI như goldBoard: khách chưa đăng nhập cũng xem được danh sách
+      // đề đã xuất bản (chỉ meta, không đáp án) — Kỳ thi dùng chung nguồn
+      // với trang quản lý đề, không còn hai danh sách lệch nhau.
+      const all=await firestoreList(admin,'exams');
+      const pub=all.filter((x)=>x&&x.status==='ready'&&x.archived!==true);
+      result={ok:true,exams:pub.map((x)=>v2PublicExamMeta(x))};
     }else if(action==='goldSetVip'){
       // Mặc định an toàn: CHỈ quản trị mới đánh dấu đề VIP. Đề v2 hiện chỉ sống
       // trong localStorage nên đánh dấu VIP đồng thời XUẤT BẢN đề lên máy chủ
@@ -1838,6 +1943,9 @@ module.exports.minSubmitCheck=minSubmitCheck;
 module.exports.teacherAllowedSubjects=teacherAllowedSubjects;
 // Đề thi v2 — API chấm ở máy chủ (đợt A / P0-8).
 module.exports.splitV2Exam=splitV2Exam;
+module.exports.v2PublishCheck=v2PublishCheck;
+module.exports.v2PublishDoc=v2PublishDoc;
+module.exports.v2PublicExamMeta=v2PublicExamMeta;
 module.exports.v2GradeExam=v2GradeExam;
 module.exports.v2NormTfScale=v2NormTfScale;
 module.exports.v2TfFraction=v2TfFraction;

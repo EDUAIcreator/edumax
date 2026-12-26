@@ -6187,6 +6187,34 @@ async function goldVipExams() { return callExamCenterApi('goldVipExams'); }
 async function goldUseVoucher(examId) { return callExamCenterApi('goldUseVoucher', { examId }); }
 async function goldSetVip(exam, vip) { return callExamCenterApi('goldSetVip', { exam, vip: vip === true }); }
 
+/* ----- Xuất bản đề v2 lên máy chủ (Đợt 1, 26/12/2026) -----
+ * v2PublishExam: gửi toàn bộ đề local lên server; server tách đáp án rồi
+ * mới lưu (bản public vào exams/{id}, khóa đáp án vào examCenterKeys/{id}).
+ * v2ListMyExams: đề của mình đã xuất bản (cần đăng nhập). v2ListPublishedExams:
+ * công khai như loadGoldBoard — khách chưa đăng nhập cũng xem được danh sách
+ * đề đã xuất bản (chỉ meta, không đáp án). */
+async function v2PublishExam(exam) { return callExamCenterApi('v2PublishExam', { exam }); }
+async function v2ListMyExams() { return callExamCenterApi('v2ListMyExams'); }
+async function v2ListPublishedExams() {
+  return guard(async () => {
+    let token = '';
+    try { if (currentUser) token = await currentUser.getIdToken(); } catch (_) { token = ''; }
+    let response;
+    try {
+      response = await fetch('/api/exam-center', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ action: 'v2ListPublishedExams' }),
+      });
+    } catch (error) {
+      throw new EduMaxError('edumax/exam-publish-network', 'Không tải được danh sách đề đã xuất bản.', error);
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.ok === false) throw new EduMaxError(data.code || 'edumax/exam-publish-api', data.message || 'Máy chủ chưa tải được danh sách đề đã xuất bản.');
+    return data;
+  });
+}
+
 function practiceArgObject(first, second, key) {
   if (first && typeof first === 'object' && !Array.isArray(first)) return first;
   return { [key]: first, ...(second && typeof second === 'object' ? second : {}) };
@@ -6691,6 +6719,9 @@ const EduMaxFirebase = {
   goldVipExams,
   goldUseVoucher,
   goldSetVip,
+  v2PublishExam,
+  v2ListMyExams,
+  v2ListPublishedExams,
   uploadEssayPhoto,
   getEssayPhotoUrl,
   deleteEssayPhoto,

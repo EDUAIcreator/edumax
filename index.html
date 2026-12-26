@@ -1166,14 +1166,10 @@ const __fbBulkCreate = async body => {
         // mà lớp cũng chưa có trường) thì lỗi theo dòng, không tạo tài khoản.
         if (!stuSchool) throw new Error('Thiếu trường học.');
         if (row.className && !cls) {
-          // Giáo viên không được tự tạo lớp bằng tên gõ sai — phải tạo lớp
-          // trước rồi nhập lại (quản trị vẫn được tự tạo như trước).
-          if (profile.role === 'teacher') throw new Error('Lớp "' + String(row.className).trim() + '" không tồn tại hoặc không thuộc trường của bạn. Tạo lớp trước rồi nhập lại.');
-          const classId = __fbSanitizeId('class_' + __fbSlug(row.className) + '_' + Math.random().toString(36).slice(2, 6));
-          const unitIdNew = profile.unitId || firstUnit;
-          await FB.saveClass({ id: classId, name: String(row.className).trim(), unitId: unitIdNew, programId: progId, teacherIds: [profile.id], studentIds: [], assignments: [], active: true, school: stuSchool });
-          cls = { id: classId, name: String(row.className).trim(), unitId: unitIdNew, teacherIds: [profile.id], studentIds: [], school: stuSchool };
-          classes.push(cls);
+          // Đợt 3 (26/12/2026): nhập hàng loạt KHÔNG tự tạo lớp — cả quản trị
+          // cũng phải tạo lớp trước (form chuẩn) rồi nhập lại; tránh lớp tạo
+          // vội thiếu ownerId/homeroomUid/trường và trùng tên lớp đã có.
+          throw new Error('Lớp "' + String(row.className).trim() + '" không tồn tại. Tạo lớp trước rồi nhập lại.');
         }
         const unitId = cls ? cls.unitId : (profile.unitId || firstUnit || '');
         // 25/12/2026: học sinh không còn bắt buộc thuộc đơn vị — unitId có thể rỗng.
@@ -1225,24 +1221,27 @@ const __fbBulkCreate = async body => {
         res.username = username;
         const assignTeacherClasses = async uid => {
           const classNames = String(row.classes || '').split(/[;,]/).map(x => x.trim()).filter(Boolean);
+          const missing = [];
           for (const cn of classNames) {
             let cls = findClass(cn);
             if (!cls) {
-              const classId = __fbSanitizeId('class_' + __fbSlug(cn) + '_' + Math.random().toString(36).slice(2, 6));
-              await FB.saveClass({ id: classId, name: cn, unitId, programId: '', teacherIds: [uid], studentIds: [], assignments: [], active: true });
-              cls = { id: classId, name: cn, unitId, teacherIds: [uid], studentIds: [] };
-              classes.push(cls);
+              // Đợt 3 (26/12/2026): nhập hàng loạt KHÔNG tự tạo lớp — lớp
+              // chưa có thì bỏ qua việc gán, báo rõ ở kết quả dòng.
+              missing.push(cn);
+              continue;
             } else if (!(cls.teacherIds || []).includes(uid)) {
               const nextTeacherIds = [...(cls.teacherIds || []), uid].filter(id => !(profile.role === 'admin' && id === profile.id && uid !== profile.id)).slice(0, 5);
               await FB.saveClass({ id: cls.id, name: cls.name, unitId: cls.unitId, programId: cls.programId || '', teacherIds: nextTeacherIds, studentIds: cls.studentIds || [], assignments: cls.assignments || [], active: true });
               cls.teacherIds = nextTeacherIds;
             }
           }
+          return missing;
         };
         if (out.status === 'created') {
           res.status = 'created';
           res.password = out.tempPassword;
-          await assignTeacherClasses(out.uid);
+          const missingCls = await assignTeacherClasses(out.uid);
+          if (missingCls.length) res.message = 'Lớp chưa tồn tại, chưa gán: ' + missingCls.join(', ') + ' — tạo lớp trước rồi gán lại.';
         } else if (out.status === 'exists') {
           if (mode === 'error') { res.status = 'error'; res.message = 'Tài khoản đã tồn tại.'; }
           else {
@@ -1251,9 +1250,10 @@ const __fbBulkCreate = async body => {
             if (ex) {
               if (profile.role === 'admin') await FB.adminUpdateUser(ex.id, { name: res.name, role: 'teacher', status: 'approved', unitId });
               else if (ex.role === 'teacher' && ex.status !== 'approved') throw new Error('Tài khoản giáo viên đang chờ duyệt; quản trị viên cần duyệt trước.');
-              await assignTeacherClasses(ex.id);
+              const missingCls = await assignTeacherClasses(ex.id);
               res.status = 'updated';
               res.message = ex.status === 'deleted' ? 'Đã khôi phục tài khoản đã xóa và gán lớp; mật khẩu đăng nhập không đổi.' : 'Đã duyệt giáo viên và cập nhật lớp phụ trách.';
+              if (missingCls.length) res.message += ' Lớp chưa tồn tại, chưa gán: ' + missingCls.join(', ') + ' — tạo lớp trước rồi gán lại.';
             } else { res.status = 'skipped'; res.message = 'Đã tồn tại, bỏ qua.'; }
           }
         }
@@ -4993,6 +4993,11 @@ function emxTitleHasGrade(title,grade){if(!grade)return true;return new RegExp('
 function emxPaperDifficulty(p){const lv=(p.questions||[]).map(q=>q.level);if(lv.indexOf('Vận dụng cao')>=0)return'Vận dụng cao';if(lv.indexOf('Vận dụng')>=0)return'Khó';if(lv.indexOf('Hiểu')>=0)return'Trung bình';return'Dễ'}
 
 /* ----- Trang Kỳ thi ----- */
+/* Đợt 2: lọc đề đã xuất bản trên máy chủ theo chip Lớp/Môn + tìm kiếm
+   (dùng chung cho #/ky-thi; emNormSlug ở hubs-ui.js trong cùng phạm vi
+   script). Pure — có test riêng test-kythi-published.js. */
+function emxFilterPublishedExams(list,f){f=f||{};const lop=String(f.lop||'');const mon=String(f.mon||'');const q=String(f.q||'').toLowerCase();
+ return (list||[]).filter(p=>{if(lop&&String(p.grade||'')!==lop)return false;if(mon&&emNormSlug(p.subject||'')!==mon)return false;if(q&&String(p.title||'').toLowerCase().indexOf(q)<0)return false;return true})}
 /* Hub Kỳ thi (25/12/2026, bỏ loại kỳ thi theo yêu cầu của Chloe): chỉ còn
    bộ lọc chip Lớp • Môn • Trạng thái + tìm môn, ghi lên URL hash qua
    ctx.goHub (vd #/ky-thi?lop=10&mon=toan&trangthai=mo). Môn/lớp lấy từ
@@ -5001,11 +5006,20 @@ function emxPaperDifficulty(p){const lv=(p.questions||[]).map(q=>q.level);if(lv.
    khung: có khung cho môn đó = Đang mở, chưa có = Sắp mở. */
 function EmxExamsPage(){
  const ctx=useA();const {go,hubQ,goHub,db}=ctx;const [d,setD]=useState(emxStore());
+ const user=ctx&&ctx.user;const role=(ctx&&ctx.role)||(user&&user.role)||'guest';
  const hq=hubQ||{};
  const lop=String(hq.lop||'');
  const mon=String(hq.mon||'');
  const tt=String(hq.trangthai||'');
  const [q,setQ]=useState(String(hq.q||''));
+ /* Đợt 2: đề đã xuất bản trên máy chủ — cùng nguồn với #/quan-ly-de
+    (v2ListPublishedExams, metadata chỉ, không đáp án). */
+ const [pubExams,setPubExams]=useState(null);
+ const [pubErr,setPubErr]=useState('');
+ useEffect(()=>{let on=true;(async()=>{try{const FB=await __fbReady();const r=await FB.v2ListPublishedExams();if(on)setPubExams((r&&r.exams)||[])}catch(e){if(on)setPubErr((e&&e.message)||'Chưa tải được danh sách đề đã xuất bản.')}})();return()=>{on=false}},[]);
+ const pubRows=emxFilterPublishedExams(pubExams,{lop,mon,q});
+ const pubDate=t=>{try{const d=new Date(t);return isNaN(d)?'':d.toLocaleDateString('vi-VN')}catch(e){return''}};
+ const canManagePub=role==='admin'||role==='teacher'||role==='homeroom'||role==='dept_head';
  useEffect(()=>{setQ(String((hubQ||{}).q||''))},[hq.q]);
  const setFilter=(patch,replace)=>{if(typeof goHub==='function')goHub('kythi',Object.assign({},hq,patch),!!replace)};
  const openExam=(sname)=>{const fw=emxFrameworkForSubject(frameworks,sname);if(!fw)return;let paper=d.papers.find(p=>p.frameworkId===fw.id);let nd=d;if(!paper){paper=emxSamplePaperForFramework(fw);nd={...d,papers:[...d.papers,paper]};setD(emxSet(nd))}try{localStorage.setItem(EMX_PAPER_KEY,paper.id)}catch(e){}go('phongthi')};
@@ -5030,7 +5044,7 @@ function EmxExamsPage(){
   <div><p class="text-xs font-bold em-mut mb-1.5">MÔN</p><div class="em-hub-chips">${chip('Tất cả',!mon,()=>setFilter({mon:''}))}${allRows.map(s=>chip(s.name,mon===emNormSlug(s.name),()=>setFilter({mon:emNormSlug(s.name)})))}</div></div>
   <div><p class="text-xs font-bold em-mut mb-1.5">TRẠNG THÁI</p><div class="em-hub-chips">${chip('Tất cả',!tt,()=>setFilter({trangthai:''}))}${chip('Đang mở',tt==='mo',()=>setFilter({trangthai:'mo'}))}${chip('Sắp mở',tt==='sap-mo',()=>setFilter({trangthai:'sap-mo'}))}</div></div>
  </div></div>`;
- return h`<section class="grid gap-4 em-hub"><div><h1 class="text-2xl font-extrabold" style=${{color:EMX_BRAND}}>Kỳ thi</h1><p class="text-sm em-mut">Đề thi do giáo viên tạo, quản trị tổ chức theo lớp và môn. Đề nháp đang lưu trên trình duyệt của người tạo — chưa đồng bộ lên máy chủ, học sinh ở máy khác chưa thấy được.</p></div>
+ return h`<section class="grid gap-4 em-hub"><div><h1 class="text-2xl font-extrabold" style=${{color:EMX_BRAND}}>Kỳ thi</h1><p class="text-sm em-mut">Đề thi do giáo viên tạo, quản trị tổ chức theo lớp và môn. Đề đã xuất bản trên máy chủ hiện ở mục “Đề thi đã xuất bản” bên dưới — cùng danh sách với trang quản lý đề (#/quan-ly-de).</p></div>
  ${filterBar}
  ${!allRows.length?h`<${Empty} text="Chưa có môn học nào. Quản trị viên thêm môn ở trang Môn học."/>`
  :h`<div class="grid gap-3">
@@ -5038,7 +5052,14 @@ function EmxExamsPage(){
   <div class="rounded-2xl overflow-hidden border"><table class="w-full text-sm"><thead><tr style=${{background:EMX_BRAND,color:'#fff'}}><th class="text-left p-3">STT</th><th class="text-left p-3">Môn thi</th><th class="text-left p-3">Lớp</th><th class="text-left p-3">Vào thi</th><th class="text-left p-3">Trạng thái</th></tr></thead><tbody>
   ${rows.length?rows.map((s,i)=>{const fw=emxFrameworkForSubject(frameworks,s.name);const open=!!fw;const grades=(s.grades||[]).length?s.grades.join(', '):'Mọi lớp';return h`<tr key=${s.id} class=${i%2?'bg-slate-50 dark:bg-slate-900/40':''}><td class="p-3">${i+1}</td><td class="p-3 font-bold">📘 ${s.name}</td><td class="p-3">${grades}</td><td class="p-3"><button class=${btn} disabled=${!open} onClick=${()=>openExam(s.name)}>Vào thi</button></td><td class="p-3">${open?'Đang mở':'Sắp mở'}</td></tr>`}):h`<tr><td class="p-3" colspan="5">${lop?'Không có môn nào cho lớp đã chọn. Thử chọn lớp khác.':'Không có môn nào khớp bộ lọc. Thử bỏ bớt chip lọc.'}</td></tr>`}</tbody></table></div>
   <div class=${card+' em-hub-card'}><h3 class="font-extrabold mb-2">Cấu trúc đề</h3>${fwList.length?fwList.map(f=>h`<div key=${f.id} class="mb-3"><b class="em-hub-card-title">${f.name}</b> · ${f.minutes} phút · Thang ${f.scale} · Tổng ${emxFrameworkTotal(f)} điểm<table class="w-full text-sm mt-1"><tbody>${(f.parts||[]).map(p=>h`<tr key=${p.name} class="border-t"><td class="py-1">${p.name}</td><td>${p.count} câu</td><td>${p.points} điểm</td><td>${p.perQ} điểm/câu</td></tr>`)}</tbody></table></div>`):h`<p class="text-sm em-mut">Chưa có khung cho môn này ở lớp đã chọn. Quản trị viên thêm khung ở trang Quản trị Kỳ thi.</p>`}</div>
- </div>`}</section>`;
+ </div>`}
+ <div class=${card+' em-hub-card'}><h3 class="font-extrabold mb-1">Đề thi đã xuất bản trên máy chủ</h3>
+  <p class="text-sm em-mut mb-2">Cùng danh sách với trang quản lý đề (#/quan-ly-de) — đề giáo viên đã bấm “Lưu lên máy chủ”. Học sinh làm đề khi giáo viên giao cho lớp; đề chưa giao thì chỉ xem được thông tin chung.</p>
+  ${pubErr?h`<p class="text-sm font-bold" style=${{color:EMX_BRAND}}>${pubErr}</p>`
+  :pubExams===null?h`<p class="text-sm em-mut">Đang tải danh sách đề đã xuất bản…</p>`
+  :pubRows.length?pubRows.map(p=>h`<div key=${p.id} class="flex flex-wrap gap-2 items-center border-t py-2"><div class="flex-1 min-w-0"><b>${p.title||'Đề thi'}</b><p class="text-sm em-mut">${p.subject||''}${p.grade?' · Lớp '+p.grade:''} · ${p.questionCount||0} câu · ${p.minutes||''} phút${p.ownerName?' · Tác giả: '+p.ownerName:''}${p.publishedAt?' · Xuất bản '+pubDate(p.publishedAt):''}</p></div>${canManagePub?h`<button class=${btn2} onClick=${()=>go('quanlyde')}>Giao đề</button>`:h`<span class="text-sm em-mut">Giáo viên sẽ giao đề này cho lớp của bạn.</span>`}</div>`)
+  :h`<p class="text-sm em-mut">${(pubExams||[]).length?'Không có đề nào khớp bộ lọc lớp/môn/tìm kiếm.':'Chưa có đề nào được xuất bản lên máy chủ — giáo viên soạn đề ở trang Đề thi rồi bấm “Lưu lên máy chủ”.'}</p>`}
+ </div></section>`;
 }
 /* ----- Thư viện Đề thi ----- */
 /* Khi nhúng trong hub Luyện đề, bộ lọc do hub điều khiển qua props (ghi
@@ -5178,12 +5199,25 @@ function EmxAdminPage(){
  <div class=${card}><h2 class="font-extrabold mb-2">Thống kê nhanh</h2><p class="text-sm">Lượt thi: ${d.attempts.length} · Điểm trung bình: ${d.attempts.length?(d.attempts.reduce((s,a)=>s+a.score,0)/d.attempts.length).toFixed(2):'—'} · Câu sai nhiều nhất: xem trong Kết quả & phân tích.</p></div></section>`;
 }
 /* ----- Lớp học (mã lớp) ----- */
+/* Đợt 3 (26/12/2026): trang này từng tạo lớp CHỈ lưu local (emxStore) —
+   không ownerId/homeroomUid/teacherIds/trường, không đồng bộ máy chủ, nên
+   lớp tạo ở đây không hiện ở trang Người dùng & Tài khoản. Giờ dùng chung
+   form chuẩn UuCreateClassForm (cùng đường ghi uuCreateClassRecord +
+   uuSaveNewClass với trang Người dùng & Tài khoản) và liệt kê lớp thật từ
+   máy chủ; lớp mã cũ chỉ còn trên trình duyệt này thì ghi rõ chưa đồng bộ. */
 function EmxClassesPage(){
- const [d,setD]=useState(emxStore());const [name,setName]=useState('');
- const add=()=>{if(!emxNorm(name))return;const c={id:emxId('cls'),name:emxNorm(name),code:Math.random().toString(36).slice(2,8).toUpperCase(),createdAt:Date.now()};setD(emxSet({...d,classes:[...d.classes,c]}));setName('')};
- return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Lớp học – Mã lớp</h1><p class="text-sm em-mut">Giáo viên tạo lớp, học sinh tham gia bằng mã lớp. Giao đề kèm giờ mở/đóng, số lượt, mật khẩu phòng thi tùy chọn (cấu hình khi giao đề).</p>
- <div class="flex gap-2"><input class=${inp} value=${name} onInput=${e=>setName(e.target.value)} placeholder="Tên lớp, ví dụ 10A2"/><button class=${btn} onClick=${add}>Tạo lớp</button></div>
- ${d.classes.map(c=>h`<div key=${c.id} class=${card}><b>${c.name}</b><p class="text-sm">Mã lớp: <b>${c.code}</b> · Tạo ${fmt(c.createdAt)}</p></div>`)}</section>`;
+ const ctx=useA()||{};const user=ctx.user||null;const db=ctx.db||{users:[],classes:[]};
+ const [d,setD]=useState(()=>{try{const x=uuLoad();return x&&Array.isArray(x.orgs)?x:uuDefault()}catch(e){return uuDefault()}});
+ const isAdmin=uuIsAdminRole(uuEffectiveRole(d,user,db));
+ const myIds=isAdmin?null:uuMainTeacherClassIds(db,user);
+ const srvClasses=(db.classes||[]).filter(c=>isAdmin||!myIds||myIds.indexOf(c.id)>=0);
+ const legacy=(()=>{try{const ed=emxStore();const ids=new Set((db.classes||[]).map(c=>c.id));return (ed.classes||[]).filter(c=>!ids.has(c.id))}catch(e){return[]}})();
+ const stuCount=cid=>(db.users||[]).filter(u=>u.role==='student'&&Array.isArray(u.classes)&&u.classes.indexOf(cid)>=0).length;
+ return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Lớp học của tôi</h1><p class="text-sm em-mut">Tạo lớp bằng form chuẩn bên dưới — cùng đường ghi với trang Người dùng &amp; Tài khoản (đồng bộ lên máy chủ, hiện ngay trong ô chọn lớp của bạn). Học sinh tham gia bằng mã lớp.</p>
+ <${UuCreateClassForm} user=${user} d=${d} setD=${setD}/>
+ <div class="grid gap-2">${srvClasses.length?srvClasses.map(c=>h`<div key=${c.id} class=${card}><b>${c.name}</b><p class="text-sm em-mut">${c.grade?'Lớp '+c.grade+' · ':''}${c.school||'Chưa ghi trường'} · ${stuCount(c.id)} học sinh${c.joinCode?' · Mã lớp: '+c.joinCode:''}</p></div>`):h`<p class="text-sm em-mut">Bạn chưa có lớp nào — tạo lớp bằng form trên.</p>`}</div>
+ ${legacy.length?h`<p class="text-sm font-bold" style=${{color:EMX_BRAND}}>Còn ${legacy.length} lớp mã cũ chỉ lưu trên trình duyệt này (${legacy.map(c=>c.name).join(', ')}) — chưa đồng bộ lên máy chủ, không dùng cho phân công mới. Tạo lại bằng form trên để đồng bộ.</p>`:''}
+ </section>`;
 }
 
 /* ============================================================================
@@ -10635,6 +10669,21 @@ function Emx2ExamsPage(){
  const [shareExam,setShareExam]=useState(null);const [shareName,setShareName]=useState('');const [shareOrgs,setShareOrgs]=useState([]);
  const [shuffleExam,setShuffleExam]=useState(null);const [shuffleCode,setShuffleCode]=useState('');
  const [msg,setMsg]=useState('');
+ /* Đồng bộ đề lên máy chủ (Đợt 1, 26/12/2026): srvExams = meta các đề đã
+    xuất bản của mình (FB.v2ListMyExams); đề local nào có id trong đó thì
+    đã ở trên máy chủ, đề nào chưa có thì "chỉ ở trình duyệt này". */
+ const [srvExams,setSrvExams]=useState(null);
+ const [srvErr,setSrvErr]=useState('');
+ const [publishing,setPublishing]=useState(null);
+ const [syncing,setSyncing]=useState(false);
+ const loadServerExams=async()=>{
+  try{const FB=await __fbReady();const r=await FB.v2ListMyExams();setSrvExams((r&&r.exams)||[]);setSrvErr('');}
+  catch(e){setSrvErr(e&&e.message?e.message:'Chưa tải được danh sách đề trên máy chủ.');}
+ };
+ /* Đề đã xuất bản theo id + meta máy chủ (để hiện "Đã lưu lên máy chủ" và
+    ngày xuất bản); đề máy chủ không có bản local thì hiện riêng ở cuối. */
+ const publishedIds=new Set((srvExams||[]).map(x=>x&&x.id).filter(Boolean));
+ const srvById={};(srvExams||[]).forEach(x=>{if(x&&x.id)srvById[x.id]=x});
  const [dragId,setDragId]=useState(null);
  let legacy=null;try{legacy=emxStore()}catch(e){legacy={types:[],frameworks:[],questions:[],papers:[],classes:[]}}
  const types=legacy.types||[];const frameworks=legacy.frameworks||[];const classes=legacy.classes||[];
@@ -10650,9 +10699,10 @@ function Emx2ExamsPage(){
   if(!emx2HasModel()){setMigErr('Mô hình đề v2 (exam-model.js) chưa tải được — trang đang hiển thị danh sách trống. Main agent cần gắn file model trước file này.');return}
   try{const s=emx2LoadStore();if(!s._migratedFromLegacy&&typeof emx2MigrateLegacy==='function'){const r=emx2MigrateLegacy(legacy);const exams=(r&&r.exams)||[];const ns={...s,exams:[...s.exams,...exams.filter(e=>!s.exams.some(x=>x.id===e.id))],_migratedFromLegacy:true};emx2Persist(ns);setStore(ns);if(typeof emx2MigrateReportText==='function')setMig(emx2MigrateReportText(r&&r.report));else setMig('Đã chuyển '+exams.length+' đề cũ sang cấu trúc mới; bản gốc vẫn giữ nguyên trong thư viện cũ.')}}catch(e){setMigErr('Chuyển đề cũ thất bại: '+((e&&e.message)||e)+'. Đề cũ vẫn mở được ở thư viện cũ.')}
  },[]);
+ useEffect(()=>{loadServerExams();},[]);
  const saveStore=ns=>{emx2Persist(ns);setStore({...ns})};
  const patchExam=(id,patch)=>{const ns={...store,exams:store.exams.map(e=>e.id===id?{...e,...patch,updatedAt:Date.now()}:e)};saveStore(ns);return ns.exams.find(e=>e.id===id)};
- const exams=(store.exams||[]).filter(e=>showArchived?!!e.archived:!e.archived)
+ const exams=[...(store.exams||[]),...(srvExams||[]).filter(x=>x&&!(store.exams||[]).some(e=>e.id===x.id)).map(x=>({...x,_serverOnly:true,archived:false,folderId:'',status:x.status||'ready',sections:[],assignCount:x.assignCount||0,submitCount:0}))].filter(e=>showArchived?!!e.archived:!e.archived)
   .filter(e=>(!folderId||(e.folderId||'')===folderId)&&(!fSubject||e.subject===fSubject)&&(!fGrade||String(e.grade)===fGrade)&&(!fStatus||e.status===fStatus)&&(!fQ||String(e.title||'').toLowerCase().includes(fQ.toLowerCase())));
  const openAuthor=id=>{if(typeof goHub==='function')goHub('soande',{id});else if(go)go('soande')};
  const createExam=()=>{if(!emx2HasModel()||typeof emx2NewExam!=='function'){setMsg('Chưa tạo được đề: mô hình đề v2 chưa tải.');return}
@@ -10682,6 +10732,36 @@ function Emx2ExamsPage(){
    setMsg(want?'Đã đánh dấu "'+(ex.title||'Đề thi')+'" là đề VIP — học sinh dùng 1 voucher để mở.':'Đã bỏ đánh dấu VIP cho "'+(ex.title||'Đề thi')+'".');
   }catch(e){setMsg(e&&e.message?e.message:'Chưa đổi trạng thái VIP được. Hãy thử lại.');}
  };
+ /* Lưu đề lên máy chủ (Đợt 1, 26/12/2026): chỉ đề Sẵn sàng mới lưu được;
+    server tách đáp án rồi mới ghi (bản public + khóa đáp án), nên đáp án
+    không bao giờ rời máy chủ. Lưu lại cùng id thì cập nhật, không tạo trùng. */
+ const publishExam=async(ex)=>{
+  if(ex.status!=='ready'){setMsg('Đề phải ở trạng thái Sẵn sàng mới lưu lên máy chủ được. Hãy mở đề và bấm "Sẵn sàng" trước.');return;}
+  setPublishing(ex.id);
+  try{
+   const FB=await __fbReady();
+   const r=await FB.v2PublishExam(ex);
+   await loadServerExams();
+   setMsg('Đã lưu "'+(ex.title||'Đề thi')+'" lên máy chủ lúc '+fmt(Date.now())+(r&&r.updated?' (cập nhật bản đã xuất bản).':' — đề đã hiện ở Kỳ thi.'));
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa lưu lên máy chủ được. Hãy thử lại.');}
+  setPublishing(null);
+ };
+ /* Đồng bộ tất cả đề Sẵn sàng chưa có trên máy chủ (đề nháp bỏ qua — cần
+    bấm "Sẵn sàng" trước). Báo rõ số đã lưu / chưa lưu được. */
+ const syncAll=async()=>{
+  const todo=(store.exams||[]).filter(e=>e.status==='ready'&&!e.archived&&!publishedIds.has(e.id));
+  const drafts=(store.exams||[]).filter(e=>e.status!=='ready'&&!e.archived).length;
+  if(!todo.length){setMsg('Không còn đề nào cần đồng bộ — mọi đề Sẵn sàng đã ở trên máy chủ.'+(drafts?' Còn '+drafts+' đề nháp chưa đồng bộ (cần bấm "Sẵn sàng" trước).':''));return;}
+  setSyncing(true);
+  let ok=0;const fail=[];
+  try{
+   const FB=await __fbReady();
+   for(const ex of todo){try{await FB.v2PublishExam(ex);ok++;}catch(e){fail.push(ex.title||ex.id);}}
+   await loadServerExams();
+   setMsg('Đã đồng bộ '+ok+'/'+todo.length+' đề lên máy chủ.'+(fail.length?' Chưa lưu được: '+fail.join(', ')+'.':'')+(drafts?' Còn '+drafts+' đề nháp chưa đồng bộ (cần bấm "Sẵn sàng" trước).':''));
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa đồng bộ được. Hãy thử lại.');}
+  setSyncing(false);
+ };
  const shuffleExamDo=()=>{if(!shuffleExam)return;const code=shuffleCode.trim()||('B'+String(Math.floor(100+Math.random()*900)));try{const v=emx2ShuffleVariant(shuffleExam,code);saveStore({...store,exams:[...store.exams,v]});setMsg('Đã tạo phiên bản đảo mã '+code+' từ “'+shuffleExam.title+'”.')}catch(e){setMsg('Tạo phiên bản đảo thất bại: '+((e&&e.message)||e))}setShuffleExam(null);setShuffleCode('')};
  const exportText=ex=>{try{dlFile((ex.title||'de-thi').replace(/[\\/:*?"<>|]/g,'-')+'.txt',emx2ExportText(ex),'text/plain;charset=utf-8');setMsg('Đã tải file text của “'+ex.title+'”.')}catch(e){setMsg('Xuất file thất bại: '+((e&&e.message)||e))}};
  /* Xuất PDF qua cửa sổ in của trình duyệt (quy ước đã dùng cho phiếu HS/giấy khen):
@@ -10705,16 +10785,28 @@ function Emx2ExamsPage(){
  const [previewExam,setPreviewExam]=useState(null);
 
  if(!emx2CanManage(user,role))return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Đề thi</h1><div class=${card}><p class="font-bold">Trang này chỉ dành cho giáo viên.</p><p class="text-sm em-mut mt-1">Bạn đang xem với vai trò ${emx2RoleLabel(role)}${!user?' (chưa đăng nhập)':''}. Vui lòng đăng nhập bằng tài khoản giáo viên, tổ trưởng, ban giám hiệu hoặc quản trị để tạo và quản lý đề thi. Học sinh và phụ huynh xem đề ở mục Luyện đề / Kỳ thi.</p></div></section>`;
- const examCard=ex=>{const n=emx2CountQuestions(ex);const total=emx2Total(ex);const folder=(store.folders||[]).find(f=>f.id===ex.folderId);
+ const examCard=ex=>{
+  /* Đề chỉ có trên máy chủ (bản gốc ở trình duyệt khác): chỉ hiện meta, không
+     sửa được ở đây — mở ở trình duyệt đã soạn để sửa rồi lưu lại lên máy chủ. */
+  if(ex._serverOnly)return h`<div key=${ex.id} class=${card}>
+   <div class="flex flex-wrap justify-between gap-2"><div class="min-w-0"><b class="block">${ex.title||'(Chưa đặt tên đề)'}</b><p class="text-sm em-mut">${ex.subject||''}${ex.grade?' · Lớp '+ex.grade:''}${ex.ownerName?' · Tác giả: '+ex.ownerName:''}</p>
+   <p class="text-sm mt-1">${ex.questionCount||0} câu · ${ex.minutes||0} phút · Đã giao ${ex.assignCount||0} lượt</p>
+   <p class="text-xs em-mut">Đã lưu lên máy chủ${ex.publishedAt?' lúc '+fmt(ex.publishedAt):''} · Bản gốc ở trình duyệt đã soạn — mở ở đó để sửa rồi lưu lại lên máy chủ.</p></div></div>
+  </div>`;
+  const n=emx2CountQuestions(ex);const total=emx2Total(ex);const folder=(store.folders||[]).find(f=>f.id===ex.folderId);
+  const isPub=publishedIds.has(ex.id);
+  const pubAt=isPub&&srvById[ex.id]?srvById[ex.id].publishedAt:null;
   return h`<div key=${ex.id} class=${card} draggable="true" onDragStart=${()=>setDragId(ex.id)} onDragEnd=${()=>setDragId(null)}>
    <div class="flex flex-wrap justify-between gap-2"><div class="min-w-0"><b class="block">${ex.title||'(Chưa đặt tên đề)'}${ex.vip?h` <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-700">VIP</span>`:''}</b><p class="text-sm em-mut">${ex.subject||''}${ex.grade?' · Lớp '+ex.grade:''}${folder?' · Thư mục: '+folder.name:''}</p>
    <p class="text-sm mt-1">${n} câu · ${ex.minutes||0} phút · Tổng ${total} điểm · Giao ${ex.assignCount||0} lượt · Đã nộp ${ex.submitCount||0} bài</p>
    <p class="text-xs em-mut">Cập nhật: ${fmt(ex.updatedAt||ex.createdAt)} · <span class="font-bold">${EMX2_STATUS_LABEL[ex.status]||ex.status||'Nháp'}</span>${ex.archived?' · Đã lưu trữ':''}</p>
+   <p class="text-xs ${isPub?'font-bold':''}">${isPub?'Đã lưu lên máy chủ'+(pubAt?' lúc '+fmt(pubAt):'')+' — đề đã hiện ở Kỳ thi.':(ex.status==='ready'?'Chỉ ở trình duyệt này — bấm “Lưu lên máy chủ” trong menu ⋯ để đề hiện ở Kỳ thi.':'Chỉ ở trình duyệt này — cần bấm “Sẵn sàng” trước khi lưu lên máy chủ.')}</p>
    ${(ex.sharedWith||[]).length?h`<p class="text-xs em-mut">Đã chia sẻ với: ${(ex.sharedWith||[]).map(s=>s.name).join(', ')}</p>`:''}</div>
    <div class="flex flex-wrap gap-2 items-start"><button class=${btn2} onClick=${()=>openAuthor(ex.id)}>Sửa</button><button class=${btn2} onClick=${()=>setPreviewExam(ex)}>Xem trước</button><button class=${btn2} onClick=${()=>{setMenuId(menuId===ex.id?null:ex.id)}}>${menuId===ex.id?'Đóng menu':'⋯'}</button></div></div>
    ${menuId===ex.id?h`<div class="grid gap-2 mt-3 border-t pt-3">
      <div class="flex flex-wrap gap-2">
       <button class=${btn2} onClick=${()=>{setAssignExam(ex);setMenuId(null)}}>Giao đề</button>
+      ${ex.status==='ready'?h`<button class=${btn2} disabled=${publishing===ex.id} onClick=${()=>{setMenuId(null);publishExam(ex)}}>${publishing===ex.id?'Đang lưu…':(isPub?'Lưu lại lên máy chủ':'Lưu lên máy chủ')}</button>`:''}
       <button class=${btn2} onClick=${()=>{setGradeExam(ex);setMenuId(null)}}>Chấm bài (${ex.submitCount||0} bài nộp)</button>
       <button class=${btn2} onClick=${()=>{cloneExam(ex);setMenuId(null)}}>Nhân bản</button>
       <button class=${btn2} onClick=${()=>{setShuffleExam(ex);setShuffleCode('');setMenuId(null)}}>Tạo phiên bản đảo</button>
@@ -10730,8 +10822,8 @@ function Emx2ExamsPage(){
       </select></label>
     </div>`:''}
   </div>`};
- return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2 items-start"><div><h1 class="text-2xl font-extrabold" style=${{color:'var(--brand,#b5121b)'}}>Đề thi</h1><p class="text-sm em-mut">Đề của bạn (${(store.exams||[]).filter(e=>!e.archived).length} đề đang dùng · ${(store.exams||[]).filter(e=>e.archived).length} đề đã lưu trữ). Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p></div>
-  <div class="flex flex-wrap gap-2"><button class=${btn} onClick=${()=>{if(scope.allowed&&scope.allowed[0])setCreateForm(f=>({...f,subject:f.subject||scope.allowed[0]}));setShowCreate(true)}}>+ Tạo đề thi</button><button class=${btn2} onClick=${()=>setMsg(emx2DownloadSampleDocx())}>Tải file Word mẫu</button><button class=${btn2} onClick=${()=>setShowGuide(!showGuide)}>${showGuide?'Đóng hướng dẫn':'Hướng dẫn soạn đề'}</button></div></div>
+ return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2 items-start"><div><h1 class="text-2xl font-extrabold" style=${{color:'var(--brand,#b5121b)'}}>Đề thi</h1><p class="text-sm em-mut">Đề của bạn (${(store.exams||[]).filter(e=>!e.archived).length} đề đang dùng · ${(store.exams||[]).filter(e=>e.archived).length} đề đã lưu trữ${srvExams?(' · '+srvExams.length+' đề đã lưu lên máy chủ'):''}). Đề lưu trên trình duyệt này; bấm “Lưu lên máy chủ” ở từng đề (đề phải Sẵn sàng) để đề hiện ở Kỳ thi và dùng cho thi chính thức.</p>${srvErr?h`<p class="text-xs font-bold text-amber-700 mt-1">${srvErr}</p>`:''}</div>
+  <div class="flex flex-wrap gap-2"><button class=${btn} onClick=${()=>{if(scope.allowed&&scope.allowed[0])setCreateForm(f=>({...f,subject:f.subject||scope.allowed[0]}));setShowCreate(true)}}>+ Tạo đề thi</button><button class=${btn2} disabled=${syncing} onClick=${syncAll}>${syncing?'Đang đồng bộ…':'Đồng bộ tất cả lên máy chủ'}</button><button class=${btn2} onClick=${()=>setMsg(emx2DownloadSampleDocx())}>Tải file Word mẫu</button><button class=${btn2} onClick=${()=>setShowGuide(!showGuide)}>${showGuide?'Đóng hướng dẫn':'Hướng dẫn soạn đề'}</button></div></div>
   ${!emx2HasModel()?h`<p class="rounded-xl border border-amber-500 p-3 text-sm font-bold bg-amber-50 dark:bg-amber-950/30">Mô hình đề v2 (exam-model.js) chưa tải được — danh sách dưới đây đang trống. Main agent cần gắn file model trước file này.</p>`:''}
   ${showGuide?h`<div class=${card}><div class="flex flex-wrap justify-between gap-2 items-center"><h2 class="font-extrabold">Hướng dẫn soạn đề bằng Word — để hệ thống nhận diện đúng</h2><button class=${btn2} onClick=${()=>setShowGuide(false)}>Đóng</button></div>
    <div class="grid gap-2 mt-2 text-sm">
@@ -10987,7 +11079,7 @@ function Emx2AuthorPage(){
  const [exam,setExam]=useState(()=>{if(!examId)return null;const s=emx2LoadStore();return(s.exams||[]).find(e=>e.id===examId)||null});
  const [newForm,setNewForm]=useState({title:'',subject:'Toán',grade:'10',typeCode:'',frameworkId:'',template:'blank',minutes:45});
  const [selQid,setSelQid]=useState(null);const [selSecId,setSelSecId]=useState(null);
- const [saveState,setSaveState]=useState('');const [msg,setMsg]=useState('');
+ const [saveState,setSaveState]=useState('');const [msg,setMsg]=useState('');const [publishing,setPublishing]=useState(false);
  const [previewMode,setPreviewMode]=useState(false);
  const [showBank,setShowBank]=useState(false);const [bankF,setBankF]=useState({q:'',type:'',subject:''});
  const [errIdx,setErrIdx]=useState(0);
@@ -11072,7 +11164,7 @@ function Emx2AuthorPage(){
   const nx=withQ[errIdx%withQ.length];setErrIdx(errIdx+1);const f=emx2FindQuestion(exam,nx.qid);if(f){setSelSecId(f.sec.id);setSelQid(nx.qid)}setMsg('Lỗi: '+nx.msg)};
  const setReady=()=>{if(!exam)return;const reds=errList.filter(e=>e.level==='error');
   if(reds.length){setMsg('Chưa chuyển sang “Sẵn sàng” được: còn '+reds.length+' lỗi đỏ ('+reds[0].msg+'). Sửa xong rồi bấm lại.');return}
-  updateExam(nx=>{nx.status='ready'});setMsg('Đề đã chuyển sang “Sẵn sàng”. (Lưu ý: vẫn là đề nháp trên trình duyệt, chưa dùng cho thi chính thức tính điểm.)')};
+  updateExam(nx=>{nx.status='ready'});setMsg('Đề đã chuyển sang “Sẵn sàng”. Bấm “Lưu lên máy chủ” để đề hiện ở Kỳ thi và dùng cho thi chính thức.')}; 
  const onKeyDown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();addQuestion('mcq')}
   else if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();if(selQid)moveQuestion(selQid,e.key==='ArrowUp'?-1:1)}};
  const dropQuestionOn=(targetSecId,targetQid)=>{if(!dragQ||!exam)return;const dq=dragQ;setDragQ(null);
@@ -11101,6 +11193,20 @@ function Emx2AuthorPage(){
     (đợt 4). "Tiếp tục" KHÔNG tự chuyển Sẵn sàng — cổng Sẵn sàng vẫn ở
     cột phải. */
  const forceSave=()=>{if(!exam)return;try{const s=emx2LoadStore();const nx={...s,exams:(s.exams||[]).map(e=>e.id===exam.id?{...exam,updatedAt:Date.now()}:e)};if(!nx.exams.some(e=>e.id===exam.id))nx.exams.push({...exam,updatedAt:Date.now()});emx2Persist(nx);setStore(nx);setSaveState('Đã lưu lúc '+emx2Clock(Date.now()))}catch(e){setMsg('Lưu thất bại: '+((e&&e.message)||e))}};
+ /* Lưu đề lên máy chủ (Đợt 1, 26/12/2026): lưu local trước (forceSave) rồi
+    gọi API; server tách đáp án rồi mới ghi. Chỉ đề Sẵn sàng mới lưu được. */
+ const publishExam=async()=>{
+  if(!exam)return;
+  if(exam.status!=='ready'){setMsg('Đề phải ở trạng thái Sẵn sàng mới lưu lên máy chủ được. Hãy bấm "Chuyển sang Sẵn sàng" trước.');return;}
+  forceSave();
+  setPublishing(true);
+  try{
+   const FB=await __fbReady();
+   const r=await FB.v2PublishExam(exam);
+   setMsg('Đã lưu "'+(exam.title||'Đề thi')+'" lên máy chủ lúc '+emx2Clock(Date.now())+(r&&r.updated?' (cập nhật bản đã xuất bản).':' — đề đã hiện ở Kỳ thi.'));
+  }catch(e){setMsg(e&&e.message?e.message:'Chưa lưu lên máy chủ được. Hãy thử lại.');}
+  setPublishing(false);
+ };
  const continueToAssign=()=>{forceSave();setAssignOpen(true)};
  /* Thân soạn gọn của một câu trong vùng tài liệu: 4 loại chính có thẻ
     riêng (đáp án đúng tô nền xanh lá + tick); các loại còn lại dùng lại
@@ -11118,7 +11224,7 @@ function Emx2AuthorPage(){
  };
 
  if(!emx2CanManage(user,role))return h`<section class="grid gap-4"><h1 class="text-2xl font-extrabold">Soạn đề</h1><div class=${card}><p class="font-bold">Trang này chỉ dành cho giáo viên.</p><p class="text-sm em-mut mt-1">Vui lòng đăng nhập bằng tài khoản giáo viên, tổ trưởng, ban giám hiệu hoặc quản trị.</p></div></section>`;
- if(!exam)return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2"><div><h1 class="text-2xl font-extrabold">Soạn đề thủ công</h1><p class="text-sm em-mut">Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p></div><button class=${btn2} onClick=${backToList}>← Về danh sách đề</button></div>
+ if(!exam)return h`<section class="grid gap-4"><div class="flex flex-wrap justify-between gap-2"><div><h1 class="text-2xl font-extrabold">Soạn đề thủ công</h1><p class="text-sm em-mut">Đề lưu trên trình duyệt này; sau khi soạn xong, bấm “Sẵn sàng” rồi “Lưu lên máy chủ” để đề hiện ở Kỳ thi.</p></div><button class=${btn2} onClick=${backToList}>← Về danh sách đề</button></div>
   ${!emx2HasModel()?h`<p class="rounded-xl border border-amber-500 p-3 text-sm font-bold bg-amber-50 dark:bg-amber-950/30">Mô hình đề v2 (exam-model.js) chưa tải được — chưa tạo được đề mới.</p>`:''}
   ${msg?h`<p class="text-sm font-bold">${msg}</p>`:''}
   <div class=${card}><h2 class="font-extrabold mb-2">Tạo đề mới</h2><div class="grid gap-2">
@@ -11170,7 +11276,7 @@ function Emx2AuthorPage(){
    </div>
   </div>
   <p class="text-sm em-mut">${exam.subject||''}${exam.grade?' · Lớp '+exam.grade:''} · Trạng thái: <b>${EMX2_STATUS_LABEL[exam.status]||exam.status||'Nháp'}</b> · ${saveState||'Chưa lưu thay đổi nào'} · ${emx2CountQuestions(exam)} câu · Tổng ${total} / thang ${exam.scale||10} điểm</p>
-  <p class="text-xs em-mut">Phím tắt: <b>Ctrl+Enter</b> thêm câu mới · <b>Alt+↑ / Alt+↓</b> di chuyển câu đang chọn. Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p>
+  <p class="text-xs em-mut">Phím tắt: <b>Ctrl+Enter</b> thêm câu mới · <b>Alt+↑ / Alt+↓</b> di chuyển câu đang chọn. Đề lưu trên trình duyệt này — bấm “Sẵn sàng” rồi “Lưu lên máy chủ” để đề hiện ở Kỳ thi.</p>
   ${showCode?h`<div class=${card}><label class="grid gap-1 text-sm font-semibold">Mã đề (in trên đề thi, dùng để phân biệt các mã đề)<input class=${inp} value=${exam.code||''} onInput=${e=>updateExam(nx=>{nx.code=e.target.value})} placeholder="Ví dụ: 101"/></label></div>`:''}
   ${showTags?h`<div class=${card}><p class="text-xs font-bold em-mut mb-1">THẺ (nhãn của đề — dùng để tìm/lọc đề sau này)</p><div class="flex flex-wrap gap-2 items-center">${(exam.tags||[]).map((t,i)=>h`<span key=${i} class="inline-flex gap-1 items-center rounded-full border px-2 py-1 text-sm">${t}<button class=${btn2} onClick=${()=>updateExam(nx=>{nx.tags=(nx.tags||[]).filter((x,j)=>j!==i)})}>✕</button></span>`)}<input class=${inp} style=${{maxWidth:'200px'}} value=${tagInput} onInput=${e=>setTagInput(e.target.value)} onKeyDown=${e=>{if(e.key==='Enter'&&tagInput.trim()){updateExam(nx=>{nx.tags=[...(nx.tags||[]),tagInput.trim()]});setTagInput('')}}} placeholder="Gõ thẻ rồi Enter"/></div></div>`:''}
   <div class=${card}><div class="flex flex-wrap justify-between gap-2 items-center">
@@ -11249,7 +11355,7 @@ function Emx2AuthorPage(){
     <div class=${card}><h2 class="font-extrabold mb-2">Kiểm tra nhanh</h2>
      ${validation?h`<div class="grid gap-1 text-sm"><p>Tổng câu: ${validation.questionCount!=null?validation.questionCount:emx2CountQuestions(exam)} · Tổng điểm: ${validation.totalPoints!=null?validation.totalPoints:total}</p>${validation.byType?Object.entries(validation.byType).map(([t,c])=>h`<p key=${t}>${EMX2_QTYPE_LABEL[t]||t}: ${c} câu</p>`):''}${validation.warnings&&validation.warnings.length?validation.warnings.map((w,i)=>h`<p key=${i} style=${{color:'#b45309'}}>⚠ ${typeof w==='string'?w:(w.message||w.msg||'')}</p>`):''}</div>`:''}
      <p class="text-xs em-mut mt-2">Câu thiếu đáp án tô viền đỏ, câu nghi ngờ tô viền vàng ở vùng soạn. Công thức lỗi được EmxMathEditor báo ngay trong ô soạn.</p>
-     <div class="flex gap-2 mt-2"><button class=${btn} disabled=${errList.some(e=>e.level==='error')} onClick=${setReady}>Chuyển sang “Sẵn sàng”</button><button class=${btn2} onClick=${goToNextError}>Đi tới lỗi tiếp theo</button></div>
+     <div class="flex gap-2 mt-2"><button class=${btn} disabled=${errList.some(e=>e.level==='error')} onClick=${setReady}>Chuyển sang “Sẵn sàng”</button><button class=${btn} disabled=${exam.status!=='ready'||publishing} title=${exam.status==='ready'?'Lưu đề lên máy chủ để hiện ở Kỳ thi':'Đề phải Sẵn sàng mới lưu lên máy chủ được'} onClick=${publishExam}>${publishing?'Đang lưu…':'Lưu lên máy chủ'}</button><button class=${btn2} onClick=${goToNextError}>Đi tới lỗi tiếp theo</button></div>
     </div>
    </div>
   </div>
@@ -11314,12 +11420,13 @@ function emx2ParseOfflineText(text){
 }
 
 /* ============================================================================
-   Emx2CreatePage — trang "Tạo đề mới" (đợt B, tab 'tao-de' của hub Luyện đề).
-   Hai cột: trái là khung kéo-thả file (Word chạy đầy đủ qua màn rà soát
-   chia đôi; Excel import thật qua SheetJS; PDF/ảnh/.azt/.tex/.zip báo rõ
-   "chưa hỗ trợ trong đợt này"); phải là 7 mục TẠO TRỰC TUYẾN + 3 mục
-   CHẤM OFFLINE. Ngân hàng hiện TRỐNG sau đợt xóa 25/12/2026 nên các mục
-   bốc câu chỉ mở giao diện + ghi rõ chưa bốc được, KHÔNG bịa câu.
+   Emx2CreatePage — trang "Tạo đề mới" DUY NHẤT (đợt 2, tab 'tao-de' của hub
+   Luyện đề). Đây là lối vào duy nhất để tạo đề: mọi cách tạo (Word, Excel,
+   soạn tay, theo ma trận) đều mở cùng trình soạn #/soan-de và lưu vào cùng
+   danh sách #/quan-ly-de. Hai cột: trái là khung kéo-thả file; phải là
+   9 mục TẠO ĐỀ MỚI + 1 mục CHẤM BÀI (nhập đáp án phiếu giấy — không tạo
+   đề). Ngân hàng hiện TRỐNG sau đợt xóa 25/12/2026 nên các mục bốc câu
+   chỉ mở giao diện + ghi rõ chưa bốc được, KHÔNG bịa câu.
    Mọi đề tạo ở đây đều theo phạm vi môn dạy (Phụ lục C).
    ============================================================================ */
 function Emx2CreatePage(){
@@ -11440,21 +11547,21 @@ function Emx2CreatePage(){
   <span class="block text-sm em-mut mt-1">${it.desc}</span></button>`;
  const onlineItems=[
   {n:1,key:'visual',label:'Soạn đề trực quan',tag:'Mới',desc:'Soạn đề dạng tài liệu: thêm câu, đặt điểm, xem trước như học sinh.',action:createVisualExam},
-  {n:2,key:'manual',label:'Tự soạn Đề thi / Bài tập',tag:'Cũ',desc:'Mở trình soạn với đề trống hoặc từ mẫu có sẵn. Dán văn bản từ nguồn khác: dùng mục 9 bên dưới.',action:()=>{if(!guardScope())return;if(typeof goHub==='function')goHub('soande');else if(go)go('soande')}},
-  {n:3,key:'matrix',label:'Theo ma trận của Sở',tag:'Mới',desc:'Chọn khung đề theo ma trận/bản đặc tả của Sở, hệ thống bốc câu từ kho.',action:()=>setPanel('matrix')},
-  {n:4,key:'interactive',label:'Đề thi tương tác',tag:'',desc:'Mở đề đã tạo dạng tương tác để làm thử (trả lời, không chấm/lưu).',action:()=>setPanel('interactive')},
+  {n:2,key:'manual',label:'Tự soạn Đề thi / Bài tập',tag:'Cũ',desc:'Mở trình soạn với đề trống hoặc từ mẫu có sẵn. Dán văn bản từ nguồn khác: dùng mục 8 bên dưới.',action:()=>{if(!guardScope())return;if(typeof goHub==='function')goHub('soande');else if(go)go('soande')}},
+  {n:3,key:'matrix',label:'Theo ma trận của Sở',tag:'Mới',desc:'Chọn khung đề theo ma trận/bản đặc tả của Sở, hệ thống bốc câu đã duyệt từ kho. Ngân hàng hiện có '+approvedScoped.length+' câu đã duyệt thuộc môn của bạn'+(approvedScoped.length===0?' — ngân hàng trống, chưa tạo được đề từ ma trận.':'.'),action:()=>setPanel('matrix')},
+  {n:4,key:'interactive',label:'Đề thi tương tác',tag:'',desc:'Không tạo đề mới — mở một đề đã có để làm thử (trả lời, không chấm/lưu).',action:()=>setPanel('interactive')},
   {n:5,key:'dgnl',label:'Đề thi đánh giá năng lực',tag:'',desc:'Tạo bộ đề ĐGNL từ bản thiết kế mẫu có sẵn.',action:()=>setPanel('dgnl')},
-  {n:6,key:'matrix-gen',label:'Từ Ma trận đề',tag:'',desc:'Sinh ngẫu nhiên đề mới theo chuyên đề, số câu, mức độ khó.',action:()=>setPanel('matrix-gen')},
-  {n:7,key:'excel',label:'Từ file Excel',tag:'',desc:'Import câu hỏi từ file Excel (.xlsx/.xls/.csv) thành đề nháp.',action:()=>setPanel('excel')}
+  {n:6,key:'matrix-gen',label:'Từ Ma trận đề',tag:'',desc:'Sinh ngẫu nhiên đề mới theo chuyên đề, số câu, mức độ khó — bốc từ câu đã duyệt trong ngân hàng. Ngân hàng hiện có '+approvedScoped.length+' câu đã duyệt thuộc môn của bạn'+(approvedScoped.length===0?' — ngân hàng trống, chưa tạo được đề.':'.'),action:()=>setPanel('matrix-gen')},
+  {n:7,key:'excel',label:'Từ file Excel',tag:'',desc:'Import câu hỏi từ file Excel (.xlsx/.xls/.csv) thành đề nháp.',action:()=>setPanel('excel')},
+  {n:8,key:'offline-text',label:'Nhập bằng văn bản',tag:'',desc:'Dán/gõ văn bản trực tiếp để tạo đề nhanh.',action:()=>setPanel('offline-text')},
+  {n:9,key:'excel-offline',label:'Từ file Excel (đề offline)',tag:'',desc:'Import Excel để tạo đề offline + tải file mẫu.',action:()=>setPanel('excel-offline')}
  ];
- const offlineItems=[
-  {n:8,key:'offline-manual',label:'Nhập đáp án thủ công',tag:'',desc:'Nhập tay đáp án cho bài thi offline (phiếu giấy).',action:()=>setPanel('offline-manual')},
-  {n:9,key:'offline-text',label:'Nhập bằng văn bản',tag:'',desc:'Dán/gõ văn bản trực tiếp để tạo đề offline nhanh.',action:()=>setPanel('offline-text')},
-  {n:10,key:'offline-excel',label:'Từ file Excel',tag:'',desc:'Import Excel để tạo đề offline + tải file mẫu.',action:()=>setPanel('excel-offline')}
+ const gradingItems=[
+  {n:1,key:'offline-manual',label:'Nhập đáp án thủ công',tag:'',desc:'Nhập tay đáp án cho bài thi offline (phiếu giấy) — không tạo đề mới.',action:()=>setPanel('offline-manual')}
  ];
  return h`<section class="grid gap-4">
   <div><h1 class="text-2xl font-extrabold" style=${{color:'var(--brand,#b5121b)'}}>Tạo đề mới</h1>
-  <p class="text-sm em-mut">Tải file đề lên để hệ thống nhận diện, hoặc tạo trực tuyến / chấm offline. Đề nháp lưu trên trình duyệt — chưa dùng cho thi chính thức tính điểm.</p>
+  <p class="text-sm em-mut">Lối vào duy nhất để tạo đề mới — mọi cách tạo (Word, Excel, soạn tay, theo ma trận) đều mở cùng trình soạn #/soan-de và lưu vào cùng danh sách #/quan-ly-de. Đề nháp lưu trên trình duyệt này; sau khi soạn xong, bấm “Sẵn sàng” rồi “Lưu lên máy chủ” để đề hiện ở Kỳ thi và dùng cho thi chính thức.</p>
   ${scope.blocked?h`<p class="text-sm font-bold mt-2" style=${{color:'var(--brand,#b5121b)'}}>${scope.reason}</p>`:scope.locked?h`<p class="text-sm mt-2">Môn của bạn: <b>${scope.allowed[0]}</b> — mọi đề tạo ở đây đều là môn này (đã khóa theo hồ sơ).</p>`:h`<p class="text-sm mt-2">Môn bạn dạy: <b>${scope.allowed.join(', ')}</b> — chọn môn cho từng đề khi tạo.</p>`}</div>
   ${fileMsg?h`<p class="text-sm font-bold">${fileMsg}</p>`:''}
   <div class="grid lg:grid-cols-2 gap-3 items-start">
@@ -11472,8 +11579,8 @@ function Emx2CreatePage(){
     ${dragOver?h`<p class="text-sm font-bold mt-2" style=${{color:'var(--brand,#b5121b)'}}>Thả file vào đây để tải lên.</p>`:''}
    </div>
    <div class="grid gap-3">
-    <div><h2 class="font-extrabold mb-2">TẠO TRỰC TUYẾN</h2><div class="grid gap-2">${onlineItems.map(it=>itemBtn(it))}</div></div>
-    <div><h2 class="font-extrabold mb-2">CHẤM OFFLINE · phiếu giấy, chấm bằng điện thoại</h2><div class="grid gap-2">${offlineItems.map(it=>itemBtn(it))}</div></div>
+    <div><h2 class="font-extrabold mb-2">TẠO ĐỀ MỚI</h2><div class="grid gap-2">${onlineItems.map(it=>itemBtn(it))}</div></div>
+    <div><h2 class="font-extrabold mb-2">CHẤM BÀI · phiếu giấy, chấm bằng điện thoại</h2><p class="text-sm em-mut mb-2">Mục này không tạo đề mới — chỉ nhập đáp án cho bài thi giấy đã làm.</p><div class="grid gap-2">${gradingItems.map(it=>itemBtn(it))}</div></div>
    </div>
   </div>
   ${panel?h`<div class=${card}><div class="flex flex-wrap justify-between gap-2 items-center"><h2 class="font-extrabold">${({matrix:'Theo ma trận của Sở',interactive:'Đề thi tương tác',dgnl:'Đề thi đánh giá năng lực','matrix-gen':'Từ Ma trận đề',excel:'Từ file Excel','excel-offline':'Từ file Excel (offline)','offline-manual':'Nhập đáp án thủ công','offline-text':'Nhập bằng văn bản'})[panel]||'Tạo đề'}</h2><button class=${btn2} onClick=${()=>setPanel(null)}>Đóng</button></div>
@@ -11749,7 +11856,7 @@ const UU_PERMS = {
     'Thông báo': { xem: true, tao: true, sua: true, xuat: true },
   }),
   // Giáo viên chủ nhiệm: quản lý học sinh lớp chủ nhiệm; dạy/giao/chấm/sổ điểm môn mình.
-  // Được tự tạo lớp trong đơn vị của mình (lớp chính khóa chờ duyệt theo cấu hình).
+  // Được tự tạo lớp trong đơn vị của mình (mọi loại lớp tạo xong kích hoạt ngay, không cần duyệt — 26/12/2026).
   homeroom: uuPermRow({
     'Đơn vị': _view, 'Người dùng': { xem: true, tao: true, sua: true, xuat: true },
     'Lớp': { xem: true, tao: true, sua: true, xuat: true },
@@ -11762,7 +11869,7 @@ const UU_PERMS = {
   }),
   // Giáo viên bộ môn: dạy/giao/chấm/sổ điểm môn mình; tạo/cấp lại/xuất tài khoản
   // học sinh theo orgSettings (teacherCanCreateAccount/teacherCanReissue/teacherCanExport).
-  // Được tự tạo lớp trong đơn vị của mình (lớp bộ môn tạo ngay, không cần duyệt).
+  // Được tự tạo lớp trong đơn vị của mình (mọi loại lớp tạo xong kích hoạt ngay, không cần duyệt — 26/12/2026).
   teacher: uuPermRow({
     'Đơn vị': _view, 'Người dùng': { xem: true, tao: true, sua: true, xuat: true },
     'Lớp': { xem: true, tao: true, sua: true, xuat: true }, 'Phân công': _view,
@@ -12030,7 +12137,16 @@ const UU_T_TEMPLATES = {
 };
 const UU_T_TEMPLATE_LABEL = { open: 'Mở', balanced: 'Cân bằng', strict: 'Chặt chẽ' };
 const UU_T_EFFECT_LABEL = { allow: 'Cho phép', require_approval: 'Cho phép nhưng cần duyệt', deny: 'Không cho phép' };
-const UU_T_SOURCE_LABEL = { admin: 'Quản trị', role: 'Mặc định theo vai trò', template: 'Theo mẫu chính sách', policy: 'Chính sách trường', grant: 'Được ủy quyền' };
+const UU_T_SOURCE_LABEL = { admin: 'Quản trị', role: 'Mặc định theo vai trò', template: 'Theo mẫu chính sách', policy: 'Chính sách trường', grant: 'Được ủy quyền', 'open-create': 'Mở cho giáo viên (26/12/2026)' };
+// 26/12/2026 — CHUYỂN QUYỀN TẠO LỚP + TẠO HS CHO GIÁO VIÊN (bản sao phía
+// client của TEACHER_CREATE_OPEN phía server, xem files/api/users-units.js):
+// 3 quyền dưới đây luôn 'Cho phép' với giáo viên (teacher/homeroom/
+// dept_head) bất kể mẫu chính sách, override hay ủy quyền. MUỐN SIẾT LẠI:
+// đặt UU_TEACHER_CREATE_OPEN = false — đổi cả hai cờ (server + client) thì
+// hành vi hai phía mới khớp.
+const UU_TEACHER_CREATE_OPEN = true;
+const UU_TEACHER_OPEN_CREATE_CODES = ['class.create.core', 'class.create.subject', 'student.create'];
+const UU_TEACHER_CREATE_ROLES = ['teacher', 'homeroom', 'dept_head'];
 // Bối cảnh phạm vi cho uuTResolve: hậu duệ đơn vị + lớp→đơn vị/khối.
 function uuTScopeCtx(d) {
   const orgs = (d && d.orgs) || [];
@@ -12104,6 +12220,9 @@ function uuTResolve(input) {
         && uuTGrantCoversScope(g, inp.reqScope, inp.scopeCtx));
       if (active.length) { effect = 'allow'; source = 'grant'; grantedBy = active[0].grantedBy || ''; validTo = active[0].validTo || 0; }
     }
+    // 26/12/2026: mở toàn bộ tạo lớp + tạo HS cho giáo viên (xem cờ
+    // UU_TEACHER_CREATE_OPEN ở trên) — thắng cả mẫu Chặt chẽ và override deny.
+    if (UU_TEACHER_CREATE_OPEN && UU_TEACHER_OPEN_CREATE_CODES.indexOf(p.code) >= 0 && roles.some((r) => UU_TEACHER_CREATE_ROLES.indexOf(r) >= 0)) { effect = 'allow'; source = 'open-create'; }
     out[p.code] = { effect: effect, source: source, grantedBy: grantedBy, validTo: validTo, scope: inp.reqScope || null };
   });
   return out;
@@ -12180,12 +12299,24 @@ function uuTValidateGrant(granterResolved, grant, granterCtx) {
 // lớp UU trong d.classes dùng id riêng nên không lẫn vào phạm vi ở đây.
 // Lớp GV dạy trong db chính: liên kết teacherClasses + trường teacherIds
 // trên lớp chính.
+// 26/12/2026 (sửa lỗi "cứ tạo thêm lớp mới"): NHẬN CẢ ownerId/homeroomUid.
+// Lớp GV tự tạo chỉ ghi ownerId (người tạo) + homeroomUid (GVCN, chỉ lớp
+// chính khóa) — máy chủ cleanClass lại KHÔNG giữ teacherIds nên sau khi
+// tải lại, phạm vi GV chỉ đọc teacherClasses/teacherIds thì mất lớp này:
+// ô chọn lớp ở form thêm HS trống trơn, chỉ còn "+ Tạo lớp mới…", bấm vào
+// là tạo thêm một lớp trùng tên (mỗi lần một id mới nên máy chủ không chặn
+// trùng được). Khớp với phía server (myClassIds) và uuClassTeacherUids,
+// hai chỗ đã nhận ownerId/homeroomUid từ trước.
 function uuMainTeacherClassIds(db, user) {
   const uid = user && user.id;
   if (!uid || !db) return [];
   const out = new Set();
   ((db.teacherClasses) || []).forEach((t) => { if (t && t.teacherId === uid && t.classId) out.add(t.classId); });
-  ((db.classes) || []).forEach((c) => { if (c && Array.isArray(c.teacherIds) && c.teacherIds.indexOf(uid) >= 0) out.add(c.id); });
+  ((db.classes) || []).forEach((c) => {
+    if (!c) return;
+    if (Array.isArray(c.teacherIds) && c.teacherIds.indexOf(uid) >= 0) out.add(c.id);
+    if (c.ownerId === uid || c.homeroomUid === uid) out.add(c.id);
+  });
   return Array.from(out);
 }
 // Đơn vị của một lớp chính: trường unit, rồi orgId (nếu có).
@@ -12271,12 +12402,16 @@ function uuSuggestSchoolForClass(d, user, cls, db) {
 // form tạo lớp nhanh trong trang thêm học sinh (Đợt 3).
 function uuCreateClassRecord(d, user, fields, dbA) {
   const settings = (d && d.orgSettings) || {};
-  const needApproval = fields.type === 'chinhkhoa' ? !!settings.requireApprovalForCoreClass : (fields.type === 'onthi' ? true : !!settings.requireApprovalForDeptClass);
+  // 26/12/2026 — CHUYỂN QUYỀN TẠO LỚP CHO GIÁO VIÊN (cờ
+  // UU_TEACHER_CREATE_OPEN ở trên): khi cờ bật, mọi lớp tạo ra đều kích hoạt
+  // ngay — không chờ duyệt, kể cả lớp chính khóa (settings cũ) và lớp ôn thi
+  // mở cho người ngoài (externalOk cũ). Tắt cờ để về hành vi cũ.
+  const needApproval = UU_TEACHER_CREATE_OPEN ? false : (fields.type === 'chinhkhoa' ? !!settings.requireApprovalForCoreClass : (fields.type === 'onthi' ? true : !!settings.requireApprovalForDeptClass));
   const externalOk = fields.type === 'onthi' && fields.joinPolicy === 'open';
   const isAdmin = uuIsAdminRole(uuEffectiveRole(d, user, dbA));
   const school = isAdmin ? uuNormSchool(fields.school) : uuTeacherSchool(user);
   const code = uuJoinCode();
-  const cls = { id: uuId('class'), orgId: '', schoolYearId: fields.schoolYearId, type: fields.type, name: uuNorm(fields.name), subject: fields.subject, grade: fields.grade, school: school, ownerId: user.id, homeroomUid: fields.type === 'chinhkhoa' ? user.id : null, teacherIds: [user.id], joinCode: code, joinPolicy: fields.joinPolicy, inviteLink: fields.inviteLink || ('https://edumax.id.vn/#/lop?ma=' + code), maxStudents: Number(fields.maxStudents) || 45, description: fields.description, cover: fields.cover || '', coverColor: fields.coverColor, schedule: fields.schedule, status: (needApproval || externalOk) ? 'pending' : 'active', createdAt: uuNow() };
+  const cls = { id: uuId('class'), orgId: '', schoolYearId: fields.schoolYearId, type: fields.type, name: uuNorm(fields.name), subject: fields.subject, grade: fields.grade, school: school, ownerId: user.id, homeroomUid: fields.type === 'chinhkhoa' ? user.id : null, teacherIds: [user.id], joinCode: code, joinPolicy: fields.joinPolicy, inviteLink: fields.inviteLink || ('https://edumax.id.vn/#/lop?ma=' + code), maxStudents: Number(fields.maxStudents) || 45, description: fields.description, cover: fields.cover || '', coverColor: fields.coverColor, schedule: fields.schedule, status: UU_TEACHER_CREATE_OPEN ? 'active' : ((needApproval || externalOk) ? 'pending' : 'active'), createdAt: uuNow() };
   return { cls: cls, needApproval: needApproval, externalOk: externalOk, code: code };
 }
 // Lưu lớp mới vào kho UU + liên kết emxStore + đồng bộ server (quyền kiểm
@@ -12300,7 +12435,7 @@ function uuSaveNewClass(d, setD, user, cls, needApproval, externalOk, onServerRe
   // và dùng được ngay, thay vì phải tải lại trang thủ công.
   try {
     if (typeof window !== 'undefined' && window.EduMaxUsersUnits && typeof window.EduMaxUsersUnits.createClass === 'function') {
-      window.EduMaxUsersUnits.createClass({ id: cls.id, type: cls.type, subject: cls.subject, name: cls.name, grade: cls.grade, school: cls.school, joinCode: cls.joinCode, ownerId: cls.ownerId, homeroomUid: cls.homeroomUid }).then((r) => {
+      window.EduMaxUsersUnits.createClass({ id: cls.id, type: cls.type, subject: cls.subject, name: cls.name, grade: cls.grade, school: cls.school, joinCode: cls.joinCode, ownerId: cls.ownerId, homeroomUid: cls.homeroomUid, teacherIds: (cls.teacherIds || []).slice() }).then((r) => {
         if (r && r.ok === false && !r.local && typeof onServerReject === 'function') onServerReject(r.message || r.code || '');
         else if (r && r.ok !== false && typeof onSynced === 'function') onSynced(r);
       }).catch(() => {});
@@ -12323,14 +12458,17 @@ function uuAccountScope(d, user, db) {
   const role = uuEffectiveRole(d, user, db) || '';
   const orgIds = [];
   if (role === 'student' || role === 'parent' || !role) return Object.assign({}, empty, { role: role, orgIds: orgIds });
-  const classIds = (role === 'teacher' || role === 'homeroom' || role === 'assistant') ? uuMainTeacherClassIds(db, user) : [];
+  const classIds = (role === 'teacher' || role === 'homeroom' || role === 'assistant' || role === 'dept_head') ? uuMainTeacherClassIds(db, user) : [];
   const isAdmin = uuIsAdminRole(role);
   // Trường của người xem = "Đơn vị công tác" của chính người đó (25/12/2026).
   const school = isAdmin ? '' : uuTeacherSchool(user);
   const scopeLabel = isAdmin ? 'Toàn bộ tài khoản' : ((role === 'teacher' || role === 'homeroom') ? ('Chỉ học sinh trong lớp bạn phụ trách' + (school ? ' · Trường: ' + school : '')) : 'Chỉ xem học sinh trong phạm vi của bạn');
   return {
     role: role, orgIds: orgIds, classIds: classIds, school: school, canViewPage: true,
-    canCreateStudent: isAdmin || role === 'teacher' || role === 'homeroom',
+    // 26/12/2026: tổ trưởng (dept_head) tính như giáo viên khi tạo lớp/HS —
+    // được tạo HS vào lớp mình phụ trách (classIds ở trên); phạm vi XEM của
+    // tổ trưởng vẫn là HS cùng trường (xem uuVisibleAccounts), không đổi.
+    canCreateStudent: isAdmin || role === 'teacher' || role === 'homeroom' || role === 'dept_head',
     canCreateTeacher: uuCanCreateTeacherAccount(d, user, db).ok,
     canDeleteAny: isAdmin, scopeLabel: scopeLabel,
   };
@@ -12435,7 +12573,9 @@ function uuValidateNewAccount(d, user, form, db, existingUsernames) {
   if (!f.password || String(f.password).length < 8) return 'Nhập mật khẩu tạm từ 8 ký tự trở lên.';
   const role = f.role || 'student';
   const isAdmin = uuIsAdminRole(scope.role);
-  if (scope.role === 'teacher' || scope.role === 'homeroom') {
+  // 26/12/2026: tổ trưởng (dept_head) tính như giáo viên khi tạo HS — chỉ
+  // tạo được tài khoản học sinh, vào lớp mình phụ trách, trong trường mình.
+  if (scope.role === 'teacher' || scope.role === 'homeroom' || scope.role === 'dept_head') {
     if (role !== 'student') return 'Giáo viên chỉ tạo được tài khoản học sinh.';
     // 25/12/2026 (Đợt 5 — bắt buộc trường/lớp): giáo viên chưa có workUnit
     // thì bị chặn tạo học sinh (quản trị phải ghi Đơn vị công tác trước).
@@ -12448,6 +12588,10 @@ function uuValidateNewAccount(d, user, form, db, existingUsernames) {
       const clsRec = (((db && db.classes) || []).find((c) => c.id === f.classId)) || ((d.classes || []).find((c) => c.id === f.classId));
       const clsSchool = uuNormSchool(clsRec && clsRec.school);
       if (clsSchool && scope.school && !uuSchoolEq(clsSchool, scope.school)) return 'Lớp này thuộc trường khác (' + clsSchool + '). Bạn chỉ tạo được tài khoản cho trường của mình.';
+      // 26/12/2026 (một HS một tài khoản): cùng họ tên trong cùng lớp thì
+      // chặn — tài khoản đã có (thuộc về lớp, không thuộc về giáo viên tạo).
+      const dupT = uuFindDuplicateStudent((db && db.users) || (d.users || []), { fullName: f.name, classId: f.classId });
+      if (dupT) return uuDuplicateMessage(dupT, clsRec ? clsRec.name : '');
     }
     return '';
   }
@@ -12470,6 +12614,9 @@ function uuValidateNewAccount(d, user, form, db, existingUsernames) {
     const clsRec = (((db && db.classes) || []).find((c) => c.id === f.classId)) || ((d.classes || []).find((c) => c.id === f.classId));
     const clsSchool = uuNormSchool(clsRec && clsRec.school);
     if (!uuNormSchool(f.school) && !clsSchool) return 'Nhập trường học cho học sinh (hoặc chọn lớp đã có trường).';
+    // 26/12/2026 (một HS một tài khoản): cùng họ tên trong cùng lớp thì chặn.
+    const dupA = uuFindDuplicateStudent((db && db.users) || (d.users || []), { fullName: f.name, classId: f.classId });
+    if (dupA) return uuDuplicateMessage(dupA, clsRec ? clsRec.name : '');
     return '';
   }
   return 'Vai trò chưa hợp lệ.';
@@ -12669,7 +12816,12 @@ function uuAudit(d, actor, action, target, orgId, before, after, device) {
 
 // ---------- Sinh tên đăng nhập / mã học sinh / mật khẩu tạm ----------
 function uuGenUsername(orgCode, className, fullName, existingUsernames) {
-  // Quy tắc: [mãtrường].[lớp].[tênkhôngdấu][số] — vd thpta.10a1.nguyenvanan (trùng thì thêm 2, 3...)
+  // Quy tắc: [mãtrường].[lớp].[tênkhôngdấu][số] — vd thpta.10a1.nguyenvanan.
+  // 26/12/2026 (một HS một tài khoản): hậu tố số CHỈ để phân biệt hai học
+  // sinh KHÁC NHAU trùng tên trong cùng lớp (khác ngày sinh/mã HS) — hàm này
+  // chỉ được gọi SAU khi uuFindDuplicateStudent đã khẳng định không trùng
+  // định danh. Cùng một em mà gọi hàm này thì đã bị chặn từ trước, không
+  // còn đường "tự sinh hậu tố để lách trùng" nữa.
   const base = uuRemoveDiacritics(uuNorm(fullName)).toLowerCase().replace(/[^a-z0-9]+/g, '');
   const cls = uuRemoveDiacritics(uuNorm(className || '')).toLowerCase().replace(/[^a-z0-9]+/g, '');
   const org = uuRemoveDiacritics(uuNorm(orgCode || '')).toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -12738,17 +12890,97 @@ function uuTempPwCleanup() {
 }
 
 // ---------- Trùng lặp học sinh / mã tham gia ----------
+// MỘT HỌC SINH CHỈ CÓ MỘT TÀI KHOẢN DUY NHẤT (26/12/2026): nhiều giáo viên
+// cùng dạy một lớp chỉ tạo 1 tài khoản HS 1 lần. Tài khoản HS thuộc về LỚP
+// (student.classes), không thuộc về giáo viên tạo.
+// uuFindDuplicateStudent(students, cand) — tìm tài khoản HS ĐANG HOẠT ĐỘNG
+// trùng định danh với ứng viên. cand: {username?, fullName, dob?,
+// studentCode?, classId?, school?}. Trả {student, key} hoặc null.
+// Khóa CHẶN (trả về là chặn tạo mới):
+//  - 'username': tên đăng nhập trùng (không phân biệt hoa/thường). Trường
+//    hợp tên đăng nhập trùng nhưng CHẮC CHẮN là học sinh khác (cả hai đều
+//    có ngày sinh và khác nhau, mã HS cũng khác) thì KHÔNG tính là trùng —
+//    đó là hai học sinh trùng tên, tên đăng nhập được phân biệt bằng hậu
+//    tố ở uuGenUsername (xem ghi chú ở đó).
+//  - 'studentCode': cùng mã HS + cùng trường (trường so không dấu/không
+//    phân biệt hoa-thường; một bên chưa ghi trường thì chỉ so mã).
+//  - 'name-class-dob': cùng họ tên chuẩn hóa + cùng lớp + cùng ngày sinh.
+//  - 'name-class': cùng họ tên chuẩn hóa + cùng lớp, một bên thiếu ngày
+//    sinh nên không phân biệt được là cùng em hay trùng tên — chặn cho an
+//    toàn, thông báo chỉ rõ tài khoản đã có để giáo viên đối chiếu (nhập
+//    ngày sinh vào tab học sinh để phân biệt nếu là em khác).
+// Tài khoản đã xóa mềm (status 'deleted') KHÔNG tính là trùng (tên đăng nhập
+// được dùng lại). Chỉ xét role 'student'.
+// Khóa CHỈ CẢNH BÁO (không chặn, xem uuWarnDuplicateStudent): cùng họ tên +
+// cùng ngày sinh nhưng KHÁC lớp — có thể là cùng em học 2 lớp; vẫn cho tạo
+// tài khoản mới ở lớp này nhưng báo rõ trong thông báo cuối đợt.
+function uuFindDuplicateStudent(students, cand) {
+  const c = cand || {};
+  const norm = (s) => uuRemoveDiacritics(uuNorm(s)).toLowerCase().replace(/\s+/g, ' ').trim();
+  const normSchool = (s) => uuRemoveDiacritics(uuNorm(s)).toLowerCase().replace(/\s+/g, ' ').trim();
+  const cName = norm(c.fullName || c.name);
+  const cDob = uuNorm(c.dob || '');
+  const cCode = uuNorm(c.studentCode || c.code || '');
+  const cUser = String(c.username || '').trim().toLowerCase();
+  const cSchool = normSchool(c.school || '');
+  const inClass = (s) => {
+    if (!c.classId) return false;
+    const ids = Array.isArray(s.classes) ? s.classes : (s.classId ? [s.classId] : []);
+    return ids.indexOf(c.classId) >= 0;
+  };
+  const list = (students || []).filter((s) => s && s.role === 'student' && s.status !== 'deleted');
+  for (const s of list) {
+    // Tên đăng nhập trùng — khóa chính (kiểm tra trước mã HS và họ tên).
+    if (cUser && String(s.username || '').trim().toLowerCase() === cUser) {
+      const sDob = uuNorm(s.dob || '');
+      const sCode2 = uuNorm(s.studentCode || s.code || '');
+      // Chắc chắn là em khác: cả hai đều có ngày sinh và khác nhau, mã HS
+      // cũng khác nhau (hoặc cả hai đều không có mã nhưng ngày sinh khác).
+      const provenDifferent = cDob && sDob && cDob !== sDob && cCode.toUpperCase() !== sCode2.toUpperCase();
+      if (!provenDifferent) return { student: s, key: 'username' };
+    }
+    // Mã HS + trường: mã là định danh toàn trường.
+    const sCode = uuNorm(s.studentCode || s.code || '');
+    if (cCode && sCode && cCode.toUpperCase() === sCode.toUpperCase()) {
+      const sSchool = normSchool(s.school || '');
+      if (!cSchool || !sSchool || cSchool === sSchool) return { student: s, key: 'studentCode' };
+    }
+    // Họ tên + lớp + ngày sinh.
+    if (cName && norm(s.name || s.fullName) === cName) {
+      if (inClass(s) && cDob && uuNorm(s.dob || '') === cDob) return { student: s, key: 'name-class-dob' };
+      if (inClass(s) && (!cDob || !uuNorm(s.dob || ''))) return { student: s, key: 'name-class' };
+    }
+  }
+  return null;
+}
+// Học sinh cùng họ tên + ngày sinh nhưng ở lớp KHÁC (có thể là cùng em học
+// 2 lớp): chỉ cảnh báo, không chặn. Trả tài khoản đã có hoặc null.
+function uuWarnDuplicateStudent(students, cand) {
+  const c = cand || {};
+  const norm = (s) => uuRemoveDiacritics(uuNorm(s)).toLowerCase().replace(/\s+/g, ' ').trim();
+  const cName = norm(c.fullName || c.name);
+  const cDob = uuNorm(c.dob || '');
+  if (!cName || !cDob) return null;
+  const hit = (students || []).find((s) => s && s.role === 'student' && s.status !== 'deleted'
+    && norm(s.name || s.fullName) === cName && uuNorm(s.dob || '') === cDob
+    && !(Array.isArray(s.classes) ? s.classes : []).includes(c.classId));
+  return hit || null;
+}
+// Thông báo trùng: tên + tên đăng nhập + lớp của tài khoản đã có.
+function uuDuplicateMessage(match, className) {
+  if (!match || !match.student) return '';
+  const s = match.student;
+  const cls = className || ((Array.isArray(s.classes) && s.classes[0]) || '') || '';
+  const keyNote = match.key === 'studentCode' ? ' (trùng mã HS' + (s.studentCode ? ' ' + s.studentCode : '') + ')'
+    : match.key === 'name-class-dob' ? ' (trùng họ tên + lớp + ngày sinh)'
+    : match.key === 'name-class' ? ' (trùng họ tên + lớp; thiếu ngày sinh nên chưa phân biệt được)'
+    : ' (trùng tên đăng nhập)';
+  return 'Đã có tài khoản cho học sinh này: ' + (s.name || '') + ' (' + (s.username || '') + (cls ? ', lớp ' + cls : '') + ')' + keyNote + ' — không tạo tài khoản mới.';
+}
+// Tương thích cũ: trả boolean (addMany + nhập Excel dùng trước đây).
 function uuIsDuplicateStudent(students, cand) {
-  const norm = (s) => uuRemoveDiacritics(uuNorm(s)).toLowerCase();
-  const cName = norm(cand.fullName);
-  const cDob = uuNorm(cand.dob || '');
-  return (students || []).some((s) => {
-    if (s.orgId && cand.orgId && s.orgId !== cand.orgId) return false;
-    const sCode = s.code || s.studentCode;
-    if (cand.code && sCode && String(sCode).toUpperCase() === String(cand.code).toUpperCase()) return true;
-    if (cName && norm(s.fullName) === cName && cDob && uuNorm(s.dob || '') === cDob) return true;
-    return false;
-  });
+  const c = cand || {};
+  return !!uuFindDuplicateStudent(students, { studentCode: c.code || c.studentCode, fullName: c.fullName, dob: c.dob, classId: c.classId, school: c.school, username: c.username });
 }
 
 function uuJoinCode() {
@@ -12835,7 +13067,7 @@ if (typeof module !== 'undefined' && module.exports) {
     uuNorm, uuRemoveDiacritics,
     uuGenUsername, uuGenStudentCode, uuGenTempPassword,
     uuTempPwSave, uuTempPwGet, uuTempPwCleanup,
-    uuIsDuplicateStudent, uuJoinCode, uuId, uuNow, uuFmtDate,
+    uuIsDuplicateStudent, uuFindDuplicateStudent, uuWarnDuplicateStudent, uuDuplicateMessage, uuJoinCode, uuId, uuNow, uuFmtDate,
     uuFileName, uuDownload, uuExportXlsx,
   };
 }
@@ -13641,11 +13873,23 @@ function UuStudentAccountsPage(props) {
   const addMany = function (list) {
     if (!canCreate) { setMsg('Bạn không có quyền tạo tài khoản học sinh cho lớp này.'); return; }
     const existing = (d.users || []).map(function (u) { return u.username; });
+    // 26/12/2026 (một HS một tài khoản): kiểm tra trùng trên TOÀN BỘ tài
+    // khoản (d.users), không chỉ HS trong lớp — tài khoản thuộc về lớp,
+    // không thuộc về giáo viên tạo, nên giáo viên thứ hai dạy cùng lớp chỉ
+    // thấy tài khoản đã có, không tạo thêm.
+    const allUsers = (d.users || []).length ? d.users : students;
+    const clsSchool = cls ? uuNormSchool(cls.school) : '';
+    const orgCode = (cls && cls.orgCode) || ((d.orgs || []).find(function (o) { return o.id === (cls && cls.orgId); }) || {}).code || 'thpta';
     const built = [];
     const skipped = [];
+    const warned = [];
     list.forEach(function (item) {
       const data = { fullName: item.fullName, dob: item.dob || '', gender: item.gender || '', studentCode: item.studentCode || '', email: item.email || '', phone: item.phone || '', parentContact: item.parentContact || '', createdBy: user && user.id };
-      if (uuIsDuplicateStudent(students, { code: data.studentCode, fullName: data.fullName, dob: data.dob, orgId: cls ? cls.orgId : '' })) { skipped.push(data.fullName + ' (trùng)'); return; }
+      const baseUsername = uuGenUsername(orgCode, cls ? cls.name : '', data.fullName, []);
+      const dup = uuFindDuplicateStudent(allUsers, { username: baseUsername, studentCode: data.studentCode, fullName: data.fullName, dob: data.dob, classId: cls ? cls.id : '', school: clsSchool || uuTeacherSchool(user) });
+      if (dup) { skipped.push(uuDuplicateMessage(dup, cls ? cls.name : '')); return; }
+      const warn = uuWarnDuplicateStudent(allUsers, { fullName: data.fullName, dob: data.dob, classId: cls ? cls.id : '' });
+      if (warn) warned.push(data.fullName + ' đã có tài khoản ở lớp khác (' + (warn.username || '') + ') — vẫn tạo tài khoản mới ở lớp ' + (cls ? cls.name : '') + '.');
       built.push(uuStuBuildAccount(d, cls, data, pwOpts, existing.concat(built.map(function (b) { return b.acc.username; }))));
     });
     if (!built.length) { setMsg(skipped.length ? 'Không tạo được tài khoản nào: ' + skipped.join('; ') : 'Danh sách trống.'); return; }
@@ -13656,7 +13900,7 @@ function UuStudentAccountsPage(props) {
     uuStuSaveNewAccounts(d, setD, user, cls, built);
     setCreated(built.map(function (b) { return { name: b.acc.name, username: b.acc.username, tempPassword: b.pw, className: cls ? cls.name : '', dob: b.acc.dob, studentCode: b.acc.studentCode }; }));
     setTab('');
-    setMsg('Đã tạo ' + built.length + ' tài khoản.' + (skipped.length ? ' Bỏ qua ' + skipped.length + ' em trùng: ' + skipped.join('; ') : ''));
+    setMsg('Đã tạo ' + built.length + ' tài khoản.' + (skipped.length ? ' Bỏ qua ' + skipped.length + ' em trùng: ' + skipped.join('; ') : '') + (warned.length ? ' Lưu ý: ' + warned.join(' ') : ''));
   };
   const addOne = function (data) { addMany([data]); };
   const saveEdit = function () {
@@ -13845,11 +14089,16 @@ function UuImportStudentsExcel(props) {
   const classify = function (r) {
     if (!r.fullName) return { kind: 'error', reason: 'Thiếu họ tên' };
     if (r.dobRaw && !r.dob) return { kind: 'error', reason: 'Ngày sinh sai định dạng (cần dd/mm/yyyy)' };
+    // 26/12/2026 (một HS một tài khoản): trùng theo mã HS + trường, họ tên
+    // + lớp + ngày sinh, hoặc tên đăng nhập — kiểm tra trên toàn bộ tài
+    // khoản (students là HS trong phạm vi xem; d.users là toàn bộ kho).
+    // Khác trước đây: họ tên + ngày sinh giống nhau nhưng KHÁC lớp thì
+    // KHÔNG còn bị tính là trùng (học sinh học 2 lớp được tạo ở lớp này).
+    const pool = ((d && d.users) || []).length ? d.users : students;
+    const clsSchool = cls ? uuNormSchool(cls.school) : '';
     let dup = null;
-    try { dup = uuIsDuplicateStudent(students, { code: r.studentCode, fullName: r.fullName, dob: r.dob, orgId: '' }); } catch (e) { dup = false; }
-    if (!dup && r.studentCode) dup = students.some(function (s) { return s.studentCode && s.studentCode === r.studentCode; });
-    if (!dup && r.dob) dup = students.some(function (s) { return uuNorm(s.name).toLowerCase() === uuNorm(r.fullName).toLowerCase() && s.dob === r.dob; });
-    if (dup) return { kind: 'dup', reason: 'Trùng với học sinh đã có (theo mã HS hoặc họ tên + ngày sinh + trường)' };
+    try { dup = uuFindDuplicateStudent(pool, { studentCode: r.studentCode, fullName: r.fullName, dob: r.dob, classId: cls ? cls.id : '', school: clsSchool }); } catch (e) { dup = null; }
+    if (dup) return { kind: 'dup', reason: uuDuplicateMessage(dup, cls ? cls.name : '') };
     return { kind: 'ok', reason: '' };
   };
   const onFile = async function (f) {
@@ -13889,7 +14138,9 @@ function UuImportStudentsExcel(props) {
   const submit = function () {
     const chosen = rows.filter(function (r) { return r.kind === 'ok' || (r.kind === 'dup' && r.dupAction !== 'skip'); });
     if (!chosen.length) { setMsg('Chưa có dòng nào được chọn để nhập.'); return; }
-    const toCreate = chosen.filter(function (r) { return r.kind === 'ok' || r.dupAction === 'create'; });
+    // 26/12/2026 (một HS một tài khoản): dòng trùng chỉ được bỏ qua hoặc
+    // gắn tài khoản đã có vào lớp — KHÔNG còn lựa chọn "vẫn tạo mới".
+    const toCreate = chosen.filter(function (r) { return r.kind === 'ok'; });
     const toLink = chosen.filter(function (r) { return r.kind === 'dup' && r.dupAction === 'link'; });
     if (toCreate.length) onImport(toCreate.map(function (r) { return { fullName: r.fullName, dob: r.dob, gender: r.gender, studentCode: r.studentCode, email: r.email, phone: r.phone, parentContact: r.parentContact }; }));
     if (toLink.length) setMsg('Đã ghi nhận ' + toLink.length + ' em trùng cần gắn tài khoản đã có vào lớp — giáo viên chủ nhiệm xác nhận gắn ở bảng tài khoản (tài khoản trùng không tạo mới).');
@@ -13907,7 +14158,7 @@ function UuImportStudentsExcel(props) {
    ${rows.length ? h`<div class="overflow-x-auto"><table class="w-full border-collapse"><thead><tr><th class=${UU_STU_TH}>#</th><th class=${UU_STU_TH}>Họ tên</th><th class=${UU_STU_TH}>Ngày sinh</th><th class=${UU_STU_TH}>Mã HS</th><th class=${UU_STU_TH}>Trạng thái</th><th class=${UU_STU_TH}>Dòng trùng: xử lý</th></tr></thead>
     <tbody>${rows.map(function (r, i) { return h`<tr key=${r.id} class=${rowCls(r)}><td class=${UU_STU_TD}>${i + 1}</td><td class=${UU_STU_TD}>${r.fullName || '—'}</td><td class=${UU_STU_TD}>${r.dob ? uuStuDobDisplay(r.dob) : (r.dobRaw || '—')}</td><td class=${UU_STU_TD}>${r.studentCode || '—'}</td>
      <td class=${UU_STU_TD}>${r.kind === 'ok' ? 'Hợp lệ' : r.kind === 'dup' ? 'Trùng — ' + r.reason : 'Lỗi — ' + r.reason}</td>
-     <td class=${UU_STU_TD}>${r.kind === 'dup' ? h`<select class=${UU_STU_INP} value=${r.dupAction} onChange=${function (e) { setRows(rows.map(function (x) { return x.id === r.id ? Object.assign({}, x, { dupAction: e.target.value }) : x; })); }}><option value="skip">Bỏ qua</option><option value="link">Gắn tài khoản đã có vào lớp</option><option value="create">Vẫn tạo mới</option></select>` : '—'}</td></tr>`; })}</tbody></table></div>
+     <td class=${UU_STU_TD}>${r.kind === 'dup' ? h`<select class=${UU_STU_INP} value=${r.dupAction} onChange=${function (e) { setRows(rows.map(function (x) { return x.id === r.id ? Object.assign({}, x, { dupAction: e.target.value }) : x; })); }}><option value="skip">Bỏ qua</option><option value="link">Gắn tài khoản đã có vào lớp</option></select>` : '—'}</td></tr>`; })}</tbody></table></div>
     <div><button class=${UU_STU_BTN} style=${{ background: UU_STU_BRAND }} onClick=${submit}>Nhập các dòng đã chọn</button></div>` : null}
   </div>`;
 }
@@ -14308,7 +14559,7 @@ function UuCreateClassForm({user,d,setD}){
  const isAdmin=uuIsAdminRole(effRole);
  // 25/12/2026: tạo lớp KHÔNG còn chọn đơn vị bắt buộc (phân hệ Đơn vị đã gỡ).
  const settings=d.orgSettings||{};
- const needApproval=f.type==='chinhkhoa'?!!settings.requireApprovalForCoreClass:(f.type==='onthi'?true:!!settings.requireApprovalForDeptClass);
+ const needApproval=UU_TEACHER_CREATE_OPEN?false:(f.type==='chinhkhoa'?!!settings.requireApprovalForCoreClass:(f.type==='onthi'?true:!!settings.requireApprovalForDeptClass));
  const externalOk=f.type==='onthi'&&f.joinPolicy==='open';
  const gate=uuCanCreateClass(d,user,'',dbA);
  function submit(){
@@ -14325,7 +14576,7 @@ function UuCreateClassForm({user,d,setD}){
   const cls=r.cls;
   setMsg(uuSaveNewClass(d,setD,user,cls,needApproval,externalOk,rej=>setMsg('Đã lưu lớp cục bộ; server từ chối: '+rej),()=>{const rf=ctxA.refresh;if(rf)rf().catch(()=>{})}));
  }
- return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo lớp mới</h1><p class="text-sm text-slate-500">Giáo viên tự tạo lớp cho mình phụ trách. Lớp bộ môn tạo ngay, không cần duyệt; lớp chính khóa chờ duyệt nếu bật. Mã lớp 6 ký tự được sinh tự động sau khi tạo. Trường học của lớp tự lấy từ “Đơn vị công tác” của bạn (quản trị nhập tay).</p></div>
+ return h`<section class="grid gap-4"><div><h1 class="text-2xl font-extrabold" style=${{color:UU_BRAND}}>Tạo lớp mới</h1><p class="text-sm text-slate-500">Giáo viên tự tạo lớp cho mình phụ trách. Mọi lớp tạo xong kích hoạt ngay, không cần duyệt (kể cả lớp chính khóa). Mã lớp 6 ký tự được sinh tự động sau khi tạo. Trường học của lớp tự lấy từ “Đơn vị công tác” của bạn (quản trị nhập tay).</p></div>
  ${!gate.ok?h`<p class="text-sm font-bold text-red-700">${gate.reason}</p>`:null}
  ${!isAdmin&&!uuTeacherSchool(user)?h`<p class="text-sm font-bold text-amber-700">Bạn chưa ghi “Đơn vị công tác” — chưa tạo được lớp. Liên hệ quản trị hệ thống để ghi trường trước.</p>`:null}
  <div class=${uuCard}><div class="grid sm:grid-cols-2 gap-3">
@@ -14342,8 +14593,8 @@ function UuCreateClassForm({user,d,setD}){
  <label class="text-sm font-bold">Màu bìa<input class=${uuInp} type="color" value=${f.coverColor} onInput=${e=>setF({...f,coverColor:e.target.value})}/></label>
  <label class="text-sm font-bold sm:col-span-2">Mô tả<textarea class=${uuInp} value=${f.description} onInput=${e=>setF({...f,description:e.target.value})} placeholder="Mục tiêu, yêu cầu của lớp…"></textarea></label>
  </div>
- ${needApproval?h`<p class="text-sm font-bold text-amber-700 mt-3">Lớp này cần quản trị duyệt trước khi hoạt động. Lớp sẽ tạo ở trạng thái “Chờ duyệt”.</p>`:h`<p class="text-sm text-slate-500 mt-3">Lớp bộ môn/nhóm học tập được tạo ngay, không cần duyệt.</p>`}
- ${externalOk?h`<p class="text-sm font-bold text-amber-700">Lớp ôn thi mở cho người ngoài tham gia cần BGH duyệt.</p>`:null}
+ ${needApproval?h`<p class="text-sm font-bold text-amber-700 mt-3">Lớp này cần quản trị duyệt trước khi hoạt động. Lớp sẽ tạo ở trạng thái “Chờ duyệt”.</p>`:h`<p class="text-sm text-slate-500 mt-3">Lớp được tạo ngay, kích hoạt luôn, không cần duyệt.</p>`}
+ ${!UU_TEACHER_CREATE_OPEN&&externalOk?h`<p class="text-sm font-bold text-amber-700">Lớp ôn thi mở cho người ngoài tham gia cần BGH duyệt.</p>`:null}
  <div class="flex flex-wrap gap-2 mt-3"><button class=${uuBtn} style=${{background:UU_BRAND}} onClick=${submit}>Tạo lớp</button></div>
  ${msg?h`<p class="text-sm font-semibold mt-2">${msg}</p>`:null}</div></section>`;
 }
@@ -15001,7 +15252,7 @@ function UuUsersAccountsPage(){
   // nhanh trong form chưa kịp đồng bộ lên db thì không hiện "—" nữa.
   const classNamesOf=u=>uuMainAccountClassIds(db,u.id||u.uid).map(cid=>{const c=(db.classes||[]).find(x=>x.id===cid)||(d.classes||[]).find(x=>x.id===cid);return c?c.name:''}).filter(Boolean).join(', ')||'—';
   const statusOf=u=>u.status==='pending'?'Chờ duyệt':u.locked?'Đã khóa':'Hoạt động';
-  const isTeacherScope=scope.role==='teacher'||scope.role==='homeroom';
+  const isTeacherScope=scope.role==='teacher'||scope.role==='homeroom'||scope.role==='dept_head';
   const doSave=async list=>{try{await save('users',list);if(refresh)await refresh()}catch(ex){setMsg('Không lưu được: '+((ex&&ex.message)||ex));throw ex}};
   const submitAdd=async e=>{
     if(e&&e.preventDefault)e.preventDefault();

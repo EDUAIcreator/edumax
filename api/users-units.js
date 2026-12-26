@@ -55,9 +55,10 @@ function canServerAction(action, role) {
   // false ở cuối hàm; createTeacher GIỮ LẠI (tạo tài khoản giáo viên, nay
   // không cần đơn vị; xem branch handler).
   if (action === 'createTeacher') return UU_ADMIN_ROLE_SET.has(r);
-  if (action === 'createStudent') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
-  if (action === 'bulkCreateAccounts') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
-  if (action === 'createClass') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
+  // 26/12/2026: tổ trưởng (dept_head) tính như giáo viên khi tạo lớp/HS.
+  if (action === 'createStudent') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom' || r === 'dept_head';
+  if (action === 'bulkCreateAccounts') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom' || r === 'dept_head';
+  if (action === 'createClass') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom' || r === 'dept_head';
   if (action === 'assignTeacher' || action === 'getAudit') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'reissuePassword') return UU_ADMIN_ROLE_SET.has(r) || r === 'homeroom' || r === 'teacher';
   if (action === 'list') return UU_STAFF_ROLES.has(r);
@@ -181,6 +182,20 @@ const PERM_TEMPLATES = {
 };
 const PERM_EFFECTS = ['allow', 'require_approval', 'deny'];
 
+// 26/12/2026 — CHUYỂN TOÀN BỘ QUYỀN TẠO LỚP + TẠO TÀI KHOẢN HS CHO GIÁO
+// VIÊN (quyết định của Chloe 01:25 26/12): giáo viên (teacher/homeroom/
+// dept_head) được tạo lớp mọi loại (chính khóa, bộ môn, ôn thi) + tạo tài
+// khoản HS (thêm 1, nhập hàng loạt, thêm vào lớp) mà KHÔNG qua cửa duyệt
+// nào — 3 quyền dưới đây luôn 'allow' bất kể mẫu chính sách (Mở/Cân bằng/
+// Chặt chẽ), override của trường hay ủy quyền. Chỉ 3 quyền này; mọi quyền
+// khác (chấm điểm, duyệt, cấp lại mật khẩu, v.v.) giữ nguyên theo policy.
+// MUỐN SIẾT LẠI (vd chỉ lớp chính khóa): đặt TEACHER_CREATE_OPEN = false
+// — MỘT CỜ DUY NHẤT (bản sao phía client: UU_TEACHER_CREATE_OPEN trong
+// hidden_files/users-units-ui.js — đổi cả hai thì hành vi hai phía mới khớp).
+const TEACHER_CREATE_OPEN = true;
+const TEACHER_OPEN_CREATE_CODES = ['class.create.core', 'class.create.subject', 'student.create'];
+const TEACHER_CREATE_ROLES = ['teacher', 'homeroom', 'dept_head'];
+
 // Phạm vi: {type:'org'|'school'|'grade'|'class', id, orgId}.
 // grantCoversScope: một ủy quyền có bao phủ phạm vi được yêu cầu không?
 // - grant 'org'/'school': bao phủ đơn vị đó + mọi đơn vị con, và lớp thuộc
@@ -278,6 +293,10 @@ function resolveTeacherPermissions(input) {
         validTo = active[0].validTo || 0;
       }
     }
+    // 26/12/2026: mở toàn bộ tạo lớp + tạo HS cho giáo viên (xem cờ
+    // TEACHER_CREATE_OPEN ở trên) — thắng cả mẫu Chặt chẽ, override deny
+    // của trường và ủy quyền. Chỉ 3 quyền này; quyền khác giữ nguyên.
+    if (TEACHER_CREATE_OPEN && TEACHER_OPEN_CREATE_CODES.indexOf(p.code) >= 0 && roles.some((r) => TEACHER_CREATE_ROLES.indexOf(r) >= 0)) { effect = 'allow'; source = 'open-create'; }
     out[p.code] = { effect, source, grantedBy, validTo, scope: inp.reqScope || null };
   });
   return out;
@@ -527,6 +546,61 @@ function cleanText(value, max) {
 // hoa/thường, gộp khoảng trắng (25/12/2026 — trường học là text tự do).
 function normSchool(value) {
   return String(value == null ? '' : value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// MỘT HỌC SINH CHỈ CÓ MỘT TÀI KHOẢN DUY NHẤT (26/12/2026) — bản server của
+// uuFindDuplicateStudent phía client (giữ cùng ngữ nghĩa; client báo sớm,
+// server chặn chắc). Tìm tài khoản HS ĐANG HOẠT ĐỘNG trùng định danh với ứng
+// viên. cand: {username?, fullName, dob?, studentCode?, classId?, school?}.
+// Khóa CHẶN: 'username' (tên đăng nhập trùng — trừ khi chắc chắn là em khác:
+// cả hai đều có ngày sinh và khác nhau, mã HS cũng khác), 'studentCode'
+// (cùng mã HS + cùng trường), 'name-class-dob' (cùng họ tên + lớp + ngày
+// sinh), 'name-class' (cùng họ tên + lớp, một bên thiếu ngày sinh nên không
+// phân biệt được — chặn cho an toàn). Tài khoản đã xóa mềm (status
+// 'deleted') KHÔNG tính là trùng. Chỉ xét role 'student'.
+function uuFindDuplicateStudent(users, cand) {
+  const c = cand || {};
+  const norm = (s) => normSchool(s);
+  const cName = norm(c.fullName || c.name);
+  const cDob = cleanText(c.dob, 40);
+  const cCode = cleanText(c.studentCode || c.code, 40);
+  const cUser = String(c.username || '').trim().toLowerCase();
+  const cSchool = normSchool(c.school || '');
+  const inClass = (s) => {
+    if (!c.classId) return false;
+    const ids = Array.isArray(s.classes) ? s.classes : (s.classId ? [s.classId] : []);
+    return ids.indexOf(c.classId) >= 0;
+  };
+  const list = (users || []).filter((s) => s && s.role === 'student' && s.status !== 'deleted');
+  for (const s of list) {
+    // Tên đăng nhập trùng — khóa chính (kiểm tra trước mã HS và họ tên).
+    if (cUser && String(s.username || '').trim().toLowerCase() === cUser) {
+      const sDob = cleanText(s.dob, 40);
+      const sCode2 = cleanText(s.studentCode || s.code, 40);
+      const provenDifferent = cDob && sDob && cDob !== sDob && cCode.toUpperCase() !== sCode2.toUpperCase();
+      if (!provenDifferent) return { student: s, key: 'username' };
+    }
+    const sCode = cleanText(s.studentCode || s.code, 40);
+    if (cCode && sCode && cCode.toUpperCase() === sCode.toUpperCase()) {
+      const sSchool = normSchool(s.school || '');
+      if (!cSchool || !sSchool || cSchool === sSchool) return { student: s, key: 'studentCode' };
+    }
+    if (cName && norm(s.name || s.fullName) === cName) {
+      if (inClass(s) && cDob && cleanText(s.dob, 40) === cDob) return { student: s, key: 'name-class-dob' };
+      if (inClass(s) && (!cDob || !cleanText(s.dob, 40))) return { student: s, key: 'name-class' };
+    }
+  }
+  return null;
+}
+function uuDuplicateMessage(match, className) {
+  if (!match || !match.student) return '';
+  const s = match.student;
+  const cls = className || ((Array.isArray(s.classes) && s.classes[0]) || '') || '';
+  const keyNote = match.key === 'studentCode' ? ' (trùng mã HS' + (s.studentCode ? ' ' + s.studentCode : '') + ')'
+    : match.key === 'name-class-dob' ? ' (trùng họ tên + lớp + ngày sinh)'
+    : match.key === 'name-class' ? ' (trùng họ tên + lớp; thiếu ngày sinh nên chưa phân biệt được)'
+    : ' (trùng tên đăng nhập)';
+  return 'Đã có tài khoản cho học sinh này: ' + (s.name || '') + ' (' + (s.username || '') + (cls ? ', lớp ' + cls : '') + ')' + keyNote + ' — không tạo tài khoản mới.';
 }
 
 function cleanId(value, max) {
@@ -804,7 +878,7 @@ function docName(projectId, path) {
   return `projects/${projectId}/databases/(default)/documents/${path}`;
 }
 
-async function firestoreRequest(admin, url, options) {
+async function firestoreRequest(admin, url, options, step) {
   const response = await fetch(url, {
     ...(options || {}),
     headers: {
@@ -815,26 +889,36 @@ async function firestoreRequest(admin, url, options) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new ApiError(502, 'Máy chủ chưa đọc/ghi được dữ liệu người dùng trên Firebase.', 'users-units/firestore');
+    // 26/12/2026 (sửa 502): kèm mã HTTP của Firestore + tên bước để nhìn
+    // message là biết đúng lệnh nào hỏng, khỏi đoán.
+    const err = new ApiError(502, 'Máy chủ chưa đọc/ghi được dữ liệu người dùng trên Firebase. (Firestore ' + response.status + (step ? ', bước: ' + step : '') + ')', 'users-units/firestore');
+    err.firestoreStatus = response.status;
+    err.step = step || '';
+    throw err;
   }
   return data;
 }
 
-async function firestoreGet(admin, path) {
+async function firestoreGet(admin, path, step) {
   const response = await fetch(docUrl(admin.projectId, path), {
     headers: { Authorization: `Bearer ${admin.token}` },
   });
   if (response.status === 404) return null;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(502, 'Máy chủ chưa đọc được dữ liệu người dùng trên Firebase.', 'users-units/firestore');
+  if (!response.ok) {
+    const err = new ApiError(502, 'Máy chủ chưa đọc được dữ liệu người dùng trên Firebase. (Firestore ' + response.status + ', bước: ' + (step || ('get ' + path)) + ')', 'users-units/firestore');
+    err.firestoreStatus = response.status;
+    err.step = step || ('get ' + path);
+    throw err;
+  }
   return parseFirestoreDoc(data);
 }
 
-async function firestoreCommit(admin, writes) {
+async function firestoreCommit(admin, writes, step) {
   return firestoreRequest(admin, `${documentsBase(admin.projectId)}:commit`, {
     method: 'POST',
     body: JSON.stringify({ writes }),
-  });
+  }, step || 'commit');
 }
 
 function updateWrite(admin, path, fields, options) {
@@ -858,9 +942,9 @@ function deleteWrite(admin, path) {
   return { delete: docName(admin.projectId, path) };
 }
 
-async function firestoreList(admin, collection) {
+async function firestoreList(admin, collection, step) {
   const url = `${documentsBase(admin.projectId)}/${collection}?pageSize=200`;
-  const data = await firestoreRequest(admin, url, { method: 'GET' });
+  const data = await firestoreRequest(admin, url, { method: 'GET' }, step || ('list ' + collection));
   return (data.documents || []).map(parseFirestoreDoc).filter(Boolean);
 }
 
@@ -943,6 +1027,73 @@ function validateBulkDelete(targets, actorRole, actorUid) {
     deletable.push(t);
   });
   return { deletable, blocked };
+}
+
+// Ghi xóa mềm cho 1 tài khoản (thuần — dùng ở handler và test).
+// - users/{uid} → status 'deleted' (mềm).
+// - Xóa alias usernames/{username} CHỈ khi tên đăng nhập đã làm sạch còn
+//   khác rỗng: cleanUsername trả '' với username chứa khoảng trắng/'/' và
+//   deleteWrite('usernames/') gây batchWrite 400 → 502 cả đợt (26/12/2026).
+// - Gỡ uid khỏi studentIds/teacherIds của mọi lớp; hủy enrollments đang
+//   active của học sinh đó.
+function bulkDeleteTargetWrites(admin, t, classes, enrollments) {
+  const writes = [updateWrite(admin, `users/${t.uid}`, { status: 'deleted' }, { updateMask: { fieldPaths: ['status'] } })];
+  const cleanU = cleanUsername(t.username);
+  if (cleanU) writes.push(deleteWrite(admin, `usernames/${cleanU}`));
+  (classes || []).forEach((c) => {
+    const sIds = (c.studentIds || []).filter((x) => x !== t.uid);
+    const tIds = (c.teacherIds || []).filter((x) => x !== t.uid);
+    if (sIds.length !== (c.studentIds || []).length || tIds.length !== (c.teacherIds || []).length) {
+      writes.push(updateWrite(admin, `classes/${c.id}`, { studentIds: sIds, teacherIds: tIds }, { updateMask: { fieldPaths: ['studentIds', 'teacherIds'] } }));
+    }
+  });
+  (enrollments || []).filter((e) => e.studentUid === t.uid && e.status === 'active').forEach((e) => {
+    writes.push(updateWrite(admin, `enrollments/${e.id}`, { status: 'deleted' }, { updateMask: { fieldPaths: ['status'] } }));
+  });
+  return writes;
+}
+
+// Xóa mềm từng tài khoản trong targets (commit qua commitFn để test được;
+// handler truyền firestoreCommit thật). Một tài khoản lỗi commit thì vào
+// skipped kèm lý do, các tài khoản khác vẫn xóa tiếp — không sập cả đợt.
+// Chỉ lỗi ở bước đọc chung trước vòng lặp mới throw ra ngoài (handler lo).
+// Trả {deleted: [{uid, username, name, role}], skipped: [{uid, reason}]}.
+async function runBulkDelete(opts) {
+  const admin = opts.admin;
+  const targets = opts.targets || [];
+  const classes = opts.classes || [];
+  const enrollments = opts.enrollments || [];
+  const isManager = !!opts.isManager;
+  const mine = opts.mine || [];
+  const mySchool = opts.mySchool || '';
+  const actorUid = opts.actorUid || '';
+  const commit = opts.commitFn || firestoreCommit;
+  const deleted = [];
+  const skipped = [];
+  for (const t of targets) {
+    if (t.missing) { skipped.push({ uid: t.uid, reason: 'Không tìm thấy tài khoản.' }); continue; }
+    if (t.uid === actorUid) { skipped.push({ uid: t.uid, reason: 'Không xóa được chính mình.' }); continue; }
+    if (!isManager) {
+      if (t.role !== 'student') { skipped.push({ uid: t.uid, reason: 'Giáo viên chỉ xóa được tài khoản học sinh.' }); continue; }
+      const inMyClass = (Array.isArray(t.classes) ? t.classes : []).some((c) => mine.includes(c))
+        || enrollments.some((e) => e.studentUid === t.uid && e.status === 'active' && mine.includes(e.classId));
+      if (!inMyClass) { skipped.push({ uid: t.uid, reason: 'Học sinh không thuộc lớp bạn phụ trách.' }); continue; }
+      const tSchool = cleanText(t.school || '', 120);
+      if (tSchool && mySchool && normSchool(tSchool) !== normSchool(mySchool)) { skipped.push({ uid: t.uid, reason: 'Học sinh thuộc trường khác (' + tSchool + ').' }); continue; }
+    }
+    if (t.role === 'teacher' || t.role === 'homeroom') {
+      const sole = classes.find((c) => (c.teacherIds || []).includes(t.uid) && (c.teacherIds || []).filter((x) => x !== t.uid).length < 1);
+      if (sole) { skipped.push({ uid: t.uid, reason: 'Là giáo viên duy nhất của lớp ' + (sole.name || sole.id) + ' — hãy gán giáo viên khác trước.' }); continue; }
+    }
+    const writes = bulkDeleteTargetWrites(admin, t, classes, enrollments);
+    try {
+      await commit(admin, writes, 'commit xóa tài khoản ' + t.uid);
+      deleted.push({ uid: t.uid, username: t.username || '', name: t.name || '', role: t.role || '' });
+    } catch (e) {
+      skipped.push({ uid: t.uid, reason: 'Lỗi khi xóa: ' + ((e && e.message) || e) });
+    }
+  }
+  return { deleted, skipped };
 }
 
 // Kiểm tra patch sửa hàng loạt (thuần — dùng ở handler và test).
@@ -1364,6 +1515,14 @@ function cleanClass(raw, uid) {
     ownerId: cleanId(raw.ownerId, 120) || uid,
     joinCode: cleanText(raw.joinCode, 12),
     homeroomUid: cleanId(raw.homeroomUid, 120),
+    // 26/12/2026 (sửa lỗi "cứ tạo thêm lớp mới"): GIỮ teacherIds khi client
+    // gửi lên. Trước đây cleanClass bỏ trường này nên lớp GV tự tạo (client
+    // ghi teacherIds=[uid người tạo]) lên máy chủ thì mất liên kết, và sau
+    // khi tải lại, phạm vi GV ở client (chỉ đọc teacherClasses/teacherIds)
+    // không còn thấy lớp đó. Chỉ ghi khi có dữ liệu thật — không gửi thì
+    // không ghi đè (updateWrite là patch), để lần cập nhật sau không xóa
+    // teacherIds đã có của lớp.
+    ...(Array.isArray(raw.teacherIds) && raw.teacherIds.length ? { teacherIds: raw.teacherIds.map((x) => cleanId(x, 120)).filter(Boolean).slice(0, 50) } : {}),
     status: raw.status === 'pending' ? 'pending' : (raw.status === 'inactive' ? 'inactive' : 'active'),
     createdBy: uid,
     updatedAt: Date.now(),
@@ -1635,10 +1794,11 @@ async function handler(req, res) {
       }
       // Quyền GV chi tiết (17/12/2026): lớp chính khóa dùng quyền
       // class.create.core, lớp bộ môn/nhóm/ôn thi dùng class.create.subject.
-      // Effect require_approval (vd chính sách "Chặt chẽ") thì lớp cũng vào
-      // hàng chờ duyệt như lớp chính khóa — không chặn hẳn.
+      // 26/12/2026: mở toàn bộ tạo lớp cho giáo viên (TEACHER_CREATE_OPEN)
+      // nên lớp chính khóa KHÔNG còn mặc định chờ duyệt — điều khoản cũ
+      // "chính khóa luôn chờ duyệt" chỉ còn hiệu lực khi cờ đó tắt.
       const permChk = await requireTeacherPerm(item.type === 'chinhkhoa' ? 'class.create.core' : 'class.create.subject', { type: 'class', id: item.id, orgId: '' });
-      const needsApproval = !isManager && (item.type === 'chinhkhoa' || permChk.effect === 'require_approval');
+      const needsApproval = !isManager && (permChk.effect === 'require_approval' || (item.type === 'chinhkhoa' && !TEACHER_CREATE_OPEN));
       const finalItem = needsApproval ? Object.assign({}, item, { status: 'pending' }) : item;
       const writes = [updateWrite(admin, `classes/${item.id}`, finalItem)];
       if (needsApproval) {
@@ -1697,6 +1857,21 @@ async function handler(req, res) {
         if (isManager) throw new ApiError(400, 'Học sinh cần ghi trường học (nhập trường hoặc chọn lớp đã có trường).', 'users-units/school-required');
         throw new ApiError(403, 'Bạn chưa ghi Đơn vị công tác — liên hệ quản trị hệ thống để ghi trường trước khi tạo tài khoản học sinh.', 'users-units/school-required');
       }
+      // 26/12/2026 (một HS một tài khoản): chặn trùng định danh — mã HS +
+      // trường, họ tên + lớp + ngày sinh, họ tên + lớp (thiếu ngày sinh),
+      // tên đăng nhập. Tài khoản đã xóa mềm không tính là trùng.
+      // GIỚI HẠN: firestoreList lấy tối đa 200 tài khoản — trên 200 thì
+      // kiểm tra này chỉ bao quát 200 tài khoản đầu (xem báo cáo đợt xây).
+      const allUsers = await firestoreList(admin, 'users');
+      const dup = uuFindDuplicateStudent(allUsers, { username, studentCode: cleanText(data.studentCode, 40), fullName: name, dob: cleanText(data.dob, 40), classId, school: stuSchool });
+      if (dup) {
+        let dupClsName = '';
+        if (dup.student.classes && dup.student.classes[0]) {
+          const dc = await firestoreGet(admin, `classes/${dup.student.classes[0]}`);
+          dupClsName = (dc && dc.name) || dup.student.classes[0];
+        }
+        throw new ApiError(400, uuDuplicateMessage(dup, dupClsName), 'users-units/duplicate');
+      }
       const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
       const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const stuWrites = [
@@ -1732,6 +1907,14 @@ async function handler(req, res) {
       // theo từng dòng, không tạo tài khoản thiếu trường/lớp.
       if (!isManager && !mySchool) throw new ApiError(403, 'Bạn chưa ghi Đơn vị công tác — liên hệ quản trị hệ thống để ghi trường trước khi nhập tài khoản học sinh.', 'users-units/school-required');
       const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
+      // 26/12/2026 (một HS một tài khoản): tải danh sách tài khoản 1 lần để
+      // kiểm tra trùng định danh từng dòng; cộng dồn cả tài khoản vừa tạo
+      // trong đợt này — nhập cùng danh sách 2 lần thì lần 2 toàn bộ là trùng.
+      const serverUsers = await firestoreList(admin, 'users');
+      const serverClasses = await firestoreList(admin, 'classes');
+      const classNameById = {};
+      serverClasses.forEach((c) => { if (c && c.id) classNameById[c.id] = c.name || c.id; });
+      const createdInBatch = [];
       const results = [];
       for (let i = 0; i < rows.length; i++) {
         const data = isObject(rows[i]) ? rows[i] : {};
@@ -1758,6 +1941,10 @@ async function handler(req, res) {
         // 25/12/2026 (Đợt 5): dòng thiếu trường (quản trị không nhập trường
         // mà lớp cũng chưa có trường) thì lỗi theo dòng, không tạo tài khoản.
         if (!stuSchool) { fail('Thiếu trường học.'); continue; }
+        // 26/12/2026 (một HS một tài khoản): trùng định danh thì bỏ qua dòng,
+        // báo rõ tài khoản đã có (tên + tên đăng nhập + lớp).
+        const dupRow = uuFindDuplicateStudent(serverUsers.concat(createdInBatch), { username, studentCode: cleanText(data.studentCode, 40), fullName: name, dob: cleanText(data.dob, 40), classId, school: stuSchool });
+        if (dupRow) { results.push({ row: rowNo, status: 'skipped', message: uuDuplicateMessage(dupRow, classNameById[classId] || ''), username: dupRow.student.username }); continue; }
         const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
         const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i;
         const stuWrites = [
@@ -1770,6 +1957,7 @@ async function handler(req, res) {
           stuWrites.push(updateWrite(admin, `approvals/${apprId}`, { id: apprId, kind: 'create-student', type: 'student', targetId: uid, orgId: cls.orgId, requestedBy: payload.sub, reason: 'Tạo tài khoản học sinh cần BGH duyệt (chính sách quyền giáo viên)', status: 'pending', createdAt: Date.now() }));
         }
         await firestoreCommit(admin, stuWrites);
+        createdInBatch.push(item);
         if (stuNeedsApproval) {
           results.push({ row: rowNo, status: 'pending', message: 'Tài khoản đang chờ BGH duyệt.', username });
         } else {
@@ -1777,7 +1965,10 @@ async function handler(req, res) {
           results.push({ row: rowNo, status: 'created', message: 'Đã tạo tài khoản.', username, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt });
         }
       }
-      result = { ok: true, results };
+      // 26/12/2026: tóm tắt cuối đợt — số dòng trùng nằm ở results (status
+      // 'skipped') + summary để trang nhập báo "bỏ qua N dòng trùng".
+      const summary = { created: results.filter((r) => r.status === 'created').length, skipped: results.filter((r) => r.status === 'skipped').length, pending: results.filter((r) => r.status === 'pending').length, errors: results.filter((r) => r.status === 'error').length };
+      result = { ok: true, results, summary };
     } else if (action === 'createTeacher') {
       // 25/12/2026 (Đợt 5): quản trị tạo tài khoản GV — trường "Đơn vị công
       // tác" (workUnit) BẮT BUỘC (trước đây không bắt buộc). Không gắn đơn
@@ -2231,7 +2422,7 @@ async function handler(req, res) {
           const ncType = ['bomon', 'onthi'].includes(newClass.type) ? newClass.type : 'bomon';
           const ncName = cleanText(newClass.name, 80);
           if (!ncName) throw new ApiError(400, 'Lớp mới cần tên lớp.', 'users-units/invalid');
-          const nc = cleanClass({ name: ncName, grade: cleanNumber(newClass.grade, 10), type: ncType, subject: cleanText(newClass.subject, 80) || cleanText(profile.subject, 80) || 'Toán', school: finalSchool, ownerId: payload.sub, homeroomUid: payload.sub }, payload.sub);
+          const nc = cleanClass({ name: ncName, grade: cleanNumber(newClass.grade, 10), type: ncType, subject: cleanText(newClass.subject, 80) || cleanText(profile.subject, 80) || 'Toán', school: finalSchool, ownerId: payload.sub, homeroomUid: payload.sub, teacherIds: [payload.sub] }, payload.sub);
           writes.push(updateWrite(admin, `classes/${nc.id}`, nc));
           const asgId = 'asg_' + now.toString(36) + Math.random().toString(36).slice(2, 6) + 'n';
           writes.push(updateWrite(admin, `teachingAssignments/${asgId}`, { id: asgId, classId: nc.id, teacherUid: payload.sub, subject: nc.subject || '', orgId: '', status: 'active', createdAt: now }));
@@ -2295,38 +2486,9 @@ async function handler(req, res) {
       }
       const classes = await firestoreList(admin, 'classes');
       const enrollments = await firestoreList(admin, 'enrollments');
-      const deleted = [];
-      const skipped = [];
-      for (const t of targets) {
-        if (t.missing) { skipped.push({ uid: t.uid, reason: 'Không tìm thấy tài khoản.' }); continue; }
-        if (t.uid === payload.sub) { skipped.push({ uid: t.uid, reason: 'Không xóa được chính mình.' }); continue; }
-        if (!isManager) {
-          if (t.role !== 'student') { skipped.push({ uid: t.uid, reason: 'Giáo viên chỉ xóa được tài khoản học sinh.' }); continue; }
-          const inMyClass = (Array.isArray(t.classes) ? t.classes : []).some((c) => mine.includes(c))
-            || enrollments.some((e) => e.studentUid === t.uid && e.status === 'active' && mine.includes(e.classId));
-          if (!inMyClass) { skipped.push({ uid: t.uid, reason: 'Học sinh không thuộc lớp bạn phụ trách.' }); continue; }
-          const tSchool = cleanText(t.school || '', 120);
-          if (tSchool && mySchool && normSchool(tSchool) !== normSchool(mySchool)) { skipped.push({ uid: t.uid, reason: 'Học sinh thuộc trường khác (' + tSchool + ').' }); continue; }
-        }
-        if (t.role === 'teacher' || t.role === 'homeroom') {
-          const sole = classes.find((c) => (c.teacherIds || []).includes(t.uid) && (c.teacherIds || []).filter((x) => x !== t.uid).length < 1);
-          if (sole) { skipped.push({ uid: t.uid, reason: 'Là giáo viên duy nhất của lớp ' + (sole.name || sole.id) + ' — hãy gán giáo viên khác trước.' }); continue; }
-        }
-        const writes = [updateWrite(admin, `users/${t.uid}`, { status: 'deleted' }, { updateMask: { fieldPaths: ['status'] } })];
-        if (t.username) writes.push(deleteWrite(admin, `usernames/${cleanUsername(t.username)}`));
-        classes.forEach((c) => {
-          const sIds = (c.studentIds || []).filter((x) => x !== t.uid);
-          const tIds = (c.teacherIds || []).filter((x) => x !== t.uid);
-          if (sIds.length !== (c.studentIds || []).length || tIds.length !== (c.teacherIds || []).length) {
-            writes.push(updateWrite(admin, `classes/${c.id}`, { studentIds: sIds, teacherIds: tIds }, { updateMask: { fieldPaths: ['studentIds', 'teacherIds'] } }));
-          }
-        });
-        enrollments.filter((e) => e.studentUid === t.uid && e.status === 'active').forEach((e) => {
-          writes.push(updateWrite(admin, `enrollments/${e.id}`, { status: 'deleted' }, { updateMask: { fieldPaths: ['status'] } }));
-        });
-        await firestoreCommit(admin, writes);
-        deleted.push({ uid: t.uid, username: t.username || '', name: t.name || '', role: t.role || '' });
-      }
+      // 26/12/2026 (sửa 502): vòng xóa tách ra runBulkDelete — một tài khoản
+      // lỗi commit thì vào skipped, các tài khoản khác vẫn xóa tiếp.
+      const { deleted, skipped } = await runBulkDelete({ admin, targets, classes, enrollments, isManager, mine, mySchool, actorUid: payload.sub });
       try {
         await writeAudit(admin, { actorUid: payload.sub, action: 'accounts.bulk-delete', target: deleted.map((d) => d.uid).join(','), orgId: '', before: null, after: { count: deleted.length, deleted: deleted.map((d) => ({ uid: d.uid, username: d.username, role: d.role })), skipped: skipped.length } });
         for (const d of deleted) {
@@ -2433,12 +2595,17 @@ module.exports.mapMainRole = mapMainRole;
 module.exports.canServerAction = canServerAction;
 module.exports.cleanUsername = cleanUsername;
 module.exports.normSchool = normSchool;
+module.exports.uuFindDuplicateStudent = uuFindDuplicateStudent;
+module.exports.uuDuplicateMessage = uuDuplicateMessage;
 module.exports.filterListAccounts = filterListAccounts;
 module.exports.publicAccountItem = publicAccountItem;
 module.exports.myScope = myScope; // 25/12/2026 (Đợt 4): test school trong scope
 // Bắt buộc trường/lớp + xóa/sửa hàng loạt (25/12/2026, Đợt 5).
 module.exports.profileCompleteness = profileCompleteness;
 module.exports.validateBulkDelete = validateBulkDelete;
+module.exports.bulkDeleteTargetWrites = bulkDeleteTargetWrites;
+module.exports.runBulkDelete = runBulkDelete;
+module.exports.firestoreList = firestoreList;
 module.exports.validateBulkUpdatePatch = validateBulkUpdatePatch;
 module.exports.deleteWrite = deleteWrite;
 // Quyền giáo viên chi tiết (17/12/2026).
