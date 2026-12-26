@@ -98,3 +98,7 @@ if (!one('SELECT 1 FROM subjects'))
 // để NULL — giáo viên bổ sung sau ở danh sách lớp. Sao lưu trước khi thêm
 // cột: node scripts/backup.mjs --force. ---
 if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='dob'").get()) db.exec("ALTER TABLE users ADD COLUMN dob TEXT");
+/* --- Song ngữ (phần a): ngôn ngữ giao diện theo tài khoản ('vi' mặc định),
+ *  để máy khác cũng đúng. Tài khoản cũ chưa có thì mặc định 'vi'.
+ *  Sao lưu trước khi thêm cột: node scripts/backup.mjs --force. --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='lang'").get()) db.exec("ALTER TABLE users ADD COLUMN lang TEXT DEFAULT 'vi'");

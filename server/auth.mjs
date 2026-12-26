@@ -1,7 +1,12 @@
 import { scryptSync, randomBytes, timingSafeEqual, createHash, randomInt } from 'node:crypto';
 import { one, run, all, uid, now } from './db.mjs';
 import { notify } from './notify.mjs';
-export class E extends Error { constructor(msg, code = 400) { super(msg); this.code = code; } }
+/* --- Song ngữ (phần a): lỗi mang MÃ (errCode) + biến (vars) để giao diện
+ *  tự dịch theo ngôn ngữ hiện tại. msg vẫn là câu tiếng Việt đầy đủ để
+ *  tương thích (client tiếng Việt hiện nguyên câu đó; client tiếng Anh dịch
+ *  theo mã, thiếu mã thì hiện câu tiếng Việt). Thứ tự tham số cũ giữ nguyên:
+ *  new E(msg, httpStatus, errCode, vars). --- */
+export class E extends Error { constructor(msg, code = 400, errCode = null, vars = null) { super(msg); this.code = code; this.errCode = errCode; this.vars = vars; } }
 const N = 32768;
 export function hash(p) { const s = randomBytes(16); return `${s.toString('hex')}:${scryptSync(p.normalize('NFC'), s, 32, { N, r: 8, p: 1, maxmem: 64e6 }).toString('hex')}`; }
 export function check(p, h) { const [s, k] = h.split(':'); return timingSafeEqual(scryptSync(String(p).normalize('NFC'), Buffer.from(s, 'hex'), 32, { N, r: 8, p: 1, maxmem: 64e6 }), Buffer.from(k, 'hex')); }
@@ -13,7 +18,7 @@ const DAY = 864e5;
 export function session(user) { const t = randomBytes(32).toString('base64url'); run('DELETE FROM sessions WHERE expires<?', now()); run('INSERT INTO sessions VALUES(?,?,?,?)', H(t), user.id, now(), now() + 14 * DAY); return t; }
 export function userOf(t) { if (!t) return null; const s = one('SELECT s.token,s.created login_at,u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', H(t), now()); return s && s.status !== 'locked' ? s : null; }
 const hits = new Map();
-export function limit(key, max, ms) { const t = now(), a = (hits.get(key) || []).filter(x => x > t - ms); if (a.length >= max) throw new E('Thao tác quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.', 429); a.push(t); hits.set(key, a); if (hits.size > 5000) for (const [k, v] of hits) if (v.at(-1) < t - 36e5) hits.delete(k); }
+export function limit(key, max, ms) { const t = now(), a = (hits.get(key) || []).filter(x => x > t - ms); if (a.length >= max) throw new E('Thao tác quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.', 429, 'auth_too_many'); a.push(t); hits.set(key, a); if (hits.size > 5000) for (const [k, v] of hits) if (v.at(-1) < t - 36e5) hits.delete(k); }
 export function login(username, pass, ip) {
   username = String(username || '').trim().toLowerCase(); limit('u' + username, 10, 6e5);
   let u = one('SELECT * FROM users WHERE username=?', username), ok = check(pass || '', u?.pass || DUMMY);
@@ -32,8 +37,8 @@ export function login(username, pass, ip) {
   /* --- Chặn dò mật khẩu (phần 3): giới hạn theo từng tài khoản (10 lần/10
      phút), và theo IP chỉ tính lần SAI — đăng nhập đúng của cả trường dùng
      chung Wi-Fi không bao giờ bị khóa theo IP. --- */
-  if (!u || !ok) { limit('ip' + ip, 1000, 6e5); throw new E('Sai tên đăng nhập hoặc mật khẩu.', 401); }
-  if (u.status === 'locked') throw new E('Tài khoản đang bị khóa. Hãy liên hệ quản trị viên.', 403);
+  if (!u || !ok) { limit('ip' + ip, 1000, 6e5); throw new E('Sai tên đăng nhập hoặc mật khẩu.', 401, 'auth_invalid'); }
+  if (u.status === 'locked') throw new E('Tài khoản đang bị khóa. Hãy liên hệ quản trị viên.', 403, 'auth_locked');
   hits.delete('u' + username);
   if (usedAlias) {
     u._renamedTo = u.username; // tên hiện tại (mới nhất) — tên lưu trong bí danh có thể đã cũ nếu đổi lần nữa
@@ -45,7 +50,7 @@ export const nameOk = s => /^[a-z0-9._-]{3,40}$/.test(s);
 export function makeUser({ username, name, role, status = 'active', pass, must = 0, dob = null }) {
   username = String(username || '').trim().toLowerCase(); name = String(name || '').normalize('NFC').trim().slice(0, 80);
   if (!nameOk(username)) throw new E('Tên đăng nhập gồm 3–40 ký tự: chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới.');
-  if (!name) throw new E('Vui lòng nhập họ tên.');
+  if (!name) throw new E('Vui lòng nhập họ tên.', 400, 'auth_name_required');
   /* --- Ngày sinh trong danh sách lớp (phần 1): lưu dạng YYYY-MM-DD; ngày
      sai như 31/02 thì từ chối, không tự đoán. --- */
   if (dob !== null && dob !== undefined) {
@@ -54,10 +59,10 @@ export function makeUser({ username, name, role, status = 'active', pass, must =
     const dt = new Date(Date.UTC(y, m - 1, d));
     if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) throw new E('Ngày sinh không tồn tại (ví dụ 31/02).');
   }
-  if (one('SELECT 1 FROM users WHERE username=?', username)) throw new E(`Tên đăng nhập "${username}" đã có người dùng.`);
+  if (one('SELECT 1 FROM users WHERE username=?', username)) throw new E(`Tên đăng nhập "${username}" đã có người dùng.`, 400, 'auth_username_taken', { username });
   /* --- Bí danh tên cũ (delta 22:11): tên cũ còn hạn 30 ngày thì không cấp
      cho người khác. --- */
-  if (one('SELECT 1 FROM username_aliases WHERE old_username=? AND expires_at>?', username, now())) throw new E(`Tên đăng nhập "${username}" đang được giữ cho học sinh vừa đổi tên (30 ngày).`);
+  if (one('SELECT 1 FROM username_aliases WHERE old_username=? AND expires_at>?', username, now())) throw new E(`Tên đăng nhập "${username}" đang được giữ cho học sinh vừa đổi tên (30 ngày).`, 400, 'auth_username_held', { username });
   const id = uid(); run('INSERT INTO users(id,username,name,role,status,pass,must_change,dob,created) VALUES(?,?,?,?,?,?,?,?,?)', id, username, name, role, status, hash(pass), must, dob || null, now()); return id;
 }
 export const log = (u, action, target) => run('INSERT INTO audit(user_id,action,target,at) VALUES(?,?,?,?)', u.id, action, target, now());

@@ -43,7 +43,10 @@ const subj = id => { if (!id || !one('SELECT 1 FROM subjects WHERE id=?', id)) t
 const grd = v => int(v, 6, 12, 'Khối lớp');
 
 /* ---------- Tài khoản ---------- */
-export const pub = u => u && { id: u.id, username: u.username, name: u.name, role: u.role, status: u.status, must: !!u.must_change, prefs: J(u.prefs) || {}, created: u.created, login_at: u.login_at };
+export const pub = u => u && { id: u.id, username: u.username, name: u.name, role: u.role, status: u.status, must: !!u.must_change, lang: u.lang || 'vi', prefs: J(u.prefs) || {}, created: u.created, login_at: u.login_at };
+/* --- Song ngữ (phần a): đổi ngôn ngữ giao diện, lưu theo tài khoản (cột
+ *  users.lang) để máy khác cũng đúng. Chỉ nhận 'vi' hoặc 'en'. --- */
+def('setLang', ANY, (u, d) => { const l = String(d.lang || '').toLowerCase(); if (l !== 'vi' && l !== 'en') throw new E('Ngôn ngữ không hợp lệ.'); run('UPDATE users SET lang=? WHERE id=?', l, u.id); return { lang: l }; }, true);
 def('me', ANY, u => ({ ...pub(u), dob: u.dob || null, devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n }), true);
 def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {};
   /* --- Chuỗi học tập (phần 4): màu thẻ + phụ kiện chỉ được chọn cái đã mở
@@ -57,14 +60,14 @@ def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {};
   run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak, streakSound: d.streakSound === undefined ? !!p.streakSound : !!d.streakSound /* --- Chuỗi học tập (phần 3): âm thanh ăn mừng, mặc định tắt --- */, streakRemind: d.streakRemind === undefined ? (p.streakRemind !== false) : !!d.streakRemind, streakCard: card, streakAcc: acc }), u.id); }, true);
 def('changePassword', ANY, (u, d) => {
   limit('cp' + u.id, 10, 6e5);
-  if (!check(d.old || '', u.pass)) throw new E('Mật khẩu hiện tại không đúng.');
-  if (String(d.pass || '').length < 10) throw new E('Mật khẩu mới cần từ 10 ký tự.'); if (d.pass === d.old) throw new E('Mật khẩu mới phải khác mật khẩu cũ.');
+  if (!check(d.old || '', u.pass)) throw new E('Mật khẩu hiện tại không đúng.', 400, 'auth_wrong_current');
+  if (String(d.pass || '').length < 10) throw new E('Mật khẩu mới cần từ 10 ký tự.', 400, 'auth_pass_short'); if (d.pass === d.old) throw new E('Mật khẩu mới phải khác mật khẩu cũ.', 400, 'auth_pass_same');
   run('UPDATE users SET pass=?,must_change=0 WHERE id=?', hash(d.pass), u.id); run('DELETE FROM sessions WHERE user_id=? AND token<>?', u.id, u.token);
 }, true);
 export function register(d, ip) {
   limit('reg' + ip, 500, 36e5);
-  if (String(d.pass || '').length < 10) throw new E('Mật khẩu cần từ 10 ký tự.');
-  let c = null; if (String(d.code || '').trim()) { limit('code' + ip, 300, 6e5); c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code).trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.'); }
+  if (String(d.pass || '').length < 10) throw new E('Mật khẩu cần từ 10 ký tự.', 400, 'auth_pass_short');
+  let c = null; if (String(d.code || '').trim()) { limit('code' + ip, 300, 6e5); c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code).trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.', 400, 'auth_bad_code'); }
   /* --- Tự đăng ký (delta 22:11): học sinh nhập họ tên + ngày sinh, tên
      đăng nhập tạo tự động theo quy tắc (họ tên + ngày/tháng sinh) và lưu
      ngày sinh vào tài khoản. Nhập tên tay vẫn được (giữ tương thích). --- */
@@ -72,10 +75,10 @@ export function register(d, ip) {
   let dob = null, finalUsername = String(d.username || '').trim().toLowerCase();
   if (autoName) {
     const p = parseDob(d.dob);
-    if (p.error) throw new E(p.error);
-    if (!p.dob) throw new E('Thiếu ngày sinh — hãy nhập ngày sinh để tạo tên đăng nhập.');
+    if (p.error) throw new E(p.error, 400, 'auth_bad_dob');
+    if (!p.dob) throw new E('Thiếu ngày sinh — hãy nhập ngày sinh để tạo tên đăng nhập.', 400, 'auth_dob_required');
     dob = p.dob;
-    if (!baseFromName(d.name, dob)) throw new E('Thiếu họ tên');
+    if (!baseFromName(d.name, dob)) throw new E('Thiếu họ tên', 400, 'auth_name_required');
   }
   let nid = null;
   tx(() => {
@@ -97,10 +100,10 @@ export function register(d, ip) {
 export function registerPreview(d, ip) {
   limit('regprev' + ip, 100, 6e5);
   const p = parseDob(d.dob);
-  if (p.error) throw new E(p.error);
-  if (!p.dob) throw new E('Thiếu ngày sinh.');
+  if (p.error) throw new E(p.error, 400, 'auth_bad_dob');
+  if (!p.dob) throw new E('Thiếu ngày sinh.', 400, 'auth_dob_required');
   const base = baseFromName(d.name, p.dob);
-  if (!base) throw new E('Thiếu họ tên');
+  if (!base) throw new E('Thiếu họ tên', 400, 'auth_name_required');
   const a = allocateUsername({ base, dob: p.dob, isTaken: isUsernameTaken });
   if (a.error) throw new E(a.error);
   return { username: a.username, notes: a.notes };
@@ -582,7 +585,7 @@ def('createContest', T, (u, d) => {
   const times = parseClassTimes(d);
   for (const [cid] of times) if (!classIds.includes(cid)) throw new E('Giờ riêng chỉ đặt được cho lớp đã chọn.');
   const ex = d.sets.map(s => { const e = exam(u, s.exam_id); if (e.status !== 'ready') throw new E(`Đề "${e.title}" chưa sẵn sàng giao bài.`); return [e, int(s.duration || e.duration, 1, 600, 'Thời gian làm')]; });
-  const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, now()); for (const cid of classIds) { const t = times.get(cid); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', id, cid, t?.open_at ?? null, t?.close_at ?? null); } ex.forEach(([e, t], i) => snap(e, id, i, t)); });
+  const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,music_off,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, d.music_off ? 1 : 0 /* Nhạc nền: giáo viên chọn tắt nhạc khi làm bài này */, now()); for (const cid of classIds) { const t = times.get(cid); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', id, cid, t?.open_at ?? null, t?.close_at ?? null); } ex.forEach(([e, t], i) => snap(e, id, i, t)); });
   // --- Làm đề (Phần 1): lưu cấu hình kỳ thi (mẫu, lượt làm, định hướng, công bố riêng từng mục) ---
   if (d.config) saveConfig(id, normalizeConfig(d.config, { reveal: rev }));
   for (const cid of classIds) notifyMembers(cid, 'contest', `Bài mới: ${title}`, `${u.name} vừa giao bài “${title}”.`, id);
@@ -595,6 +598,9 @@ def('updateContest', T, (u, d) => {
   if (times) for (const [cid] of times) if (!classRowsOf(x.id).some(r => r.class_id === cid)) throw new E('Giờ riêng chỉ đặt được cho lớp đã được giao.');
   tx(() => {
     run('UPDATE contests SET title=?,open_at=?,close_at=?,max_attempts=?,monitor=?,reveal=? WHERE id=?', title, o, c, max, mon, rev, x.id);
+    /* --- Nhạc nền: chỉ đổi cờ tắt nhạc khi client gửi kèm (modal Cài đặt
+     * kỳ thi không gửi music_off nên không được reset cờ về 0). --- */
+    if (d.music_off !== undefined) run('UPDATE contests SET music_off=? WHERE id=?', d.music_off ? 1 : 0, x.id);
     // --- Làm đề (Phần 1): đổi cấu hình chỉ áp dụng cho lượt làm mới; lượt đang làm giữ bản chụp cũ ---
     if (d.config) saveConfig(x.id, normalizeConfig(d.config, { reveal: rev }));
     if (times) for (const [cid, t] of times) run('UPDATE contest_classes SET open_at=?,close_at=? WHERE contest_id=? AND class_id=?', t.open_at, t.close_at, x.id, cid);
@@ -869,6 +875,9 @@ export function canFile(u, f) {
     if (hit) { const e = one('SELECT owner FROM essays WHERE id=?', hit.essay_id); return !!e && e.owner === u.id; }
     return true;
   }
+  /* --- Nhạc nền: loại riêng 'music', quy tắc xem riêng trong
+   * server/music.mjs canMusic. KHÔNG sửa nhánh 'img'/'avatar' bên trên. --- */
+  if (f.kind === 'music') return canMusic(u, f);
   return f.kind === 'mat' && all("SELECT attachments FROM materials WHERE public=1 AND deleted IS NULL AND attachments LIKE ?", `%${f.id}%`).length > 0;
 }
 
@@ -1626,5 +1635,21 @@ def('deleteTemplate', T, (u, d) => {
   run('DELETE FROM exam_templates WHERE id=?', d.id);
 });
 
-
-
+/* ================= Trình phát nhạc nền (phần 5+4) =================
+ * Logic ở server/music.mjs. Chỉ quản trị viên quản lý nhạc; học sinh và
+ * giáo viên chỉ nghe qua musicPlayer. Tệp nhạc phục vụ qua /file/<id>
+ * (đã có Range + kiểm chữ ký trong server/files.mjs); canFile rẽ sang
+ * canMusic ở trên. Không thêm thư viện, không đổi CSP (media-src rơi
+ * về default-src 'self' nên nhạc cùng nguồn đã được phép). */
+import { canMusic, playerData, adminList, setEnabled, saveTrack, deleteTrack, toggleTrack, reorderTracks, saveSeason, deleteSeason, examState, SEASONS } from './music.mjs';
+def('musicPlayer', ANY, () => playerData());
+def('musicList', 'a', () => ({ ...adminList(), seasonsAllowed: SEASONS }));
+def('musicSave', 'a', (u, d) => saveTrack(u, d));
+def('musicDelete', 'a', (u, d) => deleteTrack(u, d.id));
+def('musicToggle', 'a', (u, d) => toggleTrack(u, d.id, d.hidden));
+def('musicReorder', 'a', (u, d) => reorderTracks(u, d.ids));
+def('musicEnabled', 'a', (u, d) => setEnabled(u, d.enabled));
+def('musicSeasonSave', 'a', (u, d) => saveSeason(u, d));
+def('musicSeasonDelete', 'a', (u, d) => deleteSeason(u, d.id));
+def('setContestMusic', T, (u, d) => { const c = contest(u, d.id); run('UPDATE contests SET music_off=? WHERE id=?', d.music_off ? 1 : 0, c.id); return { music_off: !!d.music_off }; });
+def('musicExamState', ANY, (u, d) => examState(u, d.attempt_id));

@@ -1,5 +1,5 @@
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+export class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = s => new Raw(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const val = v => v === null || v === undefined || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v instanceof Raw ? v.s : esc(v);
@@ -8,8 +8,8 @@ export const html = (p, ...v) => new Raw(p.reduce((a, s, i) => a + s + (i < v.le
 export const put = (el, h) => { el.innerHTML = val(h); return el; };
 export const st = { me: null };
 export async function api(name, d = {}) {
-  let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; throw e; }
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; if (r.status === 401 && st.me && name !== 'login') { st.me = null; location.hash = '#/dang-nhap'; } throw e; } return j;
+  let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; /* --- Song ngữ (phần a): mã lỗi để giao diện dịch. --- */ e.errCode = 'common_no_network'; throw e; }
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; /* --- Song ngữ (phần a): giữ mã lỗi + biến để giao diện tự dịch. --- */ e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; location.hash = '#/dang-nhap'; } throw e; } return j;
 }
 export async function upload(kind, file) { const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'X-EduMax': '1' }, body: file }).catch(() => { throw new Error('Tải tệp không thành công. Tệp có thể quá lớn hoặc mất mạng.'); }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Tải tệp không thành công.'); return j; }
 export function toast(m, bad) { const e = document.createElement('div'); e.className = 'toast' + (bad ? ' bad' : ''); e.textContent = m; $('#toasts').append(e); setTimeout(() => e.remove(), bad ? 7000 : 3200); }

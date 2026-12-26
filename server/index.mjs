@@ -35,7 +35,7 @@ const server = createServer(async (req, res) => {
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
     if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/')) {
-      if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
+      if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
       const [, , k, id] = path.split('/'), cls = url.searchParams.get('class') || undefined;
       /* --- Xuất file (.xlsx): file Excel thật, mở mọi máy đều đúng cột --- */
       if (path.startsWith('/xlsx/')) { const b = xlsxExport(u, k, id, cls); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}-${vnDate()}.xlsx"`, 'Cache-Control': 'no-store' }).end(b); }
@@ -45,19 +45,19 @@ const server = createServer(async (req, res) => {
     /* Bảng vàng người học — API công khai chỉ-đọc (phần 3): chỉ trả biệt danh,
      * ảnh mẫu, khung và điểm; không id/tên/lớp. Giới hạn 30 lần/phút/IP, cache 60 giây. */
     if (path === '/api/golden-board' && req.method === 'GET') return json(200, publicGoldenBoard(url.searchParams.get('period'), ip));
-    if (req.method !== 'POST') return json(405, { error: 'Phương thức không hợp lệ.' });
-    const o = req.headers.origin; if (req.headers['x-edumax'] !== '1' || (o && new URL(o).host !== req.headers.host)) throw new E('Yêu cầu không hợp lệ.', 403);
+    if (req.method !== 'POST') return json(405, { error: 'Phương thức không hợp lệ.', code: 'common_bad_method' });
+    const o = req.headers.origin; if (req.headers['x-edumax'] !== '1' || (o && new URL(o).host !== req.headers.host)) throw new E('Yêu cầu không hợp lệ.', 403, 'common_bad_request');
     const name = path.slice(5);
-    if (name === 'upload') { if (!full) throw new E('Vui lòng đăng nhập.', 401); return json(200, await upload(req, u, url.searchParams.get('kind'), url.searchParams.get('name'))); }
+    if (name === 'upload') { if (!full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); return json(200, await upload(req, u, url.searchParams.get('kind'), url.searchParams.get('name'))); }
     const d = await body(req);
     if (name === 'login') { const x = login(d.username, d.pass, ip); recordLogin(x.id); return json(200, { ...pub(x), renamedTo: x._renamedTo || null }, ck(session(x), 1209600)); }
     if (name === 'register') { const r = register(d, ip); return json(200, { username: r?.username || null }); }
     if (name === 'registerPreview') { return json(200, registerPreview(d, ip)); }
     if (name === 'logout') { if (u) run('DELETE FROM sessions WHERE token=?', u.token); return json(200, {}, ck('', 0)); }
-    const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404); if (!u) throw new E('Vui lòng đăng nhập.', 401);
-    if (!a.open && !full) throw new E(u.must_change ? 'Vui lòng đổi mật khẩu trước.' : 'Tài khoản đang chờ duyệt.', 403); if (!a.roles.includes(u.role[0])) throw new E('Bạn không có quyền làm việc này.', 403);
+    const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404, 'common_not_found'); if (!u) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required');
+    if (!a.open && !full) throw new E(u.must_change ? 'Vui lòng đổi mật khẩu trước.' : 'Tài khoản đang chờ duyệt.', 403, u.must_change ? 'auth_must_change' : 'auth_pending'); if (!a.roles.includes(u.role[0])) throw new E('Bạn không có quyền làm việc này.', 403, 'auth_forbidden');
     json(200, a.fn(u, d));
-  } catch (e) { if (e instanceof E) json(e.code, { error: e.message }); else { console.error(new Date().toISOString(), req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: 'Máy chủ gặp lỗi. Vui lòng thử lại.' }); } }
+  } catch (e) { if (e instanceof E) json(e.code, { error: e.message, ...(e.errCode ? { code: e.errCode, vars: e.vars || {} } : {}) }); else { console.error(new Date().toISOString(), req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: 'Máy chủ gặp lỗi. Vui lòng thử lại.', code: 'server' }); } }
 });
 setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 30000).unref();
 startScheduleSweep(); // Lịch thi: quét nhắc 3d/1d/1h + kỳ thi vừa mở, mỗi 60 giây
