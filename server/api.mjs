@@ -138,8 +138,8 @@ def('classes', ANY, (u, d) => {
 });
 def('saveClass', T, (u, d) => {
   const v = [str(d.name, 80, 'tên lớp'), str(d.school, 120), d.grade ? grd(d.grade) : null, str(d.descr, 1000)];
-  if (d.id) { cls(u, d.id); run('UPDATE classes SET name=?,school=?,grade=?,descr=?,show_rank=? WHERE id=?', ...v, !!d.show_rank, d.id); return { id: d.id }; }
-  const id = uid(); run('INSERT INTO classes(id,teacher_id,name,school,grade,descr,code,created) VALUES(?,?,?,?,?,?,?,?)', id, u.id, ...v, uniq(5, 'classes'), now()); return { id };
+  if (d.id) { cls(u, d.id); run('UPDATE classes SET name=?,school=?,grade=?,descr=?,show_rank=? WHERE id=?', ...v, !!d.show_rank, d.id); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(d.id, v[1]); } catch (e) { console.error('school link', e); } return { id: d.id }; }
+  const id = uid(); run('INSERT INTO classes(id,teacher_id,name,school,grade,descr,code,created) VALUES(?,?,?,?,?,?,?,?)', id, u.id, ...v, uniq(5, 'classes'), now()); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(id, v[1]); } catch (e) { console.error('school link', e); } return { id };
 });
 def('newClassCode', T, (u, d) => { cls(u, d.id); run('UPDATE classes SET code=? WHERE id=?', uniq(5, 'classes'), d.id); });
 def('archiveClass', T, (u, d) => { cls(u, d.id); run('UPDATE classes SET archived=1-archived WHERE id=?', d.id); });
@@ -986,6 +986,11 @@ def('goldenHistory', ANY, (u, d) => {
   return { list: historyFor(target), total: one('SELECT coalesce(total,0) n FROM golden_totals WHERE user_id=?', target)?.n || 0 };
 });
 def('goldenRates', 'a', (u, d) => d.rates ? setRates(d.rates) : { rates: getRates(), defs: RATE_DEFS });
+/* --- Bảng vàng (phần 6): mức điểm chỉ-đọc cho modal "Cách tích điểm" ---
+   Chỉ trả các mức cộng điểm (không có min/max, không ghi được); học sinh và
+   giáo viên đều đọc được, khách xem bản không có số trong modal. */
+def('goldenRatesPublic', ANY, () => { const r = getRates(); return { rates: { attendance: r.attendance, material: r.material, material_daily_max: r.material_daily_max, exam: r.exam, mistake: r.mistake, goodq: r.goodq, goodq_daily_max: r.goodq_daily_max, daily_cap: r.daily_cap } }; });
+
 def('goldenRevoke', 'a', (u, d) => revokePoints(u, d.user_id, d.points, d.reason));
 def('goldenRecompute', 'a', (u, d) => recomputeTotals(d.user_id || null));
 def('goldenBadges', ANY, () => GOLDEN_BADGES);
@@ -1015,6 +1020,28 @@ def('goldenBoard', ANY, (u, d) => {
   const data = boardData(period, u.id);
   return { ...data, globalOff: globalPublicOff() };
 });
+/* ================= Bảng vàng người học — phần 4: bảng trường và lớp =================
+   Nguồn số duy nhất là sổ điểm golden_ledger (xem server/schools.mjs).
+   API công khai chỉ-đọc cho bảng trường nằm ở server/index.mjs
+   (GET /api/golden-schools); các def dưới đây là cho người đã đăng nhập. */
+import { searchSchools, proposeSchool, listSchoolRequests, decideSchoolRequest, classSchoolSuggestions, applySuggestion, setClassSchool, setUserSchool, userSchoolOf, schoolBoardData, schoolDetailData, mergePreview, mergeSchools, undoMerge, listSchoolMerges, listSchoolsAdmin, linkClassSchoolByText } from './schools.mjs';
+def('schoolSearch', T, (u, d) => searchSchools(d?.q || ''));
+def('schoolPropose', T, (u, d) => proposeSchool(u, d?.name, d?.province));
+def('schoolRequests', 'a', () => ({ list: listSchoolRequests() }));
+def('schoolDecide', 'a', (u, d) => decideSchoolRequest(u, d?.id, d?.ok !== false));
+def('schoolSuggestions', 'a', () => ({ list: classSchoolSuggestions() }));
+def('schoolApplySuggestion', 'a', (u, d) => applySuggestion(u, d?.text, d?.school_id));
+def('schoolSetClass', T, (u, d) => setClassSchool(u, d?.class_id, d?.school_id || null, d?.school || ''));
+def('schoolSetUser', 'a', (u, d) => setUserSchool(u, d?.user_id, d?.school_id || null));
+def('schoolMine', S, u => { const s = userSchoolOf(u.id); return { school: s ? { slug: s.slug, name: s.name, province: s.province || '' } : null }; });
+def('schoolList', 'a', () => ({ list: listSchoolsAdmin() }));
+def('schoolMerges', 'a', () => ({ list: listSchoolMerges() }));
+def('schoolMergePreview', 'a', (u, d) => mergePreview(u, d?.from_id, d?.to_id));
+def('schoolMerge', 'a', (u, d) => mergeSchools(u, d?.from_id, d?.to_id));
+def('schoolMergeUndo', 'a', (u, d) => undoMerge(u, d?.id));
+def('schoolBoard', ANY, (u, d) => { const b = schoolBoardData(d?.period, d?.mode); const mine = u.role === 'student' ? userSchoolOf(u.id) : null; return { ...b, mine: mine ? mine.slug : null }; });
+def('schoolDetail', ANY, (u, d) => schoolDetailData(d?.slug, d?.period, u));
+
 
 
 /* ---------- Trạng thái hoạt động & chuyên cần ----------

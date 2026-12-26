@@ -132,6 +132,87 @@ export async function goldClassOff(el) {
   toast(off ? 'Đã tắt bảng cho lớp này.' : 'Đã mở lại bảng cho lớp này.'); reload();
 }
 
+/* ================= Phần 4: bảng trường và lớp =================
+   Tab "Bảng xếp hạng" có thêm tab con Cá nhân | Trường. Bảng trường đọc từ
+   sổ điểm (server/schools.mjs): mặc định Trung bình, có chế độ Tổng điểm;
+   chỉ hiện trường có từ 10 học sinh có điểm. Bấm vào trường xem điểm theo
+   khối; danh sách lớp và top lớp chỉ hiện với người trong trường đã đăng
+   nhập (lớp có từ 5 em có điểm mới có top). */
+function schoolRow(r, mode, period) {
+  return html`<li class="gold-row gold-row-school ${r.rank <= 3 ? 'm' + r.rank : ''}">${rankHtml(r.rank)}<span class="gold-nick"><a href="#/bang-vang?ky=${period}&tab=bang&xem=truong&truong=${r.slug}">${r.name}</a>${r.province ? html` <span class="mut sm">· ${r.province}</span>` : ''}</span><span class="mut sm">${r.students} học sinh có điểm</span><b class="gold-pts">${mode === 'total' ? r.total + ' điểm' : r.avg + ' điểm/em'}</b></li>`;
+}
+function schoolDetailHtml(d, period) {
+  return html`<div class="row"><a class="btn min" href="#/bang-vang?ky=${period}&tab=bang&xem=truong">← Tất cả trường</a></div>
+  <div class="card"><h2>${d.school.name}</h2><p class="mut">${d.school.province || ''} · ${d.school.students} học sinh có điểm · tổng ${d.school.total} điểm${d.school.rank ? ` · hạng #${d.school.rank} (theo trung bình)` : ''}</p>
+  <h3>Điểm theo khối</h3>
+  ${d.grades.length ? html`<ul class="list">${d.grades.map(g => html`<li><div class="grow"><b>${g.grade ? 'Khối ' + g.grade : 'Chưa rõ khối'}</b><span class="sub">${g.students} học sinh có điểm · trung bình ${g.avg} điểm/em</span></div><b>${g.total} điểm</b></li>`)}</ul>` : html`<p class="mut">Chưa có điểm trong kỳ này.</p>`}
+  </div>
+  ${d.classes === null ? html`<p class="mut sm">Chỉ người trong trường đã đăng nhập mới thấy danh sách lớp và top học sinh từng lớp.</p>`
+    : d.classes.length ? html`<div class="card"><h2>Lớp trong trường</h2><ul class="list">${d.classes.map(c => html`<li><div class="grow"><b>${c.name}</b><span class="sub">${c.grade ? 'Khối ' + c.grade + ' · ' : ''}${c.students} học sinh có điểm · ${c.total} điểm</span>${c.top ? html`<span class="sub">Top lớp: </span><span class="gold-top">${c.top.map(t => html`<span class="gold-top-one"><span class="gold-av-img">${avatarSvg(t.avatar, t.frame.color)}</span>${t.nickname} · ${t.points} điểm</span>`)}</span>` : html`<span class="sub">Chưa đủ 5 em có điểm để hiện top lớp.</span>`}</div></li>`)}</ul></div>`
+    : html`<p class="mut">Chưa có lớp nào có điểm trong kỳ này.</p>`}`;
+}
+function schoolAdminSection(req, sug, list, merges) {
+  return html`<div class="card"><h2>Trường học</h2>
+    <h3 class="mt">Đề nghị trường mới (${req.list.filter(r => r.status === 'pending').length} chờ duyệt)</h3>
+    ${req.list.length ? html`<ul class="list">${req.list.map(r => html`<li><div class="grow"><b>${r.name}</b><span class="sub">${r.province || 'Chưa ghi tỉnh'} · ${r.by_name} · ${{ pending: 'chờ duyệt', approved: 'đã duyệt', rejected: 'đã từ chối' }[r.status]}</span></div>${r.status === 'pending' ? html`<button class="btn min" data-a="decideReq" data-i="${r.id}" data-ok="1">Duyệt</button><button class="btn min" data-a="decideReq" data-i="${r.id}" data-ok="0">Từ chối</button>` : ''}</li>`)}</ul>` : html`<p class="mut">Chưa có đề nghị nào.</p>`}
+    <h3 class="mt">Trường gõ tay chưa gắn (${sug.list.length})</h3>
+    <p class="mut sm">Chỉ gợi ý ghép — bấm "Gắn" để gắn trường chuẩn cho các lớp đang ghi tên đó. Không tự gộp.</p>
+    ${sug.list.length ? html`<ul class="list">${sug.list.map(r => html`<li><div class="grow"><b>${r.text}</b><span class="sub">${r.classes} lớp · ${r.students} học sinh</span>${r.suggestions.length ? html`<span class="sub">Gợi ý: ${r.suggestions.map(s => `${s.name}${s.match === 'exact' ? ' (khớp chính xác)' : ' (gần giống)'}`).join(', ')}</span>` : html`<span class="sub">Chưa tìm thấy trường chuẩn gần giống — hãy duyệt đề nghị trường mới ở trên.</span>`}</div>${r.suggestions.map(s => html`<button class="btn min" data-a="applySug" data-t="${r.text}" data-i="${s.id}">Gắn với ${s.name}</button>`)}</li>`)}</ul>` : html`<p class="mut">Mọi tên trường gõ tay đã được gắn.</p>`}
+    <h3 class="mt">Gộp trường trùng</h3>
+    <p class="mut sm">Gộp hai trường trùng tên: học sinh và lớp của trường nguồn chuyển sang trường đích, điểm không đổi. Có nhật ký và hoàn tác.</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      <select id="mergeFrom" aria-label="Trường nguồn">${list.list.map(s => html`<option value="${s.id}">${s.name} (${s.students} học sinh)</option>`)}</select>
+      <span aria-hidden="true">→</span>
+      <select id="mergeTo" aria-label="Trường đích">${list.list.map(s => html`<option value="${s.id}">${s.name} (${s.students} học sinh)</option>`)}</select>
+      <button class="btn" data-a="mergePrev">Xem trước</button>
+    </div>
+    <div id="mergePrev" class="mt"></div>
+    <h3 class="mt">Nhật ký gộp trường</h3>
+    ${merges.list.length ? html`<ul class="list">${merges.list.map(m => html`<li><div class="grow"><b>${m.from_name} → ${m.to_name}</b><span class="sub">${m.by_name} · ${m.undone ? 'đã hoàn tác' : 'đang có hiệu lực'}</span></div>${m.undone ? '' : html`<button class="btn min" data-a="mergeUndo" data-i="${m.id}">Hoàn tác</button>`}</li>`)}</ul>` : html`<p class="mut">Chưa gộp trường lần nào.</p>`}
+  </div>`;
+}
+/* ================= Hết Bảng vàng — phần 4 ================= */
+
+/* ================= Phần 6: giao diện =================
+   Huy chương SVG vẽ riêng cho hạng 1–3 (vòng + ruy băng, số hạng luôn hiện
+   trong huy chương, không chỉ dựa vào màu); nút điểm danh hai trạng thái;
+   khách bấm điểm danh thì đăng nhập rồi quay lại điểm danh (cờ
+   sessionStorage 'gold-attend-after-login', xem student.js home() +
+   board()). */
+const MEDAL = { 1: '#D4A017', 2: '#8A97A5', 3: '#B07845' };
+function medalSvg(rank) {
+  const c = MEDAL[rank];
+  return raw(`<svg class="gold-medal-svg" viewBox="0 0 32 40" aria-hidden="true"><path d="M10 2 L14 14 L8 16 Z" fill="${c}" opacity=".65"/><path d="M22 2 L18 14 L24 16 Z" fill="${c}" opacity=".65"/><circle cx="16" cy="24" r="12" fill="${c}"/><circle cx="16" cy="24" r="9.5" fill="none" stroke="#fff" stroke-width="1.5" opacity=".7"/><text x="16" y="28.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${rank}</text></svg>`);
+}
+function rankHtml(rank) {
+  if (rank <= 3) return html`<span class="gold-rank gold-medal m${rank}" role="img" aria-label="Hạng ${rank}">${medalSvg(rank)}</span>`;
+  return html`<span class="gold-rank">${rank}</span>`;
+}
+const ATTEND_FLAG = 'gold-attend-after-login';
+export async function attendOrLogin() {
+  if (st.me) { await attend(); return; }
+  try { sessionStorage.setItem(ATTEND_FLAG, '1'); } catch { }
+  location.hash = '#/dang-nhap';
+}
+function howToHtml(r) {
+  const row = (label, val) => html`<li><div class="grow"><b>${label}</b></div>${val === null ? '' : html`<b>+${val} điểm</b>`}</li>`;
+  return html`<ul class="list">
+    ${row('Điểm danh mỗi ngày', r ? r.attendance : null)}
+    ${row('Đọc một học liệu (lần đầu)', r ? r.material : null)}
+    ${row('Làm một đề nghiêm túc', r ? r.exam : null)}
+    ${row('Ôn đủ câu sai đến hạn mỗi ngày', r ? r.mistake : null)}
+    ${row('Câu hỏi được giáo viên đánh dấu hay', r ? r.goodq : null)}
+  </ul>
+  ${r ? html`<p class="mut">Đọc học liệu tối đa ${r.material_daily_max} điểm/ngày; câu hỏi hay tối đa ${r.goodq_daily_max} điểm/ngày; tối đa ${r.daily_cap} điểm/ngày. Điểm tích lũy không cộng vào điểm học tập.</p>`
+    : html`<p class="mut">Mức điểm do quản trị viên đặt. Đăng nhập để xem mức điểm hiện tại.</p>`}`;
+}
+export async function showHowTo() {
+  let r = null;
+  if (st.me) r = await api('goldenRatesPublic').catch(() => null);
+  modal({ title: 'Cách tích điểm', body: howToHtml(r?.rates || null), okText: 'Đóng', ok: () => { } });
+}
+/* ================= Hết Bảng vàng — phần 6 (helper) ================= */
+
 /* ================= Phần 3: bảng cá nhân =================
    Top 10 theo kỳ (Tuần này mặc định / Tháng này / Tất cả), tuần bắt đầu
    thứ Hai giờ Việt Nam. Bằng điểm thì đồng hạng (1, 2, 2, 4). Học sinh đã
@@ -146,7 +227,7 @@ const GOLD_TABS = role => [
   ...(role === 'a' ? [['quan-tri', 'Quản trị']] : []),
 ];
 function boardRow(r) {
-  return html`<li class="gold-row"><span class="gold-rank ${r.rank <= 3 ? 'r' + r.rank : ''}">${r.rank}</span><span class="gold-av-img" style="--ring:${r.frame.color}">${avatarSvg(r.avatar, r.frame.color)}</span><span class="gold-nick">${r.nickname}</span>${r.frame.tier ? html`<span class="gold-frame" style="--fc:${r.frame.color}">Khung ${r.frame.label}</span>` : ''}<b class="gold-pts">${r.points} điểm</b></li>`;
+  return html`<li class="gold-row ${r.rank <= 3 ? 'm' + r.rank : ''}">${rankHtml(r.rank)}<span class="gold-av-img" style="--ring:${r.frame.color}">${avatarSvg(r.avatar, r.frame.color)}</span><span class="gold-nick">${r.nickname}</span>${r.frame.tier ? html`<span class="gold-frame" style="--fc:${r.frame.color}">Khung ${r.frame.label}</span>` : ''}<b class="gold-pts">${r.points} điểm</b></li>`;
 }
 function adminSection(rates, reports, globalOff) {
   return html`<div class="card"><h2>Quản trị Bảng vàng</h2>
@@ -171,32 +252,87 @@ export async function board(m, a, qs) {
   const tabs = GOLD_TABS(role);
   const tab = tabs.some(([k]) => k === qs.get('tab')) ? qs.get('tab') : 'bang';
   const b = await api('goldenBoard', { period });
-  let prof = null, hist = null, classes = null, rates = null, reports = null;
+  /* --- Bảng vàng (phần 6): trạng thái điểm danh cho nút ở cột trái. --- */
+  let mine = null;
+  if (role === 's') mine = await api('goldenMine').catch(() => null);
+  /* --- Bảng vàng (phần 4): tab con Cá nhân | Trường + chi tiết trường. --- */
+  const view = qs.get('xem') === 'truong' ? 'truong' : 'ca-nhan';
+  const mode = qs.get('che-do') === 'total' ? 'total' : 'avg';
+  const schoolSlug = qs.get('truong') || '';
+  let schoolBoard = null, schoolDetail = null;
+  if (tab === 'bang' && view === 'truong') {
+    if (schoolSlug) schoolDetail = await api('schoolDetail', { slug: schoolSlug, period }).catch(e => { toast(e.message || 'Không mở được trường.'); return null; });
+    else schoolBoard = await api('schoolBoard', { period, mode });
+  }
+  let prof = null, hist = null, classes = null, rates = null, reports = null, schoolReq = null, schoolSug = null, schoolList = null, schoolMerges = null;
   if (tab === 'rieng-tu') prof = await api('goldenProfile');
   if (tab === 'lich-su') hist = await api('goldenHistory');
   if (tab === 'lop') classes = await api('goldenClassesOff');
-  if (tab === 'quan-tri') { rates = await api('goldenRates'); reports = await api('goldenReports'); }
+  if (tab === 'quan-tri') { rates = await api('goldenRates'); reports = await api('goldenReports'); schoolReq = await api('schoolRequests'); schoolSug = await api('schoolSuggestions'); schoolList = await api('schoolList'); schoolMerges = await api('schoolMerges'); }
   const meCard = role === 's' ? (b.me?.rank
     ? html`<div class="card gold-me"><b>Hạng của bạn: #${b.me.rank}</b> · ${b.me.points} điểm trong kỳ này${b.me.toNext !== null ? html` · còn <b>${b.me.toNext} điểm</b> nữa để lên hạng trên` : ' · bạn đang dẫn đầu bảng'}.${b.me.visible ? '' : ' Chỉ mình bạn thấy hạng này vì bạn chưa bật công khai.'}</div>`
     : html`<div class="card gold-me">Bạn chưa có điểm trong kỳ này — <button class="btn min" data-a="attend">điểm danh hôm nay · +1</button> để bắt đầu.</div>`) : '';
-  const boardTab = html`${meCard}${b.top.length
-    ? html`<ol class="gold-list">${b.top.map(boardRow)}</ol><p class="mut sm">Top ${b.top.length} trong ${b.total} học sinh đang công khai điểm kỳ này.</p>`
-    : html`<p class="mut">Chưa có học sinh nào công khai điểm trong kỳ này.</p>`}`;
+  const boardTab = view === 'truong'
+    ? html`<div class="seg" role="group" aria-label="Bảng xếp hạng theo"><button data-a="xem" data-k="ca-nhan" aria-pressed="false">Cá nhân</button><button data-a="xem" data-k="truong" aria-pressed="true">Trường</button></div>
+      ${schoolDetail ? schoolDetailHtml(schoolDetail, period)
+        : schoolBoard ? html`<div class="seg mt" role="group" aria-label="Cách xếp hạng trường"><button data-a="cheDo" data-k="avg" aria-pressed="${mode === 'avg'}">Trung bình</button><button data-a="cheDo" data-k="total" aria-pressed="${mode === 'total'}">Tổng điểm</button></div>
+          <p class="mut sm">Xếp theo ${mode === 'total' ? 'tổng điểm' : 'trung bình mỗi học sinh có điểm'} — chỉ hiện trường có từ 10 học sinh có điểm. Bấm vào tên trường để xem điểm theo khối.</p>
+          ${schoolBoard.schools.length ? html`<ol class="gold-list">${schoolBoard.schools.map(r => schoolRow(r, mode, period))}</ol>` : html`<p class="mut">Chưa có trường nào đủ 10 học sinh có điểm trong kỳ này.</p>`}`
+        : html`<p class="mut">Không tải được bảng trường.</p>`}`
+    : html`<div class="seg" role="group" aria-label="Bảng xếp hạng theo"><button data-a="xem" data-k="ca-nhan" aria-pressed="true">Cá nhân</button><button data-a="xem" data-k="truong" aria-pressed="false">Trường</button></div>
+      ${meCard}
+      ${b.total < 10 ? html`<p class="note" role="status">Bảng vàng sẽ mở khi có 10 bạn tham gia.</p>` : ''}
+      ${b.top.length
+        ? html`<ol class="gold-list">${b.top.map(boardRow)}</ol><p class="mut sm">Top ${b.top.length} trong ${b.total} học sinh đang công khai điểm kỳ này.</p>`
+        : html`<p class="mut">Chưa có học sinh nào công khai điểm trong kỳ này.</p>`}`;
   const tabBody = tab === 'bang' ? boardTab
     : tab === 'lich-su' ? html`<div class="card"><h2>Vì sao tôi có điểm này</h2>${historyHtml(hist.list, hist.total)}</div>`
     : tab === 'rieng-tu' ? privacySection(prof)
     : tab === 'lop' ? (classes.list.length ? classOffSection(classes.list, classes.globalOff) : html`<div class="card"><h2>Bảng vàng của lớp tôi</h2><p class="mut">Chưa có lớp nào bị tắt bảng.</p></div>`)
-    : adminSection(rates, reports, b.globalOff);
-  put(m, html`<h1>Bảng vàng người học</h1>
-    <p class="mut">Xếp hạng điểm tích lũy của học sinh đã chọn công khai. Bảng chỉ hiện biệt danh, ảnh đại diện mẫu và điểm — không bao giờ hiện tên thật, tên đăng nhập, lớp hay trường. Tổng điểm toàn trường: <b>${b.school}</b>.</p>
-    ${b.globalOff ? html`<p class="note warn">Quản trị viên đang tắt mọi phần công khai của Bảng vàng.</p>` : ''}
-    <div class="seg" role="group" aria-label="Kỳ xếp hạng">${PERIODS.map(([k, l]) => html`<button data-a="per" data-k="${k}" aria-pressed="${period === k}">${l}</button>`)}</div>
-    <div class="tabs mt" role="tablist">${tabs.map(([k, l]) => html`<button role="tab" data-a="tab" data-k="${k}" aria-selected="${tab === k}">${l}</button>`)}</div>
-    ${tabBody}`);
+    : html`${adminSection(rates, reports, b.globalOff)}${schoolAdminSection(schoolReq, schoolSug, schoolList, schoolMerges)}`;
+  /* --- Bảng vàng (phần 6): bố cục 40/60 cho tab Bảng xếp hạng (máy tính);
+     điện thoại xếp dọc (xem CSS .gold-layout). Các tab khác giữ nguyên bố
+     cục đầy đủ như phần 3 đã duyệt. --- */
+  const leftCol = html`<div class="gold-side">
+    <h1>Bảng vàng người học</h1>
+    <p class="mut">Xếp hạng điểm tích lũy của học sinh đã chọn công khai. Bảng chỉ hiện biệt danh, ảnh đại diện mẫu và điểm — không bao giờ hiện tên thật, tên đăng nhập, lớp hay trường.</p>
+    <p class="mut"><b>Cách tích điểm:</b> điểm danh mỗi ngày, đọc học liệu, làm đề nghiêm túc, ôn đủ câu sai đến hạn, câu hỏi được giáo viên đánh dấu hay. Tối đa 30 điểm/ngày.</p>
+    <div class="row" style="flex-wrap:wrap;gap:8px">
+      ${role === 's' ? html`<button class="btn pri" data-a="attend" ${mine?.attended ? 'disabled' : ''}>${mine?.attended ? 'Đã điểm danh, +1' : 'Điểm danh hôm nay'}</button>` : ''}
+      <button class="btn" data-a="howTo">Cách tích điểm</button>
+    </div>
+    <p class="mut sm">Tổng điểm toàn trường: <b>${b.school}</b>.</p>
+  </div>`;
+  put(m, html`${b.globalOff ? html`<p class="note warn">Quản trị viên đang tắt mọi phần công khai của Bảng vàng.</p>` : ''}
+    ${tab === 'bang' ? '' : html`<h1>Bảng vàng người học</h1><p class="mut">Xếp hạng điểm tích lũy của học sinh đã chọn công khai. Tổng điểm toàn trường: <b>${b.school}</b>.</p>`}
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => html`<button role="tab" data-a="tab" data-k="${k}" aria-selected="${tab === k}">${l}</button>`)}</div>
+    ${tab === 'bang'
+      ? html`<div class="gold-layout">${leftCol}<div class="gold-main"><div class="seg" role="group" aria-label="Kỳ xếp hạng">${PERIODS.map(([k, l]) => html`<button data-a="per" data-k="${k}" aria-pressed="${period === k}">${l}</button>`)}</div>${boardTab}</div></div>`
+      : tabBody}`);
+  /* --- Bảng vàng (phần 6): khách bấm "Điểm danh hôm nay" rồi đăng nhập
+     xong (student.js home() đưa về đây) thì điểm danh ngay một lần. --- */
+  let afterLogin = false;
+  try { afterLogin = sessionStorage.getItem(ATTEND_FLAG) === '1'; sessionStorage.removeItem(ATTEND_FLAG); } catch { }
+  if (afterLogin && role === 's' && mine && !mine.attended) attend();
   return {
-    per: b2 => { location.hash = '#/bang-vang?ky=' + b2.dataset.k + '&tab=' + tab; },
+    per: b2 => { location.hash = '#/bang-vang?ky=' + b2.dataset.k + '&tab=' + tab + (tab === 'bang' && view === 'truong' ? '&xem=truong' : ''); },
     tab: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=' + b2.dataset.k; },
-    goldenHistory, attend, saveNick, pickAvatar, togglePublic, showPreview, sendReport, goldClassOff,
+    /* --- Bảng vàng (phần 4): chuyển tab con + quản trị trường. --- */
+    xem: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=bang&xem=' + b2.dataset.k; },
+    cheDo: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=bang&xem=truong&che-do=' + b2.dataset.k; },
+    decideReq: async el => { const r = await api('schoolDecide', { id: el.dataset.i, ok: el.dataset.ok === '1' }).catch(e => { toast(e.message || 'Không xử lý được.'); return null; }); if (r) { toast(el.dataset.ok === '1' ? 'Đã duyệt trường mới.' : 'Đã từ chối đề nghị.'); reload(); } },
+    applySug: async el => { const r = await api('schoolApplySuggestion', { text: el.dataset.t, school_id: el.dataset.i }).catch(e => { toast(e.message || 'Không gắn được.'); return null; }); if (r) { toast(`Đã gắn trường cho ${r.classes} lớp.`); reload(); } },
+    mergePrev: async () => {
+      const from = document.querySelector('#mergeFrom')?.value, to = document.querySelector('#mergeTo')?.value;
+      if (!from || !to || from === to) { toast('Hãy chọn hai trường khác nhau.', true); return; }
+      const p = await api('schoolMergePreview', { from_id: from, to_id: to }).catch(e => { toast(e.message || 'Không xem trước được.'); return null; });
+      if (!p) return;
+      const box = document.querySelector('#mergePrev'); if (!box) return;
+      put(box, html`<div class="card"><p>Gộp <b>${p.from.name}</b> vào <b>${p.to.name}</b>: chuyển ${p.users} học sinh, ${p.classes} lớp, tổng ${p.points} điểm tích lũy của các em. Điểm của từng em không đổi.</p><div class="row"><button class="btn" data-a="mergeGo" data-f="${from}" data-t="${to}">Xác nhận gộp</button></div></div>`);
+    },
+    mergeGo: async el => { const r = await api('schoolMerge', { from_id: el.dataset.f, to_id: el.dataset.t }).catch(e => { toast(e.message || 'Không gộp được.'); return null; }); if (r) { toast(`Đã gộp trường (${r.users} học sinh, ${r.classes} lớp). Có thể hoàn tác.`); reload(); } },
+    mergeUndo: async el => { const r = await api('schoolMergeUndo', { id: el.dataset.i }).catch(e => { toast(e.message || 'Không hoàn tác được.'); return null; }); if (r) { toast(`Đã hoàn tác gộp trường (${r.users} học sinh, ${r.classes} lớp).`); reload(); } },
+    goldenHistory, attend, attendOrLogin, showHowTo, howTo: () => showHowTo(), saveNick, pickAvatar, togglePublic, showPreview, sendReport, goldClassOff,
     saveRates: async () => {
       const rs = {};
       $$('input[name^="r_"]').forEach(i => { rs[i.name.slice(2)] = Number(i.value); });
@@ -222,3 +358,40 @@ export async function board(m, a, qs) {
     },
   };
 }
+
+/* ================= Phần 1: trang chủ công khai =================
+   Người chưa đăng nhập mở edumax.id.vn thấy trang này: thanh trên có logo,
+   nút Đăng nhập / Đăng ký; giới thiệu ngắn; Bảng vàng (dữ liệu thật từ API
+   công khai GET /api/golden-board, không dùng tên giả); tính năng chính;
+   chân trang. Không bịa số liệu hay lời khen.
+   Wiring (parent áp dụng trong app.js go()): khách ở '/' hoặc hash rỗng thì
+   gọi guestHome(app); '#/dang-nhap' vẫn là loginPage, '#/dang-ky' vẫn là
+   regPage; người đã đăng nhập giữ nguyên Tổng quan và các route cũ.
+   Nút điểm danh/khám phá ở đây tự gắn listener (không dùng H của go(),
+   vì go() trả về sớm với khách chưa đăng nhập). */
+export async function guestHome(m) {
+  let b = null;
+  try { const r = await fetch('/api/golden-board?period=week'); b = await r.json(); } catch { b = null; }
+  put(m, html`<div class="guest">
+    <header class="guest-top"><a class="logo" href="#/"><img src="/logo.png" alt=""><span>EduMax<small>Học chắc từng bước</small></span></a><nav class="guest-nav" aria-label="Tài khoản"><a class="btn" href="#/dang-nhap">Đăng nhập</a><a class="btn pri" href="#/dang-ky">Đăng ký</a></nav></header>
+    <section class="guest-hero"><h1>Mọi kỳ thi, một nền tảng ôn luyện</h1><p class="mut">EduMax giúp học sinh ôn luyện nhiều kỳ thi trên một nền tảng: làm bài có điểm ngay, xem lời giải từng câu, ôn lại đúng câu mình sai.</p><div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn pri" href="#/dang-nhap">Đăng nhập</a><a class="btn" href="#/dang-ky">Đăng ký tài khoản học sinh</a></div></section>
+    <section class="guest-board card" aria-label="Bảng vàng người học"><h2>Bảng vàng người học</h2><p class="mut">Điểm tích lũy cho việc học đều đặn — bảng chỉ hiện biệt danh, ảnh đại diện mẫu và điểm.</p>
+      ${!b ? html`<p class="mut">Chưa tải được Bảng vàng.</p>`
+      : b.disabled ? html`<p class="mut">Bảng vàng đang tạm tắt.</p>`
+      : html`${b.total < 10 ? html`<p class="note" role="status">Bảng vàng sẽ mở khi có 10 bạn tham gia.</p>` : ''}
+        ${b.top.length ? html`<ol class="gold-list">${b.top.map(boardRow)}</ol><p class="mut sm">Top ${b.top.length} trong ${b.total} học sinh đang công khai điểm tuần này.</p>` : html`<p class="mut">Chưa có học sinh nào công khai điểm.</p>`}
+        <div class="row mt" style="flex-wrap:wrap;gap:8px"><button class="btn pri" id="guestAttend">Điểm danh hôm nay</button><button class="btn" id="guestHowTo">Cách tích điểm</button></div>`}
+    </section>
+    <section class="guest-feats"><h2>Tính năng chính</h2><ul class="guest-feat-list">
+      <li><b>Làm bài, có điểm ngay</b><span class="mut">Nộp bài là biết điểm và xem được lời giải từng câu.</span></li>
+      <li><b>Ôn lại đúng câu mình sai</b><span class="mut">Câu sai được nhắc ôn lại đúng lúc, đến khi thuộc.</span></li>
+      <li><b>Bảng vàng người học</b><span class="mut">Điểm danh, đọc học liệu, làm đề nghiêm túc đều được cộng điểm.</span></li>
+      <li><b>Lịch thi và nhắc ôn</b><span class="mut">Xem lịch thi các kỳ và ôn lại câu sai đến hạn.</span></li>
+    </ul></section>
+    <footer class="guest-foot">© 2026 EduMax · edumax.id.vn</footer>
+  </div>`);
+  const at = $('#guestAttend', m), hw = $('#guestHowTo', m);
+  if (at) at.addEventListener('click', attendOrLogin);
+  if (hw) hw.addEventListener('click', () => showHowTo());
+}
+/* ================= Hết Bảng vàng — phần 1 ================= */

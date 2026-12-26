@@ -42,7 +42,25 @@ export async function home(m) {
 }
 
 /* ---------- Lớp học ---------- */
-const classForm = c => modal({ title: c ? 'Sửa thông tin lớp' : 'Tạo lớp học', okText: c ? 'Lưu' : 'Tạo lớp', body: html`<label class="f"><span>Tên lớp</span><input name="name" value="${c?.name}" maxlength="80" placeholder="Ví dụ: 12A1 – Toán"></label><div class="fg"><label class="f"><span>Trường</span><input name="school" value="${c?.school}"></label><label class="f"><span>Khối</span><select name="grade">${opts([['', 'Không ghi'], ...grades], c ? c.grade : 12)}</select></label></div><label class="f"><span>Mô tả (không bắt buộc)</span><textarea name="descr">${c?.descr}</textarea></label>${c && html`<label class="chk"><input type="checkbox" name="show_rank" ${c.show_rank ? 'checked' : ''}><span>Học sinh được xem bảng xếp hạng</span></label>`}`, ok: async d => { const r = await api('saveClass', { ...d, id: c?.id }); toast(c ? 'Đã lưu.' : 'Đã tạo lớp.'); c ? reload() : GO('#/lop-hoc/' + r.id); } });
+const classForm = c => {
+  /* --- Bảng vàng (phần 4): ô Trường tìm không dấu theo trường chuẩn; không thấy thì đề nghị thêm. --- */
+  let pickMap = {};
+  const dlg = modal({ title: c ? 'Sửa thông tin lớp' : 'Tạo lớp học', okText: c ? 'Lưu' : 'Tạo lớp', body: html`<label class="f"><span>Tên lớp</span><input name="name" value="${c?.name}" maxlength="80" placeholder="Ví dụ: 12A1 – Toán"></label><div class="fg"><label class="f"><span>Trường</span><input name="school" id="clsSchool" value="${c?.school}" list="goldSchoolList" autocomplete="off" placeholder="Gõ tên trường để tìm…"><datalist id="goldSchoolList"></datalist><input type="hidden" name="school_id" id="clsSchoolId" value="${c?.school_id || ''}"></label><label class="f"><span>Khối</span><select name="grade">${opts([['', 'Không ghi'], ...grades], c ? c.grade : 12)}</select></label></div><div class="row"><button type="button" class="btn min" data-a="proposeSchool">Không thấy trường? Đề nghị thêm trường mới</button></div><label class="f"><span>Mô tả (không bắt buộc)</span><textarea name="descr">${c?.descr}</textarea></label>${c && html`<label class="chk"><input type="checkbox" name="show_rank" ${c.show_rank ? 'checked' : ''}><span>Học sinh được xem bảng xếp hạng</span></label>`}`, acts: { proposeSchool: async () => { const name = $('#clsSchool', dlg)?.value || ''; modal({ title: 'Đề nghị thêm trường mới', body: html`<label class="f"><span>Tên trường</span><input name="name" value="${name}"></label><label class="f"><span>Tỉnh/thành</span><input name="province" placeholder="Ví dụ: Hà Nội"></label><p class="mut sm">Quản trị viên sẽ duyệt trước khi trường xuất hiện trong ô tìm.</p>`, ok: async f => { const r = await api('schoolPropose', f); toast(r.exists ? 'Trường này đã có.' : 'Đã gửi đề nghị cho quản trị viên.'); } }); } }, ok: async d => { const r = await api('saveClass', { ...d, id: c?.id }); toast(c ? 'Đã lưu.' : 'Đã tạo lớp.'); c ? reload() : GO('#/lop-hoc/' + r.id); } });
+  const inp = $('#clsSchool', dlg);
+  let timer = null;
+  inp.addEventListener('input', () => {
+    clearTimeout(timer); $('#clsSchoolId', dlg).value = '';
+    timer = setTimeout(async () => {
+      const q = inp.value.trim(); if (q.length < 2) return;
+      const list = await api('schoolSearch', { q }).catch(() => []);
+      pickMap = Object.fromEntries(list.map(x => [x.name, x.id]));
+      put($('#goldSchoolList', dlg), list.map(x => html`<option value="${x.name}">${x.province || ''}</option>`));
+      if (pickMap[inp.value.trim()]) $('#clsSchoolId', dlg).value = pickMap[inp.value.trim()];
+    }, 250);
+  });
+  inp.addEventListener('change', () => { if (pickMap[inp.value.trim()]) $('#clsSchoolId', dlg).value = pickMap[inp.value.trim()]; });
+  return dlg;
+};
 export async function classes(m, _, qs) {
   const l = await api('classes'), s = st.me.role === 'student', a = l.filter(c => !c.archived), z = l.filter(c => c.archived), card = c => html`<a class="card cc" href="${c.mine === 'pending' ? '#/lop-hoc' : '#/lop-hoc/' + c.id}"><div class="row sp"><h3>${c.name}</h3>${c.mine === 'pending' ? tag('Chờ duyệt', 'warn') : c.grade ? tag('Khối ' + c.grade) : ''}</div><p class="mut sm">${c.school || 'Chưa ghi trường'}<br>Giáo viên: ${c.teacher}</p><div class="g"><span>${c.students} học sinh</span><span>${c.contests} bài đã giao</span>${c.code && html`<span class="mono">${c.code}</span>`}</div>${c.pending && !s ? tag(c.pending + ' chờ duyệt', 'warn') : ''}</a>`;
   put(m, html`${head('Lớp của tôi', s ? 'Nhập mã lớp giáo viên gửi để xin vào lớp.' : 'Gửi mã lớp cho học sinh, duyệt học sinh và giao bài trong lớp.', s ? html`<button class="btn pri" data-a="join">Vào lớp bằng mã</button>` : html`<button class="btn pri" data-a="add">${ic('plus')}Tạo lớp</button>`)}${a.length ? html`<div class="grid">${a.map(card)}</div>` : empty('Chưa có lớp nào', s ? 'Hỏi giáo viên mã lớp gồm 5 ký tự.' : 'Tạo lớp rồi gửi mã cho học sinh.')}${z.length ? html`<h2 class="mt">Lớp đã lưu trữ</h2><div class="grid">${z.map(card)}</div>` : ''}`); if (qs.get('tao') && !s) { history.replaceState(null, '', '#/lop-hoc'); classForm(); }

@@ -3,6 +3,7 @@ import { $, $$, api, html, put, raw, st, ic, modal, toast, guard, fold, head, em
 import { t, setLang, initLang, getLang, preserveFormState, errText, rawHtml } from './i18n.js';
 import { streakChipHtml } from './streak-ui.js';
 import * as T from './teacher.js'; import * as X from './exam.js'; import * as S from './student.js'; import * as M from './material.js'; import * as RB from './rubrics.js'; import { board as goldenBoard } from './golden.js';
+import { guestHome } from './golden.js';
 import { installBell, refreshBell } from './bell.js'; /* Chuông thông báo sidebar (5e72300) */
 const THEMES = [['theme.ink_blue', '#1d4e89'], ['theme.pine', '#1f6b4f'], ['theme.bay', '#0d6978'], ['theme.lotus', '#a3315c'], ['theme.dusk', '#5a45a0'], ['theme.earth', '#8f4a0c']];
 const R = [
@@ -30,7 +31,7 @@ export async function go() {
   /* --- Song ngữ (phần a): ngôn ngữ tài khoản thắng lựa chọn lưu trên máy;
      gọi một lần mỗi lần mở trang (initLang tự bỏ qua các lần sau). --- */
   await initLang(st.me?.lang);
-  if (n !== seq) return; if (!st.me) { shown = ''; return path === '/dang-ky' ? regPage() : loginPage(); } if (path === '/dang-nhap' || path === '/dang-ky') { location.hash = '#/'; return; }
+  if (n !== seq) return; if (!st.me) { shown = ''; if (path === '/dang-ky') return regPage(); if (path === '/dang-nhap') return loginPage(); return guestHome(app); } if (path === '/dang-nhap' || path === '/dang-ky') { location.hash = '#/'; return; }
   if (st.me.status === 'pending' || st.me.must) { shown = ''; return waitPage(); }
   let hit; for (const [re, f, roles = 'sta', bare] of R) { const m = re.exec(path); if (m) { hit = { f: re.source === '^\\/$' ? f(st.me) : f, a: m.slice(1), roles, bare }; break; } }
   if (hit?.bare) { shown = ''; put(app, html`<div id="main"></div>`); } else if (shown !== st.me.id) { shell(); shown = st.me.id; }

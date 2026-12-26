@@ -209,6 +209,11 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .gold-top{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .gold-top-one{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:20px;padding:2px 10px 2px 2px;font-size:13px;background:var(--card)}
 .gold-top-one .gold-av-img svg{width:26px;height:26px}
+/* Điện thoại 360 px: tên trường dài (ví dụ "THPT Xuân Giang") không vừa một
+   dòng cùng số học sinh + điểm — cho dòng trường xuống hai dòng, tên trường
+   chiếm trọn dòng trên, số học sinh + điểm ở dòng dưới. Chỉ áp cho dòng
+   trường, không đổi bố cục bảng cá nhân phần 3 đã duyệt. */
+@media (max-width:640px){.gold-row-school{flex-wrap:wrap;row-gap:2px}.gold-row-school .gold-nick{flex:1 1 100%;order:2}.gold-row-school .mut{order:3}.gold-row-school .gold-pts{order:4;margin-left:auto}}
 /* ================= Hết Bảng vàng người học — phần 4 ================= */
 
 
@@ -557,3 +562,31 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .bell-pop .bell-ft{border-top:1px solid var(--line);padding:10px 14px}
 @media(max-width:520px){.bell-pop{max-height:78vh}}
 /* ================= Chuông thông báo sidebar — hết ================= */
+
+/* ================= Bảng vàng người học — phần 1+6: trang chủ khách + giao diện ================= */
+/* Bố cục trang Bảng vàng (phần 6): máy tính trái 40% / phải 60%, điện thoại xếp dọc. */
+.gold-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:24px;align-items:start}
+.gold-main{min-width:0}
+.gold-side{position:sticky;top:16px}
+.gold-side h1{margin-top:0}
+/* Huy chương SVG vẽ riêng cho hạng 1–3 (phần 6): vòng + ruy băng, số hạng luôn
+   hiện trong huy chương; nền dòng vàng/bạc/đồng nhạt (dùng color-mix nên tối/sáng đều đọc được). */
+.gold-medal{width:32px;height:40px;background:none;flex:none;border-radius:0}
+.gold-medal-svg{width:32px;height:40px;display:block}
+.gold-row.m1{background:color-mix(in srgb,#D4A017 10%,transparent)}
+.gold-row.m2{background:color-mix(in srgb,#8A97A5 12%,transparent)}
+.gold-row.m3{background:color-mix(in srgb,#B07845 10%,transparent)}
+@media (max-width:900px){.gold-layout{grid-template-columns:1fr}.gold-side{position:static}}
+/* Trang chủ khách (phần 1): thanh trên, giới thiệu, Bảng vàng, tính năng, chân trang. */
+.guest{max-width:960px;margin:0 auto}
+.guest-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;flex-wrap:wrap}
+.guest-nav{display:flex;gap:8px;flex-wrap:wrap}
+.guest-hero{padding:28px 0 8px}
+.guest-hero h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+.guest-board{margin-top:20px}
+.guest-feats{margin-top:28px}
+.guest-feat-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.guest-feat-list li{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}
+.guest-foot{margin-top:32px;padding:16px 0;color:var(--mut);font-size:13px;border-top:1px solid var(--line)}
+@media (max-width:640px){.guest-hero h1{font-size:26px}.guest-feat-list{grid-template-columns:1fr}}
+/* ================= Hết Bảng vàng người học — phần 1+6 ================= */

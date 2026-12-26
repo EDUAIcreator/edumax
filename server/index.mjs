@@ -4,6 +4,7 @@ import { API, register, registerPreview, sweep, csv, xlsxExport, vnDate, canFile
 /* --- Trạng thái hoạt động (phần 1): ghi "đã đăng nhập" khác với "đã vào nhưng chưa có nhịp tim nào" (xem server/activity.mjs) --- */
 import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
+import { publicSchoolBoard, publicSchoolDetail } from './schools.mjs';
 import { startScheduleSweep } from './schedule.mjs';
 const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
 if (!one("SELECT 1 FROM users WHERE role='admin'")) {
@@ -45,6 +46,12 @@ const server = createServer(async (req, res) => {
     /* Bảng vàng người học — API công khai chỉ-đọc (phần 3): chỉ trả biệt danh,
      * ảnh mẫu, khung và điểm; không id/tên/lớp. Giới hạn 30 lần/phút/IP, cache 60 giây. */
     if (path === '/api/golden-board' && req.method === 'GET') return json(200, publicGoldenBoard(url.searchParams.get('period'), ip));
+    /* Bảng vàng — bảng trường/lớp công khai chỉ-đọc (phần 4): chỉ trả tên
+     * trường, tỉnh, số học sinh có điểm và điểm; không id/tên/lớp. Chi tiết
+     * trường có thêm lớp/top lớp chỉ khi người xem đã đăng nhập và ở trong
+     * trường đó (hoặc là quản trị viên). */
+    if (path === '/api/golden-schools' && req.method === 'GET') return json(200, publicSchoolBoard(url.searchParams.get('period'), url.searchParams.get('mode'), ip));
+    if (path.startsWith('/api/golden-schools/') && req.method === 'GET') return json(200, publicSchoolDetail(decodeURIComponent(path.slice(20)), url.searchParams.get('period'), u, ip));
     if (req.method !== 'POST') return json(405, { error: 'Phương thức không hợp lệ.', code: 'common_bad_method' });
     const o = req.headers.origin; if (req.headers['x-edumax'] !== '1' || (o && new URL(o).host !== req.headers.host)) throw new E('Yêu cầu không hợp lệ.', 403, 'common_bad_request');
     const name = path.slice(5);
