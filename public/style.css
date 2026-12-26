@@ -194,6 +194,74 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .gold-pts{white-space:nowrap}
 .gold-me{border-color:var(--p)}
 /* ================= Hết Bảng vàng người học — phần 3 ================= */
+/* ================= Làm đề — Phần 1: cấu hình kỳ thi ================= */
+/* Thẻ cấu hình trong trang Tổ chức thi: nhóm theo mục, tóm tắt cập nhật ngay. */
+#cfgCard h3{font-size:15px;margin:16px 0 8px}
+#cfgCard h3:first-child{margin-top:0}
+#cfgCard .seg{flex-wrap:wrap}
+#cfgCheck .note{padding:11px 14px;border-radius:10px}
+#cfgCheck .note.ok{background:var(--oks);border:1px solid var(--ok)}
+#cfgCheck .note.warn{background:var(--warns);border:1px solid var(--warn)}
+#cfgCheck ul{margin:6px 0 0;padding-left:18px}
+/* ================= Hết Làm đề — Phần 1 ================= */
+
+/* ================= Bảng vàng người học — phần 4: bảng trường và lớp ================= */
+.gold-top{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.gold-top-one{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:20px;padding:2px 10px 2px 2px;font-size:13px;background:var(--card)}
+.gold-top-one .gold-av-img svg{width:26px;height:26px}
+/* ================= Hết Bảng vàng người học — phần 4 ================= */
+
+
+/* ================= Làm đề — Phần 2+3: trang trước khi làm + phòng thi ================= */
+/* Thẻ lớn chọn định hướng (không chọn sẵn) */
+.brgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.brcard{display:block;border:2px solid var(--line);border-radius:14px;padding:18px 16px;cursor:pointer;background:var(--card)}
+.brcard b{display:block;font-size:30px;letter-spacing:1px;color:var(--p)}
+.brcard span{display:block;font-weight:700;margin-top:4px}
+.brcard small{display:block;color:var(--mut);margin-top:4px;line-height:1.45}
+.brcard input{position:absolute;opacity:0;pointer-events:none}
+.brcard:has(input:checked){border-color:var(--p);background:var(--ps);box-shadow:inset 0 0 0 1px var(--p)}
+.brcard:has(input:focus-visible){outline:2px solid var(--p);outline-offset:2px}
+@media(max-width:520px){.brgrid{grid-template-columns:1fr}.brcard b{font-size:24px}}
+/* Phòng thi: 70% câu hỏi / 30% bảng số câu (máy tính) */
+@media(min-width:901px){.take .cols{grid-template-columns:minmax(0,7fr) minmax(280px,3fr)}}
+/* Từng câu một: chỉ hiện câu hiện tại (khi cấu hình display=one, hoặc mọi lúc trên điện thoại) */
+.take .qnav{display:none;gap:10px;align-items:center;justify-content:space-between;margin:18px 0}
+.take.one .qc{display:none}
+.take.one .qc.cur{display:block}
+.take.one .qnav{display:flex}
+.take.one .part{display:none}
+.take.one .part.on{display:block}
+@media(max-width:900px){.take .qc{display:none}.take .qc.cur{display:block}.take .qnav{display:flex}.take .part{display:none}.take .part.on{display:block}}
+/* Bảng số câu chia nhóm Phần I / II / IIb */
+.take .pg{font-size:14px;font-weight:700;margin:14px 0 8px}
+.take .pg:first-child{margin-top:2px}
+/* Phòng thi là container cho câu Đúng/Sai: nút Đúng/Sai xuống dòng khi vùng câu hỏi hẹp */
+.take .qc{container-type:inline-size;overflow-wrap:break-word}
+.take .q{overflow-wrap:break-word;word-break:normal}
+.take .q pre{white-space:pre}
+.take .tfrow{flex-wrap:nowrap}
+.take .tf-txt{flex:1;min-width:0}
+.take .tf-txt .q{padding-top:1px}
+.take .tfrow .tfb{margin-left:auto}
+@container (max-width:639px){.take .tfrow{flex-wrap:wrap}.take .tfrow .tf-txt{flex:1 1 100%}.take .tfrow .tfb{margin-left:0;margin-top:6px}}
+/* Đoạn mã: giữ thụt lề, đánh số dòng, cuộn riêng */
+.take pre{overflow:auto;max-height:340px}
+.take pre .cl{display:block;white-space:pre}
+.take pre .cl i{display:inline-block;width:2.4em;text-align:right;margin-right:1em;color:var(--mut);font-style:normal;user-select:none}
+.take pre .cl span{white-space:pre}
+/* Gạch bỏ phương án loại trừ (chỉ trên máy này, không ảnh hưởng chấm) */
+.anrow{display:flex;gap:6px;align-items:stretch;margin-top:8px}
+.anrow .an{flex:1;min-width:0;margin-top:0}
+.anrow .xout-btn{align-self:center;flex:none}
+.an.xout{text-decoration:line-through;opacity:.55}
+.an.xout .L{text-decoration:none}
+/* Hình/bảng trong phòng thi: bấm để phóng to */
+.take img.qimg{cursor:zoom-in}
+.take table{cursor:zoom-in}
+/* Thanh trên phòng thi: nút cỡ chữ / toàn màn hình gọn lại trên điện thoại */
+@media(max-width:520px){.take .tb [data-a=fs],.take .tb [data-a=fscr]{display:none}}
+/* ================= Hết Làm đề — Phần 2+3 ================= */
 
 /* ---- Chuỗi học tập ---- */
 .streak-num{display:flex;gap:14px;align-items:center;margin:4px 0 6px}.streak-num img{border-radius:50%;flex:none}.streak-num b{display:block;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums}.streak-num span{color:var(--mut);font-size:14px}
