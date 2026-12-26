@@ -1,9 +1,11 @@
-import { $, $$, api, html, put, st, ic, modal, confirm, menu, toast, head, empty, num, dt, day, dur, size, fold, opts, grades, tag, tabs, seg, STATE, REVEAL, MON, TYPE, copy, reload, save, toLocal, fromLocal, rich } from './core.js';
+import { $, $$, api, html, put, raw, st, ic, modal, confirm, menu, toast, head, empty, num, dt, day, dur, size, fold, opts, grades, tag, tabs, seg, STATE, REVEAL, MON, TYPE, copy, reload, save, toLocal, fromLocal, rich } from './core.js';
 import { shareTag, shareForm, renameForm, trashIt } from './exam.js';
 /* --- Làm đề (Phần 1): form cấu hình kỳ thi --- */
 import * as LD from './lamde.js';
 /* --- Xuất file (.xlsx): tạo file Excel thật trong trình duyệt --- */
 import { xlsxBytes, vnToday, slipsHtml } from './xlsx.mjs';
+/* --- Chuỗi học tập (phần 4): trang xem thử cho quản trị viên --- */
+import { streakPageHtml, streakCardHtml, showCelebration } from './streak-ui.js';
 /* ---------- Trạng thái hoạt động (phần 1) ----------
  * Chấm + chữ cạnh tên học sinh (không chỉ màu). p là một phần tử của bản đồ
  * presence do classDetail/monitor trả về (chỉ giáo viên lớp + quản trị viên
@@ -32,6 +34,7 @@ export async function home(m) {
   const h = await api('home'), hr = +new Date().toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh' }), max = Math.max(1, ...h.days.map(d => d[1])), open = h.contests.filter(c => c.state === 'open').length;
   const sc = await api('scheduleUpcoming').catch(() => []);
   const att = await api('teacherAttention').catch(() => null);
+  if (location.hash && location.hash !== '#/') return; /* đã chuyển trang khác trong lúc chờ dữ liệu — không vẽ đè trang mới */
   put(m, html`${head(`Chào buổi ${hr < 11 ? 'sáng' : hr < 14 ? 'trưa' : hr < 18 ? 'chiều' : 'tối'}, ${st.me.name.split(' ').at(-1)}`, `${open} bài đang mở, ${h.today} bài nộp hôm nay. Bạn đang phụ trách ${h.classes.length} lớp với ${h.students} học sinh.`, html`<a class="btn" href="#/nhap-word">Nhập đề từ Word</a><a class="btn" href="#/de/moi">Soạn đề</a><a class="btn" href="#/tieu-chi">Bảng tiêu chí</a><a class="btn pri" href="#/ky-thi/moi">Giao bài</a>`)}${h.pendingUsers || h.pendingExams ? html`<div class="note warn">${h.pendingUsers ? html`<a href="#/nguoi-dung">${h.pendingUsers} tài khoản chờ duyệt</a> ` : ''}${h.pendingExams ? html`<a href="#/duyet-de">${h.pendingExams} đề chờ duyệt</a>` : ''}</div>` : ''}${h.classes.some(c => c.pending) ? html`<div class="note warn">Có học sinh chờ duyệt vào lớp: ${h.classes.filter(c => c.pending).map((c, i) => html`${i ? ', ' : ''}<a href="#/lop-hoc/${c.id}?tab=hs">${c.name} (${c.pending})</a>`)}</div>` : ''}<div class="cols"><div><div class="card"><div class="row sp"><h2>Đang diễn ra và sắp tới</h2><a href="#/ky-thi">Tất cả</a></div>${h.contests.length ? html`<ul class="list">${h.contests.slice(0, 6).map(c => html`<li><div class="grow"><a href="#/ky-thi/${c.id}">${c.title}</a><span class="sub">Mã ${c.code}${c.class_name ? ' · ' + c.class_name : ''}</span></div><span class="mut sm">${c.done} đã nộp</span>${stateTag(c.state)}</li>`)}</ul>` : empty('Chưa có bài nào đang mở', 'Chọn một đề và giao cho lớp để bắt đầu.', html`<a class="btn" href="#/ky-thi/moi">Giao bài</a>`)}</div><div class="card"><h2>Bài nộp 14 ngày qua</h2><div class="bars" role="img" aria-label="${h.days.map(d => `${d[0].slice(8)}/${d[0].slice(5, 7)}: ${d[1]} bài`).join(', ')}">${h.days.map(([k, n], i) => html`<div title="${k.slice(8)}/${k.slice(5, 7)}: ${n} bài">${n || ''}<i class="${n ? '' : 'z'}" style="height:${n / max * 110}px"></i>${i % 2 ? html`&nbsp;` : +k.slice(8) + '/' + +k.slice(5, 7)}</div>`)}</div></div><div class="card"><h2>Bài nộp gần đây</h2>${h.recent.length ? html`<ul class="list">${h.recent.map(r => html`<li><div class="grow"><a href="#/ket-qua/${r.id}">${r.name}</a><span class="sub">${r.title} · ${r.correct}/${r.total} câu đúng · ${dt(r.submitted)}</span></div><b>${r.score === null ? 'Chờ chấm' : num(r.score)}</b></li>`)}</ul>` : html`<p class="mut">Chưa có bài nộp trong 14 ngày qua.</p>`}</div></div><aside>${noticesCard(h.notices)}${schedWeekCard(sc)}${attentionCard(att)}<div class="card"><div class="row sp"><h2>Lớp của tôi</h2><a href="#/lop-hoc">Tất cả</a></div>${h.classes.length ? html`<ul class="list">${h.classes.slice(0, 6).map(c => html`<li><div class="grow"><a href="#/lop-hoc/${c.id}">${c.name}</a><span class="sub">${c.students} học sinh · mã ${c.code}</span></div></li>`)}</ul>` : html`<a class="btn" href="#/lop-hoc?tao=1">Tạo lớp đầu tiên</a>`}</div><div class="card"><div class="row sp"><h2>Đề cập nhật gần đây</h2><a href="#/thu-vien">Thư viện</a></div>${h.exams.length ? html`<ul class="list">${h.exams.slice(0, 5).map(e => html`<li><div class="grow"><a href="#/de/${e.id}">${e.title}</a><span class="sub">${e.subject || 'Chưa chọn môn'} · ${e.count} câu · ${e.status === 'ready' ? 'sẵn sàng' : 'bản nháp'}</span></div></li>`)}</ul>` : html`<p class="mut">Chưa có đề nào.</p>`}</div></aside></div>`);
   return { readAll: async () => { await api('markNotices', { all: true }); reload(); } };
 }
@@ -361,3 +364,44 @@ export async function users(m) {
   return { q: b => { q = b.value; draw(); }, r: b => { r = b.value; draw(); }, s: b => { s = b.value; draw(); }, rn: () => renameTool(), ap: async b => { await set(b.dataset.i, 'active'); toast('Đã duyệt tài khoản.'); }, bk: async () => { await api('backupNow'); toast('Đã sao lưu.'); reload(); }, more: b => { const u = l.find(x => x.id === b.dataset.i); menu(b, [['Cấp lại mật khẩu', () => resetPw(u.id, u.name)], u.id !== st.me.id && (u.status === 'locked' ? ['Mở khóa', () => set(u.id, 'active')] : ['Khóa tài khoản', () => confirm('Khóa tài khoản?', `${u.name} sẽ bị đăng xuất và không đăng nhập được.`, 'Khóa', () => set(u.id, 'locked')), 'dan'])]); }, add: () => modal({ title: 'Tạo tài khoản', okText: 'Tạo', body: html`<label class="f"><span>Họ và tên</span><input name="name"></label><label class="f"><span>Tên đăng nhập</span><input name="username" autocapitalize="none"></label><label class="f"><span>Vai trò</span><select name="role">${opts([['teacher', 'Giáo viên'], ['student', 'Học sinh'], ['admin', 'Quản trị viên']])}</select></label>`, ok: async d => { const x = await api('createUser', d); reload(); setTimeout(() => passes('Đã tạo tài khoản', [{ name: d.name, username: d.username.toLowerCase(), pass: x.pass }]), 400); } }) };
 }
 export async function review(m) { const r = await api('review'); put(m, html`${head('Duyệt đề & báo lỗi')}<h2>Đề chờ duyệt (${r.exams.length})</h2>${r.exams.length ? r.exams.map(e => html`<div class="card row sp"><div class="grow"><h3>${e.title}</h3><p class="mut sm" style="margin:4px 0 0">${e.author} · ${e.subject} · Lớp ${e.grade} · ${e.count} câu · ${e.meta.kind}${e.meta.topic ? ' · ' + e.meta.topic : ''} · ${e.meta.scope === 'student' ? 'cho học sinh luyện' : 'chỉ giáo viên'}</p></div><a class="btn min" href="#/ngan-hang/${e.id}">Xem đề</a><button class="btn min pri" data-a="ok" data-i="${e.id}">Duyệt</button><button class="btn min" data-a="no" data-i="${e.id}">Trả lại</button></div>`) : html`<p class="mut">Không có đề nào đang chờ.</p>`}<h2 class="mt">Báo lỗi đề (${r.reports.length})</h2>${r.reports.length ? r.reports.map(x => html`<div class="card row sp"><div class="grow"><h3>${x.title}</h3><p class="q" style="margin:4px 0">${x.body}</p><small class="mut">${x.name} · ${dt(x.created)}</small></div><a class="btn min" href="#/ngan-hang/${x.exam_id}">Xem đề</a><button class="btn min" data-a="dn" data-i="${x.id}">Đã xử lý</button></div>`) : html`<p class="mut">Không có báo lỗi nào.</p>`}`); return { ok: async b => { await api('reviewExam', { id: b.dataset.i, ok: true }); toast('Đã duyệt đề.'); reload(); }, no: b => modal({ title: 'Trả lại đề', okText: 'Trả lại', body: html`<label class="f"><span>Lý do</span><textarea name="note"></textarea></label>`, ok: async d => { await api('reviewExam', { id: b.dataset.i, ...d }); reload(); } }), dn: async b => { await api('doneReport', { id: b.dataset.i }); reload(); } }; }
+/* --- Chuỗi học tập (phần 4): trang xem thử chỉ dành cho quản trị viên —
+   xem mọi mức cá heo, trang chuỗi và hiệu ứng ăn mừng với dữ liệu giả,
+   không gọi máy chủ, không đổi dữ liệu thật. Route #/xem-thu-chuoi trong
+   .preview/streak-ui/WIRING.md (parent nối route, guard 'a'). --- */
+const STREAK_BADGE_DEFS = [
+  { key: 'streak3', label: '3 ngày liên tiếp', desc: 'Học 3 ngày liên tiếp', ring: '#38BDF8' },
+  { key: 'streak7', label: '7 ngày liên tiếp', desc: 'Học 7 ngày liên tiếp', ring: '#0A84E0' },
+  { key: 'streak14', label: '14 ngày liên tiếp', desc: 'Học 14 ngày liên tiếp', ring: '#0B4FA8' },
+  { key: 'streak30', label: '30 ngày liên tiếp', desc: 'Học 30 ngày liên tiếp', ring: '#FFB52E' },
+  { key: 'streak60', label: '60 ngày liên tiếp', desc: 'Học 60 ngày liên tiếp', ring: '#E4572E' },
+  { key: 'streak100', label: '100 ngày liên tiếp', desc: 'Học 100 ngày liên tiếp', ring: '#8F4A0C' },
+  { key: 'master50', label: 'Thuộc 50 câu sai', desc: 'Ôn thuộc 50 câu trong Sổ câu sai', ring: '#17734A' },
+  { key: 'weekup', label: 'Tiến bộ theo tuần', desc: 'Điểm trung bình tuần này cao hơn tuần trước', ring: '#5A45A0' },
+];
+export function streakPreview(m) {
+  const ym = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 7);
+  const today = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+  const [y, mm] = ym.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, mm, 0)).getUTCDate();
+  const fakeMonth = () => ({ ym, days: Array.from({ length: lastDay }, (_, i) => {
+    const n = i + 1, d = `${ym}-${String(n).padStart(2, '0')}`;
+    const count = d > today ? 0 : (n % 7 === 0 ? 0 : n % 5 === 0 ? 0 : (n % 3) + 1);
+    return { day: d, count, status: d > today ? 'future' : d === today ? 'today' : count > 0 ? 'studied' : (n % 7 === 0 ? 'rest' : 'missed') };
+  }) });
+  const fakePage = (current, prefs) => ({
+    today, studied: true, current, longest: Math.max(current, 13), total: current + 8,
+    state: 'alive', brokenMsg: null, shields: 1,
+    week: ['studied', 'studied', 'rest', 'break', 'missed', 'today', 'future'].map((status, i) => ({ day: new Date(Date.parse('2026-12-21') + i * 864e5).toISOString().slice(0, 10), status })),
+    calendar: [], badges: [], newBadges: [], next: null,
+    month: fakeMonth(),
+    badgesAll: STREAK_BADGE_DEFS.map(b => ({ ...b, earned: current >= +(b.key.slice(6)) || (b.key === 'master50' && current >= 30), at: null })),
+    prefs,
+  });
+  const fakeCard = n => ({ today, studied: n > 0, current: n, longest: Math.max(n, 13), total: n + 8, state: 'alive', brokenMsg: null, week: fakePage(n, {}).week, badges: [], newBadges: [], next: { href: '#/luyen-de', text: 'Làm 1 bài luyện' } });
+  put(m, html`${head('Xem thử — Chuỗi học tập', 'Dữ liệu giả chỉ để xem hình. Không gọi máy chủ, không đổi dữ liệu thật.')} <div class="card"><h2>Hiệu ứng ăn mừng — bấm để xem</h2><p class="mut sm">Mỗi nút mở hiệu ứng một lần (dữ liệu giả nên máy chủ không ghi gì).</p><div class="row" style="flex-wrap:wrap">${[3, 7, 14, 30, 50, 100].map(n => html`<button class="btn" data-a="cel" data-n="${n}">Mốc ${n} ngày</button>`)}</div></div><h2 class="mt">Trang chuỗi của em — chuỗi 7 ngày, màu thẻ Bứt phá, phụ kiện bong bóng</h2>${raw(streakPageHtml(fakePage(7, { card: 3, acc: 'bubbles', sound: false, remind: true }))) }<h2 class="mt">Mọi mức cá heo</h2>${[0, 1, 3, 7, 14, 30, 100].map(n => raw(streakCardHtml(fakeCard(n))))}<h2 class="mt">Thẻ chuỗi sau 22:00 chưa học — câu đi ngủ thay nút giữ chuỗi (phần 5)</h2>${raw(streakCardHtml({ ...fakeCard(7), studied: false, hour: 22, shields: 1 }))}`);
+  for (const el of $$('.stk-badge.earned')) {
+    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; el.style.transform = `perspective(400px) rotateY(${x * 10}deg) rotateX(${-y * 10}deg)`; });
+    el.addEventListener('mouseleave', () => { el.style.transform = ''; });
+  }
+  return { cel: b => { const n = +b.dataset.n; showCelebration({ current: n, prev: n - 1, milestone: n, badge: n === 50 ? null : { label: `${n} ngày liên tiếp`, desc: `Học ${n} ngày liên tiếp` }, name: 'Bạn' }); } };
+}

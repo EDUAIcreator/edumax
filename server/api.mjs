@@ -4,7 +4,7 @@ import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
-import { streakSummary, recordMistakeReview, isDay } from './streak.mjs';
+import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
 import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity } from './activity.mjs';
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
@@ -43,7 +43,16 @@ const grd = v => int(v, 6, 12, 'Khối lớp');
 /* ---------- Tài khoản ---------- */
 export const pub = u => u && { id: u.id, username: u.username, name: u.name, role: u.role, status: u.status, must: !!u.must_change, prefs: J(u.prefs) || {}, created: u.created, login_at: u.login_at };
 def('me', ANY, u => ({ ...pub(u), dob: u.dob || null, devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n }), true);
-def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {}; run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak }), u.id); }, true);
+def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {};
+  /* --- Chuỗi học tập (phần 4): màu thẻ + phụ kiện chỉ được chọn cái đã mở
+     khóa (máy chủ kiểm tra theo chuỗi dài nhất); chưa mở thì giữ lựa chọn cũ. --- */
+  let card = p.streakCard ?? null, acc = p.streakAcc ?? null;
+  if (d.streakCard !== undefined || d.streakAcc !== undefined) {
+    const clean = sanitizeStreakPrefs({ card: d.streakCard, acc: d.streakAcc }, streakSummary(u.id).longest);
+    if ('card' in clean) card = clean.card;
+    if ('acc' in clean) acc = clean.acc;
+  }
+  run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak, streakSound: d.streakSound === undefined ? !!p.streakSound : !!d.streakSound /* --- Chuỗi học tập (phần 3): âm thanh ăn mừng, mặc định tắt --- */, streakRemind: d.streakRemind === undefined ? (p.streakRemind !== false) : !!d.streakRemind, streakCard: card, streakAcc: acc }), u.id); }, true);
 def('changePassword', ANY, (u, d) => {
   limit('cp' + u.id, 10, 6e5);
   if (!check(d.old || '', u.pass)) throw new E('Mật khẩu hiện tại không đúng.');
@@ -536,7 +545,7 @@ export function finish(a, reason, at) {
   /* ---- Bảng vàng (phần 2): cộng điểm làm đề nghiêm túc, không chặn nộp bài ---- */
   try { maybeAwardExam({ ...a, submitted: at }, s, r); } catch (e) { console.error('golden exam award', e); }
 }
-export function sweep() { maybeDailyBackup(); /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
+export function sweep() { maybeDailyBackup(); /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];
@@ -766,7 +775,20 @@ export function xlsxExport(u, kind, id, classId) {
 /* ---------- Chuỗi học tập ----------
  * Mọi con số do server/streak.mjs tính từ hoạt động thật. Chuỗi chỉ học sinh
  * đó và giáo viên của lớp thấy; không có bảng xếp hạng chuỗi. */
-def('streak', 's', u => ({ ...streakSummary(u.id), hidden: !!(J(u.prefs)?.hideStreak) }));
+def('streak', 's', u => { const p = J(u.prefs) || {}; return { ...streakSummary(u.id), hidden: !!p.hideStreak, prefs: { card: p.streakCard ?? null, acc: p.streakAcc ?? null } }; });
+/* --- Chuỗi học tập (phần 3): ăn mừng khi vừa hoàn thành, mỗi ngày một lần,
+   gọi sau khi học sinh xem điểm. Máy chủ ghi mốc đã ăn mừng nên tải lại
+   trang hay đổi máy cũng không chạy lại. Mốc 50 không có huy hiệu riêng:
+   badge trả về null ở mốc đó, giao diện chỉ chúc mừng cột mốc. --- */
+def('streakCelebrate', 's', u => {
+  const s = streakSummary(u.id);
+  const c = celebrationInfo(u.id);
+  const badge = c.milestone ? (s.badges.find(b => b.key === 'streak' + c.milestone) || null) : null;
+  return { ...c, name: u.name, badge, newBadges: s.newBadges };
+});
+/* --- Chuỗi học tập (phần 4): dữ liệu "Trang chuỗi của em" — lịch tháng,
+   bộ sưu tập huy hiệu, lựa chọn màu thẻ/phụ kiện. `month` là YYYY-MM. --- */
+def('streakPage', 's', (u, d) => streakPageData(u.id, d?.month));
 def('studentStreak', 'ta', (u, d) => {
   const t = one(`SELECT * FROM users WHERE id=? AND role='student'`, d.user_id); if (!t) deny();
   if (!adm(u) && !one(`SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.teacher_id=?`, t.id, u.id)) deny();

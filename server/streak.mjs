@@ -6,6 +6,7 @@
 // dùng recordActivity() làm móc sẵn, xem cuối file).
 import { all, one, run, uid, now } from './db.mjs';
 import { answered } from './grading.mjs';
+import { notify } from './notify.mjs';
 
 export const VN = 7 * 36e5;
 export const vnDay = (ts = now()) => new Date(ts + VN).toISOString().slice(0, 10);
@@ -44,6 +45,25 @@ export function computeStreak(days, breaks, today) {
   for (const e of ends) { const w = walk(days, breaks, e); if (w.count > longest) longest = w.count; w.covered.forEach(x => coveredAll.add(x)); }
   return { current: cur.count, longest, total, covered: cur.covered, coveredAll };
 }
+/** Số khiên bảo vệ đang giữ (tối đa 2): mỗi tuần (thứ Hai–Chủ nhật) còn
+ * nguyên 1 ngày nghỉ tự động thì giữ 1 khiên; tuần nào đã lỡ 1 ngày (không
+ * phải ngày nghỉ lớp, không phải hôm nay/tương lai) thì khiên tuần đó đã
+ * dùng. Chỉ hiển thị — cách tính chuỗi trong walk() giữ nguyên: lỡ 2 ngày
+ * trong cùng một tuần vẫn đứt chuỗi (đã chốt trong tests/streak.test.mjs),
+ * khiên tuần trước không cứu được ngày lỡ thứ hai trong tuần này. */
+export function shieldCount(days, breaks, today) {
+  let n = 0;
+  for (const mon of [weekMonday(today), weekMonday(addDays(today, -7))]) {
+    let used = false;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(mon, i);
+      if (d >= today) break; // hôm nay chưa hết ngày, tương lai chưa tính
+      if (!days.has(d) && !breaks.has(d)) { used = true; break; }
+    }
+    if (!used) n++;
+  }
+  return n;
+}
 const statusOf = (d, days, breaks, covered, today) => d > today ? 'future' : days.has(d) ? 'studied' : d === today ? 'today' : breaks.has(d) ? 'break' : covered.has(d) ? 'rest' : 'missed';
 export function weekCells(days, breaks, today, covered) {
   const mon = weekMonday(today);
@@ -65,7 +85,7 @@ function attemptDays(userId) {
     const ord = J(a.ord)?.q || [], by = new Map(J(a.content).map(q => [q.id, q])), sv = J(a.saved) || {};
     if (!ord.length) continue;
     const done = ord.filter(id => { const q = by.get(id); return q && answered(q, sv[id]); }).length;
-    if (done * 2 >= ord.length) { const d = vnDay(a.submitted), old = out.get(d); if (!old || a.submitted < old.at) out.set(d, { source: 'attempt', at: a.submitted }); }
+    if (done * 2 >= ord.length) { const d = vnDay(a.submitted), old = out.get(d); if (!old) out.set(d, { source: 'attempt', at: a.submitted, count: 1 }); else { old.count = (old.count || 1) + 1; if (a.submitted < old.at) old.at = a.submitted; } }
   }
   return out;
 }
@@ -75,7 +95,7 @@ function essayDays(userId) {
     const qs = J(s.questions) || [], an = J(s.answers) || {};
     if (!qs.length) continue;
     const done = qs.filter(q => (an[q.id]?.text || '').trim() || (an[q.id]?.images || []).length).length;
-    if (done * 2 >= qs.length) { const d = vnDay(s.submitted), old = out.get(d); if (!old || s.submitted < old.at) out.set(d, { source: 'essay', at: s.submitted }); }
+    if (done * 2 >= qs.length) { const d = vnDay(s.submitted), old = out.get(d); if (!old) out.set(d, { source: 'essay', at: s.submitted, count: 1 }); else { old.count = (old.count || 1) + 1; if (s.submitted < old.at) old.at = s.submitted; } }
   }
   return out;
 }
@@ -94,7 +114,7 @@ function mistakeDays(userId) {
     const pool = new Set(reviewed);
     for (const r of revs) if (r.due <= d && vnDay(r.at) > d) pool.add(r.mistake_id);
     for (const m of stillDue) if (m.due <= d) pool.add(m.id);
-    if (reviewed.size > 0 && reviewed.size >= Math.min(5, pool.size)) { const at = Math.min(...revs.filter(r => vnDay(r.at) === d).map(r => r.at)); out.set(d, { source: 'mistake', at }); }
+    if (reviewed.size > 0 && reviewed.size >= Math.min(5, pool.size)) { const at = Math.min(...revs.filter(r => vnDay(r.at) === d).map(r => r.at)); out.set(d, { source: 'mistake', at, count: reviewed.size }); }
   }
   return out;
 }
@@ -183,6 +203,145 @@ export function nextAction(userId, today, hourVN = vnHour()) {
   return { kind: 'practice', text: 'Làm 1 bài luyện', href: '#/luyen-de' };
 }
 
+/* ---------- Ăn mừng khi vừa hoàn thành (phần 3) ----------
+ * Mốc 50 không có huy hiệu riêng (huy hiệu là 3·7·14·30·60·100) nhưng vẫn
+ * là mốc đổi dạng + pháo giấy — xem celebrationInfo và streakCelebrate. */
+/** Các mốc ăn mừng (ngày chuỗi). */
+export const MILESTONE_DAYS = [3, 7, 14, 30, 50, 100];
+/** Kiểm tra + ghi mốc ăn mừng của hôm nay. Chỉ ăn mừng khi hôm nay đã học
+ * xong và chưa ăn mừng hôm nay (tải lại trang hay đổi máy cũng không chạy
+ * lại; hai tab gọi cùng lúc chỉ một tab được ăn mừng nhờ PRIMARY KEY của
+ * bảng streak_celebrations + INSERT OR IGNORE). `prev` là chuỗi tính đến
+ * hết hôm qua, để giao diện lật số cũ sang số mới. */
+export function celebrationInfo(userId) {
+  ensureDays(userId);
+  const today = vnDay();
+  const days = new Set(all(`SELECT day FROM streak_days WHERE user_id=?`, userId).map(r => r.day));
+  const breaks = classBreakDays(userId);
+  const { current } = computeStreak(days, breaks, today);
+  const prev = computeStreak(days, breaks, prevDay(today)).current;
+  const studied = days.has(today);
+  const milestone = MILESTONE_DAYS.includes(current) ? current : null;
+  if (!studied) return { celebrate: false, current, prev, milestone, studied };
+  if (one(`SELECT 1 FROM streak_celebrations WHERE user_id=? AND day=?`, userId, today)) return { celebrate: false, current, prev, milestone, studied };
+  const r = run(`INSERT OR IGNORE INTO streak_celebrations(user_id,day,milestone,at) VALUES(?,?,?,?)`, userId, today, milestone, now());
+  if (!r.changes) return { celebrate: false, current, prev, milestone, studied };
+  return { celebrate: true, current, prev, milestone, studied };
+}
+
+/* ---------- Trang chuỗi của em (phần 4) ----------
+ * Mức cá heo và ngưỡng phụ kiện ở đây là gương của tierOf/ACCESSORIES
+ * trong public/js/streak-ui.js — hai bên phải đồng bộ, test phần 4
+ * kiểm tra ngưỡng trùng nhau qua API (setPrefs chỉ chấp nhận cái đã mở). */
+
+/** Mức cá heo theo số ngày (gương của tierOf phía client). */
+export const tierOf = n => { n = Math.max(0, Math.floor(n || 0)); return n === 0 ? 0 : n <= 2 ? 1 : n <= 6 ? 2 : n <= 13 ? 3 : n <= 29 ? 4 : n <= 99 ? 5 : 6; };
+/** Phụ kiện mở khóa theo chuỗi dài nhất tối thiểu (gương của ACCESSORIES). */
+export const ACCESSORY_NEEDS = { bubbles: 3, glasses: 14, crown: 30, stars: 100 };
+export const unlockedAcc = longest => Object.keys(ACCESSORY_NEEDS).filter(k => (longest || 0) >= ACCESSORY_NEEDS[k]);
+/** Lọc lựa chọn màu thẻ + phụ kiện theo chuỗi dài nhất: màu thẻ chỉ được
+ * chọn mức đã mở (mức <= tierOf(longest)), phụ kiện chỉ được chọn cái đã
+ * mở khóa. `null` nghĩa là xóa lựa chọn (về mặc định). Giá trị chưa mở
+ * hoặc sai định dạng thì bỏ qua — giữ lựa chọn cũ, không báo lỗi. */
+export function sanitizeStreakPrefs(prefs, longest) {
+  const out = {};
+  const c = prefs?.card, a = prefs?.acc;
+  if (c === null) out.card = null;
+  else if (Number.isInteger(c) && c >= 0 && c <= tierOf(longest)) out.card = c;
+  if (a === null) out.acc = null;
+  else if (typeof a === 'string' && unlockedAcc(longest).includes(a)) out.acc = a;
+  return out;
+}
+
+/** Hoạt động từng ngày trong một tháng (YYYY-MM): số việc đã làm + trạng
+ * thái ngày (đã học/nghỉ tự động/nghỉ lễ/bỏ lỡ/hôm nay/chưa tới). Số việc
+ * đếm từ hoạt động thật: bài nộp đủ 50% câu, tự luận nộp đủ 50%, số câu
+ * sai đã ôn trong ngày, bài Phòng code đã giải. Tháng sai định dạng thì
+ * lấy tháng hiện tại. */
+export function monthActivity(userId, ym) {
+  ensureDays(userId);
+  if (!/^\d{4}-\d{2}$/.test(ym || '')) ym = vnDay().slice(0, 7);
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const counts = new Map();
+  const add = (d, n) => counts.set(d, (counts.get(d) || 0) + n);
+  for (const [d, v] of attemptDays(userId)) if (d.startsWith(ym)) add(d, v.count || 1);
+  for (const [d, v] of essayDays(userId)) if (d.startsWith(ym)) add(d, v.count || 1);
+  for (const [d, v] of mistakeDays(userId)) if (d.startsWith(ym)) add(d, v.count || 1);
+  for (const r of all(`SELECT day FROM streak_days WHERE user_id=? AND source='code'`, userId)) if (r.day.startsWith(ym)) add(r.day, 1);
+  const days = new Set(all(`SELECT day FROM streak_days WHERE user_id=?`, userId).map(r => r.day));
+  /* Ngày đã vào sổ chuỗi mà không đếm được việc nào từ nguồn trên (vd hàng
+     ghi trực tiếp) thì tính 1 việc — ngày đó chắc chắn đã học gì đó. */
+  for (const d of days) if (d.startsWith(ym) && !(counts.get(d) > 0)) counts.set(d, 1);
+  const breaks = classBreakDays(userId);
+  const { coveredAll } = computeStreak(days, breaks, vnDay());
+  const today = vnDay();
+  const out = [];
+  for (let n = 1; n <= lastDay; n++) {
+    const d = `${ym}-${String(n).padStart(2, '0')}`;
+    out.push({ day: d, count: counts.get(d) || 0, status: statusOf(d, days, breaks, coveredAll, today) });
+  }
+  return { ym, days: out };
+}
+
+/** Dữ liệu cho "Trang chuỗi của em" (phần 4): tóm tắt chuỗi + lịch tháng
+ * + toàn bộ huy hiệu (đã đạt/chưa đạt) + lựa chọn đã lưu (màu thẻ, phụ
+ * kiện, âm thanh, nhắc). Không có điểm số, không có trường/lớp. */
+export function streakPageData(userId, monthYm) {
+  const s = streakSummary(userId);
+  const ym = /^\d{4}-\d{2}$/.test(monthYm || '') ? monthYm : vnDay().slice(0, 7);
+  const month = monthActivity(userId, ym);
+  const earned = new Map(storedBadges(userId).map(b => [b.key, b.at]));
+  const badgesAll = BADGES.map(b => ({ ...b, earned: earned.has(b.key), at: earned.get(b.key) || null }));
+  const stored = J(one(`SELECT prefs FROM users WHERE id=?`, userId)?.prefs) || {};
+  /* Khóa lưu trong prefs là streakCard/streakAcc; sanitize đọc card/acc. */
+  const clean = sanitizeStreakPrefs({ card: stored.streakCard, acc: stored.streakAcc }, s.longest);
+  return {
+    ...s,
+    month, badgesAll,
+    prefs: {
+      card: clean.card ?? null,
+      acc: clean.acc ?? null,
+      sound: !!stored.streakSound,
+      remind: stored.streakRemind !== false,
+    },
+  };
+}
+
+/* ---------- Nhắc giữ chuỗi (phần 5) ----------
+ * Quét chạy từ sweep() (mỗi 30 giây) nhưng chỉ gửi trong khung 19:00–
+ * 20:30 giờ VN, tối đa một lần mỗi học sinh mỗi ngày (nhờ UNIQUE của
+ * notices + kiểm tra ref trước), và chỉ khi học sinh còn chuỗi (current
+ * > 0), chưa học hôm nay, chưa tắt nhắc (prefs.streakRemind). Nhắc nhẹ,
+ * không đếm ngược, không dọa mất chuỗi. Học sinh đã nộp bài/ôn câu sai
+ * hôm nay (dù chưa vào sổ streak_days vì chưa mở trang gọi
+ * streakSummary) cũng không bị nhắc. */
+export function sweepStreakReminders(at = now()) {
+  const dt = new Date(at + VN);
+  const mins = dt.getUTCHours() * 60 + dt.getUTCMinutes();
+  if (mins < 19 * 60 || mins >= 20 * 60 + 30) return { sent: 0, checked: 0, window: false };
+  const day = vnDay(at);
+  const start = Date.parse(day + 'T00:00:00+07:00'), end = start + 864e5;
+  const ref = 'streak-remind:' + day;
+  let sent = 0, checked = 0;
+  for (const u of all(`SELECT u.id, u.prefs FROM users u WHERE u.role='student' AND EXISTS (SELECT 1 FROM streak_days sd WHERE sd.user_id=u.id)`)) {
+    checked++;
+    const prefs = J(u.prefs) || {};
+    if (prefs.streakRemind === false) continue;
+    if (one(`SELECT 1 FROM notices WHERE user_id=? AND kind='streak' AND ref=?`, u.id, ref)) continue;
+    if (one(`SELECT 1 FROM streak_days WHERE user_id=? AND day=?`, u.id, day)) continue;
+    if (one(`SELECT 1 FROM attempts WHERE user_id=? AND submitted IS NOT NULL AND submitted>=? AND submitted<?`, u.id, start, end)) continue;
+    if (one(`SELECT 1 FROM essay_subs WHERE user_id=? AND submitted IS NOT NULL AND submitted>=? AND submitted<?`, u.id, start, end)) continue;
+    if (one(`SELECT 1 FROM mistake_reviews WHERE user_id=? AND at>=? AND at<?`, u.id, start, end)) continue;
+    const days = new Set(all(`SELECT day FROM streak_days WHERE user_id=?`, u.id).map(r => r.day));
+    const { current } = computeStreak(days, classBreakDays(u.id), day);
+    if (current <= 0) continue;
+    const r = notify(u.id, 'streak', 'Giữ chuỗi học tập', 'Chuỗi của bạn đang chờ hôm nay — dành 5 phút học một việc nhỏ nhé.', ref);
+    if (r.changes) sent++;
+  }
+  return { sent, checked, window: true };
+}
+
 /* ---------- Tóm tắt đầy đủ cho một học sinh ---------- */
 export function streakSummary(userId, opts = {}) {
   ensureDays(userId);
@@ -194,6 +353,9 @@ export function streakSummary(userId, opts = {}) {
   const { badges, newBadges } = opts.teacher ? { badges: storedBadges(userId), newBadges: [] } : awardBadges(userId, longest);
   return {
     today, studied, current, longest, total,
+    /* --- Chuỗi học tập (phần 5): giờ VN hiện tại + số khiên đang giữ --- */
+    hour: vnHour(),
+    shields: shieldCount(days, breaks, today),
     state: total === 0 ? 'none' : current > 0 ? 'alive' : 'broken',
     brokenMsg: total > 0 && current === 0 ? `Chuỗi đã đứt, nhưng kỷ lục ${longest} ngày của bạn vẫn còn đó. Bắt đầu lại từ hôm nay nhé.` : null,
     week: weekCells(days, breaks, today, covered),

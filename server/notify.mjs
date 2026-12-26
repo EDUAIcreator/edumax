@@ -23,7 +23,10 @@ run(`CREATE INDEX IF NOT EXISTS i_notices_user ON notices(user_id, created DESC)
 /** Tạo một thông báo; trùng (người, loại, ref) thì bỏ qua để không spam. */
 export function notify(userId, kind, title, body, ref) {
   if (!userId) return;
-  run('INSERT OR IGNORE INTO notices(id,user_id,kind,title,body,ref,created) VALUES(?,?,?,?,?,?,?)', uid(), userId, kind, title, body, ref == null ? null : String(ref), now());
+  // Trả về kết quả INSERT để bên gọi biết thông báo có thật sự được tạo mới
+  // không (changes = 1) hay đã trùng (changes = 0) — Lịch thi dùng để chỉ
+  // gửi Web Push khi thông báo mới được tạo, tránh đẩy trùng.
+  return run('INSERT OR IGNORE INTO notices(id,user_id,kind,title,body,ref,created) VALUES(?,?,?,?,?,?,?)', uid(), userId, kind, title, body, ref == null ? null : String(ref), now());
 }
 export function notifyAdmins(kind, title, body, ref) { for (const a of all("SELECT id FROM users WHERE role='admin'")) notify(a.id, kind, title, body, ref); }
 export function notifyMembers(classId, kind, title, body, ref) {
