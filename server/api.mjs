@@ -99,9 +99,29 @@ def('addMembers', T, (u, d) => {
 });
 def('bulkStudents', T, (u, d) => {
   cls(u, d.class_id); const rows = d.rows || []; if (!rows.length) throw new E('Chưa có học sinh nào.'); if (rows.length > 50) throw new E('Mỗi đợt tối đa 50 học sinh.');
-  const seen = new Set(), out = rows.map(r => { const username = String(r[0] || '').trim().toLowerCase(), name = String(r[1] || '').normalize('NFC').trim(); let err = ''; if (!nameOk(username)) err = 'Tên đăng nhập không hợp lệ'; else if (!name) err = 'Thiếu họ tên'; else if (seen.has(username)) err = 'Trùng trong danh sách'; else if (one('SELECT 1 FROM users WHERE username=?', username)) err = 'Tên đăng nhập đã tồn tại'; seen.add(username); return { username, name, err }; });
-  if (!d.confirm) return { rows: out }; if (out.some(r => r.err)) throw new E('Danh sách còn dòng lỗi, chưa tạo tài khoản nào.');
-  tx(() => { for (const r of out) { r.pass = tempPass(); const id = makeUser({ ...r, role: 'student', must: 1 }); run("INSERT INTO members VALUES(?,?,'active',?)", d.class_id, id, now()); } }); log(u, 'tạo hàng loạt', String(out.length)); return { rows: out };
+  const cname = one('SELECT name FROM classes WHERE id=?', d.class_id)?.name || '';
+  const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  const isHead = r => /ho ten|ten dang nhap/.test(fold(r[0] || ''));
+  const list = rows.filter(r => Array.isArray(r) && r.some(x => String(x ?? '').trim()) && !isHead(r));
+  if (!list.length) throw new E('Chưa có học sinh nào.');
+  const seen = new Set(), out = list.map(r => {
+    let username = '', name = '', pass = '', err = '';
+    if (r.length >= 6) { // Mẫu 8 cột: Họ tên, Ngày sinh, Giới tính, Lớp, Trường học, Email/tên đăng nhập, SĐT phụ huynh, Mật khẩu tạm
+      name = String(r[0] || '').normalize('NFC').trim(); username = String(r[5] || '').trim().toLowerCase(); pass = String(r[7] || '').trim();
+      const fc = String(r[3] || '').trim();
+      if (fc && fold(fc).replace(/\s+/g, '') !== fold(cname).replace(/\s+/g, '')) err = `Lớp trong file (${fc}) khác lớp đang nhập (${cname})`;
+    } else { username = String(r[0] || '').trim().toLowerCase(); name = r.slice(1).join(',').normalize('NFC').trim(); } // 2 cột cũ
+    if (!err && !name) err = 'Thiếu họ tên';
+    if (!err && !username) username = fold(name).replace(/[^a-z0-9]+/g, '').slice(0, 40); // Tự tạo từ họ tên
+    if (!err && !nameOk(username)) err = 'Tên đăng nhập không hợp lệ';
+    if (!err && pass && (pass.length < 6 || pass.length > 64)) err = 'Mật khẩu tạm phải từ 6 đến 64 ký tự';
+    if (!err && seen.has(username)) err = 'Trùng trong danh sách';
+    else if (!err && one('SELECT 1 FROM users WHERE username=?', username)) err = 'Tên đăng nhập đã tồn tại';
+    seen.add(username); return { username, name, pass: pass || null, err };
+  });
+  if (!d.confirm) return { rows: out.map(({ username, name, err }) => ({ username, name, err })) };
+  if (out.some(r => r.err)) throw new E('Danh sách còn dòng lỗi, chưa tạo tài khoản nào.');
+  tx(() => { for (const r of out) { r.pass = r.pass || tempPass(); const id = makeUser({ username: r.username, name: r.name, role: 'student', pass: r.pass, must: 1 }); run("INSERT INTO members VALUES(?,?,'active',?)", d.class_id, id, now()); } }); log(u, 'tạo hàng loạt', String(out.length)); return { rows: out };
 });
 
 /* ---------- Thư viện và đề ---------- */
