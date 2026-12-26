@@ -83,6 +83,10 @@ function canServerAction(action, role) {
   if (action === 'profileStatus' || action === 'completeProfile') return UU_STAFF_ROLES.has(r) || r === 'student';
   // Ghi trường cho lớp (1 cú bấm ở chi tiết lớp / màn hình hoàn thiện).
   if (action === 'setClassSchool') return UU_STAFF_ROLES.has(r);
+  // Đổi tên lớp (26/12/2026 — quy tắc không xóa lớp trên Firebase: đổi
+  // tên là một trong hai cách dẹp lớp; giáo viên chỉ đổi tên lớp mình phụ
+  // trách, kiểm tra tiếp phạm vi trong handler).
+  if (action === 'renameClass') return UU_STAFF_ROLES.has(r);
   // Xóa/sửa hàng loạt (23:45 ngày 25/12/2026): quản trị mọi tài khoản;
   // giáo viên chỉ học sinh trong lớp/trường của mình (kiểm tra tiếp ở
   // từng dòng trong handler); chặn cứng tài khoản Quản trị hệ thống ở
@@ -455,6 +459,10 @@ function publicAccountItem(u, classIds) {
     classes: classIds,
     status: u.status || '',
     studentCode: u.studentCode || '',
+    // 26/12/2026 (thêm Giới tính HS): trả code đã chuẩn hóa, CHỈ cho học
+    // sinh; tài khoản cũ (không có gender, hoặc còn giá trị cũ 'Nam'/'Nữ')
+    // → '' = chưa ghi.
+    gender: u.role === 'student' ? (cleanGender(u.gender) || '') : '',
   };
 }
 
@@ -632,7 +640,10 @@ function findDuplicateClass(classes, name, school, exceptId) {
   return null;
 }
 // Lập kế hoạch gộp lớp — THUẦN (không gọi Firestore, để test được offline):
-// mọi tham chiếu tới id thừa chuyển sang id giữ, id thừa bị xoá.
+// mọi tham chiếu tới id thừa chuyển sang id giữ; id thừa được GIỮ LẠI —
+// đổi tên đánh dấu đã gộp + gỡ hết học sinh (studentIds []), KHÔNG xóa
+// tài liệu lớp trên Firebase (quy tắc của Chloe 26/12/2026: chỉ đổi tên
+// lớp hoặc gỡ học sinh khỏi lớp).
 // data: {classes, enrollments, teachingAssignments, examAssignments,
 // users}. Trả {ops, summary} với ops là [{kind:'update'|'delete', path,
 // fields?, updateMask?}] để handler dịch thành updateWrite/deleteWrite.
@@ -640,7 +651,17 @@ function findDuplicateClass(classes, name, school, exceptId) {
 // - teachingAssignments: chuyển classId; trùng (cùng GV + môn ở lớp giữ)
 //   thì xoá bản thừa. - examAssignments: thay id thừa trong classIds bằng
 //   id giữ (gộp trùng). - users: thay id thừa trong classes bằng id giữ
-//   (gộp trùng). - classes: lớp giữ gộp studentIds; lớp thừa xoá.
+//   (gộp trùng). - classes: lớp giữ gộp studentIds; lớp thừa đổi tên +
+//   studentIds []. (delete chỉ còn cho enrollments/teachingAssignments
+//   thừa trùng — không bao giờ cho classes/.)
+// Tên đánh dấu lớp đã gộp: "<tên cũ> (đã gộp vào <tên lớp giữ>)", tối đa
+// 80 ký tự như cleanClass; code (mã lớp / id) chỉ thêm khi tên đó đã trùng
+// với lớp khác để không sinh nhóm trùng mới.
+function mergedClassName(oldName, keepName, code) {
+  const suffix = ' (đã gộp vào ' + String(keepName || '') + (code ? ' · ' + String(code) : '') + ')';
+  const old = String(oldName || '');
+  return (old + suffix).length <= 80 ? old + suffix : old.slice(0, Math.max(0, 80 - suffix.length)) + suffix;
+}
 function planClassMerge(data, keepId, mergeIds) {
   const d = data || {};
   const drop = {};
@@ -653,7 +674,7 @@ function planClassMerge(data, keepId, mergeIds) {
     if (!(d.classes || []).some((c) => c && c.id === id)) throw new Error('Không tìm thấy lớp cần gộp ' + id + '.');
   }
   const ops = [];
-  const summary = { enrollments: 0, enrollmentsDeleted: 0, assignments: 0, assignmentsDeleted: 0, examAssignments: 0, users: 0, classesDeleted: dropIds.length, keptStudentIds: 0 };
+  const summary = { enrollments: 0, enrollmentsDeleted: 0, assignments: 0, assignmentsDeleted: 0, examAssignments: 0, users: 0, classesRenamed: dropIds.length, renamed: [], keptStudentIds: 0 };
   const inDrop = (id) => !!drop[id];
   // enrollments
   const keptPairs = new Set();
@@ -689,7 +710,8 @@ function planClassMerge(data, keepId, mergeIds) {
     ops.push({ kind: 'update', path: 'users/' + u.id, fields: { classes: next }, updateMask: ['classes'] });
     summary.users++;
   });
-  // classes: lớp giữ gộp studentIds; lớp thừa xoá
+  // classes: lớp giữ gộp studentIds; lớp thừa GIỮ LẠI — đổi tên đánh dấu
+  // đã gộp + gỡ hết học sinh, KHÔNG xóa tài liệu lớp trên Firebase.
   const mergedStudentIds = [];
   (d.classes || []).forEach((c) => {
     if (!c || !c.id) return;
@@ -698,7 +720,19 @@ function planClassMerge(data, keepId, mergeIds) {
   });
   summary.keptStudentIds = mergedStudentIds.length;
   ops.push({ kind: 'update', path: 'classes/' + keepId, fields: { studentIds: mergedStudentIds }, updateMask: ['studentIds'] });
-  dropIds.forEach((id) => ops.push({ kind: 'delete', path: 'classes/' + id }));
+  // Tên mới cho lớp thừa; trùng tên (đã chuẩn hoá) với lớp giữ, lớp khác
+  // còn lại, hay lớp thừa đã đổi tên trước đó trong cùng đợt thì thêm mã
+  // lớp để phân biệt — không sinh nhóm trùng mới.
+  const takenNames = new Set();
+  (d.classes || []).forEach((c) => { if (c && c.id && !inDrop(c.id)) takenNames.add(classDupKey(c.name, c.school)); });
+  dropIds.forEach((id) => {
+    const dc = (d.classes || []).find((c) => c && c.id === id) || {};
+    let nm = mergedClassName(dc.name, keep.name, '');
+    if (takenNames.has(classDupKey(nm, dc.school))) nm = mergedClassName(dc.name, keep.name, dc.joinCode || id);
+    takenNames.add(classDupKey(nm, dc.school));
+    summary.renamed.push({ id: id, name: nm });
+    ops.push({ kind: 'update', path: 'classes/' + id, fields: { name: nm, studentIds: [] }, updateMask: ['name', 'studentIds'] });
+  });
   return { ops, summary };
 }
 
@@ -1360,6 +1394,10 @@ function validateUpdateAccountPatch(patch, actorRole, targetRole) {
     if (keys.indexOf('school') >= 0) return { ok: false, error: 'Giáo viên không sửa được trường — trường cố định theo Đơn vị công tác của bạn.' };
   }
   if (targetRole === 'student' && keys.indexOf('workUnit') >= 0) return { ok: false, error: 'Học sinh không có Đơn vị công tác.' };
+  // 26/12/2026 (thêm Giới tính HS): chỉ học sinh mới có giới tính; giá trị
+  // phải chuẩn hóa được về male/female, không ghi đè thành giá trị sai.
+  if (targetRole !== 'student' && keys.indexOf('gender') >= 0) return { ok: false, error: 'Chỉ học sinh mới có giới tính.' };
+  if (patch.gender !== undefined && cleanGender(patch.gender) === null) return { ok: false, error: 'Giới tính không hợp lệ (chỉ Nam hoặc Nữ).' };
   if (targetRole !== 'student' && keys.indexOf('classes') >= 0) return { ok: false, error: 'Chỉ học sinh mới có lớp.' };
   if (patch.name !== undefined && !cleanText(patch.name, 120)) return { ok: false, error: 'Họ tên không được để trống.' };
   if (patch.email !== undefined && patch.email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(patch.email))) return { ok: false, error: 'Email chưa đúng định dạng.' };
@@ -1731,6 +1769,20 @@ function cleanUsername(value) {
   const s = cleanText(value, 80);
   if (!s || /[/\s]/.test(s)) return '';
   return s;
+}
+
+// 26/12/2026 (thêm Giới tính HS): chuẩn hóa về code 'male' | 'female'.
+// Chấp nhận code sẵn + 'Nam'/'Nữ'/'Male'/'Female'/'M'/'F' (không phân biệt
+// hoa thường/khoảng trắng, 'Nữ' có/không dấu). ''/null/undefined → '' (chưa
+// ghi). Giá trị khác → null (không hợp lệ — bên gọi báo 400 / lỗi dòng,
+// KHÔNG tự đoán giới tính). Chỉ dùng cho học sinh; dedup không dùng.
+function cleanGender(value) {
+  if (value === undefined || value === null) return '';
+  const v = String(value).trim().toLowerCase();
+  if (!v) return '';
+  if (v === 'male' || v === 'm' || v === 'nam') return 'male';
+  if (v === 'female' || v === 'f' || v === 'nữ' || v === 'nu') return 'female';
+  return null;
 }
 
 // Sinh mật khẩu tạm + ghi hash vào passwordResetRequests/{uid}. Trả
@@ -2109,6 +2161,10 @@ async function handler(req, res) {
       const username = cleanUsername(data.username);
       const name = cleanText(data.name, 120);
       if (!username || !name) throw new ApiError(400, 'Học sinh cần họ tên và tên đăng nhập.', 'users-units/invalid');
+      // 26/12/2026 (thêm Giới tính HS): không bắt buộc; có giá trị thì phải
+      // chuẩn hóa được về male/female, sai thì 400 (không tự đoán).
+      const gender = cleanGender(data.gender);
+      if (gender === null) throw new ApiError(400, 'Giới tính không hợp lệ (chỉ Nam hoặc Nữ).', 'users-units/invalid');
       const alias = await firestoreGet(admin, `usernames/${username}`);
       if (alias) throw new ApiError(400, 'Tên đăng nhập đã tồn tại.', 'users-units/exists');
       const uid = cleanId(data.uid, 120) || ('u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
@@ -2138,7 +2194,7 @@ async function handler(req, res) {
         }
         throw new ApiError(400, uuDuplicateMessage(dup, dupClsName), 'users-units/duplicate');
       }
-      const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
+      const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), gender, mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
       const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const stuWrites = [
         updateWrite(admin, `users/${uid}`, item),
@@ -2207,6 +2263,10 @@ async function handler(req, res) {
         if (!name) { fail('Thiếu họ tên.'); continue; }
         if (!username) { fail('Thiếu tên đăng nhập.'); continue; }
         if (!classId) { fail('Thiếu lớp học.'); continue; }
+        // 26/12/2026 (thêm Giới tính HS): không bắt buộc; có giá trị thì
+        // phải chuẩn hóa được về male/female, sai thì lỗi theo dòng.
+        const gender = cleanGender(data.gender);
+        if (gender === null) { fail('Giới tính không hợp lệ (chỉ Nam hoặc Nữ).'); continue; }
         // 26/12/2026 (sửa "không nhập được hàng loạt"): toàn bộ phần await
         // của 1 dòng (đọc lớp, đọc alias, kiểm tra quyền, ghi tài khoản)
         // bọc trong try/catch — 1 dòng lỗi thì dòng đó báo lỗi kèm bước,
@@ -2234,7 +2294,7 @@ async function handler(req, res) {
           // báo rõ tài khoản đã có (tên + tên đăng nhập + lớp).
           const dupRow = uuFindDuplicateStudent(serverUsers.concat(createdInBatch), { username, studentCode: cleanText(data.studentCode, 40), fullName: name, dob: cleanText(data.dob, 40), classId, school: stuSchool });
           if (dupRow) { results.push({ row: rowNo, status: 'skipped', message: uuDuplicateMessage(dupRow, classNameById[classId] || ''), username: dupRow.student.username }); continue; }
-          const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
+          const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), gender, mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
           const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i;
           const stuWrites = [
             updateWrite(admin, `users/${uid}`, item),
@@ -2657,8 +2717,14 @@ async function handler(req, res) {
       const classId = cleanId(body.classId, 80);
       const classIds = Array.isArray(body.classIds) ? body.classIds.map((c) => cleanId(c, 80)).filter(Boolean) : [];
       const newClass = isObject(body.newClass) ? body.newClass : null;
-      if (!school && !classId && !classIds.length && !newClass) throw new ApiError(400, 'Chưa có thông tin để hoàn thiện.', 'users-units/invalid');
       const isStudent = profile.role === 'student';
+      // 26/12/2026 (thêm Giới tính HS): học sinh tự ghi giới tính của mình
+      // (không bắt buộc — chỉ nhận khi có, sai thì 400, không chặn hoàn
+      // thiện trường/lớp; cập nhật chỉ-giới-tính cũng được chấp nhận).
+      // Giáo viên không có trường này.
+      const gender = isStudent ? cleanGender(body.gender) : '';
+      if (gender === null) throw new ApiError(400, 'Giới tính không hợp lệ (chỉ Nam hoặc Nữ).', 'users-units/invalid');
+      if (!school && !classId && !classIds.length && !newClass && !gender) throw new ApiError(400, 'Chưa có thông tin để hoàn thiện.', 'users-units/invalid');
       const [classes, enrollments, assignments] = await Promise.all([
         firestoreList(admin, 'classes'),
         firestoreList(admin, 'enrollments'),
@@ -2684,6 +2750,11 @@ async function handler(req, res) {
         }
         finalSchool = school;
         writes.push(updateWrite(admin, `users/${payload.sub}`, isStudent ? { school: finalSchool } : { workUnit: finalSchool }, { updateMask: { fieldPaths: isStudent ? ['school'] : ['workUnit'] } }));
+      }
+      // 26/12/2026 (thêm Giới tính HS): học sinh tự ghi giới tính (chỉ khi
+      // có giá trị; không bắt buộc nên '' = không đổi).
+      if (gender && isStudent) {
+        writes.push(updateWrite(admin, `users/${payload.sub}`, { gender }, { updateMask: { fieldPaths: ['gender'] } }));
       }
       if (isStudent) {
         if (classId) {
@@ -2788,12 +2859,38 @@ async function handler(req, res) {
       await firestoreCommit(admin, [updateWrite(admin, `classes/${classId}`, { school }, { updateMask: { fieldPaths: ['school'] } })]);
       await writeAudit(admin, { actorUid: payload.sub, action: 'class.set-school', target: classId, orgId: '', before: { school: cls.school || '' }, after: { school } });
       result = { ok: true, class: { id: classId, name: cls.name || '', school } };
+    } else if (action === 'renameClass') {
+      // 26/12/2026 (quy tắc không xóa lớp trên Firebase): đổi tên là cách
+      // dẹp lớp đúng quy tắc — nút "Đổi tên lớp" ở trang chi tiết lớp.
+      // Quản trị đổi tên mọi lớp; giáo viên chỉ lớp mình phụ trách
+      // (myClassIds). Tên mới không được trùng tên + trường với lớp khác
+      // (trừ chính nó) để không sinh nhóm trùng mới.
+      if (!canServerAction('renameClass', profile.role)) throw new ApiError(403, 'Vai trò của bạn không đổi được tên lớp.', 'users-units/forbidden');
+      const classId = cleanId(body.classId, 80);
+      const newName = cleanText(body.name, 80);
+      if (!classId || !newName) throw new ApiError(400, 'Cần lớp và tên mới.', 'users-units/invalid');
+      const cls = await firestoreGet(admin, `classes/${classId}`);
+      if (!cls) throw new ApiError(404, 'Không tìm thấy lớp.', 'users-units/not-found');
+      const isManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      if (!isManager) {
+        const { myClassIds: mine } = await myClassIds(admin, payload.sub, scope);
+        if (!mine.includes(classId)) throw new ApiError(403, 'Bạn không phụ trách lớp này.', 'users-units/forbidden');
+      }
+      if (newName !== (cls.name || '')) {
+        const classes = await firestoreList(admin, 'classes');
+        const dup = findDuplicateClass(classes, newName, cls.school || '', classId);
+        if (dup) throw new ApiError(400, 'Đã có lớp “' + dup.name + '”' + (cls.school ? ' ở ' + cls.school : '') + ' — chọn tên khác.', 'users-units/class-exists');
+      }
+      await firestoreCommit(admin, [updateWrite(admin, `classes/${classId}`, { name: newName }, { updateMask: { fieldPaths: ['name'] } })]);
+      await writeAudit(admin, { actorUid: payload.sub, action: 'class.rename', target: classId, orgId: '', before: { name: cls.name || '' }, after: { name: newName } });
+      result = { ok: true, class: { id: classId, name: newName } };
     } else if (action === 'mergeClasses') {
       // 26/12/2026: gộp lớp trùng tên — CHỈ quản trị hệ thống. Chloe chọn
       // lớp giữ cho từng nhóm ở công cụ trong app; máy chủ không tự chọn.
-      // Chuyển enrollments + phân công + giao bài + tài khoản sang id giữ,
-      // xoá id thừa, ghi audit. Chỉ chạy khi admin gọi với keepId +
-      // mergeIds cụ thể — không gộp tự động.
+      // Chuyển enrollments + phân công + giao bài + tài khoản sang id giữ;
+      // lớp thừa được GIỮ LẠI, đổi tên đánh dấu đã gộp và gỡ hết học sinh
+      // (KHÔNG xóa tài liệu lớp trên Firebase), ghi audit. Chỉ chạy khi
+      // admin gọi với keepId + mergeIds cụ thể — không gộp tự động.
       if (!canServerAction('mergeClasses', profile.role)) {
         throw new ApiError(403, 'Chỉ quản trị hệ thống gộp được lớp trùng.', 'users-units/forbidden');
       }
@@ -2824,7 +2921,7 @@ async function handler(req, res) {
       try {
         await writeAudit(admin, { actorUid: payload.sub, action: 'class.merge', target: keepId, orgId: '', before: { mergedIds: mergeIds }, after: { name: keptCls.name || '', moved: plan.summary } });
       } catch (e) { /* audit lỗi không chặn gộp lớp */ }
-      result = { ok: true, kept: { id: keepId, name: keptCls.name || '', school: keptCls.school || '' }, mergedIds: mergeIds, moved: plan.summary };
+      result = { ok: true, kept: { id: keepId, name: keptCls.name || '', school: keptCls.school || '' }, mergedIds: mergeIds, renamed: plan.summary.renamed, moved: plan.summary };
     } else if (action === 'bulkDeleteAccounts') {
       // 23:45 ngày 25/12/2026: xóa hàng loạt tài khoản (tối đa 200/lần).
       // - Quản trị: mọi tài khoản TRỪ tài khoản Quản trị hệ thống (chặn
@@ -2968,7 +3065,7 @@ async function handler(req, res) {
       };
       if (updPatch.name !== undefined) updSet('name', cleanText(updPatch.name, 120));
       if (updPatch.dob !== undefined) updSet('dob', cleanText(updPatch.dob, 40));
-      if (updPatch.gender !== undefined) updSet('gender', cleanText(updPatch.gender, 20));
+      if (updPatch.gender !== undefined) updSet('gender', cleanGender(updPatch.gender));
       if (updPatch.studentCode !== undefined) updSet('studentCode', cleanText(updPatch.studentCode, 40));
       if (updPatch.email !== undefined) updSet('email', cleanText(updPatch.email, 120));
       if (updPatch.phone !== undefined) updSet('phone', cleanText(updPatch.phone, 40));
@@ -3035,11 +3132,13 @@ module.exports = handler;
 module.exports.cleanClass = cleanClass;
 module.exports.findDuplicateClass = findDuplicateClass;
 module.exports.planClassMerge = planClassMerge;
+module.exports.mergedClassName = mergedClassName;
 module.exports.cleanGradebook = cleanGradebook;
 module.exports.genTempPassword = genTempPassword;
 module.exports.mapMainRole = mapMainRole;
 module.exports.canServerAction = canServerAction;
 module.exports.cleanUsername = cleanUsername;
+module.exports.cleanGender = cleanGender; // 26/12/2026 (thêm Giới tính HS)
 module.exports.normSchool = normSchool;
 module.exports.uuFindDuplicateStudent = uuFindDuplicateStudent;
 module.exports.uuDuplicateMessage = uuDuplicateMessage;

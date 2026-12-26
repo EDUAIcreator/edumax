@@ -2636,6 +2636,9 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
             studentCode: String(row.studentCode || '').trim().slice(0, 40),
             dob: String(row.dob || '').trim().slice(0, 40),
             phone: String(row.phone || '').trim().slice(0, 40),
+            // 26/12/2026 (thêm Giới tính HS): chỉ ghi code hợp lệ; giá trị
+            // lạ/không có thì '' (chưa ghi). Shim đã chuẩn hóa trước khi gọi.
+            gender: (row.gender === 'male' || row.gender === 'female') ? row.gender : '',
             mustChange: true,
             emailVerified: false,
             createdAt: serverTimestamp(),
@@ -3042,7 +3045,14 @@ async function adminUpdateUser(uid, patch = {}) {
     if (patch.dob !== undefined) data.dob = String(patch.dob).trim().slice(0, 40);
     if (patch.phone !== undefined) data.phone = String(patch.phone).trim().slice(0, 40);
     if (patch.email !== undefined) data.email = String(patch.email).trim().slice(0, 120);
-    if (patch.gender !== undefined) data.gender = String(patch.gender).trim().slice(0, 20);
+    // 26/12/2026 (thêm Giới tính HS): chỉ ghi code hợp lệ (male/female/'');
+    // giá trị lạ thì bỏ qua, không ghi đè thành giá trị sai.
+    if (patch.gender !== undefined) {
+      const g = String(patch.gender).trim().toLowerCase();
+      if (g === '' || g === 'male' || g === 'female') data.gender = g;
+      else if (g === 'nam' || g === 'm') data.gender = 'male';
+      else if (g === 'nữ' || g === 'nu' || g === 'f') data.gender = 'female';
+    }
     if (patch.parentContact !== undefined) data.parentContact = String(patch.parentContact).trim().slice(0, 120);
     if (patch.classes !== undefined && Array.isArray(patch.classes)) data.classes = patch.classes.map((c) => String(c)).filter(Boolean);
     else if (patch.classId !== undefined) data.classes = patch.classId ? [String(patch.classId)] : [];

@@ -231,6 +231,11 @@
     return callApi('setClassSchool', { classId: classId, school: school });
   }
 
+  // Đổi tên lớp (26/12/2026 — quy tắc không xóa lớp trên Firebase).
+  async function renameClass(classId, name) {
+    return callApi('renameClass', { classId: classId, name: name });
+  }
+
   // 23:45 ngày 25/12/2026: xóa hàng loạt tài khoản (tối đa 200/lần).
   // Server chặn cứng tài khoản Quản trị hệ thống + ghi audit vào auditLogs.
   async function bulkDeleteAccounts(uids) {
@@ -255,7 +260,8 @@
 
   // 26/12/2026: gộp lớp trùng tên (chỉ quản trị hệ thống). keepId: id lớp
   // giữ; mergeIds: id các lớp thừa (chuyển mọi tham chiếu sang lớp giữ rồi
-  // xoá). Chỉ gọi khi quản trị đã chọn lớp giữ cho từng nhóm trùng.
+  // đổi tên dẹp — KHÔNG xóa tài liệu lớp trên Firebase). Chỉ gọi khi quản
+  // trị đã chọn lớp giữ cho từng nhóm trùng.
   async function mergeClasses(data) {
     return callApi('mergeClasses', data || {});
   }
@@ -287,6 +293,7 @@
     profileStatus: profileStatus,
     completeProfile: completeProfile,
     setClassSchool: setClassSchool,
+    renameClass: renameClass,
     bulkDeleteAccounts: bulkDeleteAccounts,
     bulkUpdateAccounts: bulkUpdateAccounts,
     updateAccount: updateAccount,
