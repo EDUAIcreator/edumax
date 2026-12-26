@@ -1,6 +1,7 @@
 /* English dictionary — EduMax (bilingual, part a: framework + auth pages).
  * Same keys as vi.js. {vars} are escaped on display. Plurals: _one/_other
  * with {count}. */
+import fragFormula from './frag.formula.js';
 export default {
   // --- Shared ---
   'common.close': 'Close',
@@ -113,4 +114,6 @@ export default {
   'err.server': 'Something went wrong on the server. Please try again.',
   'err.invalid': 'Invalid data.',
   'err.too_large': 'Data sent is too large.',
+  ...fragFormula.en,
+
 };

@@ -1,6 +1,7 @@
 /* Từ điển tiếng Việt — EduMax (song ngữ, phần a: khung + trang đăng nhập).
  * Khóa dạng chấm, giá trị dùng {biến} để chèn (biến luôn được làm sạch khi
  * hiển thị). Số ít/số nhiều: khóa _one/_other + biến {count}. */
+import fragFormula from './frag.formula.js';
 export default {
   // --- Khung chung ---
   'common.close': 'Đóng',
@@ -113,4 +114,6 @@ export default {
   'err.server': 'Máy chủ gặp lỗi. Vui lòng thử lại.',
   'err.invalid': 'Dữ liệu không hợp lệ.',
   'err.too_large': 'Dữ liệu gửi lên quá lớn.',
+  ...fragFormula.vi,
+
 };

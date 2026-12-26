@@ -1,4 +1,5 @@
 import { $, $$, api, upload, html, put, st, ic, modal, confirm, menu, toast, guard, head, empty, num, dt, day, dur, rich, qimg, opts, grades, tag, TYPE, PART, REVEAL, MON, STATE, copy, reload, onLeave, seg, size, esc, raw } from './core.js';
+import { t, tStr } from './i18n.js';
 import * as LD from './lamde.js';
 /* --- Chuỗi học tập (phần 3): ăn mừng khi vừa hoàn thành, mỗi ngày một lần,
    chỉ khi học sinh xem điểm sau khi nộp. Không chạy trong lúc làm bài. --- */
@@ -8,7 +9,7 @@ const AL = 'ABCDEFGH', id8 = () => (crypto.randomUUID ? crypto.randomUUID() : 'q
 const TORD = { mc: 0, tf: 1, short: 2, essay: 3 };
 const gkey = q => q.type + (q.branch && q.branch !== 'common' ? '_' + q.branch : ''), glabel = k => { const [t, b] = k.split('_'); return TYPE[t] + (b ? ' ' + b : ''); };
 const blank = (type, branch = 'common') => ({ id: id8(), type, text: '', branch, explain: '', ...(type === 'mc' ? { options: ['', '', '', ''], answer: null } : type === 'tf' ? { options: ['', '', '', ''], answer: [null, null, null, null] } : type === 'short' ? { answer: '' } : { guide: '', pts: null }) });
-export function issues(q) { const e = []; if (!q.text.trim()) e.push('Thiếu nội dung câu hỏi'); if (q.type === 'mc') { if (q.options.length < 2) e.push('Cần ít nhất 2 phương án'); if (q.options.some(o => !o.trim())) e.push('Có phương án để trống'); if (!Number.isInteger(q.answer) || q.answer >= q.options.length) e.push('Chưa chọn đáp án đúng'); } if (q.type === 'tf') { if (q.options.length !== 4) e.push('Cần đủ 4 ý'); if (q.options.some(o => !o.trim())) e.push('Có ý để trống'); if ([0, 1, 2, 3].some(i => typeof q.answer[i] !== 'boolean')) e.push('Chưa chọn Đúng/Sai cho mọi ý'); } if (q.type === 'short' && !q.answer.replace(/;/g, '').trim()) e.push('Thiếu đáp án'); return e; }
+export function issues(q) { const e = []; if (!q.text.trim()) e.push('Thiếu nội dung câu hỏi'); if ((q.warn || []).includes('Có công thức hoặc hình cần làm lại')) e.push(tStr('formula.unread_blocks_ready')); if (q.type === 'mc') { if (q.options.length < 2) e.push('Cần ít nhất 2 phương án'); if (q.options.some(o => !o.trim())) e.push('Có phương án để trống'); if (!Number.isInteger(q.answer) || q.answer >= q.options.length) e.push('Chưa chọn đáp án đúng'); } if (q.type === 'tf') { if (q.options.length !== 4) e.push('Cần đủ 4 ý'); if (q.options.some(o => !o.trim())) e.push('Có ý để trống'); if ([0, 1, 2, 3].some(i => typeof q.answer[i] !== 'boolean')) e.push('Chưa chọn Đúng/Sai cho mọi ý'); } if (q.type === 'short' && !q.answer.replace(/;/g, '').trim()) e.push('Thiếu đáp án'); return e; }
 /** Chia 10 điểm theo dạng và số câu; hai nhánh ICT, CS nhận tổng bằng nhau.
  * fixedEssay: tổng điểm nhóm Tự luận ghi trong tiêu đề phần (nếu có) — giữ nguyên,
  * các nhóm còn lại chia phần còn lại. */
@@ -74,7 +75,30 @@ export const trashIt = (kind, id, to) => confirm('Chuyển vào thùng rác?', '
 export async function view(m, [id]) {
   const e = await api('exam', { id }), ks = [...new Set(e.questions.map(gkey))]; put(m, html`${head(e.title, `${e.subject || 'Chưa chọn môn'} · Lớp ${e.grade} · ${e.questions.length} câu · ${e.duration} phút`, html`${e.status === 'ready' ? html`<a class="btn" href="#/luyen/${id}">Làm thử</a><a class="btn pri" href="#/ky-thi/moi?exam=${id}">Giao bài</a>` : ''}<a class="btn" href="#/de/${id}/sua">${ic('pen')}Sửa đề</a><button class="ic" data-a="more" aria-label="Thêm thao tác">${ic('dots')}</button>`, [['Đề của tôi', '#/thu-vien'], [e.title]])}<div class="row mb noprint">${e.status === 'ready' ? tag('Sẵn sàng giao bài', 'ok') : tag('Bản nháp', 'warn')}${shareTag(e.share)}<span class="mut sm">Đã dùng trong ${e.used} kỳ thi · cập nhật ${dt(e.updated)}</span>${e.source && html`<a class="sm" href="/file/${e.source.id}?dl">File Word gốc</a>`}</div>${e.share === 'rejected' && e.share_meta.note ? html`<div class="note bad">Lý do trả lại: ${e.share_meta.note}</div>` : ''}${e.status === 'draft' && e.problems.length ? html`<div class="note warn noprint"><b>Cần hoàn thiện trước khi giao</b><ul>${e.problems.slice(0, 8).map(p => html`<li>${p}</li>`)}</ul></div>` : ''}<div class="card flat noprint"><div class="tw"><table><thead><tr><th>Nhóm câu</th><th class="n">Số câu</th><th class="n">Tổng điểm</th><th class="n">Mỗi câu</th></tr></thead><tbody>${ks.map(k => { const es = e.questions.filter(q => gkey(q) === k), per = k.split('_')[0] === 'essay' && es.some(q => q.pts != null); return html`<tr><td>${glabel(k)}</td><td class="n">${es.length}</td><td class="n">${num(e.groups[k] || 0)}</td><td class="n">${per ? 'riêng từng câu' : num((e.groups[k] || 0) / es.length, 3)}</td></tr>`; })}</tbody></table></div></div>${e.questions.map(keyed)}`);
   const pr = hide => { document.body.classList.toggle('hidekey', hide); print(); document.body.classList.remove('hidekey'); };
-  return { more: b => menu(b, [['Đổi tên', () => renameForm('exam', e)], e.status === 'ready' && ['none', 'rejected'].includes(e.share) && ['Gửi duyệt chia sẻ', () => shareForm(e)], ['pending', 'approved'].includes(e.share) && ['Thu hồi chia sẻ', async () => { await api('shareExam', { id, cancel: true }); reload(); }], e.status === 'ready' && ['Chuyển về nháp', async () => { await api('draftExam', { id }); reload(); }], ['Nhân bản', async () => { const r = await api('copyExam', { id }); toast('Đã tạo bản sao.'); GO('#/de/' + r.id); }], ['In đề', () => pr(true)], ['In đề kèm đáp án', () => pr(false)], ['Chuyển vào thùng rác', () => trashIt('exam', id, '#/thu-vien'), 'dan']]) };
+  return { more: b => menu(b, [['Đổi tên', () => renameForm('exam', e)], e.status === 'ready' && ['none', 'rejected'].includes(e.share) && ['Gửi duyệt chia sẻ', () => shareForm(e)], ['pending', 'approved'].includes(e.share) && ['Thu hồi chia sẻ', async () => { await api('shareExam', { id, cancel: true }); reload(); }], e.status === 'ready' && ['Chuyển về nháp', async () => { await api('draftExam', { id }); reload(); }], ['Nhân bản', async () => { const r = await api('copyExam', { id }); toast('Đã tạo bản sao.'); GO('#/de/' + r.id); }], [tStr('formula.scan_title'), () => scanFormulasUI(id)], ['In đề', () => pr(true)], ['In đề kèm đáp án', () => pr(false)], ['Chuyển vào thùng rác', () => trashIt('exam', id, '#/thu-vien'), 'dan']]) };
+}
+/* --- Công thức (phần 1): kiểm tra đề cũ, gợi ý chỗ nghi mất chỉ số.
+ * Chỉ gợi ý — giáo viên duyệt từng chỗ, không tự sửa, không đổi điểm. --- */
+async function scanFormulasUI(id) {
+  const d = modal({ title: tStr('formula.scan_title'), foot: false, body: html`<p class="mut" id="scanOut">${tStr('formula.scan_scanning')}</p>` });
+  let dirty = false, r;
+  try { const list = await api('scanFormulas', { exam_id: id }); r = list[0]; } catch (e) { put($('#scanOut', d), html`<p class="err">${esc(e.message)}</p>`); return; }
+  if (!r) { put($('#scanOut', d), html`<p>${tStr('formula.scan_none')}</p>`); return; }
+  const draw = () => put($('#scanOut', d), html`${r.hasAttempts ? html`<p class="note warn">${tStr('formula.scan_used_warn')}</p>` : ''}${r.items.length ? html`<ul class="list">${r.items.map((s, i) => html`<li><div class="grow"><b>${tStr('formula.scan_q', { n: s.q + 1 })}</b> · ${tStr('formula.scan_field_' + s.field)}<br><code>${s.from}</code> → <code>${s.to}</code></div><button class="btn min" data-fix="${i}">${tStr('formula.scan_apply')}</button></li>`)}</ul>` : html`<p>${tStr('formula.scan_none')}</p>`}`);
+  draw();
+  d.addEventListener('click', e2 => {
+    const b = e2.target.closest('[data-fix]'); if (!b) return;
+    const s = r.items[+b.dataset.fix]; if (!s) return;
+    guard(async () => {
+      b.disabled = true;
+      const done = () => { r.items.splice(+b.dataset.fix, 1); dirty = true; draw(); toast(tStr('formula.scan_applied')); };
+      const args = { exam_id: id, q: s.q, field: s.field, opt: s.opt, at: s.at, from: s.from, to: s.to };
+      const res = await api('applyFormulaFix', args);
+      if (res.needsConfirm) { b.disabled = false; confirm(tStr('formula.scan_title'), tStr('formula.scan_confirm'), tStr('formula.scan_apply'), async () => { await api('applyFormulaFix', { ...args, confirm: true }); done(); }, false); return; }
+      done();
+    });
+  });
+  d.addEventListener('close', () => { if (dirty) reload(); });
 }
 const SAMPLE = `Câu 1. Đạo hàm của y = x² là
 A. x

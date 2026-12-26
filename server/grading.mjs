@@ -43,6 +43,7 @@ export function grade(content, keys, groups, saved, branch, manual = {}) {
 export function problems(q) {
   const e = [];
   if (!String(q.text || '').trim()) e.push('Thiếu nội dung câu hỏi');
+  if ((q.warn || []).includes('Có công thức hoặc hình cần làm lại')) e.push('Có công thức chưa đọc được — sửa lại rồi mới giao bài');
   if (q.type === 'mc') {
     if ((q.options || []).length < 2) e.push('Cần ít nhất 2 phương án');
     if ((q.options || []).some(o => !String(o).trim())) e.push('Có phương án để trống');

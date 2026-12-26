@@ -84,6 +84,11 @@ export function t(key, vars = {}) {
     return escHtml(v);
   });
 }
+/* --- Công thức (phần 2): tStr() là tên mà exam.js (phần 1) đã import nhưng
+ * i18n.js chưa từng export (t() ở trên đã trả chuỗi thường, đúng nghĩa của
+ * tStr) nên trang dùng exam.js sẽ lỗi nạp module. Giữ alias này; agent song
+ * ngữ đang viết lại file này thì giữ lại tStr khi gộp. --- */
+export const tStr = t;
 /** Câu lỗi cho người dùng từ lỗi API: có mã lỗi thì dịch theo mã (tiếng
  *  Việt giữ nguyên câu cụ thể máy chủ gửi), không mã thì dùng câu gốc. */
 export function errText(e) {

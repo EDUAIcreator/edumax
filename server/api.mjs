@@ -4,6 +4,7 @@ import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
+import { scanText } from './formula.mjs';
 import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
 import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity } from './activity.mjs';
@@ -498,6 +499,10 @@ function cleanQs(u, list) {
     if (!['mc', 'tf', 'short', 'essay'].includes(q.type)) throw new E('Dạng câu không hợp lệ.'); const big = v => str(v, 20000); let id = String(q.id || ''); if (!/^[\w-]{6,40}$/.test(id) || ids.has(id)) id = uid(); ids.add(id);
     if (q.image && !one("SELECT 1 FROM files WHERE id=? AND kind='img'", q.image)) q.image = null;
     const r = { id, type: q.type, text: String(q.text ?? '').normalize('NFC').slice(0, 20000), explain: big(q.explain), branch: ['ICT', 'CS'].includes(q.branch) ? q.branch : 'common', image: q.image || null };
+    // Giữ lại đúng cảnh báo "công thức chưa đọc được" để problems() chặn giao bài
+    // (xem grading.mjs); các warn khác chỉ hiện lúc rà soát, không lưu. Sửa chữ
+    // trong trình soạn sẽ xóa warn ở client (exam.js) rồi lưu lại không còn warn.
+    if (Array.isArray(q.warn) && q.warn.includes('Có công thức hoặc hình cần làm lại')) r.warn = ['Có công thức hoặc hình cần làm lại'];
     if (q.type === 'mc' || q.type === 'tf') r.options = (Array.isArray(q.options) ? q.options : []).slice(0, 8).map(big);
     if (q.type === 'mc') r.answer = Number.isInteger(q.answer) ? q.answer : null; if (q.type === 'tf') r.answer = (Array.isArray(q.answer) ? q.answer : []).slice(0, 8).map(x => typeof x === 'boolean' ? x : null); if (q.type === 'short') r.answer = str(q.answer, 1000); if (q.type === 'essay') { r.guide = big(q.guide); const p = Number(q.pts); r.pts = Number.isFinite(p) ? Math.max(0, Math.min(10, Math.round(p * 100) / 100)) : null; } return r;
   });
@@ -531,10 +536,40 @@ def('parseWord', T, (u, d) => {
   let r; try { r = readDocx(readFileSync(join(FILES, f.id))); } catch { throw new E('Không đọc được file Word. File có thể bị hỏng hoặc có mật khẩu; hãy mở bằng Word và lưu lại dạng .docx.'); }
   const parsed = parseQuestions(r.lines), essayTotal = parsed.essayTotal ?? null;
   const ids = {}, qs = parsed.map(q => {
-    const imgs = []; const strip = s => String(s).replace(/\uE000(\d+)\uE001/g, (_, i) => { imgs.push(+i); return ''; }).trim();
+    const imgs = []; const strip = s => String(s).replace(/[\uE000\uE002](\d+)[\uE001\uE003]/g, (_, i) => { imgs.push(+i); return ''; }).trim();
     q.text = strip(q.text); q.options = q.options.map(strip); q.explain = strip(q.explain); if (q.guide) q.guide = strip(q.guide);
     if (imgs.length) { const i = imgs[0]; ids[i] ??= saveBuffer(u, 'img', r.images[i].name, r.images[i].data); if (ids[i]) q.image = ids[i]; else q.warn.push('Ảnh trong câu có định dạng chưa hỗ trợ, hãy chèn lại'); if (imgs.length > 1) q.warn.push('Câu có nhiều ảnh, chỉ giữ ảnh đầu tiên'); } return q;
   }); return { name: f.name, questions: withProblems(qs), essayTotal };
+});
+
+/* ---------- Kiểm tra đề cũ: tìm chỗ nghi mất chỉ số (H2SO4, m/s2, x2, 10-3).
+ * Chỉ GỢI Ý — giáo viên duyệt từng chỗ qua applyFormulaFix, không tự sửa.
+ * Đề đã có bài làm: cảnh báo, chỉ đổi chữ trong câu hỏi, điểm giữ nguyên. */
+const examAttempts = id => one("SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.submitted IS NOT NULL", id).n > 0;
+def('scanFormulas', T, (u, d) => {
+  const list = d.exam_id ? [exam(u, d.exam_id)] : all('SELECT * FROM exams WHERE owner=? AND deleted IS NULL ORDER BY updated DESC LIMIT 50', u.id);
+  return list.map(e => {
+    const qs = J(e.questions), items = [];
+    qs.forEach((q, i) => {
+      for (const field of ['text', 'guide', 'explain']) for (const s of scanText(String(q[field] || ''))) items.push({ q: i, field, ...s });
+      (q.options || []).forEach((o, j) => { for (const s of scanText(String(o || ''))) items.push({ q: i, field: 'options', opt: j, ...s }); });
+    });
+    return { id: e.id, title: e.title, status: e.status, hasAttempts: examAttempts(e.id), items: items.slice(0, 200) };
+  }).filter(x => x.items.length);
+});
+def('applyFormulaFix', T, (u, d) => {
+  const e = exam(u, d.exam_id), qs = J(e.questions), q = qs[d.q];
+  if (!q) deny();
+  const cur = d.field === 'options' ? q.options?.[d.opt] : q[d.field];
+  if (typeof cur !== 'string') deny();
+  // Chỉ cho sửa đúng gợi ý mà scanText tính lại được — chống ghi chữ tùy ý.
+  const ok = scanText(cur).some(s => s.at === d.at && s.from === d.from && s.to === d.to);
+  if (!ok) throw new E('Gợi ý này không còn khớp với nội dung hiện tại. Hãy quét lại.');
+  if (examAttempts(e.id) && !d.confirm) return { needsConfirm: true };
+  const next = cur.slice(0, d.at) + d.to + cur.slice(d.at + d.from.length);
+  if (d.field === 'options') q.options[d.opt] = next; else q[d.field] = next;
+  run('UPDATE exams SET questions=?,updated=? WHERE id=?', JSON.stringify(qs), now(), e.id);
+  return { ok: true };
 });
 
 /* ---------- Ngân hàng đề ---------- */
