@@ -36,7 +36,8 @@ const server = createServer(async (req, res) => {
     const full = u && u.status === 'active' && !u.must_change;
     if (path.startsWith('/file/') || path.startsWith('/csv/')) {
       if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
-      const [, , k, id] = path.split('/'), t = csv(u, k, id); return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}.csv"`, 'Cache-Control': 'no-store' }).end(t);
+      // --- Giao cho nhiều lớp (Phần A): CSV theo lớp đang chọn (?class=...) ---
+      const [, , k, id] = path.split('/'), t = csv(u, k, id, url.searchParams.get('class') || undefined); return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}.csv"`, 'Cache-Control': 'no-store' }).end(t);
     }
     /* Bảng vàng người học — API công khai chỉ-đọc (phần 3): chỉ trả biệt danh,
      * ảnh mẫu, khung và điểm; không id/tên/lớp. Giới hạn 30 lần/phút/IP, cache 60 giây. */

@@ -32,14 +32,21 @@ export function notifyMembers(classId, kind, title, body, ref) {
 const dt = t => t ? new Date(t).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '';
 /** Tạo thông báo "sắp hết hạn" cho học sinh: kỳ thi đóng trong 24 giờ tới mà
  * còn bộ đề chưa nộp. Gọi mỗi khi học sinh mở trang thông báo/tổng quan; nhờ
- * UNIQUE(user_id,kind,ref) nên gọi nhiều lần cũng chỉ có một thông báo. */
+ * UNIQUE(user_id,kind,ref) nên gọi nhiều lần cũng chỉ có một thông báo.
+ * --- Giao cho nhiều lớp (Phần A): hạn dùng là giờ đóng muộn nhất trong các
+ * lớp của học sinh (lớp đang mở có hạn muộn nhất), không phải giờ chung. */
 export function ensureDeadlineNotices(u) {
   const t = now();
-  for (const c of all(`SELECT c.id,c.title,c.close_at FROM contests c WHERE c.close_at IS NOT NULL AND c.close_at>? AND c.close_at<=? AND (c.closed IS NULL OR c.closed=0)
+  for (const c of all(`SELECT c.id,c.title,c.close_at,
+    (SELECT max(COALESCE(cc.close_at, c.close_at)) FROM contest_classes cc WHERE cc.contest_id=c.id AND cc.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active')) AS my_close
+    FROM contests c WHERE (c.closed IS NULL OR c.closed=0)
     AND (c.id IN (SELECT contest_id FROM contest_classes WHERE class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active'))
       OR c.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active')
       OR c.id IN (SELECT contest_id FROM contest_allow WHERE user_id=?))
     AND (c.id NOT IN (SELECT contest_id FROM contest_makeup) OR c.id IN (SELECT contest_id FROM contest_allow WHERE user_id=?))
-    AND EXISTS (SELECT 1 FROM sets s WHERE s.contest_id=c.id AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.set_id=s.id AND a.user_id=? AND a.kind='contest' AND a.submitted IS NOT NULL))`, t, t + 864e5, u.id, u.id, u.id, u.id, u.id))
-    notify(u.id, 'deadline', `Sắp hết hạn: ${c.title}`, `Bài sẽ đóng vào ${dt(c.close_at)}. Mở bài để nộp trước giờ đóng.`, c.id);
+    AND EXISTS (SELECT 1 FROM sets s WHERE s.contest_id=c.id AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.set_id=s.id AND a.user_id=? AND a.kind='contest' AND a.submitted IS NOT NULL))`, u.id, u.id, u.id, u.id, u.id, u.id)) {
+    const eff = c.my_close ?? c.close_at;
+    if (!eff || eff <= t || eff > t + 864e5) continue;
+    notify(u.id, 'deadline', `Sắp hết hạn: ${c.title}`, `Bài sẽ đóng vào ${dt(eff)}. Mở bài để nộp trước giờ đóng.`, c.id);
+  }
 }

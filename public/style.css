@@ -135,6 +135,52 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 @media (max-width:900px){.tw td input[type="datetime-local"]{min-width:130px}}
 /* ================= Hết Giao cho nhiều lớp (Phần A) ================= */
 
+/* ================= Giao cho nhiều lớp (Phần A) ================= */
+/* Ô giờ riêng từng lớp trong bảng giao bài / thêm-bớt lớp. */
+.tw td input[type="datetime-local"]{width:100%;min-width:160px}
+@media (max-width:900px){.tw td input[type="datetime-local"]{min-width:130px}}
+/* ================= Hết Giao cho nhiều lớp (Phần A) ================= */
+
+/* ================= Màu trạng thái câu (Phần B) ================= */
+/* Bảng số câu lúc làm bài: 5 trạng thái, không dùng đỏ/xanh lá (tránh đọc thành sai/đúng). */
+.nums button{position:relative;min-height:44px;min-width:44px}
+.nums button.st-done{background:var(--p);border-color:var(--p);color:var(--on)}
+.nums button.st-done::after{content:'✓';position:absolute;top:1px;right:4px;font-size:10px;line-height:1}
+.nums button.st-blank{background:var(--warns);border:1px dashed var(--warn);color:var(--warn)}
+.nums button.st-part{background:linear-gradient(90deg,var(--ps) 50%,var(--card) 50%);border-color:var(--p);color:var(--ink)}
+.nums button.st-part small{display:block;font-size:10px;line-height:1.2}
+.nums button.st-unseen{background:var(--card);border-color:var(--line);color:var(--ink)}
+.nums button.cur{outline:3px solid var(--ink);outline-offset:1px}
+.nums button.fl::after{content:'⚑';position:absolute;top:-7px;right:-7px;width:16px;height:16px;border-radius:50%;background:var(--acc);color:#fff;font-size:11px;line-height:16px;text-align:center;border:2px solid var(--card)}
+.nums button.dim{opacity:.35}
+/* Chú thích trạng thái + thanh tiến độ nhiều màu. */
+.lg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.lg-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:var(--card);color:var(--ink);font-size:13px;cursor:pointer}
+.lg-chip.on{border-color:var(--p);background:var(--soft)}
+.lg-chip .sw{width:12px;height:12px;border-radius:3px;display:inline-block;flex:none}
+.lg-chip .sw.st-done{background:var(--p)}
+.lg-chip .sw.st-part{background:linear-gradient(90deg,var(--p) 50%,#ea580c 50%)}
+.lg-chip .sw.st-blank{background:var(--warns);border:1px dashed var(--warn)}
+.lg-chip .sw.st-unseen{background:var(--card);border:1px solid var(--line)}
+.lg-chip .sw.st-flagged{background:var(--acc)}
+.prog-seg{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line)}
+.prog-seg i{display:block}
+.sg-done{background:var(--p)}
+.sg-part{background:linear-gradient(90deg,var(--p) 50%,#ea580c 50%)}
+.sg-blank{background:#ea580c}
+.sg-unseen{background:var(--line)}
+.tb .prog-txt{font-weight:700;white-space:nowrap}
+.qjump{min-width:36px;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);margin:2px;cursor:pointer}
+/* Bảng số câu ở trang kết quả: màu khác hẳn lúc làm bài. */
+.nums.res button.rs-correct{background:var(--oks);border-color:var(--ok);color:var(--ok)}
+.nums.res button.rs-part{background:var(--warns);border-color:var(--warn);color:var(--warn)}
+.nums.res button.rs-wrong{background:var(--bads);border-color:var(--bad);color:var(--bad)}
+.nums.res button.rs-blank{background:var(--soft);border-color:var(--line);color:var(--mut)}
+.nums.res button.rs-pending{background:#ede9fe;border-color:#7c3aed;color:#5b21b6}
+html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:#c4b5fd;color:#ddd6fe}
+@media (max-width:900px){.take.nav aside{border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0005}}
+/* ================= Hết Màu trạng thái câu (Phần B) ================= */
+
 /* ================= Bảng vàng người học — phần 3: bảng cá nhân ================= */
 .gold-list{list-style:none;margin:0;padding:0}
 .gold-row{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}

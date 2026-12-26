@@ -10,8 +10,12 @@ import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendanc
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
+// --- Giao cho nhiều lớp (Phần A) ---
+import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor } from './multiclass.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { saveBuffer } from './files.mjs';
+
+migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu trước nếu có dữ liệu cũ)
 
 export const API = {};
 const def = (name, roles, fn, open = false) => API[name] = { roles, fn, open };
@@ -71,7 +75,7 @@ def('toggleSubject', T, (u, d) => { const s = one('SELECT * FROM subjects WHERE 
 const member = (u, cid) => !!one("SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status='active'", cid, u.id);
 const cls = (u, id) => own(u, 'classes', id, 'teacher_id');
 def('classes', ANY, (u, d) => {
-  const base = `SELECT c.*,t.name teacher,(SELECT count(*) FROM members WHERE class_id=c.id AND status='active') students,(SELECT count(*) FROM members WHERE class_id=c.id AND status='pending') pending,(SELECT count(*) FROM contests WHERE class_id=c.id) contests`;
+  const base = `SELECT c.*,t.name teacher,(SELECT count(*) FROM members WHERE class_id=c.id AND status='active') students,(SELECT count(*) FROM members WHERE class_id=c.id AND status='pending') pending,(SELECT count(*) FROM contests WHERE class_id=c.id OR id IN (SELECT contest_id FROM contest_classes WHERE class_id=c.id)) contests`; // --- Giao cho nhiều lớp (Phần A): đếm cả kỳ thi giao qua bảng contest_classes ---
   if (u.role === 'student') return all(base + `,m.status mine FROM classes c JOIN users t ON t.id=c.teacher_id JOIN members m ON m.class_id=c.id AND m.user_id=? WHERE c.archived=0 ORDER BY c.created DESC`, u.id).map(c => ({ ...c, code: undefined }));
   return all(base + ` FROM classes c JOIN users t ON t.id=c.teacher_id WHERE ${adm(u) ? '1=1 OR c.teacher_id=?' : 'c.teacher_id=?'} ORDER BY c.archived,c.created DESC`, u.id);
 });
@@ -97,7 +101,9 @@ def('classDetail', ANY, (u, d) => {
   const show = !st || c.show_rank;
   /* --- Trạng thái hoạt động (phần 1): học sinh không thấy trạng thái của bạn
      khác — chỉ giáo viên lớp + quản trị viên nhận được bản đồ này. --- */
-  return { ...c, code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ name: m.name, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests: contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id) };
+  // --- Giao cho nhiều lớp (Phần A): tab Bài đã giao của lớp chỉ tính học sinh lớp này ---
+  const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
+  return { ...c, code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ name: m.name, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests };
 });
 def('joinClass', S, (u, d) => {
   limit('join' + u.id, 15, 6e5); const c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code || '').trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.');
@@ -215,8 +221,11 @@ function contestRows(u, where, ...p) {
   return all(`SELECT c.*,k.name class_name,(SELECT count(DISTINCT m.user_id) FROM members m WHERE m.status='active' AND (m.class_id=c.class_id OR m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=c.id))) members FROM contests c LEFT JOIN classes k ON k.id=c.class_id WHERE ${where}${hide} ORDER BY c.created DESC`, ...p, ...(st ? [u.id] : [])).map(c => {
     const sets = all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id); const r = { ...c, state: state(c), sets };
     const names = contestClasses(c); if (names.length > 1) r.class_name = names.join(', ');
-    if (st) { const a = all("SELECT a.id,a.submitted,a.score,a.set_id FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.user_id=? AND a.kind='contest'", c.id, u.id); r.mine = { done: new Set(a.filter(x => x.submitted).map(x => x.set_id)).size, doing: a.find(x => !x.submitted)?.id, best: a.some(x => x.score !== null) ? Math.max(...a.map(x => x.score ?? -1)) : null }; }
-    else { const b = best(c.id); r.doing = one("SELECT count(DISTINCT a.user_id) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id).n; r.done = b.users; r.avg = b.avg; }
+    if (st) { const a = all("SELECT a.id,a.submitted,a.score,a.set_id FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.user_id=? AND a.kind='contest'", c.id, u.id); r.mine = { done: new Set(a.filter(x => x.submitted).map(x => x.set_id)).size, doing: a.find(x => !x.submitted)?.id, best: a.some(x => x.score !== null) ? Math.max(...a.map(x => x.score ?? -1)) : null };
+      // --- Giao cho nhiều lớp (Phần A): trạng thái + giờ theo lớp của chính em ---
+      const eff = studentEffTimes(u, c); r.my_open = eff.open_at; r.my_close = eff.close_at; r.state = studentState(u, c);
+      r.classes = classRowsOf(c.id).filter(x => member(u, x.class_id)).map(x => ({ id: x.class_id, name: x.name, open_at: effOpen(c, x), close_at: effClose(c, x), state: classState(c, x) })); }
+    else { const b = best(c.id); r.doing = one("SELECT count(DISTINCT a.user_id) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id).n; r.done = b.users; r.avg = b.avg; r.classes = classRowsOf(c.id).map(x => ({ id: x.class_id, name: x.name, open_at: effOpen(c, x), close_at: effClose(c, x), state: classState(c, x) })); }
     return r;
   });
 }
@@ -227,16 +236,100 @@ function rules(d) { const o = when(d.open_at), c = when(d.close_at); if (o && c 
 const snap = (e, cid, pos, dur) => { const { content, keys } = split(J(e.questions)), id = uid(); run('INSERT INTO sets VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, cid, e.id, e.updated, e.title, e.subject_id, dur || e.duration, JSON.stringify(content), JSON.stringify(keys), e.groups, pos); return id; };
 def('createContest', T, (u, d) => {
   const [title, o, c, max, mon, rev] = rules(d); if (c && c <= now()) throw new E('Giờ đóng phải ở tương lai.'); if (!d.sets?.length || d.sets.length > 10) throw new E('Vui lòng chọn từ 1 đến 10 bộ đề.');
-  const classIds = [...new Set([...(Array.isArray(d.class_ids) ? d.class_ids : []), ...(d.class_id ? [d.class_id] : [])].filter(Boolean))];
-  for (const cid of classIds) if (cls(u, cid).archived) throw new E('Lớp đã lưu trữ.');
+  // --- Giao cho nhiều lớp (Phần A): chỉ lớp mình phụ trách, chưa lưu trữ; giờ riêng từng lớp ---
+  const classes = validateClassIds(u, [...(Array.isArray(d.class_ids) ? d.class_ids : []), ...(d.class_id ? [d.class_id] : [])]);
+  const classIds = classes.map(k => k.id);
+  const times = parseClassTimes(d);
+  for (const [cid] of times) if (!classIds.includes(cid)) throw new E('Giờ riêng chỉ đặt được cho lớp đã chọn.');
   const ex = d.sets.map(s => { const e = exam(u, s.exam_id); if (e.status !== 'ready') throw new E(`Đề "${e.title}" chưa sẵn sàng giao bài.`); return [e, int(s.duration || e.duration, 1, 600, 'Thời gian làm')]; });
-  const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, now()); for (const cid of classIds) run('INSERT INTO contest_classes VALUES(?,?)', id, cid); ex.forEach(([e, t], i) => snap(e, id, i, t)); });
+  const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, now()); for (const cid of classIds) { const t = times.get(cid); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', id, cid, t?.open_at ?? null, t?.close_at ?? null); } ex.forEach(([e, t], i) => snap(e, id, i, t)); });
   for (const cid of classIds) notifyMembers(cid, 'contest', `Bài mới: ${title}`, `${u.name} vừa giao bài “${title}”.`, id);
   return { id };
 });
-def('updateContest', T, (u, d) => { const x = contest(u, d.id), [title, o, c, max, mon, rev] = rules(d); tx(() => { run('UPDATE contests SET title=?,open_at=?,close_at=?,max_attempts=?,monitor=?,reveal=? WHERE id=?', title, o, c, max, mon, rev, x.id); for (const a of all("SELECT a.id,a.started,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", x.id)) run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(a.started + a.duration * 6e4, c || Infinity), a.id); }); });
-def('closeContest', T, (u, d) => { const c = contest(u, d.id); run('UPDATE contests SET closed=? WHERE id=?', now(), c.id); for (const a of all('SELECT a.* FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.submitted IS NULL', c.id)) finish(a, 'closed', now()); log(u, 'đóng kỳ thi', c.id); });
+def('updateContest', T, (u, d) => {
+  const x = contest(u, d.id), [title, o, c, max, mon, rev] = rules(d);
+  // --- Giao cho nhiều lớp (Phần A): giờ riêng từng lớp + hạn nộp theo lớp của từng em ---
+  const times = Array.isArray(d.class_times) ? parseClassTimes(d) : null;
+  if (times) for (const [cid] of times) if (!classRowsOf(x.id).some(r => r.class_id === cid)) throw new E('Giờ riêng chỉ đặt được cho lớp đã được giao.');
+  tx(() => {
+    run('UPDATE contests SET title=?,open_at=?,close_at=?,max_attempts=?,monitor=?,reveal=? WHERE id=?', title, o, c, max, mon, rev, x.id);
+    if (times) for (const [cid, t] of times) run('UPDATE contest_classes SET open_at=?,close_at=? WHERE contest_id=? AND class_id=?', t.open_at, t.close_at, x.id, cid);
+    const xc = one('SELECT * FROM contests WHERE id=?', x.id);
+    for (const a of all("SELECT a.id,a.started,a.user_id,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", x.id)) run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(a.started + a.duration * 6e4, studentCloseCap({ id: a.user_id, role: 'student' }, xc) ?? Infinity), a.id);
+  });
+});
+// --- Giao cho nhiều lớp (Phần A): đóng cho một lớp (d.class_id) hoặc tất cả ---
+def('closeContest', T, (u, d) => {
+  const c = contest(u, d.id);
+  if (d.class_id) {
+    const row = one('SELECT * FROM contest_classes WHERE contest_id=? AND class_id=?', c.id, d.class_id);
+    if (!row) throw new E('Lớp này không được giao kỳ thi.');
+    const k = one('SELECT * FROM classes WHERE id=?', d.class_id);
+    if (!adm(u) && k.teacher_id !== u.id) deny();
+    run('UPDATE contest_classes SET closed=? WHERE contest_id=? AND class_id=?', now(), c.id, d.class_id);
+    // Bài đang làm của em chỉ thuộc lớp vừa đóng thì được nộp; em còn lớp
+    // khác đang mở trong kỳ thi này thì vẫn làm tiếp.
+    const openIds = classRowsOf(c.id).filter(r => classState(c, r) === 'open').map(r => r.class_id);
+    for (const a of all("SELECT a.* FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id)) {
+      if (!one("SELECT 1 FROM members WHERE user_id=? AND status='active' AND class_id=?", a.user_id, d.class_id)) continue;
+      if (openIds.some(id => one("SELECT 1 FROM members WHERE user_id=? AND status='active' AND class_id=?", a.user_id, id))) continue;
+      finish(a, 'closed', now());
+    }
+    log(u, 'đóng kỳ thi cho một lớp', c.id); return { class_id: d.class_id };
+  }
+  run('UPDATE contests SET closed=? WHERE id=?', now(), c.id);
+  for (const a of all('SELECT a.* FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.submitted IS NULL', c.id)) finish(a, 'closed', now());
+  log(u, 'đóng kỳ thi', c.id);
+});
 def('deleteContest', T, (u, d) => { const c = contest(u, d.id); run('DELETE FROM contests WHERE id=?', c.id); log(u, 'xóa kỳ thi', c.id); });
+
+/* ---------- Giao cho nhiều lớp (Phần A) ----------
+ * Xem trước khi giao (tóm tắt "Giao cho N lớp, M học sinh" — em học nhiều
+ * lớp chỉ đếm một lần), nhóm lớp hay dùng, và thêm/bớt lớp sau khi giao. */
+def('contestPreview', T, (u, d) => {
+  const classes = validateClassIds(u, d.class_ids);
+  const ids = classes.map(k => k.id);
+  const { per, total } = distinctStudents(ids);
+  return { classes: classes.map(k => ({ id: k.id, name: k.name, grade: k.grade, students: per.find(p => p.class_id === k.id)?.n || 0 })), total, text: `Giao cho ${ids.length} lớp, ${total} học sinh` };
+});
+def('classGroups', T, u => all('SELECT * FROM class_groups WHERE owner=? ORDER BY created DESC', u.id).map(g => ({ ...g, classes: J(g.classes) })));
+def('saveClassGroup', T, (u, d) => {
+  const name = str(d.name, 80, 'tên nhóm');
+  const classes = validateClassIds(u, d.class_ids);
+  if (!classes.length) throw new E('Hãy chọn ít nhất một lớp.');
+  const ids = classes.map(k => k.id);
+  if (d.id) { const g = one('SELECT * FROM class_groups WHERE id=?', d.id); if (!g || g.owner !== u.id) deny(); run('UPDATE class_groups SET name=?,classes=? WHERE id=?', name, JSON.stringify(ids), d.id); return { id: d.id }; }
+  const id = uid(); run('INSERT INTO class_groups VALUES(?,?,?,?,?)', id, u.id, name, JSON.stringify(ids), now()); return { id };
+});
+def('deleteClassGroup', T, (u, d) => { const g = one('SELECT * FROM class_groups WHERE id=?', d.id); if (!g || g.owner !== u.id) deny(); run('DELETE FROM class_groups WHERE id=?', d.id); });
+def('contestClasses', T, (u, d) => {
+  const c = contest(u, d.id);
+  return { contest_id: c.id, title: c.title, classes: classRowsOf(c.id).map(r => {
+    const s = classContestStats(r.class_id, c.id);
+    const attempts = one("SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NOT NULL AND a.user_id IN (SELECT user_id FROM members WHERE class_id=? AND status='active')", c.id, r.class_id).n;
+    return { class_id: r.class_id, name: r.name, grade: r.grade, open_at: r.open_at, close_at: r.close_at, closed: !!r.closed, state: classState(c, r), members: s.members, done: s.done, avg: s.avg, attempts };
+  }) };
+});
+def('setContestClasses', T, (u, d) => {
+  const c = contest(u, d.id);
+  const classes = validateClassIds(u, (d.classes || []).map(x => x.class_id));
+  const times = parseClassTimes({ class_times: d.classes });
+  const ids = classes.map(k => k.id);
+  const cur = classRowsOf(c.id);
+  const removed = cur.filter(r => !ids.includes(r.class_id));
+  if (removed.length && !d.confirm) {
+    // Bớt lớp đã có bài nộp thì báo trước số bài; bài đã nộp vẫn giữ nguyên.
+    const warn = removed.map(r => ({ class_id: r.class_id, name: r.name, attempts: one("SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NOT NULL AND a.user_id IN (SELECT user_id FROM members WHERE class_id=? AND status='active')", c.id, r.class_id).n })).filter(w => w.attempts > 0);
+    if (warn.length) return { warn };
+  }
+  tx(() => {
+    run('DELETE FROM contest_classes WHERE contest_id=?', c.id);
+    for (const k of classes) { const t = times.get(k.id); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', c.id, k.id, t?.open_at ?? null, t?.close_at ?? null); }
+    run('UPDATE contests SET class_id=? WHERE id=?', ids[0] || null, c.id);
+  });
+  for (const k of classes) notifyMembers(k.id, 'contest', `Bài mới: ${c.title}`, `${u.name} vừa giao bài “${c.title}”.`, c.id);
+  log(u, 'đổi lớp của kỳ thi', c.id); return { classes: ids };
+});
 
 /* ---------- Làm bài ---------- */
 const setOf = id => one('SELECT s.*,c.owner c_owner,c.class_id,c.reveal,c.closed,c.close_at,c.open_at,c.monitor,c.shuffle,c.max_attempts,c.title c_title,c.code FROM sets s LEFT JOIN contests c ON c.id=s.contest_id WHERE s.id=?', id);
@@ -267,12 +360,16 @@ function gate(u, c) {
 }
 def('contestInfo', ANY, (u, d) => {
   limit('ci' + u.id, 60, 3e5); const c = gate(u, one('SELECT c.*,t.name teacher,k.name class_name FROM contests c JOIN users t ON t.id=c.owner LEFT JOIN classes k ON k.id=c.class_id WHERE c.code=?', String(d.code || '').trim().toUpperCase()));
-  return { title: c.title, code: c.code, teacher: c.teacher, class_name: c.class_name, open_at: c.open_at, close_at: c.close_at, monitor: c.monitor, reveal: c.reveal, max: c.max_attempts, state: state(c), student: u.role === 'student', sets: all('SELECT id,title,duration,content FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => { const q = J(s.content), b = branches(q), a = all("SELECT id,submitted,score,deadline FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' ORDER BY started", s.id, u.id).map(x => fresh(x.id)); return { id: s.id, title: s.title, duration: s.duration, count: activeQs(q, b[0]).length, branches: b.length === 2 ? b : [], used: a.filter(x => x.submitted).length, doing: a.find(x => !x.submitted)?.id, attempts: a.filter(x => x.submitted).map(x => ({ id: x.id, score: x.score, submitted: x.submitted })) }; }) };
+  // --- Giao cho nhiều lớp (Phần A): giờ + trạng thái theo lớp của người xem ---
+  const rows = classRowsOf(c.id), mine = u.role === 'student' ? rows.filter(x => member(u, x.class_id)) : rows;
+  const classes = mine.map(x => ({ id: x.class_id, name: x.name, open_at: effOpen(c, x), close_at: effClose(c, x), state: classState(c, x) }));
+  const eff = studentEffTimes(u, c);
+  return { title: c.title, code: c.code, teacher: c.teacher, class_name: c.class_name, open_at: eff.open_at, close_at: eff.close_at, monitor: c.monitor, reveal: c.reveal, max: c.max_attempts, state: u.role === 'student' ? studentState(u, c) : state(c), student: u.role === 'student', classes, my_open: eff.open_at, my_close: eff.close_at, sets: all('SELECT id,title,duration,content FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => { const q = J(s.content), b = branches(q), a = all("SELECT id,submitted,score,deadline FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' ORDER BY started", s.id, u.id).map(x => fresh(x.id)); return { id: s.id, title: s.title, duration: s.duration, count: activeQs(q, b[0]).length, branches: b.length === 2 ? b : [], used: a.filter(x => x.submitted).length, doing: a.find(x => !x.submitted)?.id, attempts: a.filter(x => x.submitted).map(x => ({ id: x.id, score: x.score, submitted: x.submitted })) }; }) };
 });
 def('startAttempt', S, (u, d) => {
-  const s = setOf(d.set_id); if (!s?.contest_id) deny(); const c = gate(u, one('SELECT * FROM contests WHERE id=?', s.contest_id)), st = state(c); if (!d.agree) throw new E('Vui lòng xác nhận đã đọc thông tin trước khi bắt đầu.');
+  const s = setOf(d.set_id); if (!s?.contest_id) deny(); const c = gate(u, one('SELECT * FROM contests WHERE id=?', s.contest_id)), st = studentState(u, c); if (!d.agree) throw new E('Vui lòng xác nhận đã đọc thông tin trước khi bắt đầu.');
   if (st === 'soon') throw new E('Kỳ thi chưa mở.'); if (st === 'closed') throw new E('Kỳ thi đã đóng.');
-  return tx(() => { const cur = one("SELECT id FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NULL", s.id, u.id); if (cur && !fresh(cur.id).submitted) return { id: cur.id }; if (one("SELECT count(*) n FROM attempts WHERE set_id=? AND user_id=? AND kind='contest'", s.id, u.id).n >= c.max_attempts) throw new E('Bạn đã dùng hết lượt làm.'); const extra = one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', s.contest_id, u.id)?.minutes || 0; return begin(u, s, 'contest', d.branch, Math.min(now() + (s.duration + extra) * 6e4, c.close_at || Infinity)); });
+  return tx(() => { const cur = one("SELECT id FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NULL", s.id, u.id); if (cur && !fresh(cur.id).submitted) return { id: cur.id }; if (one("SELECT count(*) n FROM attempts WHERE set_id=? AND user_id=? AND kind='contest'", s.id, u.id).n >= c.max_attempts) throw new E('Bạn đã dùng hết lượt làm.'); const extra = one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', s.contest_id, u.id)?.minutes || 0; return begin(u, s, 'contest', d.branch, Math.min(now() + (s.duration + extra) * 6e4, studentCloseCap(u, c) ?? Infinity)); });
 });
 const linked = id => all('SELECT m.* FROM materials m WHERE m.public=1 AND m.deleted IS NULL').some(m => J(m.links).some(l => l.kind === 'exam' && l.id === id));
 def('practiceInfo', ANY, (u, d) => { const e = practiceExam(u, d.id), q = J(e.questions), b = branches(q); return { id: e.id, title: e.title, duration: e.duration, count: activeQs(q, b[0]).length, branches: b.length === 2 ? b : [], history: all("SELECT a.id,a.score,a.submitted FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 10", e.id, u.id) }; });
@@ -282,7 +379,7 @@ const mine = (u, id) => { const a = fresh(id); if (!a || a.user_id !== u.id) den
 def('attempt', ANY, (u, d) => {
   const a = mine(u, d.id), s = setOf(a.set_id); if (a.submitted) return { submitted: true };
   const by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord);
-  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : 'Luyện tập', now: now(), deadline: a.deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', saved: J(a.saved), flags: J(a.flags), questions: o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })) }; }) };
+  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : 'Luyện tập', now: now(), deadline: a.deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], questions: o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })) }; }) };
 });
 def('saveAttempt', ANY, (u, d) => {
   const a = mine(u, d.id); if (a.submitted) return { submitted: true }; const qs = new Map(J(setOf(a.set_id).content).map(q => [q.id, q])), ok = new Set(J(a.ord).q), sv = J(a.saved), ts = J(a.times);
@@ -291,11 +388,14 @@ def('saveAttempt', ANY, (u, d) => {
     if (q.type === 'mc') v = Number.isInteger(v) && v >= 0 && v < q.options.length ? v : null; else if (q.type === 'tf') v = Array.isArray(v) ? [0, 1, 2, 3].map(i => typeof v[i] === 'boolean' ? v[i] : null) : null; else v = String(v ?? '').slice(0, q.type === 'essay' ? 30000 : 300);
     if (v === null || v === '') delete sv[c.id]; else sv[c.id] = v; ts[c.id] = Math.min(Number(c.t), now() + 6e4);
   }
-  run('UPDATE attempts SET saved=?,times=?,flags=? WHERE id=? AND submitted IS NULL', JSON.stringify(sv), JSON.stringify(ts), JSON.stringify(Array.isArray(d.flags) ? d.flags.filter(f => ok.has(f)) : J(a.flags)), a.id); return { now: now(), deadline: a.deadline };
+  // --- Màu trạng thái câu (Phần B): hợp nhất danh sách câu đã xem (chỉ id trong đề, chỉ thêm không bớt) ---
+  const seen = new Set(J(a.seen) || []); for (const id of (Array.isArray(d.seen) ? d.seen : [])) if (ok.has(id)) seen.add(id);
+  run('UPDATE attempts SET saved=?,times=?,flags=?,seen=? WHERE id=? AND submitted IS NULL', JSON.stringify(sv), JSON.stringify(ts), JSON.stringify(Array.isArray(d.flags) ? d.flags.filter(f => ok.has(f)) : J(a.flags)), JSON.stringify([...seen]), a.id); return { now: now(), deadline: a.deadline };
 });
 def('submitAttempt', ANY, (u, d) => { const a = mine(u, d.id); if (!a.submitted) finish(a, d.auto ? 'timeout' : 'user', Math.min(now(), a.deadline)); });
 def('logEvent', S, (u, d) => { const a = mine(u, d.id); if (a.submitted || !['leave', 'fullscreen'].includes(d.type) || one('SELECT count(*) n FROM events WHERE attempt_id=?', a.id).n > 500) return; run('INSERT INTO events(attempt_id,type,at,dur) VALUES(?,?,?,?)', a.id, d.type, now(), Math.max(0, Math.min(Number(d.dur) || 0, now() - a.started))); });
-const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.reveal === 'closed' && (s.closed || (s.close_at && now() >= s.close_at)));
+// --- Giao cho nhiều lớp (Phần A): reveal='closed' chỉ công bố khi TẤT CẢ các lớp đã đóng ---
+const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.reveal === 'closed' && allClosed({ id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }));
 def('result', ANY, (u, d) => {
   const a = fresh(d.id); if (!a) deny(); const s = setOf(a.set_id), boss = a.user_id !== u.id; if (boss && !(s.contest_id && a.kind === 'contest' && (adm(u) || s.c_owner === u.id))) deny(); if (!a.submitted && !boss) return { open: true };
   const show = boss || revealed(a, s), keys = J(s.answers), r = grade(J(s.content), keys, J(s.groups), J(a.saved), a.branch, J(a.manual)), sv = J(a.saved), by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord), st = one('SELECT name,username FROM users WHERE id=?', a.user_id);
@@ -309,21 +409,41 @@ def('gradeEssay', T, (u, d) => {
   if (r0.pending && !r.pending && r.score !== null) notify(a.user_id, 'score', `Bài ${s.c_title || s.title} đã có điểm`, 'Điểm đã được cập nhật. Mở trang kết quả để xem.', a.id);
   return { score: r.score };
 });
+// --- Giao cho nhiều lớp (Phần A): lọc theo lớp, bảng so sánh theo lớp, số câu để trống ---
 def('monitor', T, (u, d) => {
-  const c = contest(u, d.id); sweep(); const b = best(c.id), rows = all("SELECT a.*,s.title set_title,s.content,s.pos,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id).map(a => { const q = new Map(J(a.content).map(x => [x.id, x])), sv = J(a.saved), l = J(a.ord).q; return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, set: a.set_title, submitted: a.submitted, reason: a.reason, done: l.filter(i => answered(q.get(i), sv[i])).length, count: l.length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null }; });
-  const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).map(m => ({ ...m, submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
+  const c = contest(u, d.id); sweep();
+  const classId = d.class_id || null;
+  if (classId && !classRowsOf(c.id).some(r => r.class_id === classId) && c.class_id !== classId) throw new E('Lớp này không được giao kỳ thi.');
+  const inClass = classId ? new Set(all("SELECT user_id FROM members WHERE class_id=? AND status='active'", classId).map(r => r.user_id)) : null;
+  const rows = all("SELECT a.*,s.title set_title,s.content,s.pos,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id).map(a => {
+    const q = new Map(J(a.content).map(x => [x.id, x])), sv = J(a.saved), l = J(a.ord).q, seen = new Set(J(a.seen) || []);
+    const done = l.filter(i => answered(q.get(i), sv[i])).length;
+    // blank = câu để trống: đã nộp thì số câu − đã làm; đang làm thì câu đã xem mà chưa trả lời.
+    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => !answered(q.get(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
+  }).filter(r => !inClass || inClass.has(r.user_id));
+  const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).filter(m => !inClass || inClass.has(m.id)).map(m => ({ ...m, submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
   /* --- Trạng thái hoạt động (phần 1): chấm + chữ cạnh tên học sinh trong
      bảng giám sát; giáo viên chỉ thấy học sinh của lớp mình (luật ở đây). --- */
   const presence = presenceMap([...new Set([...rows.map(r => r.user_id), ...mems.map(m => m.id)])]);
-  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
+  const classStats = classRowsOf(c.id).map(r => {
+    const s = classContestStats(r.class_id, c.id);
+    const doing = one("SELECT count(DISTINCT a.user_id) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL AND a.user_id IN (SELECT user_id FROM members WHERE class_id=? AND status='active')", c.id, r.class_id).n;
+    return { class_id: r.class_id, name: r.name, state: classState(c, r), members: s.members, submitted: s.done, doing, avg: s.avg, open_at: effOpen(c, r), close_at: effClose(c, r), closed: !!r.closed };
+  });
+  const b = classId ? bestFor(c.id, [...inClass]) : best(c.id);
+  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, classStats, class_id: classId, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
 });
 def('itemStats', T, (u, d) => {
-  const c = contest(u, d.id); return all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => {
-    const at = all("SELECT saved,branch,ord FROM attempts WHERE set_id=? AND kind='contest' AND submitted IS NOT NULL", s.id).map(a => ({ v: J(a.saved), q: new Set(J(a.ord).q) })), k = J(s.answers);
+  const c = contest(u, d.id);
+  // --- Giao cho nhiều lớp (Phần A): thống kê câu theo lớp đang chọn ---
+  const filterIds = d.class_id ? all("SELECT user_id FROM members WHERE class_id=? AND status='active'", d.class_id).map(r => r.user_id) : null;
+  if (d.class_id && !classRowsOf(c.id).some(r => r.class_id === d.class_id) && c.class_id !== d.class_id) throw new E('Lớp này không được giao kỳ thi.');
+  return all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => {
+    const at = all("SELECT user_id,saved,branch,ord FROM attempts WHERE set_id=? AND kind='contest' AND submitted IS NOT NULL", s.id).map(a => ({ uid: a.user_id, v: J(a.saved), q: new Set(J(a.ord).q) })).filter(a => !filterIds || filterIds.includes(a.uid)), k = J(s.answers);
     return { title: s.title, questions: J(s.content).map((q, n) => { const A = at.filter(a => a.q.has(q.id)), r = { id: q.id, no: n + 1, type: q.type, text: q.text, branch: q.branch, n: A.length, blank: A.filter(a => !answered(q, a.v[q.id])).length, right: q.type === 'essay' ? null : A.filter(a => percent(q, k[q.id], a.v[q.id]) === 100).length }; if (q.type === 'mc') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id] === i).length, ok: k[q.id].answer === i })); if (q.type === 'tf') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id]?.[i] === k[q.id].answer[i]).length, ok: k[q.id].answer[i] })); return r; }) };
   });
 });
-def('myResults', S, u => { sweep(); return all('SELECT a.id,a.kind,a.submitted,a.score,a.auto,a.correct,a.total,s.title,c.title c_title,c.reveal,c.closed,c.close_at FROM attempts a JOIN sets s ON s.id=a.set_id LEFT JOIN contests c ON c.id=s.contest_id WHERE a.user_id=? AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 200', u.id).map(a => ({ id: a.id, kind: a.kind, submitted: a.submitted, score: a.score, title: a.c_title || a.title, total: a.total, correct: revealed(a, a) ? a.correct : null })); });
+def('myResults', S, u => { sweep(); return all('SELECT a.id,a.kind,a.submitted,a.score,a.auto,a.correct,a.total,s.title,c.id cid,c.title c_title,c.reveal,c.closed,c.close_at FROM attempts a JOIN sets s ON s.id=a.set_id LEFT JOIN contests c ON c.id=s.contest_id WHERE a.user_id=? AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 200', u.id).map(a => ({ id: a.id, kind: a.kind, submitted: a.submitted, score: a.score, title: a.c_title || a.title, total: a.total, correct: revealed(a, { ...a, contest_id: a.cid }) ? a.correct : null })); });
 
 /* ---------- Sổ câu sai ---------- */
 const STEPS = [1, 3, 7, 14, 30];
@@ -344,7 +464,7 @@ function material(u, id) { const m = one('SELECT * FROM materials WHERE id=? AND
 const vis = u => [adm(u) ? '1=1 OR m.owner=?' : '(m.public=1 OR m.owner=?)', u.id];
 def('materials', ANY, u => { const [w, p] = vis(u), sv = new Set(all("SELECT item_id FROM saved WHERE user_id=? AND kind='material'", u.id).map(x => x.item_id)); return { topics: all('SELECT * FROM topics ORDER BY name'), list: all(`SELECT m.id,m.title,m.descr,m.grade,m.subject_id,m.topic_id,m.public,m.updated,m.attachments,length(m.body) len,m.owner,o.name author FROM materials m JOIN users o ON o.id=m.owner WHERE m.deleted IS NULL AND (${w}) ORDER BY m.updated DESC`, p).map(m => { const a = J(m.attachments); return { ...m, attachments: undefined, files: a.filter(x => x.kind === 'file').length, videos: a.filter(x => x.kind === 'youtube').length, webs: a.filter(x => x.kind === 'link').length, saved: sv.has(m.id), mine: m.owner === u.id }; }) }; });
 def('material', ANY, (u, d) => {
-  const m = material(u, d.id), links = J(m.links).map(l => { if (l.kind === 'contest') { const c = one('SELECT c.title,c.code,c.class_id FROM contests c WHERE c.id=?', l.id); return c && (u.role !== 'student' || !c.class_id || member(u, c.class_id)) ? { ...l, title: c.title, code: c.code } : null; } const e = one("SELECT title,duration,json_array_length(questions) count FROM exams WHERE id=? AND deleted IS NULL AND status='ready'", l.id); return e && { ...l, ...e }; }).filter(Boolean);
+  const m = material(u, d.id), links = J(m.links).map(l => { if (l.kind === 'contest') { const c = one('SELECT * FROM contests WHERE id=?', l.id); if (!c) return null; const ids = classIdsOf(c); return u.role !== 'student' || !ids.length || ids.some(id => member(u, id)) ? { ...l, title: c.title, code: c.code } : null; } const e = one("SELECT title,duration,json_array_length(questions) count FROM exams WHERE id=? AND deleted IS NULL AND status='ready'", l.id); return e && { ...l, ...e }; }).filter(Boolean);
   const [w, p] = vis(u), sib = m.topic_id ? all(`SELECT m.id,m.title FROM materials m WHERE m.topic_id=? AND m.deleted IS NULL AND (${w}) ORDER BY m.created`, m.topic_id, p) : [];
   const meta = m.topic_id && one('SELECT name FROM topics WHERE id=?', m.topic_id)?.name; const sug = meta ? all("SELECT e.id,e.title,e.duration,e.share,e.deleted,e.share_meta,json_array_length(e.questions) count FROM exams e WHERE e.share='approved' AND e.deleted IS NULL AND e.subject_id=?", m.subject_id).filter(e => bankOk(u, e) && fold(J(e.share_meta).topic || '') === fold(meta) && !links.some(l => l.id === e.id)).slice(0, 5).map(e => ({ kind: 'exam', id: e.id, title: e.title, duration: e.duration, count: e.count, suggested: true })) : [];
   return { ...m, attachments: J(m.attachments), links: [...links, ...sug], rawLinks: m.owner === u.id || adm(u) ? J(m.links) : undefined, author: one('SELECT name FROM users WHERE id=?', m.owner).name, subject: one('SELECT name FROM subjects WHERE id=?', m.subject_id)?.name, topic: meta, siblings: sib, saved: !!one("SELECT 1 FROM saved WHERE user_id=? AND kind='material' AND item_id=?", u.id, m.id), mine: m.owner === u.id || adm(u) };
@@ -407,9 +527,10 @@ def('search', ANY, u => ({ classes: API.classes.fn(u).filter(c => c.mine !== 'pe
 const cell = v => { let s = v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', ',') : String(v); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 const sheet = rows => '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
 const dt = t => t ? new Date(t).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '';
-export function csv(u, kind, id) {
+export function csv(u, kind, id, classId) {
   if (u.role === 'student') deny();
-  if (kind === 'contest') { const m = API.monitor.fn(u, { id }); return sheet([['Họ tên', 'Tên đăng nhập', 'Bộ đề', 'Trạng thái', 'Đã làm', 'Số câu', 'Số câu đúng', 'Điểm', 'Số lần rời trang', 'Rời trang (giây)', 'Bắt đầu', 'Nộp lúc'], ...m.rows.map(r => [r.name, r.username, r.set, r.submitted ? r.score === null ? 'Chờ chấm' : 'Đã nộp' : 'Đang làm', r.done, r.count, r.correct, r.score, r.leaves, Math.round(r.away / 1000), dt(r.started), dt(r.submitted)])]); }
+  // --- Giao cho nhiều lớp (Phần A): CSV theo lớp đang chọn + cột Lớp ---
+  if (kind === 'contest') { const m = API.monitor.fn(u, { id, class_id: classId || undefined }); const clsOf = uid => all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? AND cc.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status=\'active\')', id, uid).map(r => r.name).join(', '); return sheet([['Họ tên', 'Tên đăng nhập', 'Lớp', 'Bộ đề', 'Trạng thái', 'Đã làm', 'Số câu', 'Số câu đúng', 'Điểm', 'Số lần rời trang', 'Rời trang (giây)', 'Bắt đầu', 'Nộp lúc'], ...m.rows.map(r => [r.name, r.username, clsOf(r.user_id), r.set, r.submitted ? r.score === null ? 'Chờ chấm' : 'Đã nộp' : 'Đang làm', r.done, r.count, r.correct, r.score, r.leaves, Math.round(r.away / 1000), dt(r.started), dt(r.submitted)])]); }
   if (kind === 'class') { const c = API.classDetail.fn(u, { id }), JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', sets = all(`SELECT s.id,s.title,c.title ct,(SELECT count(*) FROM sets WHERE contest_id=c.id) n FROM sets s JOIN contests c ON c.id=s.contest_id WHERE ${JC} ORDER BY c.created,s.pos`, id, id), sc = {}; for (const r of all(`SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE ${JC} AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY 1,2`, id, id)) sc[r.user_id + r.set_id] = r.s; return sheet([['Họ tên', 'Tên đăng nhập', ...sets.map(s => s.n > 1 ? `${s.ct} – ${s.title}` : s.ct), 'Điểm trung bình'], ...c.students.map(m => [m.name, m.username, ...sets.map(s => sc[m.id + s.id]), m.avg === null ? null : Math.round(m.avg * 100) / 100])]); }
   deny();
 }
@@ -523,8 +644,10 @@ def('setExtraTime', T, (u, d) => {
   tx(() => {
     if (m === 0) run('DELETE FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, x.id);
     else run('INSERT INTO contest_extras(contest_id,user_id,minutes,by_id,created) VALUES(?,?,?,?,?) ON CONFLICT(contest_id,user_id) DO UPDATE SET minutes=excluded.minutes,by_id=excluded.by_id,created=excluded.created', c.id, x.id, m, u.id, now());
+    // --- Giao cho nhiều lớp (Phần A): hạn nộp theo lớp của học sinh này ---
+    const cap = studentCloseCap({ id: x.id, role: 'student' }, c);
     for (const a of all("SELECT a.id,a.started,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.user_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id, x.id))
-      run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(a.started + (a.duration + m) * 6e4, c.close_at || Infinity), a.id);
+      run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(a.started + (a.duration + m) * 6e4, cap ?? Infinity), a.id);
   });
   log(u, 'thêm giờ', x.id); return { minutes: m };
 });
@@ -537,7 +660,8 @@ def('reopenAttempt', T, (u, d) => {
   if (one("SELECT 1 FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NULL AND id<>?", a.set_id, a.user_id, a.id)) throw new E('Học sinh đang làm một lượt khác của bộ đề này.');
   const reason = str(d.reason, 500, 'lý do mở lại');
   const extra = one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', s.contest_id, a.user_id)?.minutes || 0;
-  const deadline = Math.min(now() + (s.duration + extra) * 6e4, s.close_at || Infinity);
+  // --- Giao cho nhiều lớp (Phần A): hạn nộp theo lớp của học sinh này ---
+  const deadline = Math.min(now() + (s.duration + extra) * 6e4, studentCloseCap({ id: a.user_id, role: 'student' }, { id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }) ?? Infinity);
   tx(() => {
     run('INSERT INTO reopens VALUES(?,?,?,?,?)', uid(), a.id, u.id, reason, now());
     run('UPDATE attempts SET submitted=NULL,reason=NULL,score=NULL,auto=NULL,correct=NULL,total=NULL,deadline=? WHERE id=?', deadline, a.id);
@@ -556,7 +680,7 @@ def('createMakeup', T, (u, d) => {
   const id = uid();
   tx(() => {
     run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, p.class_id, uniq(6, 'contests'), o, c, int(d.max_attempts ?? 1, 1, 20, 'Số lượt làm'), p.shuffle, p.monitor, p.reveal, now());
-    for (const cid of pids) run('INSERT INTO contest_classes VALUES(?,?)', id, cid);
+    for (const cid of pids) run('INSERT INTO contest_classes(contest_id,class_id) VALUES(?,?)', id, cid);
     run('INSERT INTO contest_makeup VALUES(?,?)', id, p.id);
     for (const sid of ids) run('INSERT INTO contest_allow VALUES(?,?)', id, sid);
     for (const s of all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', p.id)) run('INSERT INTO sets VALUES(?,?,?,?,?,?,?,?,?,?,?)', uid(), id, s.exam_id, s.ver, s.title, s.subject_id, s.duration, s.content, s.answers, s.groups, s.pos);

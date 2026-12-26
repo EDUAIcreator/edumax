@@ -62,6 +62,15 @@ const adm = u => u.role === 'admin';
 export const isClassTeacher = (u, cid) => adm(u) || !!one('SELECT 1 FROM classes WHERE id=? AND teacher_id=?', cid, u.id);
 const member = (u, cid) => !!one("SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status='active'", cid, u.id);
 const contestClassIds = c => { const rows = all('SELECT class_id FROM contest_classes WHERE contest_id=?', c.id); return rows.length ? rows.map(r => r.class_id) : (c.class_id ? [c.class_id] : []); };
+// --- Giao cho nhiều lớp (Phần A): khung giờ chung của kỳ thi trên lịch = giờ
+// mở sớm nhất → giờ đóng muộn nhất của các lớp được giao (trống = giờ chung).
+const contestWindow = c => {
+  const rows = all('SELECT open_at,close_at FROM contest_classes WHERE contest_id=?', c.id);
+  if (!rows.length) return { start: c.open_at ?? c.created, end: c.close_at ?? null };
+  const opens = rows.map(r => r.open_at ?? c.open_at ?? c.created);
+  const closes = rows.map(r => r.close_at ?? c.close_at);
+  return { start: Math.min(...opens), end: closes.some(x => x == null) ? null : Math.max(...closes) };
+};
 /** Phiên bản của một kỳ thi trực tuyến: đổi giờ mở/đóng thì đổi phiên bản,
  * nhờ đó nhắc cũ không bị gửi lại và nhắc mới được tính lại. */
 const contestVer = c => String(c.open_at ?? c.created);
@@ -90,7 +99,8 @@ function sessionRecipients(s) {
 function onlineSessions(u, from, to) {
   const st = u.role === 'student';
   const rows = all(`SELECT c.*,k.name class_name FROM contests c LEFT JOIN classes k ON k.id=c.class_id WHERE
-    (c.open_at IS NULL OR c.open_at<?) AND (c.close_at IS NULL OR c.close_at>?)`, to, from);
+    (c.open_at IS NULL OR c.open_at<? OR EXISTS (SELECT 1 FROM contest_classes cc WHERE cc.contest_id=c.id AND (cc.open_at IS NULL OR cc.open_at<?)))
+    AND (c.close_at IS NULL OR c.close_at>? OR EXISTS (SELECT 1 FROM contest_classes cc WHERE cc.contest_id=c.id AND (cc.close_at IS NULL OR cc.close_at>?)))`, to, to, from, from);
   const out = [];
   for (const c of rows) {
     const ids = contestClassIds(c);
@@ -100,7 +110,7 @@ function onlineSessions(u, from, to) {
       if (!allowed && ids.length && !ids.some(id => member(u, id))) continue;
     } else if (!adm(u) && c.owner !== u.id) continue;
     const names = all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? ORDER BY k.name', c.id).map(r => r.name);
-    const start = c.open_at ?? c.created, end = c.close_at ?? null;
+    const { start, end } = contestWindow(c);
     out.push({ key: keyOf('contest', c.id), kind: 'contest', id: c.id, title: c.title, subject_id: null, subject: null, class_id: ids[0] || null, class_name: names.length > 1 ? names.join(', ') : (names[0] || c.class_name || ''), classes: names, start_at: start, end_at: end, duration_min: null, room: '', notes: '', items: '', remind: contestRemind(c), version: contestVer(c), cancelled: 0, code: c.code, state: stateOf(c), created: c.created });
   }
   return out;
@@ -142,7 +152,8 @@ export function sessionDetail(u, key) {
     if (!allowed && ids.length && !ids.some(id => member(u, id))) return null;
   } else if (!adm(u) && c.owner !== u.id) return null;
   const names = all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? ORDER BY k.name', c.id).map(r => r.name);
-  return { key, kind: 'contest', id: c.id, title: c.title, subject_id: null, subject: null, class_id: ids[0] || null, class_name: names.length > 1 ? names.join(', ') : (names[0] || c.class_name || ''), classes: names, start_at: c.open_at ?? c.created, end_at: c.close_at, duration_min: null, room: '', notes: '', items: '', remind: contestRemind(c), version: contestVer(c), cancelled: 0, code: c.code, state: stateOf(c), created: c.created, created_by: c.owner };
+  const { start, end } = contestWindow(c);
+  return { key, kind: 'contest', id: c.id, title: c.title, subject_id: null, subject: null, class_id: ids[0] || null, class_name: names.length > 1 ? names.join(', ') : (names[0] || c.class_name || ''), classes: names, start_at: start, end_at: end, duration_min: null, room: '', notes: '', items: '', remind: contestRemind(c), version: contestVer(c), cancelled: 0, code: c.code, state: stateOf(c), created: c.created, created_by: c.owner };
 }
 /** Buổi sắp tới cho thẻ "Sắp thi": học sinh tối đa 3 buổi gần nhất; giáo
  * viên lịch 7 ngày tới của các lớp mình phụ trách. */
@@ -167,7 +178,9 @@ export function checkConflicts(classId, startAt, durationMin, excludeId = null) 
     if (vnDay(s.start_at) === day) sameDay.push(s);
   }
   for (const c of all(`SELECT c.id,c.title,c.open_at,c.close_at FROM contests c WHERE (c.class_id=? OR c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?))`, classId, classId)) {
-    const s0 = c.open_at ?? c.created, e0 = c.close_at ?? s0 + 3600000;
+    // --- Giao cho nhiều lớp (Phần A): trùng giờ tính theo giờ riêng của lớp này ---
+    const row = one('SELECT open_at,close_at FROM contest_classes WHERE contest_id=? AND class_id=?', c.id, classId);
+    const s0 = row?.open_at ?? c.open_at ?? c.created, e0 = row?.close_at ?? c.close_at ?? s0 + 3600000;
     if (startAt < e0 && end > s0) overlap.push({ title: c.title, at: s0, online: true });
     if (vnDay(s0) === day) sameDay.push(c);
   }
