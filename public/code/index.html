@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phòng code · EduMax</title>
+<meta name="description" content="Phòng code EduMax: viết và chạy Python, SQL, HTML/CSS/JS ngay trong trình duyệt.">
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/vendor/codemirror/codemirror.css">
+<link rel="stylesheet" href="/vendor/codemirror/addon/dialog/dialog.css">
+<link rel="stylesheet" href="/vendor/codemirror/theme/material-darker.css">
+<link rel="stylesheet" href="/code/code.css">
+<script src="/vendor/codemirror/codemirror.js" defer></script>
+<script src="/vendor/codemirror/mode/python/python.js" defer></script>
+<script src="/vendor/codemirror/mode/clike/clike.js" defer></script>
+<script src="/vendor/codemirror/mode/sql/sql.js" defer></script>
+<script src="/vendor/codemirror/mode/xml/xml.js" defer></script>
+<script src="/vendor/codemirror/mode/css/css.js" defer></script>
+<script src="/vendor/codemirror/mode/javascript/javascript.js" defer></script>
+<script src="/vendor/codemirror/mode/htmlmixed/htmlmixed.js" defer></script>
+<script src="/vendor/codemirror/addon/edit/closebrackets.js" defer></script>
+<script src="/vendor/codemirror/addon/edit/matchbrackets.js" defer></script>
+<script src="/vendor/codemirror/addon/dialog/dialog.js" defer></script>
+<script src="/vendor/codemirror/addon/search/searchcursor.js" defer></script>
+<script src="/vendor/codemirror/addon/search/search.js" defer></script>
+<script src="/vendor/codemirror/addon/comment/comment.js" defer></script>
+<script src="/vendor/codemirror/addon/selection/active-line.js" defer></script>
+<script src="/code/examples.js" defer></script>
+<script src="/code/samples.js" defer></script>
+<script src="/code/code.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#editorWrap">Đến ô soạn mã</a>
+<header class="chead">
+  <a class="brand" href="/#/"><img src="/logo.png" alt="EduMax" width="34" height="34"><span>EduMax<small>Phòng code</small></span></a>
+  <div class="langs" role="group" aria-label="Ngôn ngữ">
+    <button type="button" data-lang="python" aria-pressed="true">Python</button>
+    <button type="button" data-lang="cpp" aria-pressed="false">C++ <span class="soon">Sắp có</span></button>
+    <button type="button" data-lang="sql" aria-pressed="false">SQL</button>
+    <button type="button" data-lang="html" aria-pressed="false">HTML/CSS/JS</button>
+  </div>
+  <div class="ctools">
+    <button type="button" id="btnRun" class="btn pri">Chạy <kbd>Ctrl+Enter</kbd></button>
+    <button type="button" id="btnStop" class="btn" disabled>Dừng</button>
+    <button type="button" id="btnFontDown" class="btn" aria-label="Chữ nhỏ lại">A−</button>
+    <button type="button" id="btnFontUp" class="btn" aria-label="Chữ lớn lên">A+</button>
+    <button type="button" id="btnDark" class="btn" aria-label="Đổi giao diện sáng/tối">Tối</button>
+    <span id="meName" class="mut sm"></span>
+  </div>
+</header>
+<div class="mtabs" role="tablist" aria-label="Khu vực">
+  <button type="button" role="tab" data-mtab="code" aria-selected="true">Mã</button>
+  <button type="button" role="tab" data-mtab="out" aria-selected="false">Kết quả</button>
+  <button type="button" role="tab" data-mtab="left" aria-selected="false">Đề bài</button>
+</div>
+<main class="layout" id="layout">
+  <aside id="leftPanel" class="left" aria-label="Ví dụ và tệp">
+    <div class="ltabs" role="tablist" aria-label="Ví dụ và tệp của tôi">
+      <button type="button" role="tab" data-ltab="ex" aria-selected="true">Ví dụ</button>
+      <button type="button" role="tab" data-ltab="files" aria-selected="false">Tệp của tôi</button>
+    </div>
+    <div id="exList" class="exlist"></div>
+    <div id="fileList" class="filelist" hidden>
+      <div class="frow">
+        <button type="button" id="btnNew" class="btn min">Mới</button>
+        <button type="button" id="btnDup" class="btn min">Nhân bản</button>
+        <button type="button" id="btnRename" class="btn min">Đổi tên</button>
+        <button type="button" id="btnDownload" class="btn min">Tải về</button>
+        <button type="button" id="btnOpen" class="btn min">Mở tệp…</button>
+        <input type="file" id="fileInput" accept=".py,.sql,.html,.cpp,.c,.h,.css,.js" hidden>
+      </div>
+      <ul id="projects" class="plist"></ul>
+      <p class="mut sm" id="quota"></p>
+    </div>
+    <div id="exDetail" class="exdetail" hidden></div>
+  </aside>
+  <div class="grip" id="gripL" role="separator" aria-orientation="vertical" aria-label="Đổi độ rộng cột trái" tabindex="0"></div>
+  <section id="centerPanel" class="center" aria-label="Trình soạn mã">
+    <div id="htmlTabs" class="htabs" role="tablist" aria-label="Ba phần của trang web" hidden>
+      <button type="button" role="tab" data-htab="html" aria-selected="true">HTML</button>
+      <button type="button" role="tab" data-htab="css" aria-selected="false">CSS</button>
+      <button type="button" role="tab" data-htab="js" aria-selected="false">JavaScript</button>
+    </div>
+    <div id="cppNote" class="note" hidden>C++ đang được chuẩn bị, sẽ chạy được ở giai đoạn 5. Bạn vẫn có thể soạn mã và xem ví dụ.</div>
+    <div id="editorWrap"><textarea id="editor" aria-label="Ô soạn mã"></textarea></div>
+    <p id="escHint" class="hint" hidden>Đã nhấn Esc — nhấn Tab để thoát khỏi ô soạn mã.</p>
+    <div id="stdinBox" hidden>
+      <label class="f" for="stdin"><span>Dữ liệu vào — cho hàm input()</span><small>Mỗi dòng là một lần nhập. Viết sẵn trước khi bấm Chạy.</small></label>
+      <textarea id="stdin" rows="3" placeholder="Ví dụ:&#10;An&#10;15"></textarea>
+    </div>
+  </section>
+  <div class="grip" id="gripR" role="separator" aria-orientation="vertical" aria-label="Đổi độ rộng cột phải" tabindex="0"></div>
+  <section id="rightPanel" class="right" aria-label="Kết quả">
+    <div id="sqlBox" hidden>
+      <label class="f" for="sampleSel"><span>Cơ sở dữ liệu mẫu</span></label>
+      <div class="frow">
+        <select id="sampleSel">
+          <option value="library">Thư viện</option>
+          <option value="shop">Bán hàng</option>
+          <option value="scores">Điểm học sinh</option>
+        </select>
+        <button type="button" id="btnResetDb" class="btn min">Khôi phục dữ liệu mẫu</button>
+      </div>
+      <details class="sqldiff">
+        <summary>Đây là SQLite — khác MySQL và SQL Server ở vài điểm</summary>
+        <ul>
+          <li>Không có AUTO_INCREMENT: dùng <code>INTEGER PRIMARY KEY AUTOINCREMENT</code>.</li>
+          <li>Kiểu dữ liệu linh hoạt: cột khai báo INTEGER vẫn có thể chứa chữ.</li>
+          <li>Lấy vài dòng đầu dùng <code>LIMIT</code>, không có <code>TOP</code> như SQL Server.</li>
+          <li>Nối chuỗi dùng <code>||</code>, không dùng <code>+</code> như SQL Server.</li>
+          <li>Không có stored procedure; ngày giờ lưu dạng TEXT, hàm <code>date('now')</code> thay cho GETDATE()/NOW().</li>
+        </ul>
+      </details>
+      <div id="schema" class="schema"></div>
+    </div>
+    <div id="viewBox" hidden>
+      <label class="f" for="viewSel"><span>Khổ xem trước</span></label>
+      <select id="viewSel">
+        <option value="desktop">Máy tính</option>
+        <option value="phone">Điện thoại (390 px)</option>
+      </select>
+    </div>
+    <div class="out-head"><b>Kết quả</b><span id="runStatus" class="mut sm" role="status"></span></div>
+    <div id="progress" class="progress" hidden>
+      <div class="pbar"><i id="progressFill"></i></div>
+      <span id="progressText" class="sm"></span>
+    </div>
+    <pre id="output" class="output" aria-live="polite"></pre>
+    <div id="sqlOut" class="sqlout"></div>
+    <div id="previewWrap" class="preview-wrap" hidden>
+      <iframe id="preview" sandbox="allow-scripts" title="Xem trước trang web"></iframe>
+    </div>
+    <div id="consoleBox" class="console-box" hidden>
+      <b>Bảng console</b>
+      <div id="consoleOut" class="console-out"></div>
+    </div>
+  </section>
+</main>
+<dialog id="dlg" class="dlg">
+  <form method="dialog">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText" class="mut"></p>
+    <label class="f" id="dlgFieldWrap" hidden><span id="dlgFieldLabel"></span><input id="dlgField" type="text"></label>
+    <div class="frow end">
+      <button type="button" class="btn" id="dlgCancel">Hủy</button>
+      <button type="submit" class="btn pri" id="dlgOk">Đồng ý</button>
+    </div>
+  </form>
+</dialog>
+<p id="live" class="sr" aria-live="polite"></p>
+</body>
+</html>

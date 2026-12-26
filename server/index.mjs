@@ -8,13 +8,21 @@ if (!one("SELECT 1 FROM users WHERE role='admin'")) {
   const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
   console.log(`\n==============================================\n  TÀI KHOẢN QUẢN TRỊ ĐẦU TIÊN (chỉ hiện một lần)\n  Tên đăng nhập: ${username}\n  Mật khẩu tạm : ${process.env.ADMIN_PASSWORD ? '(lấy từ ADMIN_PASSWORD)' : pass}\n==============================================`);
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.csv': 'text/csv; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 const CSP = "default-src 'self'; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+/** CSP riêng cho Phòng code (/code/): chỉ nới quyền WebAssembly để chạy Pyodide/SQLite,
+ * không thêm unsafe-eval cho toàn trang. Trang chính vẫn dùng CSP ở trên. */
+const CSP_CODE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; worker-src 'self'; child-src 'self'; frame-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+/** CSP riêng cho khung xem trước HTML/CSS/JS (/code/preview.html): tài liệu này
+ * CHẠY mã người dùng nên cần script/style nội tuyến, nhưng iframe có
+ * sandbox="allow-scripts" (không allow-same-origin) và connect-src 'none'
+ * nên mã trong khung vẫn không đọc được cookie/DOM/API hay gọi mạng. */
+const CSP_PREVIEW = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; media-src 'none'; font-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 const cache = new Map();
 function statics(req, res, path) {
-  let p = normalize(path === '/' ? '/index.html' : path), f = join(PUB, p); if (!f.startsWith(PUB) || !existsSync(f) || !extname(f)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Không tìm thấy trang.'); return; }
+  let p = normalize(path === '/' ? '/index.html' : path === '/code' || path === '/code/' ? '/code/index.html' : path), f = join(PUB, p); if (!f.startsWith(PUB) || !existsSync(f) || !extname(f)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Không tìm thấy trang.'); return; }
   let c = cache.get(f); if (!c || process.env.DEV) { const b = readFileSync(f); cache.set(f, c = { b, z: /\.(js|css|html|svg)$/.test(f) ? gzipSync(b) : null }); }
-  const gz = c.z && /gzip/.test(req.headers['accept-encoding'] || ''); res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream', 'Cache-Control': p.startsWith('/vendor') ? 'public, max-age=604800' : 'no-cache', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }).end(req.method === 'HEAD' ? undefined : gz ? c.z : c.b);
+  const gz = c.z && /gzip/.test(req.headers['accept-encoding'] || ''); res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream', 'Cache-Control': p.startsWith('/vendor') ? 'public, max-age=604800' : 'no-cache', 'Content-Security-Policy': p === '/code/preview.html' ? CSP_PREVIEW : p.startsWith('/code/') ? CSP_CODE : CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }).end(req.method === 'HEAD' ? undefined : gz ? c.z : c.b);
 }
 const body = req => new Promise((ok, no) => { let n = 0; const a = []; req.on('data', c => { if ((n += c.length) > 12e6) { no(new E('Dữ liệu gửi lên quá lớn.', 413)); req.destroy(); } else a.push(c); }).on('end', () => { try { const x = JSON.parse(Buffer.concat(a).toString() || '{}'); ok(x && typeof x === 'object' ? x : {}); } catch { no(new E('Dữ liệu không hợp lệ.')); } }).on('error', no); });
 const server = createServer(async (req, res) => {
