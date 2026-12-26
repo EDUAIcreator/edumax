@@ -1,0 +1,12 @@
+FROM node:22-slim
+WORKDIR /app
+COPY . .
+# Font KaTeX (woff2) la file nhi phan, khong dua vao Git — tai ve trong luc build.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+  && node scripts/fetch-katex-fonts.mjs \
+  && mkdir -p /app/data && chown -R node:node /app
+ENV DATA_DIR=/app/data TRUST_PROXY=1 PORT=3000
+USER node
+EXPOSE 3000
+VOLUME /app/data
+CMD ["node","--disable-warning=ExperimentalWarning","server/index.mjs"]

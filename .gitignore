@@ -1,0 +1,6 @@
+data/
+.env
+node_modules/
+*.log
+# Font KaTeX (woff2) khong dua vao Git; Docker build tu tai ve (scripts/fetch-katex-fonts.mjs).
+public/vendor/katex/fonts/*.woff2

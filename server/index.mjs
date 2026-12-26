@@ -1,0 +1,44 @@
+import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { join, extname, normalize } from 'node:path'; import { gzipSync } from 'node:zlib';
+import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
+import { API, register, sweep, csv, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
+const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
+if (!one("SELECT 1 FROM users WHERE role='admin'")) {
+  const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
+  console.log(`\n==============================================\n  TÀI KHOẢN QUẢN TRỊ ĐẦU TIÊN (chỉ hiện một lần)\n  Tên đăng nhập: ${username}\n  Mật khẩu tạm : ${process.env.ADMIN_PASSWORD ? '(lấy từ ADMIN_PASSWORD)' : pass}\n==============================================`);
+}
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.csv': 'text/csv; charset=utf-8', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const CSP = "default-src 'self'; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+const cache = new Map();
+function statics(req, res, path) {
+  let p = normalize(path === '/' ? '/index.html' : path), f = join(PUB, p); if (!f.startsWith(PUB) || !existsSync(f) || !extname(f)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Không tìm thấy trang.'); return; }
+  let c = cache.get(f); if (!c || process.env.DEV) { const b = readFileSync(f); cache.set(f, c = { b, z: /\.(js|css|html|svg)$/.test(f) ? gzipSync(b) : null }); }
+  const gz = c.z && /gzip/.test(req.headers['accept-encoding'] || ''); res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream', 'Cache-Control': p.startsWith('/vendor') ? 'public, max-age=604800' : 'no-cache', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }).end(req.method === 'HEAD' ? undefined : gz ? c.z : c.b);
+}
+const body = req => new Promise((ok, no) => { let n = 0; const a = []; req.on('data', c => { if ((n += c.length) > 12e6) { no(new E('Dữ liệu gửi lên quá lớn.', 413)); req.destroy(); } else a.push(c); }).on('end', () => { try { const x = JSON.parse(Buffer.concat(a).toString() || '{}'); ok(x && typeof x === 'object' ? x : {}); } catch { no(new E('Dữ liệu không hợp lệ.')); } }).on('error', no); });
+const server = createServer(async (req, res) => {
+  const json = (s, d, h = {}) => { if (!res.headersSent) res.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h }).end(JSON.stringify(d ?? {})); };
+  try {
+    const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
+    if (!/^\/(api|file|csv)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); return statics(req, res, path); }
+    const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
+    const full = u && u.status === 'active' && !u.must_change;
+    if (path.startsWith('/file/') || path.startsWith('/csv/')) {
+      if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
+      const [, , k, id] = path.split('/'), t = csv(u, k, id); return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}.csv"`, 'Cache-Control': 'no-store' }).end(t);
+    }
+    if (req.method !== 'POST') return json(405, { error: 'Phương thức không hợp lệ.' });
+    const o = req.headers.origin; if (req.headers['x-edumax'] !== '1' || (o && new URL(o).host !== req.headers.host)) throw new E('Yêu cầu không hợp lệ.', 403);
+    const name = path.slice(5);
+    if (name === 'upload') { if (!full) throw new E('Vui lòng đăng nhập.', 401); return json(200, await upload(req, u, url.searchParams.get('kind'), url.searchParams.get('name'))); }
+    const d = await body(req);
+    if (name === 'login') { const x = login(d.username, d.pass, ip); return json(200, pub(x), ck(session(x), 1209600)); }
+    if (name === 'register') { register(d, ip); return json(200, {}); }
+    if (name === 'logout') { if (u) run('DELETE FROM sessions WHERE token=?', u.token); return json(200, {}, ck('', 0)); }
+    const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404); if (!u) throw new E('Vui lòng đăng nhập.', 401);
+    if (!a.open && !full) throw new E(u.must_change ? 'Vui lòng đổi mật khẩu trước.' : 'Tài khoản đang chờ duyệt.', 403); if (!a.roles.includes(u.role[0])) throw new E('Bạn không có quyền làm việc này.', 403);
+    json(200, a.fn(u, d));
+  } catch (e) { if (e instanceof E) json(e.code, { error: e.message }); else { console.error(new Date().toISOString(), req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: 'Máy chủ gặp lỗi. Vui lòng thử lại.' }); } }
+});
+setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 30000).unref();
+server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Cổng ${PORT} đang được dùng. Đặt biến PORT khác rồi chạy lại.` : e); process.exit(1); });
+server.listen(PORT, () => console.log(`\nEduMax đang chạy tại http://localhost:${PORT}\nNhấn Ctrl + C để dừng.\n`));

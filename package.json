@@ -1,0 +1,14 @@
+{
+  "name": "edumax",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EduMax - lop hoc, soan de, thi truc tuyen va hoc lieu",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
+    "demo": "node --disable-warning=ExperimentalWarning server/demo.mjs",
+    "reset-admin": "node --disable-warning=ExperimentalWarning server/reset-admin.mjs"
+  }
+}

@@ -1,0 +1,2 @@
+import { one, run } from './db.mjs'; import { hash, tempPass } from './auth.mjs';
+const u = one("SELECT * FROM users WHERE role='admin' ORDER BY created LIMIT 1"); if (!u) console.log('Chưa có quản trị viên. Hãy chạy EduMax một lần.'); else { const p = tempPass(); run("UPDATE users SET pass=?,must_change=1,status='active' WHERE id=?", hash(p), u.id); run('DELETE FROM sessions WHERE user_id=?', u.id); console.log(`Tên đăng nhập: ${u.username}\nMật khẩu tạm : ${p}`); }

@@ -1,0 +1,61 @@
+export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+export const raw = s => new Raw(s);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const val = v => v === null || v === undefined || v === false ? '' : Array.isArray(v) ? v.map(val).join('') : v instanceof Raw ? v.s : esc(v);
+/** Mẫu HTML tự thoát ký tự; chỉ kết quả của html`` hoặc raw() được giữ nguyên. */
+export const html = (p, ...v) => new Raw(p.reduce((a, s, i) => a + s + (i < v.length ? (typeof v[i] === 'boolean' && s.endsWith('="') ? v[i] : val(v[i])) : ''), ''));
+export const put = (el, h) => { el.innerHTML = val(h); return el; };
+export const st = { me: null };
+export async function api(name, d = {}) {
+  let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; throw e; }
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; if (r.status === 401 && st.me && name !== 'login') { st.me = null; location.hash = '#/dang-nhap'; } throw e; } return j;
+}
+export async function upload(kind, file) { const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'X-EduMax': '1' }, body: file }).catch(() => { throw new Error('Tải tệp không thành công. Tệp có thể quá lớn hoặc mất mạng.'); }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Tải tệp không thành công.'); return j; }
+export function toast(m, bad) { const e = document.createElement('div'); e.className = 'toast' + (bad ? ' bad' : ''); e.textContent = m; $('#toasts').append(e); setTimeout(() => e.remove(), bad ? 7000 : 3200); }
+export const guard = async (f, btn) => { if (btn?.disabled) return; if (btn) btn.disabled = true; try { return await f(); } catch (e) { toast(e.message, true); if (e.constructor !== Error) console.error(e); } finally { if (btn) btn.disabled = false; } };
+export const num = (n, d = 2) => n === null || n === undefined ? '—' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: d });
+const TZ = { timeZone: 'Asia/Ho_Chi_Minh' };
+export const day = t => t ? new Date(t).toLocaleDateString('vi-VN', { ...TZ, day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+export const dt = t => t ? new Date(t).toLocaleTimeString('vi-VN', { ...TZ, hour: '2-digit', minute: '2-digit' }) + ' · ' + day(t) : '';
+export const toLocal = t => t ? new Date(t + 7 * 36e5).toISOString().slice(0, 16) : '';
+export const fromLocal = v => v ? Date.parse(v + ':00+07:00') : null;
+export const dur = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${s} giây` : `${Math.floor(s / 60)} phút${s % 60 ? ` ${s % 60} giây` : ''}`; };
+export const size = n => n > 1048576 ? num(n / 1048576, 1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+export const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+const I = { home: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', cls: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5', folder: 'M3 6h7l2 2h9v11H3z', cal: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4', pen: 'M4 20l1-5L16 4l4 4L9 19z', book: 'M5 4h14v16H7a2 2 0 010-4h12', bank: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', chat: 'M4 5h16v11H9l-5 4z', tag: 'M3 4h8l10 10-7 7L3 11zM7.5 8.5h.01', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', find: 'M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21', out: 'M10 4H4v16h6M9 12h12M17 8l4 4-4 4', sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19', moon: 'M20 14A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14z', plus: 'M12 5v14M5 12h14', dots: 'M12 4a1 1 0 100 2 1 1 0 000-2M12 11a1 1 0 100 2 1 1 0 000-2M12 18a1 1 0 100 2 1 1 0 000-2', x: 'M6 6l12 12M18 6L6 18', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', users: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-4 3-6 6.5-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 010 6M18 14.500c2.300.700 3.500 2.500 3.500 5.500', key: 'M8 19a5 5 0 100-10 5 5 0 000 10zM11.500 10.500L20 2M16 6l3 3', star: 'M12 3l2.800 5.800 6.200.900-4.500 4.400 1.100 6.300L12 17.400l-5.600 3 1.100-6.300L3 9.700l6.200-.900z', redo: 'M4 12a8 8 0 108-8H5M8 1L5 4l3 3', check: 'M4 12l5 5L20 6', menu: 'M4 6h16M4 12h16M4 18h16', img: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.500 9h.010', flag: 'M5 21V4h13l-3 4 3 4H5' };
+export const ic = n => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n] || ''}"/></svg>`);
+/** Văn bản có $LaTeX$, `mã` và khối \`\`\`; mọi phần khác được thoát ký tự. */
+export function rich(s) {
+  const out = String(s ?? '').split(/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$)/).map(p => {
+    if (p.startsWith('```') && p.length > 5) return `<pre>${esc(p.slice(3, -3).replace(/^\w*\n/, '').replace(/\n$/, ''))}</pre>`; if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
+    const m = /^(\$\$?)([\s\S]+)\1$/.exec(p); if (m && window.katex) try { return katex.renderToString(m[2], { displayMode: m[1] === '$$', throwOnError: true, trust: false, maxExpand: 200 }); } catch { } return esc(p);
+  }).join(''); return raw(`<div class="q">${out}</div>`);
+}
+export const qimg = id => id ? html`<img class="qimg" src="/file/${id}" alt="Hình của câu hỏi">` : '';
+export function modal({ title, body, ok, okText = 'Lưu', wide, acts = {}, danger, cancel = 'Hủy', foot = true }) {
+  const d = document.createElement('dialog'); if (wide) d.className = 'w'; put(d, html`<form method="dialog" novalidate><header><h2>${title}</h2><button type="button" class="ic" data-x aria-label="Đóng">${ic('x')}</button></header><div class="bd">${body}</div>${foot && html`<footer><button type="button" class="btn" data-x>${cancel}</button>${ok && html`<button class="btn pri ${danger ? 'dan' : ''}">${okText}</button>`}</footer>`}</form>`);
+  document.body.append(d); d.addEventListener('close', () => d.remove()); d.addEventListener('click', e => { if (e.target.closest('[data-x]')) return d.close(); const a = e.target.closest('[data-a]'); if (a && acts[a.dataset.a]) guard(() => acts[a.dataset.a](a, e, d)); });
+  $('form', d).addEventListener('submit', e => { e.preventDefault(); if (ok) guard(async () => { if (await ok(Object.fromEntries(new FormData(e.target)), d) !== false) d.close(); }, $('footer .pri', d)); }); d.showModal(); $('.bd input,.bd textarea,.bd select', d)?.focus(); return d;
+}
+export const confirm = (title, text, okText, fn, danger = true) => modal({ title, body: html`<p>${text}</p>`, okText, danger, ok: fn });
+export function menu(btn, items) {
+  $('.menu')?.remove(); const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu'); items = items.filter(Boolean); put(m, items.map(([t, , c], i) => html`<button role="menuitem" data-i="${i}" class="${c || ''}">${t}</button>`)); document.body.append(m); const r = btn.getBoundingClientRect(); m.style.top = Math.max(8, r.bottom + m.offsetHeight + 6 > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4) + 'px'; m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+  const end = f => { m.remove(); document.removeEventListener('pointerdown', o, true); removeEventListener('scroll', end0, true); if (f) btn.focus(); }, end0 = () => end(), o = e => { if (!m.contains(e.target)) end(); }; document.addEventListener('pointerdown', o, true); addEventListener('scroll', end0, true); m.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { end(); guard(() => items[b.dataset.i][1]()); } };
+  m.onkeydown = e => { const a = $$('button', m), i = a.indexOf(document.activeElement); if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); end(true); } if (e.key === 'ArrowDown') { e.preventDefault(); a[(i + 1) % a.length].focus(); } if (e.key === 'ArrowUp') { e.preventDefault(); a[(i - 1 + a.length) % a.length].focus(); } }; $('button', m).focus();
+}
+export const copy = async (t, msg) => { try { await navigator.clipboard.writeText(t); } catch { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); document.execCommand('copy'); a.remove(); } toast(msg || 'Đã sao chép.'); };
+export const empty = (t, p, b) => html`<div class="empty"><h3>${t}</h3><p>${p}</p>${b}</div>`;
+export const head = (t, p, acts, crumb) => html`<div class="hd">${crumb && html`<nav class="crumb" aria-label="Đường dẫn">${crumb.map(([n, h], i) => html`${i ? ' › ' : ''}${h ? html`<a href="${h}">${n}</a>` : n}`)}</nav>`}<div class="grow"><h1>${t}</h1>${p && html`<p>${p}</p>`}</div>${acts && html`<div class="row">${acts}</div>`}</div>`;
+export const opts = (list, v) => list.map(([k, t]) => html`<option value="${k}" ${String(k) === String(v ?? '') ? 'selected' : ''}>${t}</option>`);
+export const grades = [6, 7, 8, 9, 10, 11, 12].map(g => [g, 'Lớp ' + g]);
+export const STATE = { open: ['Đang mở', 'ok'], soon: ['Sắp mở', 'warn'], closed: ['Đã kết thúc', ''] };
+export const REVEAL = { after: 'Ngay sau khi nộp', closed: 'Sau khi kỳ thi kết thúc', never: 'Không công bố, chỉ thấy điểm' }, MON = { log: 'Ghi nhận rời trang', full: 'Toàn màn hình và ghi nhận', none: 'Không giám sát' };
+export const tag = (t, c = '') => html`<span class="tag ${c}">${t}</span>`;
+export const save = (name, text, type = 'text/csv') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+export const TYPE = { mc: 'Trắc nghiệm', tf: 'Đúng/Sai', short: 'Trả lời ngắn', essay: 'Tự luận' };
+export const PART = { mc: 'Trắc nghiệm nhiều lựa chọn', tf: 'Trắc nghiệm Đúng/Sai', short: 'Trả lời ngắn', essay: 'Tự luận' };
+export const tabs = (list, cur) => html`<div class="tabs" role="tablist">${list.map(([k, t]) => html`<button role="tab" data-a="tab" data-k="${k}" aria-selected="${k === cur}">${t}</button>`)}</div>`;
+export const seg = (list, cur, a = 'seg') => html`<div class="seg">${list.map(([k, t]) => html`<button type="button" data-a="${a}" data-k="${k}" aria-pressed="${String(k) === String(cur)}">${t}</button>`)}</div>`;
+export const reload = () => dispatchEvent(new Event('edumax-reload'));
+export const onLeave = f => dispatchEvent(new CustomEvent('edumax-leave', { detail: f }));

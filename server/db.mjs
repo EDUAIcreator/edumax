@@ -1,0 +1,59 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+
+export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const DATA = process.env.DATA_DIR || join(ROOT, 'data');
+export const FILES = join(DATA, 'files');
+mkdirSync(FILES, { recursive: true });
+
+const db = new DatabaseSync(join(DATA, 'edumax.db'));
+db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN('student','teacher','admin')),
+  status TEXT NOT NULL DEFAULT 'active', pass TEXT NOT NULL, must_change INTEGER DEFAULT 0, prefs TEXT DEFAULT '{}', created INTEGER);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER, expires INTEGER);
+CREATE TABLE IF NOT EXISTS classes(id TEXT PRIMARY KEY, teacher_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, school TEXT, grade INTEGER, descr TEXT,
+  code TEXT NOT NULL UNIQUE, archived INTEGER DEFAULT 0, show_rank INTEGER DEFAULT 1, created INTEGER);
+CREATE TABLE IF NOT EXISTS members(class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, status TEXT DEFAULT 'active', joined INTEGER, PRIMARY KEY(class_id,user_id));
+CREATE TABLE IF NOT EXISTS subjects(id TEXT PRIMARY KEY, name TEXT NOT NULL, system INTEGER DEFAULT 0, active INTEGER DEFAULT 1, creator TEXT);
+CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), kind TEXT, name TEXT, mime TEXT, size INTEGER, folder_id TEXT, deleted INTEGER, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS exams(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), grade INTEGER, duration INTEGER,
+  folder_id TEXT, status TEXT DEFAULT 'draft', questions TEXT NOT NULL, groups TEXT NOT NULL, source_file TEXT, share TEXT DEFAULT 'none', share_meta TEXT DEFAULT '{}', deleted INTEGER, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS contests(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT, class_id TEXT REFERENCES classes(id), code TEXT UNIQUE, open_at INTEGER, close_at INTEGER,
+  max_attempts INTEGER DEFAULT 1, shuffle INTEGER DEFAULT 0, monitor TEXT DEFAULT 'log', reveal TEXT DEFAULT 'after', closed INTEGER, created INTEGER);
+CREATE TABLE IF NOT EXISTS sets(id TEXT PRIMARY KEY, contest_id TEXT REFERENCES contests(id) ON DELETE CASCADE, exam_id TEXT, ver INTEGER, title TEXT, subject_id TEXT, duration INTEGER, content TEXT, answers TEXT, groups TEXT, pos INTEGER);
+CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, set_id TEXT NOT NULL REFERENCES sets(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT,
+  started INTEGER, deadline INTEGER, submitted INTEGER, reason TEXT, saved TEXT DEFAULT '{}', times TEXT DEFAULT '{}', flags TEXT DEFAULT '[]', ord TEXT, branch TEXT, score REAL, auto REAL, correct INTEGER, total INTEGER, manual TEXT DEFAULT '{}', synced INTEGER DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open ON attempts(set_id,user_id,kind) WHERE submitted IS NULL;
+CREATE INDEX IF NOT EXISTS i_att_user ON attempts(user_id); CREATE INDEX IF NOT EXISTS i_sets ON sets(contest_id); CREATE INDEX IF NOT EXISTS i_exams ON exams(owner);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT REFERENCES attempts(id) ON DELETE CASCADE, type TEXT, at INTEGER, dur INTEGER);
+CREATE INDEX IF NOT EXISTS i_ev ON events(attempt_id);
+CREATE TABLE IF NOT EXISTS topics(id TEXT PRIMARY KEY, subject_id TEXT REFERENCES subjects(id), name TEXT, grade INTEGER, owner TEXT);
+CREATE TABLE IF NOT EXISTS materials(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT, descr TEXT, body TEXT, subject_id TEXT, topic_id TEXT, grade INTEGER, public INTEGER, attachments TEXT, links TEXT, deleted INTEGER, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS saved(user_id TEXT, kind TEXT, item_id TEXT, PRIMARY KEY(user_id,kind,item_id));
+CREATE TABLE IF NOT EXISTS mistakes(id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, qid TEXT, question TEXT, answer TEXT, subject_id TEXT, source TEXT, stage INTEGER DEFAULT 0, due TEXT, mastered INTEGER DEFAULT 0, UNIQUE(user_id,qid));
+CREATE TABLE IF NOT EXISTS essays(id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), class_id TEXT REFERENCES classes(id), title TEXT, due INTEGER, questions TEXT, status TEXT DEFAULT 'draft', published INTEGER DEFAULT 0, created INTEGER);
+CREATE TABLE IF NOT EXISTS essay_subs(id TEXT PRIMARY KEY, essay_id TEXT REFERENCES essays(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, answers TEXT DEFAULT '{}', submitted INTEGER, scores TEXT DEFAULT '{}', comments TEXT DEFAULT '{}', graded INTEGER DEFAULT 0, updated INTEGER, UNIQUE(essay_id,user_id));
+CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY, exam_id TEXT, user_id TEXT, body TEXT, done INTEGER DEFAULT 0, created INTEGER);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, action TEXT, target TEXT, at INTEGER);
+`);
+
+const cache = new Map();
+const st = sql => { let s = cache.get(sql); if (!s) cache.set(sql, s = db.prepare(sql)); return s; };
+const fix = p => p.map(v => v === undefined ? null : v === true ? 1 : v === false ? 0 : v);
+export const all = (sql, ...p) => st(sql).all(...fix(p));
+export const one = (sql, ...p) => st(sql).get(...fix(p));
+export const run = (sql, ...p) => st(sql).run(...fix(p));
+export const uid = () => randomUUID();
+export const now = () => Date.now();
+export function tx(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+if (!one('SELECT 1 FROM subjects'))
+  for (const n of ['Toán', 'Ngữ văn', 'Tiếng Anh', 'Vật lí', 'Hóa học', 'Sinh học', 'Lịch sử', 'Địa lí', 'Tin học', 'Công nghệ', 'Giáo dục kinh tế và pháp luật'])
+    run('INSERT INTO subjects(id,name,system) VALUES(?,?,1)', uid(), n);

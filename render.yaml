@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: edumax
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /
+    disk:
+      name: edumax-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /app/data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: ADMIN_USERNAME
+        value: admin
+      # ADMIN_PASSWORD: dat trong dashboard Render (sync: false) truoc lan chay dau.
+      # Neu khong dat, server tu sinh mat khau tam va in ra log lan chay dau.
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: "100"
