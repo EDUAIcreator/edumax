@@ -104,6 +104,20 @@
     return out;
   }
 
+  // Tạo tài khoản giáo viên (chỉ quản trị; server kiểm tra workUnit bắt
+  // buộc + phạm vi lớp được gán). Trả mật khẩu tạm 1 lần (lưu
+  // sessionStorage). 26/12/2026: thêm để shim __fbSave tạo GV qua server
+  // thay vì adapter client (Rules chặn).
+  async function createTeacher(teacher) {
+    var out = await callApi('createTeacher', { teacher: teacher });
+    if (out && out.ok && out.tempPassword) {
+      try {
+        if (typeof uuTempPwSave === 'function') uuTempPwSave(out.teacher.username || teacher.username, out.tempPassword);
+      } catch (e) { /* bỏ qua */ }
+    }
+    return out;
+  }
+
   // Nhập hàng loạt học sinh lên server (25/12/2026, Đợt 3): tối đa 100
   // dòng/lần; mỗi dòng trả trạng thái riêng + mật khẩu tạm 1 lần (lưu
   // sessionStorage để phát cho học sinh).
@@ -228,6 +242,24 @@
     return callApi('bulkUpdateAccounts', { uids: uids || [], patch: patch || {} });
   }
 
+  // 26/12/2026 (sửa "không sửa được tài khoản"): sửa 1 tài khoản qua
+  // server (action 'updateAccount') — trước đây sửa 1 chỉ có đường client
+  // adminUpdateUser: Rules chặn với tài khoản do server tạo, shim chỉ
+  // truyền name/role/status/unitId nên trường/lớp bị mất im lặng, giáo
+  // viên bị chặn hẳn. patch: {name?, dob?, gender?, studentCode?,
+  // email?, phone?, parentContact?, school?, workUnit?, classes?,
+  // status?, role?} — server kiểm tra từng trường + phạm vi lớp.
+  async function updateAccount(uid, patch) {
+    return callApi('updateAccount', { uid: uid, patch: patch || {} });
+  }
+
+  // 26/12/2026: gộp lớp trùng tên (chỉ quản trị hệ thống). keepId: id lớp
+  // giữ; mergeIds: id các lớp thừa (chuyển mọi tham chiếu sang lớp giữ rồi
+  // xoá). Chỉ gọi khi quản trị đã chọn lớp giữ cho từng nhóm trùng.
+  async function mergeClasses(data) {
+    return callApi('mergeClasses', data || {});
+  }
+
   var api = {
     API_URL: API_URL,
     BRAND: BRAND,
@@ -236,6 +268,7 @@
     listClasses: listClasses,
     createClass: createClass,
     createStudent: createStudent,
+    createTeacher: createTeacher,
     bulkCreateAccounts: bulkCreateAccounts,
     listClassStudents: listClassStudents,
     loadStudentStatus: loadStudentStatus,
@@ -256,6 +289,8 @@
     setClassSchool: setClassSchool,
     bulkDeleteAccounts: bulkDeleteAccounts,
     bulkUpdateAccounts: bulkUpdateAccounts,
+    updateAccount: updateAccount,
+    mergeClasses: mergeClasses,
     notDeployed: notDeployed,
   };
 

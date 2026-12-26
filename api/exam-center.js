@@ -903,6 +903,11 @@ function v2PublishCheck(profile, exam, existing, uid) {
   const id = exam && typeof exam.id === 'string' ? exam.id.trim() : '';
   if (!id) return { ok: false, status: 400, code: 'exam-center/invalid', message: 'Thiếu mã đề.' };
   if (exam.status !== 'ready') return { ok: false, status: 400, code: 'exam-center/invalid', message: 'Đề phải ở trạng thái Sẵn sàng mới xuất bản được.' };
+  // 26/12/2026 (sửa lưu đề): chặn đề 0 câu lên máy chủ. Cổng "Sẵn sàng" ở
+  // client chặn lỗi đỏ lúc bấm, nhưng đề đã Sẵn sàng vẫn có thể bị xóa hết
+  // câu sau đó rồi bấm "Lưu lại lên máy chủ" — server là cổng cuối.
+  const qCount = (exam.sections || []).reduce((s, sec) => s + ((sec.questions || []).reduce((a, q) => a + ((q && q.type === 'cluster' && Array.isArray(q.questions)) ? q.questions.length : 1), 0)), 0);
+  if (!qCount) return { ok: false, status: 400, code: 'exam-center/invalid', message: 'Đề chưa có câu hỏi nào — thêm câu hỏi rồi bấm "Sẵn sàng" trước khi xuất bản.' };
   const ownerId = (existing && existing.ownerId) || exam.ownerId || uid || '';
   if (profile.role === 'teacher' && ownerId !== uid) return { ok: false, status: 403, code: 'exam-center/forbidden', message: 'Bạn chỉ xuất bản đề của mình.' };
   return { ok: true, examId: id, ownerId: ownerId };
@@ -1921,6 +1926,10 @@ async function handler(req,res){
         result={ok:true,vip:false,published:!!existing};
       }else{
         if(examIn.status!=='ready')throw new ApiError(400,'Đề phải ở trạng thái Sẵn sàng mới đánh dấu VIP được.','exam-center/invalid');
+        // 26/12/2026: cùng cổng 0 câu như v2PublishCheck (đánh dấu VIP đồng
+        // thời xuất bản đề — đề 0 câu không được lên máy chủ bằng đường này).
+        const vipQCount=(examIn.sections||[]).reduce((s,sec)=>s+((sec.questions||[]).reduce((a,q)=>a+((q&&q.type==='cluster'&&Array.isArray(q.questions))?q.questions.length:1),0)),0);
+        if(!vipQCount)throw new ApiError(400,'Đề chưa có câu hỏi nào — thêm câu hỏi rồi bấm "Sẵn sàng" trước khi đánh dấu VIP.','exam-center/invalid');
         const split=splitV2Exam(examIn);
         const pub={...split.publicExam,vip:true,ownerId:cleanText(examIn.ownerId||payload.sub,120),status:'ready',updatedAt:v2Date(Date.now())};
         await firestoreCommit(admin,[updateWrite(admin,`exams/${examId}`,pub),updateWrite(admin,`examCenterKeys/${examId}`,split.answerKey)]);

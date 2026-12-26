@@ -2545,12 +2545,27 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
       throw new EduMaxError('edumax/admin-only', 'Chỉ Quản trị viên mới cấp tài khoản học sinh, giáo viên hoặc quản trị.');
     }
     const secondary = await getSecondaryAuth();
+    // 26/12/2026 (sửa "không nhập được hàng loạt" + 1 HS = 1 tài khoản):
+    // tải danh sách tài khoản 1 lần để chống trùng theo mã HS + trường
+    // và họ tên + lớp + ngày sinh (trước đây chỉ kiểm alias username).
+    // Dùng chung uuFindDuplicateStudent với UI/server khi có trong cùng
+    // file build; không có thì chỉ kiểm alias như trước. Đọc lỗi (vd
+    // giáo viên bị Rules chặn liệt kê users) thì bỏ qua dedup theo danh
+    // sách, vẫn giữ kiểm tra alias từng dòng.
+    let dedupUsers = [];
+    try { dedupUsers = await loadAllUsers(); } catch (e) { dedupUsers = []; }
+    const createdInCall = [];
     const results = [];
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
       const result = { ...row, status: 'pending', tempPassword: '', error: '' };
       try {
         if (!row.name || !row.username) throw new EduMaxError('edumax/invalid-row', 'Thiếu họ tên hoặc tên đăng nhập.');
+        // Tên đăng nhập làm id document usernames/{username}: chứa khoảng
+        // trắng hoặc / thì Firestore từ chối đường dẫn — báo rõ theo dòng
+        // thay vì lỗi đường dẫn khó hiểu (cùng guard cleanUsername server).
+        if (/[/\s]/.test(String(row.username))) throw new EduMaxError('edumax/invalid-username', 'Tên đăng nhập không được chứa khoảng trắng hoặc dấu /.');
+        if (String(row.username).length > 32) throw new EduMaxError('edumax/invalid-username', 'Tên đăng nhập quá dài (tối đa 32 ký tự theo Rules).');
         // 25/12/2026 (Đợt 5 — bắt buộc trường/lớp): chốt chặn cuối ở
         // adapter — học sinh thiếu trường hoặc thiếu lớp thì lỗi theo dòng,
         // không tạo tài khoản; giáo viên thiếu workUnit thì lỗi theo dòng.
@@ -2568,6 +2583,22 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
         if (profile.role === 'teacher' && row.school) {
           const mySchoolKey = normSchoolKey(profile.workUnit || '');
           if (mySchoolKey && normSchoolKey(row.school) !== mySchoolKey) throw new EduMaxError('edumax/school-mismatch', 'Tài khoản này thuộc trường khác (' + String(row.school).trim() + '). Bạn chỉ thêm được học sinh cho trường của mình.');
+        }
+        // 26/12/2026 (1 HS = 1 tài khoản): trùng định danh thì báo đúng
+        // dòng, không tạo trùng (shim phân biệt bằng cờ duplicate để bỏ
+        // qua bước khôi phục theo username).
+        if ((row.role || 'student') === 'student' && typeof uuFindDuplicateStudent === 'function') {
+          const dup = uuFindDuplicateStudent(dedupUsers.concat(createdInCall), {
+            username: row.username, studentCode: row.studentCode || '', fullName: row.name, dob: row.dob || '', classId: row.classId || '', school,
+          });
+          if (dup) {
+            result.status = 'exists';
+            result.duplicate = true;
+            result.error = (typeof uuDuplicateMessage === 'function' ? uuDuplicateMessage(dup, '') : 'Đã có tài khoản cho học sinh này.') + ' Bỏ qua dòng này.';
+            results.push(result);
+            if (onProgress) onProgress({ done: index + 1, total: rows.length, result });
+            continue;
+          }
         }
         // 25/12/2026: đơn vị không còn bắt buộc (phân hệ Đơn vị đã gỡ) — unitId có thể rỗng.
         const existingUsername = await getData(doc(db, 'usernames', row.username));
@@ -2595,6 +2626,16 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
             unitId: row.unitId || '',
             school, // 25/12/2026 (Đợt 3): "Trường học" — text, tối đa 120 ký tự
             workUnit: row.workUnit || '', // 25/12/2026: "Đơn vị công tác" (text tự do, không bắt buộc)
+            // 26/12/2026 (sửa "không thêm/sửa/xóa được tài khoản"): ghi đủ
+            // lớp + mã HS + ngày sinh + SĐT vào hồ sơ — trước đây tài khoản
+            // tạo qua đường này không có classes[]/enrollment nên kiểm tra
+            // phạm vi server (t.classes/enrollments) coi em không thuộc
+            // lớp nào: giáo viên không sửa/xóa được, danh sách lớp qua
+            // server không thấy em.
+            classes: (row.role || 'student') === 'student' && row.classId ? [row.classId] : [],
+            studentCode: String(row.studentCode || '').trim().slice(0, 40),
+            dob: String(row.dob || '').trim().slice(0, 40),
+            phone: String(row.phone || '').trim().slice(0, 40),
             mustChange: true,
             emailVerified: false,
             createdAt: serverTimestamp(),
@@ -2605,22 +2646,41 @@ async function bulkCreateAccounts(rows, { onProgress, onChunk, chunkSize = 20 } 
             email,
             createdAt: serverTimestamp(),
           });
-          if (row.classId && row.role === 'student') {
-            batch.update(doc(db, 'classes', row.classId), {
-              studentIds: arrayUnion(cred.user.uid),
-              updatedAt: serverTimestamp(),
-              updatedBy: requireUser().uid,
-            });
-          }
           await batch.commit();
         } catch (batchError) {
           await deleteUser(cred.user).catch(() => {});
           throw batchError;
         }
+        // 26/12/2026: liên kết lớp ghi best-effort SAU khi tài khoản đã
+        // tạo xong — trước đây batch.update classes/{id} nằm trong cùng
+        // batch nên Rules validClass (chỉ chấp nhận đúng key set lớp
+        // legacy) từ chối là cả tài khoản không tạo được. classes[] trên
+        // hồ sơ + enrollment dưới đây đã đủ để server nhận diện lớp.
+        try {
+          if (row.classId && (row.role || 'student') === 'student') {
+            await updateDoc(doc(db, 'classes', row.classId), {
+              studentIds: arrayUnion(cred.user.uid),
+              updatedAt: serverTimestamp(),
+              updatedBy: requireUser().uid,
+            }).catch(() => {});
+            // Enrollment chỉ quản trị tạo được qua Rules (giáo viên không
+            // phải GVCN bị chặn); giáo viên đi đường server API để tạo
+            // enrollment. Lỗi ở đây không chặn tài khoản đã tạo.
+            if (profile.role === 'admin') {
+              const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+              await setDoc(doc(db, 'enrollments', enrId), {
+                id: enrId, classId: row.classId, studentUid: cred.user.uid, status: 'active', joinedAt: serverTimestamp(), by: requireUser().uid,
+              }).catch(() => {});
+            }
+          }
+        } catch (e) { /* liên kết lớp lỗi: giữ tài khoản đã tạo */ }
         result.status = 'created';
         result.email = email;
         result.tempPassword = tempPassword;
         result.uid = cred.user.uid;
+        if ((row.role || 'student') === 'student') {
+          createdInCall.push({ id: cred.user.uid, uid: cred.user.uid, name: row.name, username: row.username, role: 'student', status: 'approved', school, classes: row.classId ? [row.classId] : [], studentCode: String(row.studentCode || '').trim(), dob: String(row.dob || '').trim() });
+        }
       } catch (error) {
         result.status = 'error';
         result.error = friendlyError(error).message;
@@ -2950,13 +3010,42 @@ async function updateMyName(name) {
 async function adminUpdateUser(uid, patch = {}) {
   return guard(async () => {
     const profile = requireStaff();
-    if (profile.role === 'teacher') throw new EduMaxError('edumax/teacher-view-only', 'Giáo viên chỉ xem học sinh trong lớp mình dạy; chỉ Quản trị viên mới cấp hoặc sửa tài khoản học sinh.');
+    // 26/12/2026 (sửa "không sửa được tài khoản"): giáo viên được sửa
+    // thông tin cơ bản của học sinh trong lớp mình (đường dự phòng khi
+    // API updateAccount chưa triển khai); đổi vai trò/trạng thái/lớp/
+    // trường vẫn chỉ quản trị (đổi lớp đi đường server để đồng bộ
+    // enrollments). Trước đây giáo viên bị chặn hẳn ở đây dù server cho
+    // sửa học sinh lớp mình (student.edit).
+    if (profile.role === 'teacher') {
+      const target = await getData(doc(db, 'users', uid));
+      if (!target) throw new EduMaxError('edumax/user-not-found', 'Không tìm thấy tài khoản.');
+      if (target.role !== 'student') throw new EduMaxError('edumax/teacher-students-only', 'Giáo viên chỉ sửa được tài khoản học sinh.');
+      const myClasses = await loadMyClasses().catch(() => []);
+      const inMyClass = myClasses.some((c) => (c.studentIds || []).includes(uid))
+        || (Array.isArray(target.classes) && target.classes.some((cid) => myClasses.some((c) => c.id === cid)));
+      if (!inMyClass) throw new EduMaxError('edumax/teacher-scope', 'Học sinh không thuộc lớp bạn phụ trách.');
+      if (patch.role !== undefined || patch.status !== undefined || patch.classes !== undefined || patch.classId !== undefined || patch.school !== undefined || patch.workUnit !== undefined || patch.unitId !== undefined) {
+        throw new EduMaxError('edumax/teacher-edit-limited', 'Giáo viên chỉ sửa được họ tên, ngày sinh, mã HS, email, SĐT, liên hệ phụ huynh của học sinh lớp mình. Đổi lớp/trạng thái/vai trò/trường dùng trang Người dùng & Tài khoản (máy chủ).');
+      }
+    }
     const data = { updatedAt: serverTimestamp() };
     if (patch.name !== undefined) data.name = String(patch.name).trim();
     if (patch.role !== undefined) data.role = patch.role;
     if (patch.status !== undefined) data.status = patch.status;
     if (patch.unitId !== undefined) data.unitId = patch.unitId;
     if (patch.school !== undefined) data.school = String(patch.school).trim().slice(0, 120); // 25/12/2026 (Đợt 3): "Trường học"
+    // 26/12/2026: nhận đủ trường sửa 1 tài khoản — trước đây shim chỉ
+    // truyền name/role/status/unitId (+school) nên đổi lớp/mã HS/ngày
+    // sinh/SĐT/Đơn vị công tác bị mất im lặng.
+    if (patch.workUnit !== undefined) data.workUnit = String(patch.workUnit).trim().slice(0, 120);
+    if (patch.studentCode !== undefined) data.studentCode = String(patch.studentCode).trim().slice(0, 40);
+    if (patch.dob !== undefined) data.dob = String(patch.dob).trim().slice(0, 40);
+    if (patch.phone !== undefined) data.phone = String(patch.phone).trim().slice(0, 40);
+    if (patch.email !== undefined) data.email = String(patch.email).trim().slice(0, 120);
+    if (patch.gender !== undefined) data.gender = String(patch.gender).trim().slice(0, 20);
+    if (patch.parentContact !== undefined) data.parentContact = String(patch.parentContact).trim().slice(0, 120);
+    if (patch.classes !== undefined && Array.isArray(patch.classes)) data.classes = patch.classes.map((c) => String(c)).filter(Boolean);
+    else if (patch.classId !== undefined) data.classes = patch.classId ? [String(patch.classId)] : [];
     await updateDoc(doc(db, 'users', uid), data);
     return { uid };
   });
@@ -2980,24 +3069,50 @@ async function adminDeleteUser(uid) {
         ? await loadUnitClasses(profile.unitId)
         : await loadMyClasses();
     const actorUid = requireUser().uid;
-    const batch = writeBatch(db);
+    // Kiểm tra GV duy nhất trước khi xóa (giữ ngữ nghĩa cũ, mở rộng sang
+    // ownerId/homeroomUid — xem server runBulkDelete ngày 26/12/2026).
+    const classUpdates = [];
     for (const cls of classes) {
       const studentIds = cls.studentIds || [];
       const teacherIds = cls.teacherIds || [];
-      if (!studentIds.includes(uid) && !teacherIds.includes(uid)) continue;
+      const isOwner = cls.ownerId === uid;
+      const isHomeroom = cls.homeroomUid === uid;
+      if (!studentIds.includes(uid) && !teacherIds.includes(uid) && !isOwner && !isHomeroom) continue;
       const nextTeacherIds = teacherIds.filter((id) => id !== uid);
-      if (teacherIds.includes(uid) && nextTeacherIds.length < 1) {
+      if ((teacherIds.includes(uid) || isOwner || isHomeroom) && nextTeacherIds.length < 1 && !(cls.ownerId && cls.ownerId !== uid)) {
         throw new EduMaxError('edumax/delete-sole-teacher', `Không thể xóa giáo viên duy nhất của lớp ${cls.name}. Hãy gán giáo viên khác trước.`);
       }
-      batch.update(doc(db, 'classes', cls.id), {
+      const next = {
         studentIds: studentIds.filter((id) => id !== uid),
         teacherIds: nextTeacherIds,
         updatedAt: serverTimestamp(),
         updatedBy: actorUid,
-      });
+      };
+      if (isOwner) next.ownerId = '';
+      if (isHomeroom) next.homeroomUid = '';
+      classUpdates.push({ id: cls.id, next });
     }
-    batch.update(doc(db, 'users', uid), { status: 'deleted', updatedAt: serverTimestamp() });
-    await batch.commit();
+    // 26/12/2026 (sửa "không xóa được tài khoản"): xóa mềm tài khoản
+    // TRƯỚC, dọn liên kết best-effort sau — trước đây mọi thứ nằm trong
+    // cùng batch nên Rules validClass từ chối update lớp (lớp do server
+    // tạo không đúng key set legacy) là cả tài khoản không xóa được.
+    await updateDoc(doc(db, 'users', uid), { status: 'deleted', updatedAt: serverTimestamp() });
+    for (const cu of classUpdates) {
+      await updateDoc(doc(db, 'classes', cu.id), cu.next).catch(() => {});
+    }
+    // 26/12/2026: xóa alias usernames/{username} + hủy enrollments đang
+    // active — trước đây alias còn trỏ tới tài khoản đã xóa nên tên đăng
+    // nhập không bao giờ tái dùng được, enrollment còn active nên học
+    // sinh đã xóa vẫn hiện trong danh sách lớp qua server.
+    if (target.username) {
+      await deleteDoc(doc(db, 'usernames', String(target.username))).catch(() => {});
+    }
+    if (target.role === 'student') {
+      const enrollments = await queryData(query(collection(db, 'enrollments'), where('studentUid', '==', uid))).catch(() => []);
+      for (const e of enrollments) {
+        if (e.status === 'active') await updateDoc(doc(db, 'enrollments', e.id), { status: 'deleted', updatedAt: serverTimestamp() }).catch(() => {});
+      }
+    }
     if (profile.role !== 'teacher') {
       if (target.role === 'parent') {
         await deleteDoc(doc(db, 'links', uid)).catch(() => {});
@@ -6150,7 +6265,14 @@ async function callExamCenterApi(action, payload = {}) {
       throw new EduMaxError('edumax/exam-center-network', 'Không kết nối được máy chủ Đề thi/Đợt thi.', error);
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.ok === false) throw new EduMaxError(data.code || 'edumax/exam-center-api', data.message || 'Máy chủ Đề thi/Đợt thi chưa xử lý được yêu cầu.');
+    if (!response.ok || data.ok === false) {
+      /* 26/12/2026 (sửa lưu đề): lỗi máy chủ phải nêu rõ HTTP status + bước
+         (kiểu sửa 502 đợt xóa tài khoản) — trước đây chỉ có câu chung nên
+         người bấm "Lưu lên máy chủ" không biết hỏng ở bước nào. */
+      const http = ' (HTTP ' + response.status + ', bước ' + action + ')';
+      const msg = data.message ? (data.message + http) : ('Máy chủ Đề thi/Đợt thi chưa xử lý được yêu cầu ở bước ' + action + http + '. Hãy thử lại sau.');
+      throw new EduMaxError(data.code || 'edumax/exam-center-api', msg);
+    }
     return data;
   });
 }
@@ -6192,9 +6314,16 @@ async function goldSetVip(exam, vip) { return callExamCenterApi('goldSetVip', { 
  * mới lưu (bản public vào exams/{id}, khóa đáp án vào examCenterKeys/{id}).
  * v2ListMyExams: đề của mình đã xuất bản (cần đăng nhập). v2ListPublishedExams:
  * công khai như loadGoldBoard — khách chưa đăng nhập cũng xem được danh sách
- * đề đã xuất bản (chỉ meta, không đáp án). */
+ * đề đã xuất bản (chỉ meta, không đáp án). v2ListMyAssignments (26/12/2026,
+ * luồng gỡ Kỳ thi): buổi giao đề của người xem — học sinh chỉ thấy đề giao
+ * cho mình, giáo viên thấy đề mình giao, quản trị thấy tất cả; cần đăng nhập.
+ * v2CreateAssignment (26/12/2026, luồng sửa lưu đề): tạo buổi giao đề trên
+ * máy chủ — wizard bước 4 gọi sau khi lưu local; server cần đề đã lưu lên
+ * máy chủ (exams/{id}) nên đề chưa xuất bản thì server trả 404 rõ ràng. */
 async function v2PublishExam(exam) { return callExamCenterApi('v2PublishExam', { exam }); }
 async function v2ListMyExams() { return callExamCenterApi('v2ListMyExams'); }
+async function v2ListMyAssignments() { return callExamCenterApi('v2ListMyAssignments'); }
+async function v2CreateAssignment(payload) { return callExamCenterApi('v2CreateAssignment', payload || {}); }
 async function v2ListPublishedExams() {
   return guard(async () => {
     let token = '';
@@ -6721,6 +6850,8 @@ const EduMaxFirebase = {
   goldSetVip,
   v2PublishExam,
   v2ListMyExams,
+  v2ListMyAssignments,
+  v2CreateAssignment,
   v2ListPublishedExams,
   uploadEssayPhoto,
   getEssayPhotoUrl,

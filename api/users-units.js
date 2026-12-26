@@ -87,7 +87,14 @@ function canServerAction(action, role) {
   // giáo viên chỉ học sinh trong lớp/trường của mình (kiểm tra tiếp ở
   // từng dòng trong handler); chặn cứng tài khoản Quản trị hệ thống ở
   // validateBulkDelete + handler (không bao giờ xóa được bằng đường này).
+  // Gộp lớp trùng tên (26/12/2026): chỉ quản trị hệ thống. Chloe chọn lớp
+  // giữ cho từng nhóm ở công cụ trong app; máy chủ không tự chọn.
+  if (action === 'mergeClasses') return UU_ADMIN_ROLE_SET.has(r);
   if (action === 'bulkDeleteAccounts' || action === 'bulkUpdateAccounts') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
+  // 26/12/2026 (sửa "không sửa được tài khoản"): sửa 1 tài khoản qua
+  // server — quản trị sửa mọi tài khoản; giáo viên chỉ học sinh lớp mình
+  // (kiểm tra tiếp từng trường + phạm vi trong handler).
+  if (action === 'updateAccount') return UU_ADMIN_ROLE_SET.has(r) || r === 'teacher' || r === 'homeroom';
   return false;
 }
 
@@ -603,6 +610,98 @@ function uuDuplicateMessage(match, className) {
   return 'Đã có tài khoản cho học sinh này: ' + (s.name || '') + ' (' + (s.username || '') + (cls ? ', lớp ' + cls : '') + ')' + keyNote + ' — không tạo tài khoản mới.';
 }
 
+// ---------- Chống trùng tên lớp + gộp lớp trùng (26/12/2026) ----------
+// NGUYÊN NHÂN GỐC còn lại sau đợt sửa phạm vi 01:52: máy chủ createClass
+// chỉ chặn trùng id, không chặn trùng tên — tạo "10A1" lần 2 với id mới là
+// một bản ghi mới hoàn toàn. Khóa trùng = tên + trường chuẩn hoá
+// (normSchool: bỏ dấu, thường hoá, gọn khoảng trắng).
+function classDupKey(name, school) {
+  return normSchool(name) + '|' + normSchool(school);
+}
+// Tìm lớp đã có cùng tên + trường (trả lớp đó để mở/dùng lại thay vì tạo
+// mới). Bỏ qua id cho trước (khi kiểm tra chính lớp đó).
+function findDuplicateClass(classes, name, school, exceptId) {
+  const key = classDupKey(name, school);
+  if (!key.split('|')[0]) return null;
+  const list = Array.isArray(classes) ? classes : [];
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (!c || !c.id || (exceptId && c.id === exceptId)) continue;
+    if (classDupKey(c.name, c.school) === key) return c;
+  }
+  return null;
+}
+// Lập kế hoạch gộp lớp — THUẦN (không gọi Firestore, để test được offline):
+// mọi tham chiếu tới id thừa chuyển sang id giữ, id thừa bị xoá.
+// data: {classes, enrollments, teachingAssignments, examAssignments,
+// users}. Trả {ops, summary} với ops là [{kind:'update'|'delete', path,
+// fields?, updateMask?}] để handler dịch thành updateWrite/deleteWrite.
+// - enrollments: chuyển classId; trùng (cùng HS đã có ở lớp giữ) thì xoá.
+// - teachingAssignments: chuyển classId; trùng (cùng GV + môn ở lớp giữ)
+//   thì xoá bản thừa. - examAssignments: thay id thừa trong classIds bằng
+//   id giữ (gộp trùng). - users: thay id thừa trong classes bằng id giữ
+//   (gộp trùng). - classes: lớp giữ gộp studentIds; lớp thừa xoá.
+function planClassMerge(data, keepId, mergeIds) {
+  const d = data || {};
+  const drop = {};
+  (Array.isArray(mergeIds) ? mergeIds : []).forEach((id) => { if (id && id !== keepId) drop[id] = 1; });
+  const dropIds = Object.keys(drop);
+  if (!keepId || !dropIds.length) throw new Error('Thiếu lớp giữ hoặc lớp cần gộp.');
+  const keep = (d.classes || []).find((c) => c && c.id === keepId);
+  if (!keep) throw new Error('Không tìm thấy lớp giữ ' + keepId + '.');
+  for (const id of dropIds) {
+    if (!(d.classes || []).some((c) => c && c.id === id)) throw new Error('Không tìm thấy lớp cần gộp ' + id + '.');
+  }
+  const ops = [];
+  const summary = { enrollments: 0, enrollmentsDeleted: 0, assignments: 0, assignmentsDeleted: 0, examAssignments: 0, users: 0, classesDeleted: dropIds.length, keptStudentIds: 0 };
+  const inDrop = (id) => !!drop[id];
+  // enrollments
+  const keptPairs = new Set();
+  (d.enrollments || []).forEach((e) => { if (e && e.classId === keepId && e.status !== 'inactive') keptPairs.add(String(e.studentUid || e.studentId || '')); });
+  (d.enrollments || []).forEach((e) => {
+    if (!e || !e.id || !inDrop(e.classId)) return;
+    const stu = String(e.studentUid || e.studentId || '');
+    if (keptPairs.has(stu)) { ops.push({ kind: 'delete', path: 'enrollments/' + e.id }); summary.enrollmentsDeleted++; }
+    else { ops.push({ kind: 'update', path: 'enrollments/' + e.id, fields: { classId: keepId }, updateMask: ['classId'] }); keptPairs.add(stu); summary.enrollments++; }
+  });
+  // teachingAssignments
+  const keptAsg = new Set();
+  (d.teachingAssignments || []).forEach((a) => { if (a && a.classId === keepId && a.status !== 'inactive') keptAsg.add(String(a.teacherUid || '') + '|' + String(a.subject || '')); });
+  (d.teachingAssignments || []).forEach((a) => {
+    if (!a || !a.id || !inDrop(a.classId)) return;
+    const k = String(a.teacherUid || '') + '|' + String(a.subject || '');
+    if (keptAsg.has(k)) { ops.push({ kind: 'delete', path: 'teachingAssignments/' + a.id }); summary.assignmentsDeleted++; }
+    else { ops.push({ kind: 'update', path: 'teachingAssignments/' + a.id, fields: { classId: keepId }, updateMask: ['classId'] }); keptAsg.add(k); summary.assignments++; }
+  });
+  // examAssignments (classIds: mảng)
+  (d.examAssignments || []).forEach((a) => {
+    if (!a || !a.id || !Array.isArray(a.classIds) || !a.classIds.some(inDrop)) return;
+    const next = [];
+    a.classIds.forEach((cid) => { const m = inDrop(cid) ? keepId : cid; if (m && next.indexOf(m) < 0) next.push(m); });
+    ops.push({ kind: 'update', path: 'examAssignments/' + a.id, fields: { classIds: next }, updateMask: ['classIds'] });
+    summary.examAssignments++;
+  });
+  // users (classes: mảng)
+  (d.users || []).forEach((u) => {
+    if (!u || !u.id || !Array.isArray(u.classes) || !u.classes.some(inDrop)) return;
+    const next = [];
+    u.classes.forEach((cid) => { const m = inDrop(cid) ? keepId : cid; if (m && next.indexOf(m) < 0) next.push(m); });
+    ops.push({ kind: 'update', path: 'users/' + u.id, fields: { classes: next }, updateMask: ['classes'] });
+    summary.users++;
+  });
+  // classes: lớp giữ gộp studentIds; lớp thừa xoá
+  const mergedStudentIds = [];
+  (d.classes || []).forEach((c) => {
+    if (!c || !c.id) return;
+    if (c.id === keepId) (c.studentIds || []).forEach((s) => { if (s && mergedStudentIds.indexOf(s) < 0) mergedStudentIds.push(s); });
+    else if (inDrop(c.id)) (c.studentIds || []).forEach((s) => { if (s && mergedStudentIds.indexOf(s) < 0) mergedStudentIds.push(s); });
+  });
+  summary.keptStudentIds = mergedStudentIds.length;
+  ops.push({ kind: 'update', path: 'classes/' + keepId, fields: { studentIds: mergedStudentIds }, updateMask: ['studentIds'] });
+  dropIds.forEach((id) => ops.push({ kind: 'delete', path: 'classes/' + id }));
+  return { ops, summary };
+}
+
 function cleanId(value, max) {
   const s = cleanText(value, max || 120);
   return /^[A-Za-z0-9_-]+$/.test(s) ? s : '';
@@ -930,7 +1029,21 @@ function updateWrite(admin, path, fields, options) {
   const write = {
     update: { name: docName(admin.projectId, path), fields: firestoreFields },
   };
-  if (opts.updateMask) write.updateMask = { fieldPaths: opts.updateMask };
+  // 26/12/2026 (sửa "không thêm/sửa/xóa được tài khoản"): updateMask nhận
+  // CẢ hai dạng — mảng ['status'] (dạng chuẩn, xem exam-center.js) và
+  // {fieldPaths: ['status']} (dạng 15 chỗ gọi trong file này vẫn dùng).
+  // Trước đây hàm bọc thẳng opts.updateMask vào fieldPaths nên dạng
+  // {fieldPaths} cho ra updateMask {fieldPaths: {fieldPaths: [...]}} —
+  // DocumentMask sai kiểu → Firestore commit 400 → handler trả 502 cho
+  // MỌI commit có ghi mask (xóa/sửa hàng loạt, hoàn thiện hồ sơ, gộp
+  // lớp). Chỉ 2 chỗ gọi dùng dạng mảng nên lỗi này sống sót qua các đợt
+  // sửa 502 trước (chúng chỉ nhìn alias rỗng).
+  if (opts.updateMask) {
+    const paths = Array.isArray(opts.updateMask)
+      ? opts.updateMask
+      : (Array.isArray(opts.updateMask.fieldPaths) ? opts.updateMask.fieldPaths : []);
+    if (paths.length) write.updateMask = { fieldPaths: paths };
+  }
   if (opts.exists != null) write.currentDocument = { exists: !!opts.exists };
   if (opts.updateTime) write.currentDocument = { updateTime: opts.updateTime };
   return write;
@@ -1043,8 +1156,18 @@ function bulkDeleteTargetWrites(admin, t, classes, enrollments) {
   (classes || []).forEach((c) => {
     const sIds = (c.studentIds || []).filter((x) => x !== t.uid);
     const tIds = (c.teacherIds || []).filter((x) => x !== t.uid);
-    if (sIds.length !== (c.studentIds || []).length || tIds.length !== (c.teacherIds || []).length) {
-      writes.push(updateWrite(admin, `classes/${c.id}`, { studentIds: sIds, teacherIds: tIds }, { updateMask: { fieldPaths: ['studentIds', 'teacherIds'] } }));
+    // 26/12/2026 (sửa "không xóa được tài khoản"): gỡ luôn ownerId/
+    // homeroomUid trỏ tới tài khoản bị xóa — trước đây lớp còn trỏ tới
+    // tài khoản đã xóa (hiện tên GV đã xóa ở chi tiết lớp, và lần xóa
+    // sau của cùng người lại không bị chặn sole-teacher).
+    const clearOwner = c.ownerId === t.uid;
+    const clearHomeroom = c.homeroomUid === t.uid;
+    if (sIds.length !== (c.studentIds || []).length || tIds.length !== (c.teacherIds || []).length || clearOwner || clearHomeroom) {
+      const classFields = { studentIds: sIds, teacherIds: tIds };
+      const classPaths = ['studentIds', 'teacherIds'];
+      if (clearOwner) { classFields.ownerId = ''; classPaths.push('ownerId'); }
+      if (clearHomeroom) { classFields.homeroomUid = ''; classPaths.push('homeroomUid'); }
+      writes.push(updateWrite(admin, `classes/${c.id}`, classFields, { updateMask: { fieldPaths: classPaths } }));
     }
   });
   (enrollments || []).filter((e) => e.studentUid === t.uid && e.status === 'active').forEach((e) => {
@@ -1072,6 +1195,9 @@ async function runBulkDelete(opts) {
   const skipped = [];
   for (const t of targets) {
     if (t.missing) { skipped.push({ uid: t.uid, reason: 'Không tìm thấy tài khoản.' }); continue; }
+    // 26/12/2026: lỗi đọc 1 tài khoản (do handler đẩy vào readError)
+    // không sập cả đợt — bỏ qua kèm lý do, các tài khoản khác vẫn xóa.
+    if (t.readError) { skipped.push({ uid: t.uid, reason: 'Lỗi khi đọc tài khoản: ' + t.readError }); continue; }
     if (t.uid === actorUid) { skipped.push({ uid: t.uid, reason: 'Không xóa được chính mình.' }); continue; }
     if (!isManager) {
       if (t.role !== 'student') { skipped.push({ uid: t.uid, reason: 'Giáo viên chỉ xóa được tài khoản học sinh.' }); continue; }
@@ -1081,8 +1207,20 @@ async function runBulkDelete(opts) {
       const tSchool = cleanText(t.school || '', 120);
       if (tSchool && mySchool && normSchool(tSchool) !== normSchool(mySchool)) { skipped.push({ uid: t.uid, reason: 'Học sinh thuộc trường khác (' + tSchool + ').' }); continue; }
     }
-    if (t.role === 'teacher' || t.role === 'homeroom') {
-      const sole = classes.find((c) => (c.teacherIds || []).includes(t.uid) && (c.teacherIds || []).filter((x) => x !== t.uid).length < 1);
+    if (t.role === 'teacher' || t.role === 'homeroom' || t.role === 'dept_head') {
+      // 26/12/2026: chặn cả trường hợp GV chỉ còn là ownerId/homeroomUid
+      // mà KHÔNG nằm trong teacherIds (lớp GV tự tạo trước đợt sửa
+      // cleanClass) — trước đây chỉ xét teacherIds nên xóa xong lớp mất
+      // luôn người phụ trách mà không báo gì. Lớp còn giáo viên khác
+      // (trong teacherIds) hoặc còn chủ lớp khác thì vẫn xóa được.
+      const sole = classes.find((c) => {
+        const inTeachers = (c.teacherIds || []).includes(t.uid);
+        const isOwner = c.ownerId === t.uid;
+        const isHomeroom = c.homeroomUid === t.uid;
+        if (!inTeachers && !isOwner && !isHomeroom) return false;
+        if ((c.teacherIds || []).filter((x) => x !== t.uid).length >= 1) return false;
+        return !(c.ownerId && c.ownerId !== t.uid);
+      });
       if (sole) { skipped.push({ uid: t.uid, reason: 'Là giáo viên duy nhất của lớp ' + (sole.name || sole.id) + ' — hãy gán giáo viên khác trước.' }); continue; }
     }
     const writes = bulkDeleteTargetWrites(admin, t, classes, enrollments);
@@ -1110,6 +1248,126 @@ function validateBulkUpdatePatch(patch, actorRole) {
   if (patch.classId !== undefined && !cleanId(patch.classId, 80)) return { ok: false, error: 'Lớp không hợp lệ.' };
   if ((actorRole === 'teacher' || actorRole === 'homeroom') && patch.school !== undefined) {
     return { ok: false, error: 'Giáo viên không sửa được trường — trường cố định theo Đơn vị công tác của bạn.' };
+  }
+  return { ok: true };
+}
+
+// Xây writes sửa hàng loạt cho 1 tài khoản (thuần — dùng ở handler và
+// test). Trả {writes, after, before} hoặc {skipReason, before, after} khi
+// tài khoản này không sửa được (vd chuyển lớp cho tài khoản không phải
+// học sinh — writes đã chuẩn bị trước đó bị bỏ, không ghi một phần).
+// Tách từ vòng lặp trong handler ngày 26/12/2026 để sửa hàng loạt có
+// try/catch từng tài khoản như bulkDeleteAccounts (xem runBulkUpdate).
+function bulkUpdateTargetWrites(admin, t, patch, classes, enrollments, actorUid) {
+  const uid = t.uid;
+  const before = { school: t.school || t.workUnit || '', classes: Array.isArray(t.classes) ? t.classes.slice() : [] };
+  const writes = [];
+  const after = {};
+  if (patch.school !== undefined) {
+    const ns = cleanText(patch.school, 120);
+    if (t.role === 'student') {
+      writes.push(updateWrite(admin, `users/${uid}`, { school: ns }, { updateMask: { fieldPaths: ['school'] } }));
+    } else {
+      writes.push(updateWrite(admin, `users/${uid}`, { workUnit: ns }, { updateMask: { fieldPaths: ['workUnit'] } }));
+    }
+    after.school = ns;
+  }
+  if (patch.classId) {
+    if (t.role !== 'student') return { skipReason: 'Chỉ chuyển lớp được cho học sinh.', before, after };
+    writes.push(updateWrite(admin, `users/${uid}`, { classes: [patch.classId] }, { updateMask: { fieldPaths: ['classes'] } }));
+    after.classes = [patch.classId];
+    enrollments.filter((e) => e.studentUid === uid && e.status === 'active').forEach((e) => {
+      if (e.classId !== patch.classId) writes.push(updateWrite(admin, `enrollments/${e.id}`, { status: 'deleted' }, { updateMask: { fieldPaths: ['status'] } }));
+    });
+    const hasEnr = enrollments.some((e) => e.studentUid === uid && e.classId === patch.classId && e.status === 'active');
+    if (!hasEnr) {
+      const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      writes.push(updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId: patch.classId, studentUid: uid, status: 'active', joinedAt: Date.now(), by: actorUid }));
+    }
+    classes.forEach((c) => {
+      const sIds = (c.studentIds || []).filter((x) => x !== uid);
+      if (c.id === patch.classId && !sIds.includes(uid)) sIds.push(uid);
+      if (sIds.length !== (c.studentIds || []).length || (c.id === patch.classId && !(c.studentIds || []).includes(uid))) {
+        writes.push(updateWrite(admin, `classes/${c.id}`, { studentIds: sIds }, { updateMask: { fieldPaths: ['studentIds'] } }));
+      }
+    });
+  }
+  return { writes, after, before };
+}
+
+// Sửa hàng loạt từng tài khoản (commit qua commitFn để test được; handler
+// truyền firestoreCommit thật; auditFn tùy chọn, lỗi audit không chặn).
+// Một tài khoản lỗi đọc/chuẩn bị/ghi thì vào skipped kèm lý do + tên bước,
+// các tài khoản khác vẫn sửa tiếp — không sập cả đợt như bulkDeleteAccounts
+// đã sửa ngày 26/12/2026 (trước đây await firestoreCommit trần trong vòng
+// lặp nên 1 tài khoản lỗi là cả đợt 502). Trả {updated, skipped}.
+async function runBulkUpdate(opts) {
+  const admin = opts.admin;
+  const targets = opts.targets || [];
+  const classes = opts.classes || [];
+  const enrollments = opts.enrollments || [];
+  const patch = opts.patch || {};
+  const isManager = !!opts.isManager;
+  const mine = opts.mine || [];
+  const mySchool = opts.mySchool || '';
+  const actorUid = opts.actorUid || '';
+  const commit = opts.commitFn || firestoreCommit;
+  const auditFn = opts.auditFn || null;
+  const updated = [];
+  const skipped = [];
+  for (const t of targets) {
+    if (t.missing) { skipped.push({ uid: t.uid, reason: 'Không tìm thấy tài khoản.' }); continue; }
+    if (t.readError) { skipped.push({ uid: t.uid, reason: 'Lỗi khi đọc tài khoản: ' + t.readError }); continue; }
+    if (t.role === 'admin' || t.role === 'sysadmin') { skipped.push({ uid: t.uid, reason: 'Không sửa hàng loạt tài khoản Quản trị hệ thống.' }); continue; }
+    if (!isManager) {
+      if (t.role !== 'student') { skipped.push({ uid: t.uid, reason: 'Giáo viên chỉ sửa được tài khoản học sinh.' }); continue; }
+      const inMyClass = (Array.isArray(t.classes) ? t.classes : []).some((c) => mine.includes(c))
+        || enrollments.some((e) => e.studentUid === t.uid && e.status === 'active' && mine.includes(e.classId));
+      if (!inMyClass) { skipped.push({ uid: t.uid, reason: 'Học sinh không thuộc lớp bạn phụ trách.' }); continue; }
+    }
+    let built;
+    try {
+      built = bulkUpdateTargetWrites(admin, t, patch, classes, enrollments, actorUid);
+    } catch (e) {
+      skipped.push({ uid: t.uid, reason: 'Lỗi khi chuẩn bị thay đổi: ' + ((e && e.message) || e) });
+      continue;
+    }
+    if (built.skipReason) { skipped.push({ uid: t.uid, reason: built.skipReason }); continue; }
+    try {
+      await commit(admin, built.writes, 'commit sửa tài khoản ' + t.uid);
+    } catch (e) {
+      skipped.push({ uid: t.uid, reason: 'Lỗi khi sửa: ' + ((e && e.message) || e) });
+      continue;
+    }
+    updated.push({ uid: t.uid, username: t.username || '', name: t.name || '', role: t.role || '' });
+    if (auditFn) { try { await auditFn(t, built.before, built.after); } catch (e) { /* audit lỗi không chặn */ } }
+  }
+  return { updated, skipped };
+}
+
+// Kiểm tra patch sửa 1 tài khoản (thuần — dùng ở action updateAccount và
+// test). Trả {ok: true} hoặc {ok: false, error}.
+function validateUpdateAccountPatch(patch, actorRole, targetRole) {
+  if (!isObject(patch)) return { ok: false, error: 'Thiếu dữ liệu sửa.' };
+  const keys = Object.keys(patch);
+  if (!keys.length) return { ok: false, error: 'Chưa chọn trường nào để sửa.' };
+  const allowed = ['name', 'dob', 'gender', 'studentCode', 'email', 'phone', 'parentContact', 'school', 'workUnit', 'classes', 'status', 'role'];
+  const bad = keys.filter((k) => allowed.indexOf(k) < 0);
+  if (bad.length) return { ok: false, error: 'Có trường không sửa được: ' + bad.join(', ') + '.' };
+  const isManager = UU_ADMIN_ROLE_SET.has(mapMainRole(actorRole));
+  if (!isManager) {
+    if (keys.indexOf('role') >= 0 || keys.indexOf('status') >= 0) return { ok: false, error: 'Giáo viên không đổi được vai trò hay trạng thái tài khoản.' };
+    if (keys.indexOf('school') >= 0) return { ok: false, error: 'Giáo viên không sửa được trường — trường cố định theo Đơn vị công tác của bạn.' };
+  }
+  if (targetRole === 'student' && keys.indexOf('workUnit') >= 0) return { ok: false, error: 'Học sinh không có Đơn vị công tác.' };
+  if (targetRole !== 'student' && keys.indexOf('classes') >= 0) return { ok: false, error: 'Chỉ học sinh mới có lớp.' };
+  if (patch.name !== undefined && !cleanText(patch.name, 120)) return { ok: false, error: 'Họ tên không được để trống.' };
+  if (patch.email !== undefined && patch.email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(patch.email))) return { ok: false, error: 'Email chưa đúng định dạng.' };
+  if (patch.status !== undefined && ['approved', 'pending', 'deleted'].indexOf(patch.status) < 0) return { ok: false, error: 'Trạng thái không hợp lệ.' };
+  if (patch.role !== undefined && ['teacher', 'homeroom', 'dept_head', 'assistant', 'student', 'parent'].indexOf(patch.role) < 0) return { ok: false, error: 'Vai trò không hợp lệ.' };
+  if (patch.classes !== undefined) {
+    if (!Array.isArray(patch.classes) || !patch.classes.length) return { ok: false, error: 'Học sinh cần có ít nhất 1 lớp.' };
+    if (patch.classes.some((c) => !cleanId(c, 80))) return { ok: false, error: 'Lớp không hợp lệ.' };
   }
   return { ok: true };
 }
@@ -1800,6 +2058,14 @@ async function handler(req, res) {
       const permChk = await requireTeacherPerm(item.type === 'chinhkhoa' ? 'class.create.core' : 'class.create.subject', { type: 'class', id: item.id, orgId: '' });
       const needsApproval = !isManager && (permChk.effect === 'require_approval' || (item.type === 'chinhkhoa' && !TEACHER_CREATE_OPEN));
       const finalItem = needsApproval ? Object.assign({}, item, { status: 'pending' }) : item;
+      // 26/12/2026 (chống trùng — chặn chắc ở máy chủ): đã có lớp cùng tên
+      // + trường (chuẩn hoá không dấu) thì từ chối tạo mới, báo mở lớp có
+      // sẵn. Client đã chặn trước; đây là lưới cuối cho mọi đường gọi API.
+      // GIỚI HẠN: firestoreList lấy tối đa 200 lớp — trên 200 lớp thì
+      // trùng ngoài 200 lớp đầu không chặn được ở đây (ghi rõ trong báo cáo).
+      const allClassesForDup = await firestoreList(admin, 'classes');
+      const dupCls = findDuplicateClass(allClassesForDup, finalItem.name, finalItem.school, finalItem.id);
+      if (dupCls) throw new ApiError(400, 'Đã có lớp “' + (dupCls.name || finalItem.name) + '”' + (dupCls.school ? ' (' + dupCls.school + ')' : '') + '. Mở lớp có sẵn thay vì tạo mới.', 'users-units/class-exists');
       const writes = [updateWrite(admin, `classes/${item.id}`, finalItem)];
       if (needsApproval) {
         const apprId = 'appr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1883,13 +2149,28 @@ async function handler(req, res) {
         const apprId = 'appr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         stuWrites.push(updateWrite(admin, `approvals/${apprId}`, { id: apprId, kind: 'create-student', type: 'student', targetId: uid, orgId: cls.orgId, requestedBy: payload.sub, reason: 'Tạo tài khoản học sinh cần BGH duyệt (chính sách quyền giáo viên)', status: 'pending', createdAt: Date.now() }));
       }
-      await firestoreCommit(admin, stuWrites);
-      await writeAudit(admin, { actorUid: payload.sub, action: 'student.create', target: uid, orgId: cls.orgId, before: null, after: { username, classId, status: item.status, school: item.school || '' } });
+      // 26/12/2026 (sửa "không thêm được tài khoản"): commit lỗi thì báo
+      // rõ bước lưu, không để handler trả 502 chung chung; audit lỗi
+      // không chặn kết quả tạo; cấp mật khẩu tạm lỗi SAU khi tài khoản đã
+      // tạo xong thì vẫn trả thành công kèm ghi chú (thử lại sẽ báo "tên
+      // đăng nhập đã tồn tại" vì tài khoản đã có — dùng Cấp lại mật khẩu
+      // để lấy mật khẩu mới thay vì tạo lại).
+      try {
+        await firestoreCommit(admin, stuWrites, 'commit tạo tài khoản học sinh ' + uid);
+      } catch (e) {
+        throw new ApiError(502, 'Không ghi được tài khoản ở bước lưu lên máy chủ (' + ((e && e.message) || e) + '). Hãy thử lại.', 'users-units/save-failed');
+      }
+      try {
+        await writeAudit(admin, { actorUid: payload.sub, action: 'student.create', target: uid, orgId: cls.orgId, before: null, after: { username, classId, status: item.status, school: item.school || '' } });
+      } catch (e) { /* audit lỗi không chặn kết quả tạo */ }
       if (stuNeedsApproval) {
         result = { ok: true, pendingApproval: true, student: { uid, username, name }, note: 'Tài khoản đang chờ BGH duyệt — mật khẩu tạm sẽ được cấp sau khi duyệt.' };
       } else {
-        const issued = await issueTempPassword(admin, uid, username, payload.sub);
-        result = { ok: true, student: { uid, username, name }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+        let issued = null;
+        try { issued = await issueTempPassword(admin, uid, username, payload.sub); } catch (e) { issued = null; }
+        result = issued
+          ? { ok: true, student: { uid, username, name }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' }
+          : { ok: true, student: { uid, username, name }, tempPassword: null, expiresAt: 0, authApplied: false, note: 'Đã tạo tài khoản nhưng chưa cấp được mật khẩu tạm — dùng “Cấp lại mật khẩu” để lấy mật khẩu mới.' };
       }
     } else if (action === 'bulkCreateAccounts') {
       // 25/12/2026 (Đợt 3): nhập hàng loạt học sinh lên server (trước đây
@@ -1926,43 +2207,64 @@ async function handler(req, res) {
         if (!name) { fail('Thiếu họ tên.'); continue; }
         if (!username) { fail('Thiếu tên đăng nhập.'); continue; }
         if (!classId) { fail('Thiếu lớp học.'); continue; }
-        const cls = await firestoreGet(admin, `classes/${classId}`);
-        if (!cls) { fail('Không tìm thấy lớp.'); continue; }
-        if (!isManager && !mine.includes(classId)) { fail('Lớp này không phải lớp bạn phụ trách.'); continue; }
-        const clsSchool = cleanText(cls.school || '', 120);
-        if (!isManager && clsSchool && mySchool && normSchool(clsSchool) !== normSchool(mySchool)) { fail('Lớp này thuộc trường khác (' + clsSchool + ').'); continue; }
-        const alias = await firestoreGet(admin, `usernames/${username}`);
-        if (alias) { results.push({ row: rowNo, status: 'skipped', message: 'Tên đăng nhập đã tồn tại.', username }); continue; }
-        const stuPerm = await requireTeacherPerm('student.create', { type: 'class', id: classId, orgId: cls.orgId });
-        if (!isManager && stuPerm.effect === 'deny') { fail('Bạn không có quyền tạo tài khoản học sinh (chính sách quyền giáo viên).'); continue; }
-        const stuNeedsApproval = !isManager && stuPerm.effect === 'require_approval';
-        const uid = cleanId(data.uid, 120) || ('u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i);
-        const stuSchool = isManager ? (cleanText(data.school, 120) || clsSchool) : (mySchool || clsSchool);
-        // 25/12/2026 (Đợt 5): dòng thiếu trường (quản trị không nhập trường
-        // mà lớp cũng chưa có trường) thì lỗi theo dòng, không tạo tài khoản.
-        if (!stuSchool) { fail('Thiếu trường học.'); continue; }
-        // 26/12/2026 (một HS một tài khoản): trùng định danh thì bỏ qua dòng,
-        // báo rõ tài khoản đã có (tên + tên đăng nhập + lớp).
-        const dupRow = uuFindDuplicateStudent(serverUsers.concat(createdInBatch), { username, studentCode: cleanText(data.studentCode, 40), fullName: name, dob: cleanText(data.dob, 40), classId, school: stuSchool });
-        if (dupRow) { results.push({ row: rowNo, status: 'skipped', message: uuDuplicateMessage(dupRow, classNameById[classId] || ''), username: dupRow.student.username }); continue; }
-        const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
-        const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i;
-        const stuWrites = [
-          updateWrite(admin, `users/${uid}`, item),
-          updateWrite(admin, `usernames/${username}`, { uid, username }),
-          updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId, studentUid: uid, status: stuNeedsApproval ? 'pending' : 'active', joinedAt: Date.now(), by: payload.sub }),
-        ];
-        if (stuNeedsApproval) {
-          const apprId = 'appr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i;
-          stuWrites.push(updateWrite(admin, `approvals/${apprId}`, { id: apprId, kind: 'create-student', type: 'student', targetId: uid, orgId: cls.orgId, requestedBy: payload.sub, reason: 'Tạo tài khoản học sinh cần BGH duyệt (chính sách quyền giáo viên)', status: 'pending', createdAt: Date.now() }));
-        }
-        await firestoreCommit(admin, stuWrites);
-        createdInBatch.push(item);
-        if (stuNeedsApproval) {
-          results.push({ row: rowNo, status: 'pending', message: 'Tài khoản đang chờ BGH duyệt.', username });
-        } else {
-          const issued = await issueTempPassword(admin, uid, username, payload.sub);
-          results.push({ row: rowNo, status: 'created', message: 'Đã tạo tài khoản.', username, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt });
+        // 26/12/2026 (sửa "không nhập được hàng loạt"): toàn bộ phần await
+        // của 1 dòng (đọc lớp, đọc alias, kiểm tra quyền, ghi tài khoản)
+        // bọc trong try/catch — 1 dòng lỗi thì dòng đó báo lỗi kèm bước,
+        // các dòng khác vẫn chạy. Trước đây requireTeacherPerm ném 403
+        // khi effect 'deny' (không trả về như code bên dưới tưởng) và
+        // firestoreCommit/issueTempPassword ném trần nên 1 dòng lỗi là
+        // cả đợt 502, mất hết kết quả các dòng đã tạo.
+        try {
+          const cls = await firestoreGet(admin, `classes/${classId}`);
+          if (!cls) { fail('Không tìm thấy lớp.'); continue; }
+          if (!isManager && !mine.includes(classId)) { fail('Lớp này không phải lớp bạn phụ trách.'); continue; }
+          const clsSchool = cleanText(cls.school || '', 120);
+          if (!isManager && clsSchool && mySchool && normSchool(clsSchool) !== normSchool(mySchool)) { fail('Lớp này thuộc trường khác (' + clsSchool + ').'); continue; }
+          const alias = await firestoreGet(admin, `usernames/${username}`);
+          if (alias) { results.push({ row: rowNo, status: 'skipped', message: 'Tên đăng nhập đã tồn tại.', username }); continue; }
+          const stuPerm = await requireTeacherPerm('student.create', { type: 'class', id: classId, orgId: cls.orgId });
+          if (!isManager && stuPerm.effect === 'deny') { fail('Bạn không có quyền tạo tài khoản học sinh (chính sách quyền giáo viên).'); continue; }
+          const stuNeedsApproval = !isManager && stuPerm.effect === 'require_approval';
+          const uid = cleanId(data.uid, 120) || ('u_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i);
+          const stuSchool = isManager ? (cleanText(data.school, 120) || clsSchool) : (mySchool || clsSchool);
+          // 25/12/2026 (Đợt 5): dòng thiếu trường (quản trị không nhập trường
+          // mà lớp cũng chưa có trường) thì lỗi theo dòng, không tạo tài khoản.
+          if (!stuSchool) { fail('Thiếu trường học.'); continue; }
+          // 26/12/2026 (một HS một tài khoản): trùng định danh thì bỏ qua dòng,
+          // báo rõ tài khoản đã có (tên + tên đăng nhập + lớp).
+          const dupRow = uuFindDuplicateStudent(serverUsers.concat(createdInBatch), { username, studentCode: cleanText(data.studentCode, 40), fullName: name, dob: cleanText(data.dob, 40), classId, school: stuSchool });
+          if (dupRow) { results.push({ row: rowNo, status: 'skipped', message: uuDuplicateMessage(dupRow, classNameById[classId] || ''), username: dupRow.student.username }); continue; }
+          const item = { id: uid, uid, name, username, role: 'student', school: stuSchool, email: cleanText(data.email, 120), phone: cleanText(data.phone, 40), orgId: cls.orgId, unitId: cls.orgId, status: stuNeedsApproval ? 'pending' : 'approved', classes: [classId], studentCode: cleanText(data.studentCode, 40), dob: cleanText(data.dob, 40), mustChangePassword: true, createdBy: payload.sub, createdAt: Date.now() };
+          const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i;
+          const stuWrites = [
+            updateWrite(admin, `users/${uid}`, item),
+            updateWrite(admin, `usernames/${username}`, { uid, username }),
+            updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId, studentUid: uid, status: stuNeedsApproval ? 'pending' : 'active', joinedAt: Date.now(), by: payload.sub }),
+          ];
+          if (stuNeedsApproval) {
+            const apprId = 'appr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i;
+            stuWrites.push(updateWrite(admin, `approvals/${apprId}`, { id: apprId, kind: 'create-student', type: 'student', targetId: uid, orgId: cls.orgId, requestedBy: payload.sub, reason: 'Tạo tài khoản học sinh cần BGH duyệt (chính sách quyền giáo viên)', status: 'pending', createdAt: Date.now() }));
+          }
+          try {
+            await firestoreCommit(admin, stuWrites, 'commit tạo tài khoản dòng ' + rowNo);
+          } catch (e) {
+            results.push({ row: rowNo, status: 'error', message: 'Lỗi khi ghi tài khoản: ' + ((e && e.message) || e) });
+            continue;
+          }
+          createdInBatch.push(item);
+          if (stuNeedsApproval) {
+            results.push({ row: rowNo, status: 'pending', message: 'Tài khoản đang chờ BGH duyệt.', username, uid });
+          } else {
+            // Tài khoản đã tạo xong — cấp mật khẩu tạm lỗi thì vẫn tính là
+            // đã tạo, ghi rõ để dùng Cấp lại mật khẩu (xem createStudent).
+            let issued = null;
+            try { issued = await issueTempPassword(admin, uid, username, payload.sub); } catch (e) { issued = null; }
+            results.push(issued
+              ? { row: rowNo, status: 'created', message: 'Đã tạo tài khoản.', username, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, uid }
+              : { row: rowNo, status: 'created', message: 'Đã tạo tài khoản nhưng chưa cấp được mật khẩu tạm — dùng “Cấp lại mật khẩu” để lấy mật khẩu mới.', username, tempPassword: '', uid });
+          }
+        } catch (e) {
+          results.push({ row: rowNo, status: 'error', message: 'Lỗi khi tạo tài khoản: ' + ((e && e.message) || e) });
         }
       }
       // 26/12/2026: tóm tắt cuối đợt — số dòng trùng nằm ở results (status
@@ -2007,10 +2309,22 @@ async function handler(req, res) {
         const asgId = 'asg_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + classIds.indexOf(classId);
         teacherWrites.push(updateWrite(admin, `teachingAssignments/${asgId}`, { id: asgId, classId, teacherUid: uid, subject: item.subject || '', orgId: cls.orgId || '', status: 'active', createdAt: Date.now() }));
       }
-      await firestoreCommit(admin, teacherWrites);
-      const issued = await issueTempPassword(admin, uid, username, payload.sub);
-      await writeAudit(admin, { actorUid: payload.sub, action: 'teacher.create', target: uid, orgId: '', before: null, after: { username, role, workUnit, classIds } });
-      result = { ok: true, teacher: { uid, username, name, role, workUnit }, tempPassword: issued.tempPassword, expiresAt: issued.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' };
+      // 26/12/2026: như createStudent — commit lỗi báo rõ bước; cấp mật
+      // khẩu tạm lỗi sau khi tài khoản đã tạo thì vẫn trả thành công kèm
+      // ghi chú (xem createStudent).
+      try {
+        await firestoreCommit(admin, teacherWrites, 'commit tạo tài khoản giáo viên ' + uid);
+      } catch (e) {
+        throw new ApiError(502, 'Không ghi được tài khoản ở bước lưu lên máy chủ (' + ((e && e.message) || e) + '). Hãy thử lại.', 'users-units/save-failed');
+      }
+      let issuedTeacher = null;
+      try { issuedTeacher = await issueTempPassword(admin, uid, username, payload.sub); } catch (e) { issuedTeacher = null; }
+      try {
+        await writeAudit(admin, { actorUid: payload.sub, action: 'teacher.create', target: uid, orgId: '', before: null, after: { username, role, workUnit, classIds } });
+      } catch (e) { /* audit lỗi không chặn kết quả tạo */ }
+      result = issuedTeacher
+        ? { ok: true, teacher: { uid, username, name, role, workUnit }, tempPassword: issuedTeacher.tempPassword, expiresAt: issuedTeacher.expiresAt, authApplied: false, note: 'Mật khẩu tạm chỉ hiển thị một lần. Bước đặt mật khẩu vào Firebase Auth cần Admin SDK (đợt sau).' }
+        : { ok: true, teacher: { uid, username, name, role, workUnit }, tempPassword: null, expiresAt: 0, authApplied: false, note: 'Đã tạo tài khoản nhưng chưa cấp được mật khẩu tạm — dùng “Cấp lại mật khẩu” để lấy mật khẩu mới.' };
     } else if (action === 'listClassStudents') {
       const classId = cleanId(body.classId, 80);
       const cls = classId && await firestoreGet(admin, `classes/${classId}`);
@@ -2422,11 +2736,28 @@ async function handler(req, res) {
           const ncType = ['bomon', 'onthi'].includes(newClass.type) ? newClass.type : 'bomon';
           const ncName = cleanText(newClass.name, 80);
           if (!ncName) throw new ApiError(400, 'Lớp mới cần tên lớp.', 'users-units/invalid');
+          // 26/12/2026 (chống trùng): lớp cùng tên + trường đã có thì DÙNG
+          // LẠI lớp đó (ghi GV vào teacherIds + phân công dạy như lớp đã
+          // chọn) thay vì tạo lớp mới trùng tên.
+          const dupNc = findDuplicateClass(classes, ncName, finalSchool);
+          if (dupNc) {
+            if (!finalClassIds.includes(dupNc.id)) finalClassIds.push(dupNc.id);
+            const dupTIds = Array.isArray(dupNc.teacherIds) ? dupNc.teacherIds : [];
+            if (!dupTIds.includes(payload.sub)) {
+              writes.push(updateWrite(admin, `classes/${dupNc.id}`, { teacherIds: [...dupTIds, payload.sub] }, { updateMask: { fieldPaths: ['teacherIds'] } }));
+            }
+            const dupHasAsg = assignments.some((a) => a.teacherUid === payload.sub && a.classId === dupNc.id && a.status === 'active');
+            if (!dupHasAsg) {
+              const dupAsgId = 'asg_' + now.toString(36) + Math.random().toString(36).slice(2, 6) + 'n';
+              writes.push(updateWrite(admin, `teachingAssignments/${dupAsgId}`, { id: dupAsgId, classId: dupNc.id, teacherUid: payload.sub, subject: cleanText(newClass.subject, 80) || cleanText(profile.subject, 80) || 'Toán', orgId: dupNc.orgId || '', status: 'active', createdAt: now }));
+            }
+          } else {
           const nc = cleanClass({ name: ncName, grade: cleanNumber(newClass.grade, 10), type: ncType, subject: cleanText(newClass.subject, 80) || cleanText(profile.subject, 80) || 'Toán', school: finalSchool, ownerId: payload.sub, homeroomUid: payload.sub, teacherIds: [payload.sub] }, payload.sub);
           writes.push(updateWrite(admin, `classes/${nc.id}`, nc));
           const asgId = 'asg_' + now.toString(36) + Math.random().toString(36).slice(2, 6) + 'n';
           writes.push(updateWrite(admin, `teachingAssignments/${asgId}`, { id: asgId, classId: nc.id, teacherUid: payload.sub, subject: nc.subject || '', orgId: '', status: 'active', createdAt: now }));
           finalClassIds.push(nc.id);
+          }
         }
       }
       if (writes.length) await firestoreCommit(admin, writes);
@@ -2457,6 +2788,43 @@ async function handler(req, res) {
       await firestoreCommit(admin, [updateWrite(admin, `classes/${classId}`, { school }, { updateMask: { fieldPaths: ['school'] } })]);
       await writeAudit(admin, { actorUid: payload.sub, action: 'class.set-school', target: classId, orgId: '', before: { school: cls.school || '' }, after: { school } });
       result = { ok: true, class: { id: classId, name: cls.name || '', school } };
+    } else if (action === 'mergeClasses') {
+      // 26/12/2026: gộp lớp trùng tên — CHỈ quản trị hệ thống. Chloe chọn
+      // lớp giữ cho từng nhóm ở công cụ trong app; máy chủ không tự chọn.
+      // Chuyển enrollments + phân công + giao bài + tài khoản sang id giữ,
+      // xoá id thừa, ghi audit. Chỉ chạy khi admin gọi với keepId +
+      // mergeIds cụ thể — không gộp tự động.
+      if (!canServerAction('mergeClasses', profile.role)) {
+        throw new ApiError(403, 'Chỉ quản trị hệ thống gộp được lớp trùng.', 'users-units/forbidden');
+      }
+      const keepId = cleanId(body.keepId, 80);
+      const mergeIds = (Array.isArray(body.mergeIds) ? body.mergeIds : []).map((x) => cleanId(x, 80)).filter(Boolean);
+      if (!keepId || !mergeIds.length) throw new ApiError(400, 'Cần lớp giữ và ít nhất 1 lớp cần gộp.', 'users-units/invalid');
+      if (mergeIds.indexOf(keepId) >= 0) throw new ApiError(400, 'Lớp giữ không nằm trong danh sách gộp.', 'users-units/invalid');
+      const mClasses = await firestoreList(admin, 'classes');
+      const mEnrollments = await firestoreList(admin, 'enrollments');
+      const mAssignments = await firestoreList(admin, 'teachingAssignments');
+      let mExamAssignments = [];
+      try { mExamAssignments = await firestoreList(admin, 'examAssignments'); } catch (_) { mExamAssignments = []; }
+      const mUsers = await firestoreList(admin, 'users');
+      let plan;
+      try {
+        plan = planClassMerge({ classes: mClasses, enrollments: mEnrollments, teachingAssignments: mAssignments, examAssignments: mExamAssignments, users: mUsers }, keepId, mergeIds);
+      } catch (e) {
+        throw new ApiError(400, e.message || 'Không gộp được lớp.', 'users-units/invalid');
+      }
+      // GIỚI HẠN: firestoreList lấy tối đa 200 tài liệu/collection — trên
+      // 200 lớp/HS thì gộp có thể sót tham chiếu ngoài 200 dòng đầu.
+      const mWrites = plan.ops.map((op) => {
+        if (op.kind === 'delete') return deleteWrite(admin, op.path);
+        return updateWrite(admin, op.path, op.fields, op.updateMask ? { updateMask: { fieldPaths: op.updateMask } } : {});
+      });
+      await firestoreCommit(admin, mWrites);
+      const keptCls = mClasses.find((c) => c.id === keepId) || { id: keepId };
+      try {
+        await writeAudit(admin, { actorUid: payload.sub, action: 'class.merge', target: keepId, orgId: '', before: { mergedIds: mergeIds }, after: { name: keptCls.name || '', moved: plan.summary } });
+      } catch (e) { /* audit lỗi không chặn gộp lớp */ }
+      result = { ok: true, kept: { id: keepId, name: keptCls.name || '', school: keptCls.school || '' }, mergedIds: mergeIds, moved: plan.summary };
     } else if (action === 'bulkDeleteAccounts') {
       // 23:45 ngày 25/12/2026: xóa hàng loạt tài khoản (tối đa 200/lần).
       // - Quản trị: mọi tài khoản TRỪ tài khoản Quản trị hệ thống (chặn
@@ -2478,7 +2846,15 @@ async function handler(req, res) {
       const mySchool = cleanText(profile.workUnit || profile.school || '', 120);
       const targets = [];
       for (const uid of uids) {
-        const t = await firestoreGet(admin, `users/${uid}`);
+        // 26/12/2026: lỗi đọc 1 tài khoản không sập cả đợt — ghi lại để
+        // runBulkDelete bỏ qua kèm lý do (kiểu sửa 502 ngày 26/12).
+        let t = null;
+        try {
+          t = await firestoreGet(admin, `users/${uid}`);
+        } catch (e) {
+          targets.push({ uid, readError: ((e && e.message) || e) + '' });
+          continue;
+        }
         targets.push(t ? Object.assign({}, t, { uid: t.id || uid }) : { uid, missing: true });
       }
       if (targets.some((t) => !t.missing && (t.role === 'admin' || t.role === 'sysadmin'))) {
@@ -2522,58 +2898,126 @@ async function handler(req, res) {
       }
       const classes = await firestoreList(admin, 'classes');
       const enrollments = await firestoreList(admin, 'enrollments');
-      const updated = [];
-      const skipped = [];
+      // 26/12/2026 (sửa "không sửa được hàng loạt"): vòng sửa tách ra
+      // runBulkUpdate — một tài khoản lỗi thì vào skipped kèm lý do +
+      // tên bước, các tài khoản khác vẫn sửa tiếp (trước đây
+      // await firestoreCommit trần trong vòng lặp nên 1 tài khoản lỗi
+      // là cả đợt 502, cùng kiểu lỗi đã sửa ở bulkDeleteAccounts).
+      const targets = [];
       for (const uid of uids) {
-        const t = await firestoreGet(admin, `users/${uid}`);
-        if (!t) { skipped.push({ uid, reason: 'Không tìm thấy tài khoản.' }); continue; }
-        if (t.role === 'admin' || t.role === 'sysadmin') { skipped.push({ uid, reason: 'Không sửa hàng loạt tài khoản Quản trị hệ thống.' }); continue; }
-        if (!isManager) {
-          if (t.role !== 'student') { skipped.push({ uid, reason: 'Giáo viên chỉ sửa được tài khoản học sinh.' }); continue; }
-          const inMyClass = (Array.isArray(t.classes) ? t.classes : []).some((c) => mine.includes(c))
-            || enrollments.some((e) => e.studentUid === uid && e.status === 'active' && mine.includes(e.classId));
-          if (!inMyClass) { skipped.push({ uid, reason: 'Học sinh không thuộc lớp bạn phụ trách.' }); continue; }
+        let t = null;
+        try {
+          t = await firestoreGet(admin, `users/${uid}`);
+        } catch (e) {
+          targets.push({ uid, readError: ((e && e.message) || e) + '' });
+          continue;
         }
-        const before = { school: t.school || t.workUnit || '', classes: Array.isArray(t.classes) ? t.classes.slice() : [] };
-        const writes = [];
-        const after = {};
-        if (patch.school !== undefined) {
-          const ns = cleanText(patch.school, 120);
-          if (t.role === 'student') {
-            writes.push(updateWrite(admin, `users/${uid}`, { school: ns }, { updateMask: { fieldPaths: ['school'] } }));
-          } else {
-            writes.push(updateWrite(admin, `users/${uid}`, { workUnit: ns }, { updateMask: { fieldPaths: ['workUnit'] } }));
-          }
-          after.school = ns;
-        }
-        if (patch.classId) {
-          if (t.role !== 'student') { skipped.push({ uid, reason: 'Chỉ chuyển lớp được cho học sinh.' }); continue; }
-          writes.push(updateWrite(admin, `users/${uid}`, { classes: [patch.classId] }, { updateMask: { fieldPaths: ['classes'] } }));
-          after.classes = [patch.classId];
-          enrollments.filter((e) => e.studentUid === uid && e.status === 'active').forEach((e) => {
-            if (e.classId !== patch.classId) writes.push(updateWrite(admin, `enrollments/${e.id}`, { status: 'deleted' }, { updateMask: { fieldPaths: ['status'] } }));
-          });
-          const hasEnr = enrollments.some((e) => e.studentUid === uid && e.classId === patch.classId && e.status === 'active');
-          if (!hasEnr) {
-            const enrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + updated.length;
-            writes.push(updateWrite(admin, `enrollments/${enrId}`, { id: enrId, classId: patch.classId, studentUid: uid, status: 'active', joinedAt: Date.now(), by: payload.sub }));
-          }
-          classes.forEach((c) => {
-            const sIds = (c.studentIds || []).filter((x) => x !== uid);
-            if (c.id === patch.classId && !sIds.includes(uid)) sIds.push(uid);
-            if (sIds.length !== (c.studentIds || []).length || (c.id === patch.classId && !(c.studentIds || []).includes(uid))) {
-              writes.push(updateWrite(admin, `classes/${c.id}`, { studentIds: sIds }, { updateMask: { fieldPaths: ['studentIds'] } }));
-            }
-          });
-        }
-        await firestoreCommit(admin, writes);
-        updated.push({ uid, username: t.username || '', name: t.name || '', role: t.role || '' });
-        try { await writeAudit(admin, { actorUid: payload.sub, action: 'account.bulk-update', target: uid, orgId: '', before, after }); } catch (e) { /* audit lỗi không chặn */ }
+        targets.push(t ? Object.assign({}, t, { uid: t.id || uid }) : { uid, missing: true });
       }
+      const { updated, skipped } = await runBulkUpdate({
+        admin, targets, classes, enrollments, patch, isManager, mine, mySchool, actorUid: payload.sub,
+        auditFn: async (t, before, after) => {
+          try { await writeAudit(admin, { actorUid: payload.sub, action: 'account.bulk-update', target: t.uid, orgId: '', before, after }); } catch (e) { /* audit lỗi không chặn */ }
+        },
+      });
       try {
         await writeAudit(admin, { actorUid: payload.sub, action: 'accounts.bulk-update', target: updated.map((d) => d.uid).join(','), orgId: '', before: null, after: { count: updated.length, patch, skipped: skipped.length } });
       } catch (e) { /* audit lỗi không chặn */ }
       result = { ok: true, updated, skipped };
+    } else if (action === 'updateAccount') {
+      // 26/12/2026 (sửa "không sửa được tài khoản"): sửa 1 tài khoản qua
+      // server — trước đây sửa 1 chỉ có đường client adminUpdateUser
+      // (Rules chặn với tài khoản do server tạo vì validUserShape, và
+      // shim chỉ truyền name/role/status/unitId nên trường/lớp bị mất
+      // im lặng). Giáo viên sửa học sinh lớp mình (tên, ngày sinh, mã
+      // HS, liên hệ…); đổi lớp/trạng thái/vai trò chỉ quản trị. Đổi lớp
+      // đồng bộ enrollments + studentIds như bulkUpdateAccounts.
+      if (!canServerAction('updateAccount', profile.role)) throw new ApiError(403, 'Bạn không có quyền sửa tài khoản.', 'users-units/forbidden');
+      const updUid = cleanId(body.uid, 120);
+      if (!updUid) throw new ApiError(400, 'Thiếu mã tài khoản.', 'users-units/invalid');
+      const updTarget = await firestoreGet(admin, `users/${updUid}`);
+      if (!updTarget) throw new ApiError(404, 'Không tìm thấy tài khoản.', 'users-units/not-found');
+      const updT = Object.assign({}, updTarget, { uid: updTarget.id || updUid });
+      const updIsManager = UU_ADMIN_ROLE_SET.has(profile.role);
+      const updPatchCheck = validateUpdateAccountPatch(body.patch, profile.role, updT.role);
+      if (!updPatchCheck.ok) throw new ApiError(400, updPatchCheck.error, 'users-units/invalid');
+      const updPatch = body.patch;
+      const updMySchool = cleanText(profile.workUnit || profile.school || '', 120);
+      if (!updIsManager) {
+        if (updT.role !== 'student') throw new ApiError(403, 'Giáo viên chỉ sửa được tài khoản học sinh.', 'users-units/forbidden');
+        const { myClassIds: updMine } = await myClassIds(admin, payload.sub, scope);
+        const updEnrollments0 = await firestoreList(admin, 'enrollments');
+        const updInMyClass = (Array.isArray(updT.classes) ? updT.classes : []).some((c) => updMine.includes(c))
+          || updEnrollments0.some((e) => e.studentUid === updT.uid && e.status === 'active' && updMine.includes(e.classId));
+        if (!updInMyClass) throw new ApiError(403, 'Học sinh không thuộc lớp bạn phụ trách.', 'users-units/forbidden');
+        if (updPatch.classes) {
+          for (const cid of updPatch.classes) {
+            if (!updMine.includes(cid)) throw new ApiError(403, 'Lớp mới không phải lớp bạn phụ trách.', 'users-units/forbidden');
+          }
+        }
+        await requireTeacherPerm('student.edit', (Array.isArray(updT.classes) && updT.classes[0]) ? { type: 'class', id: updT.classes[0], orgId: updT.orgId || '' } : null);
+      }
+      const updClasses = await firestoreList(admin, 'classes');
+      const updEnrollments = await firestoreList(admin, 'enrollments');
+      const updWrites = [];
+      const updBefore = { name: updT.name || '', school: updT.school || updT.workUnit || '', classes: Array.isArray(updT.classes) ? updT.classes.slice() : [], status: updT.status || '' };
+      const updAfter = {};
+      const updSet = (field, value) => {
+        updWrites.push(updateWrite(admin, `users/${updUid}`, { [field]: value }, { updateMask: [field] }));
+        updAfter[field] = value;
+      };
+      if (updPatch.name !== undefined) updSet('name', cleanText(updPatch.name, 120));
+      if (updPatch.dob !== undefined) updSet('dob', cleanText(updPatch.dob, 40));
+      if (updPatch.gender !== undefined) updSet('gender', cleanText(updPatch.gender, 20));
+      if (updPatch.studentCode !== undefined) updSet('studentCode', cleanText(updPatch.studentCode, 40));
+      if (updPatch.email !== undefined) updSet('email', cleanText(updPatch.email, 120));
+      if (updPatch.phone !== undefined) updSet('phone', cleanText(updPatch.phone, 40));
+      if (updPatch.parentContact !== undefined) updSet('parentContact', cleanText(updPatch.parentContact, 120));
+      if (updPatch.school !== undefined) {
+        const updNs = cleanText(updPatch.school, 120);
+        updSet(updT.role === 'student' ? 'school' : 'workUnit', updNs);
+      }
+      if (updPatch.workUnit !== undefined && updT.role !== 'student') updSet('workUnit', cleanText(updPatch.workUnit, 120));
+      if (updPatch.status !== undefined) updSet('status', updPatch.status);
+      if (updPatch.role !== undefined) updSet('role', updPatch.role);
+      if (updPatch.classes !== undefined) {
+        const updNewClasses = updPatch.classes.map((c) => cleanId(c, 80)).filter(Boolean);
+        for (const cid of updNewClasses) {
+          const updCc = updClasses.find((x) => x.id === cid);
+          if (!updCc) throw new ApiError(404, 'Không tìm thấy lớp ' + cid + '.', 'users-units/not-found');
+          if (!updIsManager) {
+            const updCcSchool = cleanText(updCc.school || '', 120);
+            if (updCcSchool && updMySchool && normSchool(updCcSchool) !== normSchool(updMySchool)) throw new ApiError(403, 'Lớp ' + (updCc.name || cid) + ' thuộc trường khác (' + updCcSchool + ').', 'users-units/forbidden');
+          }
+        }
+        updWrites.push(updateWrite(admin, `users/${updUid}`, { classes: updNewClasses }, { updateMask: ['classes'] }));
+        updAfter.classes = updNewClasses;
+        const updOldActive = updEnrollments.filter((e) => e.studentUid === updUid && e.status === 'active');
+        updOldActive.forEach((e) => {
+          if (updNewClasses.indexOf(e.classId) < 0) updWrites.push(updateWrite(admin, `enrollments/${e.id}`, { status: 'deleted' }, { updateMask: ['status'] }));
+        });
+        updNewClasses.forEach((cid, idx) => {
+          if (!updOldActive.some((e) => e.classId === cid)) {
+            const updEnrId = 'enr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + idx;
+            updWrites.push(updateWrite(admin, `enrollments/${updEnrId}`, { id: updEnrId, classId: cid, studentUid: updUid, status: 'active', joinedAt: Date.now(), by: payload.sub }));
+          }
+        });
+        updClasses.forEach((c) => {
+          const updSIds = (c.studentIds || []).filter((x) => x !== updUid);
+          if (updNewClasses.indexOf(c.id) >= 0 && !updSIds.includes(updUid)) updSIds.push(updUid);
+          if (updSIds.length !== (c.studentIds || []).length || (updNewClasses.indexOf(c.id) >= 0 && !(c.studentIds || []).includes(updUid))) {
+            updWrites.push(updateWrite(admin, `classes/${c.id}`, { studentIds: updSIds }, { updateMask: ['studentIds'] }));
+          }
+        });
+      }
+      if (!updWrites.length) throw new ApiError(400, 'Chưa chọn trường nào để sửa.', 'users-units/invalid');
+      try {
+        await firestoreCommit(admin, updWrites, 'commit sửa tài khoản ' + updUid);
+      } catch (e) {
+        throw new ApiError(502, 'Không lưu được thay đổi ở bước ghi tài khoản (' + ((e && e.message) || e) + '). Hãy thử lại.', 'users-units/save-failed');
+      }
+      try { await writeAudit(admin, { actorUid: payload.sub, action: 'account.update', target: updUid, orgId: updT.orgId || '', before: updBefore, after: updAfter }); } catch (e) { /* audit lỗi không chặn */ }
+      result = { ok: true, account: { uid: updUid, username: updT.username || '', name: updPatch.name !== undefined ? cleanText(updPatch.name, 120) : (updT.name || ''), role: updPatch.role !== undefined ? updPatch.role : updT.role } };
     } else {
       throw new ApiError(400, 'Thao tác chưa hợp lệ.', 'users-units/action');
     }
@@ -2589,6 +3033,8 @@ async function handler(req, res) {
 
 module.exports = handler;
 module.exports.cleanClass = cleanClass;
+module.exports.findDuplicateClass = findDuplicateClass;
+module.exports.planClassMerge = planClassMerge;
 module.exports.cleanGradebook = cleanGradebook;
 module.exports.genTempPassword = genTempPassword;
 module.exports.mapMainRole = mapMainRole;
@@ -2608,6 +3054,11 @@ module.exports.runBulkDelete = runBulkDelete;
 module.exports.firestoreList = firestoreList;
 module.exports.validateBulkUpdatePatch = validateBulkUpdatePatch;
 module.exports.deleteWrite = deleteWrite;
+// Sửa tài khoản (26/12/2026 — sửa "không sửa/xóa được tài khoản").
+module.exports.updateWrite = updateWrite;
+module.exports.bulkUpdateTargetWrites = bulkUpdateTargetWrites;
+module.exports.runBulkUpdate = runBulkUpdate;
+module.exports.validateUpdateAccountPatch = validateUpdateAccountPatch;
 // Quyền giáo viên chi tiết (17/12/2026).
 module.exports.TEACHER_PERMS = TEACHER_PERMS;
 module.exports.teacherPermByCode = teacherPermByCode;
