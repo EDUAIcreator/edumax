@@ -542,3 +542,18 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .lang-sw{font-weight:600;letter-spacing:.02em}
 .lang-sw b{font-weight:800}
 /* ================= Song ngữ — nút chuyển VI | EN (phần a) — hết ================= */
+
+/* ================= Chuông thông báo sidebar — bắt đầu ================= */
+.bell{position:relative}
+.bell-n{position:absolute;top:1px;right:1px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--bad);color:var(--on);font-size:11px;font-weight:700;display:grid;place-items:center;line-height:1}
+.bell-pop{position:fixed;z-index:70;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 34px #0003;display:flex;flex-direction:column;max-height:min(72vh,560px);overflow:hidden}
+.bell-pop .bell-hd{padding:12px 14px 0}
+.bell-pop .bell-hd h2{margin:0}
+.bell-list{overflow-y:auto;padding:4px 14px 12px}
+.bell-item a,.bell-item>div{display:block;flex:1;min-width:0;padding:10px 8px;border-radius:9px;text-decoration:none;color:var(--ink)}
+.bell-item a:hover{background:var(--soft)}
+.bell-item.unread a,.bell-item.unread>div{background:var(--ps)}
+.bell-item .sub{display:block;color:var(--mut);font-size:13.5px}
+.bell-pop .bell-ft{border-top:1px solid var(--line);padding:10px 14px}
+@media(max-width:520px){.bell-pop{max-height:78vh}}
+/* ================= Chuông thông báo sidebar — hết ================= */
