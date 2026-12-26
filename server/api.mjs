@@ -320,7 +320,7 @@ def('monitor', T, (u, d) => {
 def('itemStats', T, (u, d) => {
   const c = contest(u, d.id); return all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => {
     const at = all("SELECT saved,branch,ord FROM attempts WHERE set_id=? AND kind='contest' AND submitted IS NOT NULL", s.id).map(a => ({ v: J(a.saved), q: new Set(J(a.ord).q) })), k = J(s.answers);
-    return { title: s.title, questions: J(s.content).map((q, n) => { const A = at.filter(a => a.q.has(q.id)), r = { no: n + 1, type: q.type, text: q.text, branch: q.branch, n: A.length, blank: A.filter(a => !answered(q, a.v[q.id])).length, right: q.type === 'essay' ? null : A.filter(a => percent(q, k[q.id], a.v[q.id]) === 100).length }; if (q.type === 'mc') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id] === i).length, ok: k[q.id].answer === i })); if (q.type === 'tf') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id]?.[i] === k[q.id].answer[i]).length, ok: k[q.id].answer[i] })); return r; }) };
+    return { title: s.title, questions: J(s.content).map((q, n) => { const A = at.filter(a => a.q.has(q.id)), r = { id: q.id, no: n + 1, type: q.type, text: q.text, branch: q.branch, n: A.length, blank: A.filter(a => !answered(q, a.v[q.id])).length, right: q.type === 'essay' ? null : A.filter(a => percent(q, k[q.id], a.v[q.id]) === 100).length }; if (q.type === 'mc') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id] === i).length, ok: k[q.id].answer === i })); if (q.type === 'tf') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id]?.[i] === k[q.id].answer[i]).length, ok: k[q.id].answer[i] })); return r; }) };
   });
 });
 def('myResults', S, u => { sweep(); return all('SELECT a.id,a.kind,a.submitted,a.score,a.auto,a.correct,a.total,s.title,c.title c_title,c.reveal,c.closed,c.close_at FROM attempts a JOIN sets s ON s.id=a.set_id LEFT JOIN contests c ON c.id=s.contest_id WHERE a.user_id=? AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 200', u.id).map(a => ({ id: a.id, kind: a.kind, submitted: a.submitted, score: a.score, title: a.c_title || a.title, total: a.total, correct: revealed(a, a) ? a.correct : null })); });
@@ -690,3 +690,385 @@ def('kAssignRemedial', 'ta', (u, d) => {
   for (const sid of ids) notify(sid, 'contest', 'Bài ôn thêm', `${u.name} vừa giao cho bạn một bài ôn thêm.`, id);
   log(u, 'giao bài ôn thêm', id); return { id };
 });
+
+
+/* ---------- Bảng tiêu chí: chấm tự luận / thực hành / sản phẩm ----------
+ * Điểm tiêu chí lưu theo XU (số nguyên) nên tổng điểm không lệch do số thực.
+ * Điểm chi tiết theo tiêu chí chỉ học sinh thấy khi đã công bố (kỳ thi: theo
+ * luật công bố đáp án; bài tự luận: khi giáo viên công bố điểm) VÀ giáo viên
+ * đã bật công bố cho điểm đó. Đánh giá chéo không bao giờ thành điểm. */
+import { cleanRubric, scoreRubric, rubricMax, parseRubricXlsx, parseRubricCsv, peerCode, portfolioHtml, fmtCents, essayQuestionMaxCents } from './rubrics.mjs';
+const rubOf = (u, id) => { const r = one('SELECT * FROM rubrics WHERE id=?', id); if (!r || (r.owner !== u.id && !adm(u))) deny(); return r; };
+const linkOf = (kind, target_id, qid) => one('SELECT * FROM rubric_links WHERE kind=? AND target_id=? AND question_id=?', kind, target_id, qid);
+const setQ = (u, setId) => { const s = setOf(setId); if (!s?.contest_id || (s.c_owner !== u.id && !adm(u))) deny(); return s; };
+const subOf = (u, subId) => { const s = one('SELECT * FROM essay_subs WHERE id=?', subId); if (!s?.submitted) deny(); return { s, e: essay(u, s.essay_id) }; };
+const rubricOf = r => ({ ...r, criteria: J(r.criteria) });
+const saveMarks = (scoreId, marks, allowImage) => {
+  run('DELETE FROM rubric_marks WHERE score_id=?', scoreId);
+  for (const mk of (marks || []).slice(0, 50)) {
+    if (mk.type === 'text') { const a = String(mk.anchor || '').slice(0, 500), t = String(mk.text || '').slice(0, 2000); if (!a.trim() || !t.trim()) continue; run('INSERT INTO rubric_marks(id,score_id,type,anchor,text,created) VALUES(?,?,?,?,?,?)', uid(), scoreId, 'text', a, t, now()); }
+    else if (mk.type === 'image' && allowImage) { const x = Number(mk.x), y = Number(mk.y); if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1) || !String(mk.text || '').trim()) continue; run('INSERT INTO rubric_marks(id,score_id,type,anchor,text,x,y,created) VALUES(?,?,?,?,?,?,?,?)', uid(), scoreId, 'image', String(mk.img || mk.anchor || ''), String(mk.text).slice(0, 2000), x, y, now()); }
+  }
+};
+const scoreRow = (kind, ref_id, qid) => one('SELECT * FROM rubric_scores WHERE kind=? AND ref_id=? AND qid=?', kind, ref_id, qid);
+const upsertScore = (kind, ref_id, qid, rubric_id, per, total, by_id) => {
+  const ex = scoreRow(kind, ref_id, qid);
+  if (ex) { run('UPDATE rubric_scores SET rubric_id=?,levels=?,total_cents=?,by_id=?,updated=? WHERE id=?', rubric_id, JSON.stringify(per), total, by_id, now(), ex.id); return ex; }
+  const id = uid(); run('INSERT INTO rubric_scores(id,kind,ref_id,qid,rubric_id,levels,total_cents,published,by_id,updated) VALUES(?,?,?,?,?,?,?,0,?,?)', id, kind, ref_id, qid, rubric_id, JSON.stringify(per), total, by_id, now()); return { id };
+};
+
+def('rubrics', T, u => all('SELECT * FROM rubrics WHERE owner=? OR ? ORDER BY updated DESC', u.id, adm(u) ? 1 : 0).map(rubricOf));
+def('saveRubric', T, (u, d) => {
+  let c; try { c = cleanRubric(d); } catch (e) { throw new E(e.message); }
+  const v = [c.title, d.subject_id ? subj(d.subject_id) : null, d.grade ? grd(d.grade) : null, !!d.show, JSON.stringify(c.criteria), now()];
+  if (d.id) { rubOf(u, d.id); run('UPDATE rubrics SET title=?,subject_id=?,grade=?,show=?,criteria=?,updated=? WHERE id=?', ...v, d.id); return { id: d.id }; }
+  const id = uid(); run('INSERT INTO rubrics(id,owner,title,subject_id,grade,show,criteria,created,updated) VALUES(?,?,?,?,?,?,?,?,?)', id, u.id, ...v, now()); return { id };
+});
+def('deleteRubric', T, (u, d) => { rubOf(u, d.id); if (one('SELECT 1 FROM rubric_links WHERE rubric_id=?', d.id)) throw new E('Bảng tiêu chí đang được gắn vào bài làm. Hãy gỡ liên kết trước khi xóa.'); run('DELETE FROM rubrics WHERE id=?', d.id); });
+def('importRubric', T, (u, d) => {
+  let c;
+  try {
+    if (d.xlsx) { const buf = Buffer.from(String(d.xlsx), 'base64'); if (buf.length > 2e6) throw new Error('File quá lớn (tối đa 2 MB).'); c = parseRubricXlsx(buf); }
+    else c = parseRubricCsv(String(d.csv || ''));
+  } catch (e) { throw new E(e.message); }
+  const id = uid(), t = now(), title = str(d.title, 200) || 'Bảng tiêu chí nhập từ file';
+  run('INSERT INTO rubrics(id,owner,title,subject_id,grade,show,criteria,created,updated) VALUES(?,?,?,?,?,?,?,?,?)', id, u.id, title, null, null, 0, JSON.stringify(c.criteria), t, t);
+  return { id, criteria: c.criteria };
+});
+/** Gắn bảng tiêu chí vào một câu tự luận. Tổng điểm tối đa của bảng phải
+ * bằng đúng điểm tối đa của câu (so theo xu); lệch thì báo rõ số lệch. */
+def('linkRubric', T, (u, d) => {
+  const rb = rubOf(u, d.rubric_id); let qmax;
+  if (d.kind === 'set') { const s = setQ(u, d.target_id), q = J(s.content).find(x => x.id === d.question_id && x.type === 'essay'); if (!q) deny(); qmax = essayQuestionMaxCents(J(s.content), J(s.groups), q.id); }
+  else if (d.kind === 'essay') { const e = essay(u, d.target_id), q = J(e.questions).find(x => x.id === d.question_id); if (!q) deny(); qmax = Math.round(Number(q.max) * 100); }
+  else deny();
+  const mx = rubricMax({ criteria: J(rb.criteria) });
+  if (mx !== qmax) throw new E(`Tổng điểm tối đa của bảng tiêu chí là ${fmtCents(mx)}, điểm tối đa của câu là ${fmtCents(qmax)} — lệch ${fmtCents(Math.abs(mx - qmax))} điểm. Hãy sửa mức điểm trong bảng tiêu chí rồi gắn lại.`);
+  run(`INSERT INTO rubric_links(id,rubric_id,kind,target_id,question_id,show) VALUES(?,?,?,?,?,?) ON CONFLICT(kind,target_id,question_id) DO UPDATE SET rubric_id=excluded.rubric_id,show=excluded.show`, uid(), rb.id, d.kind, d.target_id, d.question_id, d.show === undefined ? (rb.show ? 1 : 0) : (d.show ? 1 : 0));
+  return { ok: true };
+});
+def('unlinkRubric', T, (u, d) => { const l = one('SELECT * FROM rubric_links WHERE id=?', d.id); if (!l) deny(); if (l.kind === 'set') setQ(u, l.target_id); else essay(u, l.target_id); run('DELETE FROM rubric_links WHERE id=?', d.id); });
+def('rubricLinks', T, (u, d) => {
+  if (d.kind === 'set') { const s = setQ(u, d.target_id); return all('SELECT * FROM rubric_links WHERE kind=? AND target_id=?', 'set', s.id).map(l => ({ ...l, rubric: rubricOf(rubOf(u, l.rubric_id)) })); }
+  const e = essay(u, d.target_id); return all('SELECT * FROM rubric_links WHERE kind=? AND target_id=?', 'essay', e.id).map(l => ({ ...l, rubric: rubricOf(rubOf(u, l.rubric_id)) }));
+});
+/** Học sinh xem bảng tiêu chí trước khi làm — chỉ khi giáo viên cho phép
+ * (cờ show ở liên kết). */
+def('rubricForWork', ANY, (u, d) => {
+  const l = linkOf(d.kind, d.target_id, d.question_id); if (!l || !l.show) deny();
+  if (d.kind === 'essay') { const e = one('SELECT * FROM essays WHERE id=?', d.target_id); if (!e || e.status === 'draft' || !member(u, e.class_id)) deny(); }
+  else { const s = setOf(d.target_id); if (!s?.contest_id) deny(); gate(u, one('SELECT * FROM contests WHERE id=?', s.contest_id)); }
+  // Học sinh xem bảng tiêu chí vì giáo viên đã cho phép: không kiểm tra quyền
+  // sở hữu bảng (rubOf chỉ dùng cho giáo viên).
+  const rb = one('SELECT * FROM rubrics WHERE id=?', l.rubric_id); if (!rb) deny();
+  return rubricOf(rb);
+});
+
+/* ---------- Ngân hàng nhận xét cá nhân ---------- */
+def('commentBank', T, u => all('SELECT * FROM comment_bank WHERE owner=? ORDER BY created DESC', u.id));
+def('saveComment', T, (u, d) => {
+  const t = str(d.text, 1000, 'câu nhận xét');
+  if (d.id) { const c = one('SELECT * FROM comment_bank WHERE id=?', d.id); if (!c || c.owner !== u.id) deny(); run('UPDATE comment_bank SET text=? WHERE id=?', t, d.id); return { id: d.id }; }
+  const id = uid(); run('INSERT INTO comment_bank VALUES(?,?,?,?)', id, u.id, t, now()); return { id };
+});
+def('deleteComment', T, (u, d) => { const c = one('SELECT * FROM comment_bank WHERE id=?', d.id); if (!c || (c.owner !== u.id && !adm(u))) deny(); run('DELETE FROM comment_bank WHERE id=?', d.id); });
+
+/* ---------- Chấm theo tiêu chí: bài thi (attempt) ---------- */
+def('rubricAttempt', T, (u, d) => {
+  const a = fresh(d.attempt_id), s = a && setOf(a.set_id);
+  if (!a?.submitted || !s?.contest_id || (s.c_owner !== u.id && !adm(u))) deny();
+  const q = J(s.content).find(x => x.id === d.qid && x.type === 'essay'); if (!q) deny();
+  const anon = !!d.anon;
+  const rows = all("SELECT a.id,a.user_id,a.submitted,x.name,(SELECT 1 FROM rubric_scores WHERE kind='attempt' AND ref_id=a.id AND qid=?) scored FROM attempts a JOIN users x ON x.id=a.user_id WHERE a.set_id=? AND a.kind='contest' AND a.submitted IS NOT NULL ORDER BY a.submitted", q.id, s.id);
+  const idx = rows.findIndex(r => r.id === a.id);
+  const link = linkOf('set', s.id, q.id);
+  const score = scoreRow('attempt', a.id, q.id);
+  return {
+    attempt_id: a.id, set_id: s.id, contest_id: s.contest_id, title: s.c_title || s.title, anon,
+    question: { id: q.id, text: q.text, max: fmtCents(essayQuestionMaxCents(J(s.content), J(s.groups), q.id)), image: q.image || null },
+    answer: J(a.saved)[q.id] ?? null,
+    who: anon ? null : { name: rows[idx]?.name },
+    code: peerCode(Math.max(0, idx)),
+    queue: rows.map((r, i) => ({ attempt_id: r.id, code: peerCode(i), scored: !!r.scored, ...(anon ? {} : { name: r.name }) })),
+    rubric: link ? rubricOf(rubOf(u, link.rubric_id)) : null,
+    score: score ? { levels: J(score.levels), total: score.total_cents / 100, published: !!score.published } : null,
+    marks: score ? all('SELECT * FROM rubric_marks WHERE score_id=? ORDER BY created', score.id) : [],
+    bank: all('SELECT * FROM comment_bank WHERE owner=? ORDER BY created DESC', u.id),
+  };
+});
+/** Chấm một câu tự luận trong bài thi theo bảng tiêu chí đã gắn. Điểm từng
+ * tiêu chí cộng theo xu rồi ghi vào điểm tay của câu (cùng đường tính như
+ * gradeEssay, nhưng không sửa hàm đó). */
+def('saveRubricScore', T, (u, d) => {
+  const a = fresh(d.attempt_id), s = a && setOf(a.set_id);
+  if (!a?.submitted || !s?.contest_id || (s.c_owner !== u.id && !adm(u))) deny();
+  const q = J(s.content).find(x => x.id === d.qid && x.type === 'essay'); if (!q) deny();
+  const sv = J(a.saved), m = J(a.manual);
+  if (d.clear) {
+    const sc = scoreRow('attempt', a.id, q.id); if (sc) { run('DELETE FROM rubric_marks WHERE score_id=?', sc.id); run('DELETE FROM rubric_scores WHERE id=?', sc.id); }
+    delete m[q.id];
+    const r = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
+    run('UPDATE attempts SET manual=?,score=?,correct=? WHERE id=?', JSON.stringify(m), r.score, r.correct, a.id);
+    return { cleared: true, score: r.score };
+  }
+  if (!answered(q, sv[q.id])) throw new E('Câu này chưa có bài làm.');
+  const link = linkOf('set', s.id, q.id); if (!link) throw new E('Câu này chưa gắn bảng tiêu chí.');
+  const rb = rubricOf(rubOf(u, link.rubric_id));
+  let res; try { res = scoreRubric(rb, d.levels || {}); } catch (e) { throw new E(e.message); }
+  const r0 = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
+  m[q.id] = res.total / 100;
+  const r = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
+  const sc = upsertScore('attempt', a.id, q.id, rb.id, res.per, res.total, u.id);
+  saveMarks(sc.id, d.marks, false);
+  if (str(d.comment, 5000)) run('INSERT INTO rubric_marks(id,score_id,type,text,created) VALUES(?,?,?,?,?)', uid(), sc.id, 'note', str(d.comment, 5000), now());
+  run('UPDATE attempts SET manual=?,score=?,correct=? WHERE id=?', JSON.stringify(m), r.score, r.correct, a.id);
+  log(u, 'chấm theo tiêu chí', a.id);
+  if (r0.pending && !r.pending && r.score !== null) notify(a.user_id, 'score', `Bài ${s.c_title || s.title} đã có điểm`, 'Điểm đã được cập nhật. Mở trang kết quả để xem.', a.id);
+  return { total: res.total / 100, score: r.score };
+});
+/** Bật/tắt công bố điểm theo tiêu chí cho học sinh (theo câu, hoặc tất cả
+ * các câu trong một bộ đề khi all=1). */
+def('publishRubricScore', T, (u, d) => {
+  const on = !!d.publish;
+  if (d.kind === 'attempt') {
+    const a = fresh(d.attempt_id), s = a && setOf(a.set_id);
+    if (!a?.submitted || !s?.contest_id || (s.c_owner !== u.id && !adm(u))) deny();
+    if (d.all) run("UPDATE rubric_scores SET published=? WHERE kind='attempt' AND ref_id IN (SELECT id FROM attempts WHERE set_id=?)", on ? 1 : 0, s.id);
+    else { const sc = scoreRow('attempt', a.id, d.qid); if (!sc) throw new E('Câu này chưa có điểm theo tiêu chí.'); run('UPDATE rubric_scores SET published=? WHERE id=?', on ? 1 : 0, sc.id); }
+  } else {
+    const { s } = subOf(u, d.sub_id);
+    if (d.all) run("UPDATE rubric_scores SET published=? WHERE kind='essaysub' AND ref_id=?", on ? 1 : 0, s.id);
+    else { const sc = scoreRow('essaysub', s.id, d.qid); if (!sc) throw new E('Câu này chưa có điểm theo tiêu chí.'); run('UPDATE rubric_scores SET published=? WHERE id=?', on ? 1 : 0, sc.id); }
+  }
+  return { published: on };
+});
+
+/* ---------- Chấm theo tiêu chí: bài tự luận (essay_sub) ---------- */
+def('rubricEssaySub', T, (u, d) => {
+  const { s, e } = subOf(u, d.sub_id);
+  const q = J(e.questions).find(x => x.id === d.qid); if (!q) deny();
+  const link = linkOf('essay', e.id, q.id);
+  const round = d.round === undefined || d.round === null ? null : one('SELECT * FROM essay_resubs WHERE sub_id=? AND round=?', s.id, d.round);
+  if (d.round !== undefined && d.round !== null && !round) deny();
+  const score = scoreRow(round ? 'resub' : 'essaysub', round ? round.id : s.id, q.id);
+  const st = one('SELECT name,username FROM users WHERE id=?', s.user_id);
+  const subs = all("SELECT s2.id,s2.user_id,x.name,(SELECT 1 FROM rubric_scores WHERE kind='essaysub' AND ref_id=s2.id AND qid=?) scored FROM essay_subs s2 JOIN users x ON x.id=s2.user_id WHERE s2.essay_id=? AND s2.submitted IS NOT NULL ORDER BY s2.submitted", q.id, e.id);
+  const sidx = subs.findIndex(r => r.id === s.id);
+  return {
+    sub_id: s.id, essay_id: e.id, title: e.title, published: !!e.published, round: round ? round.round : null,
+    student: st, question: q, answer: J((round || s).answers)[q.id] || {},
+    rubric: link ? rubricOf(rubOf(u, link.rubric_id)) : null,
+    score: score ? { levels: J(score.levels), total: score.total_cents / 100, published: !!score.published } : null,
+    comment: J((round || s).comments)[q.id] || '',
+    marks: score ? all('SELECT * FROM rubric_marks WHERE score_id=? ORDER BY created', score.id) : [],
+    bank: all('SELECT * FROM comment_bank WHERE owner=? ORDER BY created DESC', u.id),
+    queue: subs.map((r, i) => ({ sub_id: r.id, code: peerCode(i), name: r.name, scored: !!r.scored })),
+    queueIndex: sidx,
+  };
+});
+def('saveRubricEssayScore', T, (u, d) => {
+  const { s, e } = subOf(u, d.sub_id);
+  const q = J(e.questions).find(x => x.id === d.qid); if (!q) deny();
+  const round = d.round === undefined || d.round === null ? null : one('SELECT * FROM essay_resubs WHERE sub_id=? AND round=?', s.id, d.round);
+  if (d.round !== undefined && d.round !== null && !round) deny();
+  if (e.published) throw new E('Bài đã công bố, không chấm lại được.');
+  const sc = J((round || s).scores), cm = J((round || s).comments);
+  if (d.clear) {
+    const row = scoreRow(round ? 'resub' : 'essaysub', round ? round.id : s.id, q.id); if (row) { run('DELETE FROM rubric_marks WHERE score_id=?', row.id); run('DELETE FROM rubric_scores WHERE id=?', row.id); }
+    delete sc[q.id];
+    const full = J(e.questions).every(x => sc[x.id] !== undefined && sc[x.id] !== null && sc[x.id] !== '');
+    if (round) run('UPDATE essay_resubs SET scores=?,graded=? WHERE id=?', JSON.stringify(sc), full ? 1 : 0, round.id);
+    else run('UPDATE essay_subs SET scores=?,graded=? WHERE id=?', JSON.stringify(sc), full ? 1 : 0, s.id);
+    return { cleared: true };
+  }
+  const link = linkOf('essay', e.id, q.id); if (!link) throw new E('Câu này chưa gắn bảng tiêu chí.');
+  const rb = rubricOf(rubOf(u, link.rubric_id));
+  let res; try { res = scoreRubric(rb, d.levels || {}); } catch (e2) { throw new E(e2.message); }
+  sc[q.id] = res.total / 100; if (d.comment !== undefined) cm[q.id] = str(d.comment, 5000);
+  const full = J(e.questions).every(x => sc[x.id] !== undefined && sc[x.id] !== null && sc[x.id] !== '');
+  const row = upsertScore(round ? 'resub' : 'essaysub', round ? round.id : s.id, q.id, rb.id, res.per, res.total, u.id);
+  saveMarks(row.id, d.marks, true);
+  if (round) run('UPDATE essay_resubs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, round.id);
+  else run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, s.id);
+  log(u, 'chấm bài tự luận theo tiêu chí', s.id);
+  return { total: res.total / 100, graded: full };
+});
+
+/* ---------- Học sinh xem điểm theo tiêu chí của mình ---------- */
+def('myRubricScore', S, (u, d) => {
+  const out = sc => { const rb = one('SELECT * FROM rubrics WHERE id=?', sc.rubric_id); return { visible: true, rubric: rb ? rubricOf(rb) : null, levels: J(sc.levels), total: sc.total_cents / 100, marks: all('SELECT * FROM rubric_marks WHERE score_id=? ORDER BY created', sc.id) }; };
+  if (d.kind === 'attempt') {
+    const a = mine(u, d.attempt_id); if (!a.submitted) deny();
+    const s = setOf(a.set_id); if (!revealed(a, s)) return { visible: false };
+    const sc = scoreRow('attempt', a.id, d.qid); if (!sc?.published) return { visible: false };
+    return out(sc);
+  }
+  const s = one('SELECT * FROM essay_subs WHERE id=? AND user_id=?', d.sub_id, u.id); if (!s?.submitted) deny();
+  const e = one('SELECT * FROM essays WHERE id=?', s.essay_id); if (!e?.published) return { visible: false };
+  const sc = scoreRow('essaysub', s.id, d.qid); if (!sc?.published) return { visible: false };
+  return out(sc);
+});
+
+/* ---------- Nộp lại bài tự luận ---------- */
+def('setResub', T, (u, d) => { const e = essay(u, d.essay_id); run('INSERT INTO resub_allowed VALUES(?,?) ON CONFLICT(essay_id) DO UPDATE SET allowed=excluded.allowed', e.id, d.allowed ? 1 : 0); return { allowed: !!d.allowed }; });
+def('resubState', ANY, (u, d) => {
+  const e = one('SELECT * FROM essays WHERE id=?', d.essay_id); if (!e) deny();
+  const allowed = !!one('SELECT allowed FROM resub_allowed WHERE essay_id=?', e.id)?.allowed;
+  if (u.role === 'student') {
+    const s = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', e.id, u.id); if (!s?.submitted) return { allowed, rounds: [] };
+    return { allowed, sub_id: s.id, published: !!e.published, rounds: all('SELECT * FROM essay_resubs WHERE sub_id=? ORDER BY round', s.id).map(r => ({ ...r, answers: J(r.answers), scores: e.published ? J(r.scores) : null, comments: e.published ? J(r.comments) : null })) };
+  }
+  if (e.owner !== u.id && !adm(u)) deny();
+  return { allowed };
+});
+def('saveResub', S, (u, d) => {
+  const e = one('SELECT * FROM essays WHERE id=?', d.essay_id); if (!e || !member(u, e.class_id) || e.status === 'draft') deny();
+  if (e.published) throw new E('Bài đã công bố điểm, không nộp lại được nữa.');
+  if (!one('SELECT allowed FROM resub_allowed WHERE essay_id=? AND allowed=1', e.id)) throw new E('Giáo viên chưa cho nộp lại bài này.');
+  const s = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', e.id, u.id); if (!s?.submitted) throw new E('Bạn chưa nộp bài lần đầu.');
+  const a = {}; for (const q of J(e.questions)) { const x = d.answers?.[q.id] || {}; a[q.id] = { text: String(x.text || '').slice(0, 30000), images: (x.images || []).slice(0, 6).filter(i => one("SELECT 1 FROM files WHERE id=? AND owner=? AND kind='img'", i, u.id)) }; }
+  if (!Object.values(a).some(x => x.text.trim() || x.images.length)) throw new E('Bản nộp lại đang trống.');
+  const maxR = one('SELECT max(round) m FROM essay_resubs WHERE sub_id=?', s.id)?.m;
+  tx(() => {
+    if (maxR === null || maxR === undefined) run('INSERT INTO essay_resubs(id,sub_id,round,answers,submitted,scores,comments,graded,chosen,created) VALUES(?,?,?,?,?,?,?,?,?,?)', uid(), s.id, 0, s.answers, s.submitted, s.scores, s.comments, s.graded, 1, now());
+    run('INSERT INTO essay_resubs(id,sub_id,round,answers,submitted,scores,comments,graded,chosen,created) VALUES(?,?,?,?,?,?,?,?,?,?)', uid(), s.id, (maxR ?? 0) + 1, JSON.stringify(a), now(), '{}', '{}', 0, 0, now());
+  });
+  notify(e.owner, 'pending', `${u.name} đã nộp lại bài ${e.title}`, `Bài tự luận “${e.title}” có bản nộp lại chờ chấm.`, 'resub:' + e.id + ':' + u.id);
+  return { round: (maxR ?? 0) + 1 };
+});
+def('essayResubs', T, (u, d) => {
+  const { s, e } = subOf(u, d.sub_id);
+  return { essay_id: e.id, title: e.title, student: one('SELECT name,username FROM users WHERE id=?', s.user_id), rounds: all('SELECT * FROM essay_resubs WHERE sub_id=? ORDER BY round', s.id).map(r => ({ ...r, answers: J(r.answers), scores: J(r.scores), comments: J(r.comments) })) };
+});
+/** Giáo viên chọn lấy điểm của bản nào: điểm của bản đó được chép thành điểm
+ * chính thức của bài; các bản khác vẫn lưu đầy đủ để đối chiếu. */
+def('chooseResub', T, (u, d) => {
+  const r = one('SELECT * FROM essay_resubs WHERE id=?', d.resub_id); if (!r) deny();
+  const { s, e } = subOf(u, r.sub_id);
+  const sc = J(r.scores), full = J(e.questions).every(q => sc[q.id] !== undefined && sc[q.id] !== null && sc[q.id] !== '');
+  tx(() => {
+    run('UPDATE essay_resubs SET chosen=0 WHERE sub_id=?', s.id);
+    run('UPDATE essay_resubs SET chosen=1 WHERE id=?', r.id);
+    run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(J(r.comments)), full ? 1 : 0, s.id);
+    // Điểm theo tiêu chí của bản được chọn trở thành điểm chính thức của bài.
+    for (const old of all('SELECT id FROM rubric_scores WHERE kind=? AND ref_id=?', 'essaysub', s.id)) run('DELETE FROM rubric_marks WHERE score_id=?', old.id);
+    run('DELETE FROM rubric_scores WHERE kind=? AND ref_id=?', 'essaysub', s.id);
+    for (const row of all('SELECT * FROM rubric_scores WHERE kind=? AND ref_id=?', 'resub', r.id)) {
+      run('INSERT INTO rubric_scores(id,kind,ref_id,qid,rubric_id,levels,total_cents,published,by_id,updated) VALUES(?,?,?,?,?,?,?,0,?,?)', uid(), 'essaysub', s.id, row.qid, row.rubric_id, row.levels, row.total_cents, row.by_id, now());
+      const nid = one("SELECT id FROM rubric_scores WHERE kind='essaysub' AND ref_id=? AND qid=?", s.id, row.qid)?.id;
+      for (const mk of all('SELECT * FROM rubric_marks WHERE score_id=?', row.id)) run('INSERT INTO rubric_marks(id,score_id,type,anchor,text,x,y,created) VALUES(?,?,?,?,?,?,?,?)', uid(), nid, mk.type, mk.anchor, mk.text, mk.x, mk.y, now());
+    }
+  });
+  log(u, 'chọn bản nộp lại làm điểm', s.id); return { graded: full };
+});
+
+/* ---------- Tự đánh giá và đánh giá chéo ----------
+ * Đánh giá chéo chỉ xem bài dưới mã ẩn danh ("Bài 1", "Bài 2"...), chỉ phần
+ * chữ — ảnh bài viết tay không gửi cho người chấm chéo. Kết quả chỉ để tham
+ * khảo, không tự thành điểm: điểm chính thức vẫn do giáo viên chấm. */
+def('assignPeerReviews', T, (u, d) => {
+  const e = essay(u, d.essay_id);
+  const subs = all("SELECT * FROM essay_subs WHERE essay_id=? AND submitted IS NOT NULL ORDER BY submitted", e.id);
+  if (subs.length < 2) throw new E('Cần ít nhất 2 bài đã nộp mới chia được bài chéo.');
+  const authors = subs.map(s => s.user_id);
+  // Xoay danh sách tác giả theo một bước ngẫu nhiên khác 0: không ai chấm bài
+  // của mình (xoay danh sách đã xáo trộn thì vẫn có thể trúng chính mình).
+  const off = 1 + Math.floor(Math.random() * (authors.length - 1));
+  const qs = J(e.questions);
+  tx(() => {
+    run("DELETE FROM peer_reviews WHERE essay_id=? AND kind='peer'", e.id);
+    subs.forEach((s, i) => { const code = peerCode(i); for (const q of qs) run('INSERT INTO peer_reviews(id,essay_id,sub_id,qid,reviewer_id,author_id,kind,code,created) VALUES(?,?,?,?,?,?,?,?,?)', uid(), e.id, s.id, q.id, authors[(i + off) % authors.length], s.user_id, 'peer', code, now()); });
+  });
+  return { assigned: subs.length };
+});
+def('myReviews', S, u => {
+  const rows = all("SELECT p.*,e.title FROM peer_reviews p JOIN essays e ON e.id=p.essay_id WHERE p.reviewer_id=? AND p.kind='peer' ORDER BY p.created DESC", u.id);
+  const toWrite = [];
+  for (const p of rows) {
+    const s = one('SELECT answers FROM essay_subs WHERE id=?', p.sub_id);
+    const a = J(s?.answers)?.[p.qid] || {};
+    const q = J(one('SELECT questions FROM essays WHERE id=?', p.essay_id)?.questions || '[]').find(x => x.id === p.qid);
+    toWrite.push({ id: p.id, essay_id: p.essay_id, title: p.title, code: p.code, qid: p.qid, question: q?.text || '', answer: a.text || '', hasImage: !!(a.images?.length), status: p.status, body: p.body });
+  }
+  return {
+    toWrite,
+    received: all("SELECT p.*,e.title FROM peer_reviews p JOIN essays e ON e.id=p.essay_id WHERE p.author_id=? AND p.kind='peer' AND p.status='approved' ORDER BY p.created DESC", u.id).map(p => ({ id: p.id, title: p.title, qid: p.qid, body: p.body })),
+    self: all("SELECT p.*,e.title FROM peer_reviews p JOIN essays e ON e.id=p.essay_id WHERE p.author_id=? AND p.kind='self' ORDER BY p.created DESC", u.id).map(p => ({ id: p.id, title: p.title, qid: p.qid, body: p.body, status: p.status })),
+  };
+});
+def('savePeerReview', S, (u, d) => {
+  const p = one("SELECT * FROM peer_reviews WHERE id=? AND reviewer_id=? AND kind='peer'", d.id, u.id); if (!p) deny();
+  if (p.status !== 'open' && p.status !== 'submitted') throw new E('Bài đánh giá này đã được duyệt, không sửa được nữa.');
+  const body = str(d.body, 5000, 'nhận xét');
+  run("UPDATE peer_reviews SET body=?,status='submitted',updated=? WHERE id=?", body, now(), p.id);
+  return { status: 'submitted' };
+});
+def('saveSelfReview', S, (u, d) => {
+  const s = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', d.essay_id, u.id); if (!s?.submitted) throw new E('Bạn chưa nộp bài này.');
+  const e = one('SELECT * FROM essays WHERE id=?', d.essay_id); const q = J(e.questions).find(x => x.id === d.qid); if (!q) deny();
+  const body = str(d.body, 5000, 'tự đánh giá');
+  const ex = one("SELECT id FROM peer_reviews WHERE sub_id=? AND qid=? AND kind='self' AND reviewer_id=?", s.id, q.id, u.id);
+  if (ex) run("UPDATE peer_reviews SET body=?,status='submitted',updated=? WHERE id=?", body, now(), ex.id);
+  else run("INSERT INTO peer_reviews(id,essay_id,sub_id,qid,reviewer_id,author_id,kind,code,body,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", uid(), e.id, s.id, q.id, u.id, u.id, 'self', null, body, 'submitted', now(), now());
+  return { ok: true };
+});
+def('peerReviewsFor', T, (u, d) => {
+  const e = essay(u, d.essay_id);
+  return all("SELECT p.*,r.name reviewer,a.name author FROM peer_reviews p JOIN users r ON r.id=p.reviewer_id JOIN users a ON a.id=p.author_id WHERE p.essay_id=? ORDER BY p.created DESC", e.id);
+});
+def('approveReview', T, (u, d) => {
+  const p = one("SELECT * FROM peer_reviews WHERE id=? AND kind='peer'", d.id); if (!p) deny();
+  essay(u, p.essay_id);
+  if (d.ok) run("UPDATE peer_reviews SET status='approved',updated=? WHERE id=?", now(), p.id);
+  else run("UPDATE peer_reviews SET status='rejected',note=?,updated=? WHERE id=?", str(d.note, 500, 'lý do'), p.id);
+  return { status: d.ok ? 'approved' : 'rejected' };
+});
+
+/* ---------- Hồ sơ học tập ----------
+ * Mặc định riêng tư: chỉ học sinh đó và giáo viên của lớp xem được. Học sinh
+ * bật "chia sẻ" thì hồ sơ hiện trong danh sách hồ sơ của lớp để giáo viên
+ * giới thiệu; tắt thì giáo viên vẫn xem được qua trang của học sinh. */
+const portfolioItem = (u, it) => {
+  const note = String(it.note || '').slice(0, 500);
+  if (it.kind === 'essay') {
+    const s = one('SELECT s.*,e.title FROM essay_subs s JOIN essays e ON e.id=s.essay_id WHERE s.essay_id=? AND s.user_id=? AND s.submitted IS NOT NULL', it.ref, u.id); if (!s) throw new E('Có sản phẩm không thuộc về bạn.');
+    const text = Object.values(J(s.answers) || {}).map(a => a.text || '').filter(Boolean).join('\n\n').slice(0, 5000);
+    return { kind: 'essay', ref: s.essay_id, title: s.title, meta: 'Bài tự luận', note, text };
+  }
+  if (it.kind === 'attempt') {
+    const a = one("SELECT a.*,s.title FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.id=? AND a.user_id=? AND a.submitted IS NOT NULL", it.ref, u.id); if (!a) throw new E('Có sản phẩm không thuộc về bạn.');
+    return { kind: 'attempt', ref: a.id, title: a.title, meta: 'Bài đã nộp · ' + (a.score === null ? 'chờ chấm' : a.score + ' điểm'), note, text: '' };
+  }
+  if (it.kind === 'file') {
+    const f = one('SELECT * FROM files WHERE id=? AND owner=? AND deleted IS NULL', it.ref, u.id); if (!f) throw new E('Có sản phẩm không thuộc về bạn.');
+    return { kind: 'file', ref: f.id, title: f.name, meta: 'Tệp của bạn', note, text: '' };
+  }
+  throw new E('Loại sản phẩm chưa hỗ trợ.');
+};
+def('portfolio', S, u => { const p = one('SELECT * FROM portfolios WHERE user_id=?', u.id); return p ? { ...p, items: J(p.items) } : null; });
+def('savePortfolio', S, (u, d) => {
+  if (!Array.isArray(d.items) || d.items.length > 30) throw new E('Hồ sơ tối đa 30 sản phẩm.');
+  const items = d.items.map(it => portfolioItem(u, it));
+  const v = [str(d.title, 200) || 'Hồ sơ học tập', str(d.reflection, 5000), JSON.stringify(items), d.shared ? 1 : 0, now()];
+  const ex = one('SELECT id FROM portfolios WHERE user_id=?', u.id);
+  if (ex) run('UPDATE portfolios SET title=?,reflection=?,items=?,shared=?,updated=? WHERE id=?', ...v, ex.id);
+  else run('INSERT INTO portfolios(id,user_id,title,reflection,items,shared,created,updated) VALUES(?,?,?,?,?,?,?,?)', uid(), u.id, ...v, now());
+  return { ok: true };
+});
+def('studentPortfolio', T, (u, d) => {
+  const t = one("SELECT * FROM users WHERE id=? AND role='student'", d.user_id); if (!t) deny();
+  if (!adm(u) && !one('SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status=\'active\' AND c.teacher_id=?', t.id, u.id)) deny();
+  const p = one('SELECT * FROM portfolios WHERE user_id=?', t.id);
+  return { student: { id: t.id, name: t.name }, portfolio: p ? { ...p, items: J(p.items) } : null };
+});
+def('exportPortfolio', S, u => {
+  const p = one('SELECT * FROM portfolios WHERE user_id=?', u.id); if (!p) throw new E('Bạn chưa tạo hồ sơ học tập.');
+  return { html: portfolioHtml({ ...p, items: J(p.items) }, u.name), name: 'ho-so-hoc-tap.html' };
+});
+
+/* ---------- Lịch thi (server/schedule.mjs) ---------- */
+// Hai loại buổi thi: lịch thi tại trường (giáo viên nhập, bảng sched_sessions)
+// và kỳ thi trực tuyến (lấy từ contests, không nhập lại). Thông báo dùng chung
+// bảng notices và hàm notify() của notify.mjs; mốc nhắc 3d/1d/1h, mặc định 1d+1h.
+// Bộ quét nhắc chạy mỗi phút qua startScheduleSweep() (xem WIRING.md); mỗi
+// action lịch thi cũng gọi lazySweep() để nhắc vẫn chạy khi chưa nối dòng đó.

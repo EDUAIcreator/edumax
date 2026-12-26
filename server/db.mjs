@@ -54,6 +54,16 @@ CREATE TABLE IF NOT EXISTS essay_subs(id TEXT PRIMARY KEY, essay_id TEXT REFEREN
 CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY, exam_id TEXT, user_id TEXT, body TEXT, done INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, action TEXT, target TEXT, at INTEGER);
+/* ---------- Bảng tiêu chí, chấm theo tiêu chí, nhận xét, nộp lại, đánh giá chéo, hồ sơ ---------- */
+CREATE TABLE IF NOT EXISTS rubrics(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), grade INTEGER, show INTEGER DEFAULT 0, criteria TEXT NOT NULL, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS rubric_links(id TEXT PRIMARY KEY, rubric_id TEXT REFERENCES rubrics(id) ON DELETE CASCADE, kind TEXT NOT NULL, target_id TEXT NOT NULL, question_id TEXT NOT NULL, show INTEGER, UNIQUE(kind,target_id,question_id));
+CREATE TABLE IF NOT EXISTS rubric_scores(id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref_id TEXT NOT NULL, qid TEXT NOT NULL, rubric_id TEXT REFERENCES rubrics(id), levels TEXT NOT NULL, total_cents INTEGER NOT NULL, published INTEGER DEFAULT 0, by_id TEXT, updated INTEGER, UNIQUE(kind,ref_id,qid));
+CREATE TABLE IF NOT EXISTS rubric_marks(id TEXT PRIMARY KEY, score_id TEXT REFERENCES rubric_scores(id) ON DELETE CASCADE, type TEXT NOT NULL, anchor TEXT, text TEXT, x REAL, y REAL, w REAL, h REAL, created INTEGER);
+CREATE TABLE IF NOT EXISTS comment_bank(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), text TEXT NOT NULL, created INTEGER);
+CREATE TABLE IF NOT EXISTS resub_allowed(essay_id TEXT PRIMARY KEY REFERENCES essays(id) ON DELETE CASCADE, allowed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS essay_resubs(id TEXT PRIMARY KEY, sub_id TEXT REFERENCES essay_subs(id) ON DELETE CASCADE, round INTEGER NOT NULL, answers TEXT, submitted INTEGER, scores TEXT, comments TEXT, graded INTEGER DEFAULT 0, chosen INTEGER DEFAULT 0, created INTEGER, UNIQUE(sub_id, round));
+CREATE TABLE IF NOT EXISTS peer_reviews(id TEXT PRIMARY KEY, essay_id TEXT REFERENCES essays(id) ON DELETE CASCADE, sub_id TEXT REFERENCES essay_subs(id) ON DELETE CASCADE, qid TEXT, reviewer_id TEXT REFERENCES users(id), author_id TEXT REFERENCES users(id), kind TEXT NOT NULL, code TEXT, body TEXT, status TEXT DEFAULT 'open', note TEXT, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS portfolios(id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, title TEXT, reflection TEXT, items TEXT, shared INTEGER DEFAULT 0, created INTEGER, updated INTEGER);
 `);
 
 const cache = new Map();
