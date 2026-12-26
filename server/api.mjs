@@ -5,6 +5,7 @@ import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { streakSummary, recordMistakeReview, isDay } from './streak.mjs';
+import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
@@ -203,7 +204,10 @@ const contestClasses = c => { const rows = all('SELECT k.name FROM contest_class
 function contestRows(u, where, ...p) {
   const st = u.role === 'student';
   // Học sinh không thấy đợt thi bù mà mình không được chỉ định.
-  const hide = st ? ` AND (c.id NOT IN (SELECT contest_id FROM contest_makeup) OR c.id IN (SELECT contest_id FROM contest_allow WHERE user_id=?))` : '';
+  // Kỳ thi có danh sách chỉ định (thi bù, bài ôn thêm cho một nhóm) thì học
+  // sinh ngoài danh sách không thấy và không vào được. Kỳ thi thường không có
+  // dòng nào trong contest_allow nên không bị ảnh hưởng.
+  const hide = st ? ` AND (c.id NOT IN (SELECT contest_id FROM contest_allow) OR c.id IN (SELECT contest_id FROM contest_allow WHERE user_id=?))` : '';
   return all(`SELECT c.*,k.name class_name,(SELECT count(DISTINCT m.user_id) FROM members m WHERE m.status='active' AND (m.class_id=c.class_id OR m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=c.id))) members FROM contests c LEFT JOIN classes k ON k.id=c.class_id WHERE ${where}${hide} ORDER BY c.created DESC`, ...p, ...(st ? [u.id] : [])).map(c => {
     const sets = all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id); const r = { ...c, state: state(c), sets };
     const names = contestClasses(c); if (names.length > 1) r.class_name = names.join(', ');
@@ -254,7 +258,7 @@ function gate(u, c) {
   if (u.role !== 'student') { if (c.owner !== u.id && !adm(u)) throw new E('Mã không đúng, hoặc bài này dành riêng cho lớp khác.', 404); return c; }
   const ids = classIdsOf(c);
   if (ids.length && !ids.some(id => member(u, id))) throw new E('Mã không đúng, hoặc bài này dành riêng cho lớp khác.', 404);
-  if (one('SELECT 1 FROM contest_makeup WHERE contest_id=?', c.id) && !one('SELECT 1 FROM contest_allow WHERE contest_id=? AND user_id=?', c.id, u.id)) throw new E('Mã không đúng, hoặc bài này dành riêng cho lớp khác.', 404);
+  if (one('SELECT 1 FROM contest_allow WHERE contest_id=?', c.id) && !one('SELECT 1 FROM contest_allow WHERE contest_id=? AND user_id=?', c.id, u.id)) throw new E('Mã không đúng, hoặc bài này dành riêng cho lớp khác.', 404);
   return c;
 }
 def('contestInfo', ANY, (u, d) => {
@@ -609,4 +613,58 @@ def('importSchedule', T, (u, d) => {
 def('importScheduleConfirm', T, (u, d) => {
   if (!Array.isArray(d.rows) || !d.rows.length) throw new E('Không có dòng nào để nhập.');
   return importSessions(u, d.rows);
+});
+
+/* ---------- Bản đồ kiến thức ----------
+ * Cây dùng chung theo (môn, khối); mức nắm vững chỉ để gợi ý việc học và
+ * nhóm ôn tập, không dùng để tính điểm chính thức. */
+def('kTrees', 'ta', () => listTrees());
+def('kTree', 'ta', (u, d) => {
+  const s = one('SELECT * FROM subjects WHERE id=?', d.subject_id); if (!s) throw new E('Vui lòng chọn môn học.');
+  const g = grd(d.grade);
+  return { subject: { id: s.id, name: s.name }, grade: g, topics: treeFor(s.id, g) };
+});
+def('kSaveTopic', 'ta', (u, d) => { const r = saveTopic(u, d); log(u, 'sửa cây kiến thức', r.id); return r; });
+def('kDeleteTopic', 'ta', (u, d) => { deleteTopic(u, d.id); log(u, 'xóa chủ đề trong cây kiến thức', d.id); });
+def('kSaveReq', 'ta', (u, d) => { const r = saveReq(u, d); log(u, 'sửa yêu cầu cần đạt', r.id); return r; });
+def('kDeleteReq', 'ta', (u, d) => { deleteReq(u, d.id); log(u, 'xóa yêu cầu cần đạt', d.id); });
+def('kSetPrereq', 'ta', (u, d) => { setPrereq(u, d.req_id, d.pre_id); log(u, 'đặt điều kiện học trước', d.req_id); });
+def('kDelPrereq', 'ta', (u, d) => { delPrereq(u, d.req_id, d.pre_id); });
+/** Nhập cây từ file .xlsx/.csv đã tải lên (kind 'mat') hoặc từ văn bản dán. */
+def('kImport', 'ta', (u, d) => {
+  let rows;
+  if (d.file_id) rows = readImportFile(u, d.file_id);
+  else rows = parseKCsv(String(d.text || ''));
+  const { records } = rowsToRecords(rows);
+  const r = importRecords(u, records, d.subject_id || null, d.grade ? grd(d.grade) : null);
+  log(u, 'nhập cây kiến thức', `${r.reqs} yêu cầu`);
+  return r;
+});
+def('kLink', 'ta', (u, d) => { const r = linkItems(u, d.kind, d.item_ids, d.req_id, d.level); log(u, 'gắn nội dung vào yêu cầu', d.req_id); return r; });
+def('kUnlink', 'ta', (u, d) => { unlinkItems(u, d.kind, d.item_ids, d.req_id); });
+def('kLinks', 'ta', (u, d) => linksFor(u, d.req_id));
+def('kExamsForReq', 'ta', (u, d) => examsForReq(u, d.req_id));
+def('kMyMap', 's', u => studentMap(u.id));
+def('kSkipTask', 's', (u, d) => { skipTask(u.id, d.req_id, d.kind); return { ok: true }; });
+def('kClassMap', 'ta', (u, d) => { cls(u, d.class_id); const s = one('SELECT * FROM subjects WHERE id=?', d.subject_id); if (!s) throw new E('Vui lòng chọn môn học.'); return classMastery(d.class_id, s.id); });
+
+def('kAssignRemedial', 'ta', (u, d) => {
+  const c = cls(u, d.class_id);
+  const req = one('SELECT r.*,t.subject_id,t.grade FROM k_reqs r JOIN k_topics t ON t.id=r.topic_id WHERE r.id=?', d.req_id); if (!req) deny();
+  if (req.grade !== c.grade) throw new E('Yêu cầu này không thuộc khối của lớp.');
+  const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id);
+  if (!e || e.status !== 'ready' || !(e.owner === u.id || adm(u) || bankOk(u, e))) deny();
+  const ids = [...new Set((d.student_ids || []).filter(Boolean))].slice(0, 200);
+  if (!ids.length) throw new E('Hãy chọn ít nhất một học sinh.');
+  for (const sid of ids) if (!one("SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status='active'", c.id, sid)) throw new E('Danh sách có học sinh không thuộc lớp.');
+  const title = str(d.title || 'Bài ôn thêm', 200, 'tên bài');
+  const id = uid();
+  tx(() => {
+    run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, c.id, uniq(6, 'contests'), null, null, int(d.max_attempts ?? 1, 1, 20, 'Số lượt làm'), 0, 'none', 'after', now());
+    run('INSERT INTO contest_classes(contest_id,class_id) VALUES(?,?)', id, c.id);
+    snap(e, id, 0, null);
+    for (const sid of ids) run('INSERT INTO contest_allow VALUES(?,?)', id, sid);
+  });
+  for (const sid of ids) notify(sid, 'contest', 'Bài ôn thêm', `${u.name} vừa giao cho bạn một bài ôn thêm.`, id);
+  log(u, 'giao bài ôn thêm', id); return { id };
 });

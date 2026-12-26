@@ -41,6 +41,14 @@ CREATE TABLE IF NOT EXISTS mistake_reviews(id TEXT PRIMARY KEY, mistake_id TEXT 
 CREATE INDEX IF NOT EXISTS i_mrev_user ON mistake_reviews(user_id, at);
 CREATE TABLE IF NOT EXISTS class_breaks(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, start_day TEXT, end_day TEXT, label TEXT, created_by TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS badges(user_id TEXT REFERENCES users(id) ON DELETE CASCADE, key TEXT, at INTEGER, PRIMARY KEY(user_id, key));
+/* ---------- Bản đồ kiến thức ---------- */
+CREATE TABLE IF NOT EXISTS k_topics(id TEXT PRIMARY KEY, subject_id TEXT NOT NULL REFERENCES subjects(id), grade INTEGER NOT NULL, name TEXT NOT NULL, pos INTEGER DEFAULT 0, owner TEXT REFERENCES users(id), created INTEGER);
+CREATE TABLE IF NOT EXISTS k_reqs(id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES k_topics(id) ON DELETE CASCADE, name TEXT NOT NULL, pos INTEGER DEFAULT 0, owner TEXT REFERENCES users(id), created INTEGER);
+CREATE TABLE IF NOT EXISTS k_prereq(req_id TEXT NOT NULL REFERENCES k_reqs(id) ON DELETE CASCADE, pre_id TEXT NOT NULL REFERENCES k_reqs(id) ON DELETE CASCADE, PRIMARY KEY(req_id, pre_id));
+CREATE TABLE IF NOT EXISTS k_links(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN('question','material','code')), item_id TEXT NOT NULL, req_id TEXT NOT NULL REFERENCES k_reqs(id) ON DELETE CASCADE, level INTEGER NOT NULL DEFAULT 1 CHECK(level BETWEEN 1 AND 3), owner TEXT REFERENCES users(id), created INTEGER, UNIQUE(kind,item_id,req_id));
+CREATE INDEX IF NOT EXISTS i_klink_req ON k_links(req_id);
+CREATE INDEX IF NOT EXISTS i_klink_item ON k_links(kind,item_id);
+CREATE TABLE IF NOT EXISTS k_skips(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, req_id TEXT NOT NULL REFERENCES k_reqs(id) ON DELETE CASCADE, kind TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(user_id,req_id,kind,day));
 CREATE TABLE IF NOT EXISTS essays(id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), class_id TEXT REFERENCES classes(id), title TEXT, due INTEGER, questions TEXT, status TEXT DEFAULT 'draft', published INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS essay_subs(id TEXT PRIMARY KEY, essay_id TEXT REFERENCES essays(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, answers TEXT DEFAULT '{}', submitted INTEGER, scores TEXT DEFAULT '{}', comments TEXT DEFAULT '{}', graded INTEGER DEFAULT 0, updated INTEGER, UNIQUE(essay_id,user_id));
 CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, created INTEGER);
