@@ -61,7 +61,7 @@ export const pub = u => u && { id: u.id, username: u.username, name: u.name, rol
 /* --- Song ngữ (phần a): đổi ngôn ngữ giao diện, lưu theo tài khoản (cột
  *  users.lang) để máy khác cũng đúng. Chỉ nhận 'vi' hoặc 'en'. --- */
 def('setLang', ANY, (u, d) => { const l = String(d.lang || '').toLowerCase(); if (l !== 'vi' && l !== 'en') throw new E('Ngôn ngữ không hợp lệ.'); run('UPDATE users SET lang=? WHERE id=?', l, u.id); return { lang: l }; }, true);
-def('me', ANY, u => ({ ...pub(u), dob: u.dob || null, devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n }), true);
+def('me', ANY, u => ({ ...pub(u), dob: u.dob || null, devices: one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', u.id, now()).n, avatar: avatarDescriptor(u, u) }), true);
 def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {};
   /* --- Chuỗi học tập (phần 4): màu thẻ + phụ kiện chỉ được chọn cái đã mở
      khóa (máy chủ kiểm tra theo chuỗi dài nhất); chưa mở thì giữ lựa chọn cũ. --- */
@@ -125,7 +125,7 @@ export function registerPreview(d, ip) {
   if (a.error) throw new E(a.error);
   return { username: a.username, notes: a.notes };
 }
-def('users', 'a', (u, d) => all("SELECT id,username,name,role,status,created FROM users WHERE status<>'deleted' ORDER BY status='pending' DESC, created DESC"));
+def('users', 'a', (u, d) => all("SELECT id,username,name,role,status,created FROM users WHERE status<>'deleted' ORDER BY status='pending' DESC, created DESC").map(x => ({ ...x, avatar: avatarDescriptor(u, x.id) })));
 def('createUser', 'a', (u, d) => { if (!['student', 'teacher', 'admin'].includes(d.role)) throw new E('Vai trò không hợp lệ.'); let dob = null; /* --- Ngày sinh trong danh sách lớp (phần 1): tạo một tài khoản cũng lưu ngày sinh nếu có. --- */ if (d.dob !== undefined && d.dob !== null && String(d.dob).trim() !== '') { const p = parseDob(d.dob); if (p.error) throw new E(p.error); dob = dobIso(p.dob); } const p = tempPass(); makeUser({ username: d.username, name: d.name, role: d.role, pass: p, must: 1, dob }); log(u, 'tạo tài khoản', d.username); return { pass: p }; });
 def('setUserStatus', 'a', (u, d) => { if (d.id === u.id) throw new E('Bạn không thể khóa chính mình.'); if (one("SELECT 1 FROM users WHERE id=? AND status='deleted'", d.id)) throw new E('Tài khoản đã ở trong Thùng rác — khôi phục trước rồi mới đổi trạng thái.', 400, 'trash_already'); if (!['active', 'locked'].includes(d.status)) throw new E('Trạng thái không hợp lệ.'); run('UPDATE users SET status=? WHERE id=?', d.status, d.id); if (d.status === 'locked') run('DELETE FROM sessions WHERE user_id=?', d.id); if (d.status === 'active') notify(d.id, 'pending', 'Tài khoản của bạn đã được duyệt', 'Bạn đã có thể đăng nhập và vào lớp để nhận bài.', 'approved:' + d.id); log(u, d.status === 'active' ? 'duyệt/mở tài khoản' : 'khóa tài khoản', d.id); });
 /* ---------- Xóa người dùng — Thùng rác 30 ngày (tính năng 5, 28/12) ----------
@@ -380,14 +380,14 @@ function classScores(cid) {
 def('classDetail', ANY, (u, d) => {
   sweep();
   const c = one('SELECT c.*,t.name teacher FROM classes c JOIN users t ON t.id=c.teacher_id WHERE c.id=?', d.id), st = u.role === 'student'; if (!c || (st ? !member(u, c.id) : !adm(u) && c.teacher_id !== u.id)) deny();
-  const sc = classScores(c.id), mem = all('SELECT u.id,u.name,u.username,u.dob,u.must_change,u.status ustatus,m.status,m.joined FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=?', c.id).map(m => ({ ...m, ...sc.of(m.id), must: !!m.must_change })).sort((a, b) => a.name.localeCompare(b.name, 'vi')), act = mem.filter(m => m.status === 'active');
+  const sc = classScores(c.id), mem = all('SELECT u.id,u.name,u.username,u.dob,u.must_change,u.status ustatus,m.status,m.joined FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=?', c.id).map(m => ({ ...m, ...sc.of(m.id), avatar: avatarDescriptor(u, m.id), locked: isLocked(m.id), must: !!m.must_change })).sort((a, b) => a.name.localeCompare(b.name, 'vi')), act = mem.filter(m => m.status === 'active');
   const rk = act.filter(m => m.avg !== null).sort((a, b) => b.avg - a.avg); rk.forEach((m, i) => m.rank = i && Math.abs(rk[i - 1].avg - m.avg) < 1e-9 ? rk[i - 1].rank : i + 1);
   const show = !st || c.show_rank;
   /* --- Trạng thái hoạt động (phần 1): học sinh không thấy trạng thái của bạn
      khác — chỉ giáo viên lớp + quản trị viên nhận được bản đồ này. --- */
   // --- Giao cho nhiều lớp (Phần A): tab Bài đã giao của lớp chỉ tính học sinh lớp này ---
   const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
-  return { ...c, code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ name: m.name, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests };
+  return { ...c, teacher_avatar: avatarDescriptor(u, c.teacher_id), code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests };
 });
 /* --- Lớp học (phần a): dữ liệu riêng cho tab Tổng quan — chỉ tải khi mở
  * tab này, không tải kèm classDetail. Giáo viên: việc cần xử lý, bài đang
@@ -1119,9 +1119,10 @@ def('monitor', T, (u, d) => {
     const q = new Map(J(a.content).map(x => [x.id, x])), sv = J(a.saved), l = J(a.ord).q, seen = new Set(J(a.seen) || []);
     const done = l.filter(i => answered(q.get(i), sv[i])).length;
     // blank = câu để trống: đã nộp thì số câu − đã làm; đang làm thì câu đã xem mà chưa trả lời.
-    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => !answered(q.get(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
+    /* --- Ảnh đại diện (phần 3): kèm mô tả avatar từng em; ảnh chờ duyệt chỉ giáo viên lớp + quản trị viên thấy (luật trong avatarDescriptor). --- */
+    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => !answered(q.get(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
   }).filter(r => !inClass || inClass.has(r.user_id));
-  const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).filter(m => !inClass || inClass.has(m.id)).map(m => ({ ...m, submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
+  const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).filter(m => !inClass || inClass.has(m.id)).map(m => ({ ...m, avatar: avatarDescriptor(u, m.id), submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
   /* --- Trạng thái hoạt động (phần 1): chấm + chữ cạnh tên học sinh trong
      bảng giám sát; giáo viên chỉ thấy học sinh của lớp mình (luật ở đây). --- */
   const presence = presenceMap([...new Set([...rows.map(r => r.user_id), ...mems.map(m => m.id)])]);
@@ -1187,6 +1188,9 @@ def('saveMaterial', T, (u, d) => {
 export function canFile(u, f) {
   if (!f) return false;
   if (f.owner === u.id || adm(u)) return true;
+  /* --- Ảnh đại diện: loại riêng 'avatar', quy tắc xem riêng trong
+   * server/avatar.mjs canAvatar. KHÔNG sửa nhánh 'img' bên dưới. --- */
+  if (f.kind === 'avatar') return canAvatar(u, f);
   if (f.kind === 'img') {
     // Ảnh bài làm viết tay gắn trong bài nộp tự luận: chỉ chủ bài và giáo viên
     // của lớp (người tạo bài tự luận) được xem. Ảnh câu hỏi trong đề không nằm
@@ -1219,8 +1223,8 @@ def('essayAction', T, (u, d) => { const e = essay(u, d.id); if (d.do === 'open')
 const canWrite = e => e.status === 'open' && (!e.due || now() <= e.due + GRACE);
 def('essay', ANY, (u, d) => {
   const e = one('SELECT e.*,k.name class_name FROM essays e JOIN classes k ON k.id=e.class_id WHERE e.id=?', d.id); if (!e) deny(); const qs = J(e.questions);
-  if (u.role === 'student') { if (e.status === 'draft' || !member(u, e.class_id)) deny(); const s = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', e.id, u.id), p = !!e.published || !!s?.published; return { id: e.id, title: e.title, due: e.due, class_name: e.class_name, status: e.status, published: p, can: canWrite(e) && !s?.submitted, submitted: s?.submitted, answers: J(s?.answers) || {}, scores: p && s?.graded ? J(s.scores) : null, comments: p && s ? J(s.comments) : null, total: p && s?.graded ? sumE(J(s.scores)) : null, questions: qs.map(q => p ? q : { ...q, guide: undefined }) }; }
-  if (e.owner !== u.id && !adm(u)) deny(); return { ...e, questions: qs, subs: all("SELECT m.user_id,x.name,x.username,s.id,s.submitted,s.answers,s.scores,s.comments,s.graded FROM members m JOIN users x ON x.id=m.user_id LEFT JOIN essay_subs s ON s.essay_id=? AND s.user_id=m.user_id WHERE m.class_id=? AND m.status='active' ORDER BY x.name", e.id, e.class_id)  .map(s => ({ ...s, answers: s.submitted ? J(s.answers) : null, scores: J(s.scores) || {}, comments: J(s.comments) || {}, total: s.graded ? sumE(J(s.scores)) : null })) };
+  if (u.role === 'student') { if (e.status === 'draft' || !member(u, e.class_id)) deny(); const s = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', e.id, u.id), p = !!e.published || !!s?.published; return { id: e.id, title: e.title, due: e.due, class_name: e.class_name, status: e.status, published: p, can: canWrite(e) && !s?.submitted, submitted: s?.submitted, answers: J(s?.answers) || {}, scores: p && s?.graded ? J(s.scores) : null, comments: p && s ? J(s.comments) : null, total: p && s?.graded ? sumE(J(s.scores)) : null, questions: qs.map(q => p ? q : { ...q, guide: undefined }), teacher_avatar: avatarDescriptor(u, e.owner) }; }
+  if (e.owner !== u.id && !adm(u)) deny(); return { ...e, questions: qs, subs: all("SELECT m.user_id,x.name,x.username,s.id,s.submitted,s.answers,s.scores,s.comments,s.graded FROM members m JOIN users x ON x.id=m.user_id LEFT JOIN essay_subs s ON s.essay_id=? AND s.user_id=m.user_id WHERE m.class_id=? AND m.status='active' ORDER BY x.name", e.id, e.class_id)  .map(s => ({ ...s, avatar: avatarDescriptor(u, s.user_id), answers: s.submitted ? J(s.answers) : null, scores: J(s.scores) || {}, comments: J(s.comments) || {}, total: s.graded ? sumE(J(s.scores)) : null })) };
 });
 def('saveEssaySub', S, (u, d) => { const e = one('SELECT * FROM essays WHERE id=?', d.id); if (!e || !member(u, e.class_id) || e.status === 'draft') deny(); if (!canWrite(e)) throw new E('Bài đã hết hạn nhận.'); const cur = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', e.id, u.id); if (cur?.submitted) throw new E('Bạn đã nộp bài.'); const a = {}; for (const q of J(e.questions)) { const x = d.answers?.[q.id] || {}; a[q.id] = { text: String(x.text || '').slice(0, 30000), images: (x.images || []).slice(0, 6).filter(i => one("SELECT 1 FROM files WHERE id=? AND owner=? AND kind='img'", i, u.id)) }; } if (d.submit && !Object.values(a).some(x => x.text.trim() || x.images.length)) throw new E('Bài làm đang trống.'); run('INSERT INTO essay_subs(id,essay_id,user_id,answers,submitted,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(essay_id,user_id) DO UPDATE SET answers=excluded.answers,submitted=excluded.submitted,updated=excluded.updated', uid(), e.id, u.id, JSON.stringify(a), d.submit ? now() : null, now()); if (d.submit) notify(e.owner, 'pending', `${u.name} đã nộp bài ${e.title}`, `Bài tự luận “${e.title}” có bài nộp mới chờ chấm.`, 'esub:' + e.id + ':' + u.id); });
 def('gradeEssaySub', T, (u, d) => { const s = one('SELECT * FROM essay_subs WHERE id=?', d.id); if (!s?.submitted) deny(); const e = essay(u, s.essay_id), sc = {}, cm = {}; let full = true; for (const q of J(e.questions)) { const v = d.scores?.[q.id]; cm[q.id] = str(d.comments?.[q.id], 5000); if (v === '' || v === null || v === undefined) { full = false; continue; } const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > q.max) throw new E(`Điểm mỗi câu phải từ 0 đến điểm tối đa.`); sc[q.id] = Math.round(n * 100) / 100; } if (!full && e.published) throw new E('Bài đã công bố, cần có điểm cho mọi câu.'); run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full, s.id); log(u, 'chấm bài tự luận', s.id); return { graded: full }; });
@@ -2205,9 +2209,42 @@ def('gradeSummary', T, (u, d) => {
       if (cur.graded) { graded++; sum += sumE(sc); nAvg++; }
       for (const q of qs) { const v = sc[q.id]; qAdd(q.id, q.text, Number(q.max) || 0, (v === undefined || v === null || v === '') ? null : Number(v)); }
     }
+
+
   }
   const list = [...perQ.values()].map(e => ({ ...e, avgLost: e.n ? Math.round((e.lost / e.n) * 100) / 100 : 0 })).sort((a, b) => b.avgLost - a.avgLost);
   return { total, graded, pending: total - graded, draft: draftN, published, avg: nAvg ? Math.round((sum / nAvg) * 100) / 100 : null, perQ: list };
+});
+
+/* ================= Ảnh đại diện khung tròn — phần 6 + 1: an toàn + chọn ảnh ==
+   Loại tệp riêng 'avatar' (xem server/avatar.mjs): máy chủ quyết định vai trò
+   và trạng thái duyệt; ảnh tải lên của học sinh chờ duyệt theo mặc định. */
+import { avatarMe, setStock, setUpload, deleteAvatar, getSettings, setSettings, canAvatar, isLocked, pendingFor, approveAvatar, rejectAvatar, removeAvatarBy, reportAvatar, listAvatarReports, resolveAvatarReport, lockAvatar, unlockAvatar, onRoleChange } from './avatar.mjs'; /* avatarDescriptor đã import ở đầu file (Lớp học a) */
+def('avatarMe', ANY, u => avatarMe(u));
+def('avatarSetStock', ANY, (u, d) => setStock(u, String(d.stock || '')));
+def('avatarSetUpload', ANY, (u, d) => setUpload(u, String(d.f512 || ''), String(d.f128 || '')));
+def('avatarDelete', ANY, u => deleteAvatar(u));
+def('avatarSettings', 'a', (u, d) => d.patch ? setSettings(d.patch) : getSettings());
+/* --- Ảnh đại diện (phần 4+5): duyệt ảnh, báo cáo, gỡ ảnh, khóa đổi ảnh, đổi vai trò --- */
+def('avatarPending', 'ta', u => pendingFor(u));
+def('avatarApprove', 'ta', (u, d) => approveAvatar(u, String(d.user_id || '')));
+def('avatarReject', 'ta', (u, d) => rejectAvatar(u, String(d.user_id || ''), d.reason));
+def('avatarRemove', 'ta', (u, d) => removeAvatarBy(u, String(d.user_id || ''), d.reason));
+def('avatarReport', ANY, (u, d) => reportAvatar(u, String(d.user_id || ''), d.reason));
+def('avatarReports', 'a', u => listAvatarReports(u));
+def('avatarReportDone', 'a', (u, d) => resolveAvatarReport(u, String(d.id || '')));
+def('avatarLock', 'ta', (u, d) => lockAvatar(u, String(d.class_id || ''), String(d.user_id || '')));
+def('avatarUnlock', 'ta', (u, d) => unlockAvatar(u, String(d.class_id || ''), String(d.user_id || '')));
+def('setUserRole', 'a', (u, d) => {
+  if (d.id === u.id) throw new E('Bạn không thể đổi vai trò của chính mình.');
+  if (!['student', 'teacher', 'admin'].includes(d.role)) throw new E('Vai trò không hợp lệ.');
+  const t = one('SELECT * FROM users WHERE id=?', d.id); if (!t) throw new E('Không tìm thấy tài khoản.');
+  if (t.role === d.role) return { ok: true };
+  run('UPDATE users SET role=? WHERE id=?', d.role, d.id);
+  onRoleChange(d.id, d.role); // học sinh→giáo viên: ảnh chờ vẫn chờ; giáo viên→học sinh: ảnh đã duyệt về chờ duyệt
+  notify(d.id, 'pending', 'Vai trò của bạn đã thay đổi', `Tài khoản của bạn giờ là ${d.role === 'teacher' ? 'Giáo viên' : d.role === 'student' ? 'Học sinh' : 'Quản trị viên'}.`, 'role:' + d.id);
+  log(u, 'đổi vai trò', d.id + ' → ' + d.role);
+  return { ok: true };
 });
 
 /* ---------- Nộp lại bài tự luận ---------- */

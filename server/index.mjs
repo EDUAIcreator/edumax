@@ -6,21 +6,17 @@ import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
 import { publicSchoolBoard, publicSchoolDetail } from './schools.mjs';
 import { startScheduleSweep } from './schedule.mjs';
+/* --- Ảnh đại diện: cache riêng theo trạng thái duyệt (xem server/avatar.mjs) --- */
+import { avatarCache, avatarDescriptor } from './avatar.mjs';
 const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
 if (!one("SELECT 1 FROM users WHERE role='admin'")) {
   const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
   console.log(`\n==============================================\n  TÀI KHOẢN QUẢN TRỊ ĐẦU TIÊN (chỉ hiện một lần)\n  Tên đăng nhập: ${username}\n  Mật khẩu tạm : ${process.env.ADMIN_PASSWORD ? '(lấy từ ADMIN_PASSWORD)' : pass}\n==============================================`);
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
-const CSP = "default-src 'self'; img-src 'self' data: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
-/** CSP riêng cho Phòng code (/code/): chỉ nới quyền WebAssembly để chạy Pyodide/SQLite,
- * không thêm unsafe-eval cho toàn trang. Trang chính vẫn dùng CSP ở trên. */
-const CSP_CODE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; worker-src 'self'; child-src 'self'; frame-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
-/** CSP riêng cho khung xem trước HTML/CSS/JS (/code/preview.html): tài liệu này
- * CHẠY mã người dùng nên cần script/style nội tuyến, nhưng iframe có
- * sandbox="allow-scripts" (không allow-same-origin) và connect-src 'none'
- * nên mã trong khung vẫn không đọc được cookie/DOM/API hay gọi mạng. */
-const CSP_PREVIEW = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; media-src 'none'; font-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+/* CSP chính: img-src thêm blob: CHỈ để xem trước ảnh đại diện khi cắt ở trình
+ * duyệt (phần 2); không nới quyền nào khác. */
+const CSP = "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 const cache = new Map();
 function statics(req, res, path) {
   let p = normalize(path === '/' ? '/index.html' : path === '/code' || path === '/code/' ? '/code/index.html' : path), f = join(PUB, p); if (!f.startsWith(PUB) || !existsSync(f) || !extname(f)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Không tìm thấy trang.'); return; }
@@ -36,7 +32,7 @@ const server = createServer(async (req, res) => {
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
     if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/') || path.startsWith('/word/')) {
-      if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
+      if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl'), f.kind === 'avatar' ? avatarCache(f) : undefined); }
       const [, , k, id] = path.split('/'), cls = url.searchParams.get('class') || undefined;
       /* --- Xuất file (.xlsx): file Excel thật, mở mọi máy đều đúng cột --- */
       if (path.startsWith('/xlsx/')) { const b = xlsxExport(u, k, id, cls); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}-${vnDate()}.xlsx"`, 'Content-Length': b.length, 'Cache-Control': 'no-store' }).end(b); }
@@ -58,7 +54,7 @@ const server = createServer(async (req, res) => {
     const name = path.slice(5);
     if (name === 'upload') { if (!full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); return json(200, await upload(req, u, url.searchParams.get('kind'), url.searchParams.get('name'))); }
     const d = await body(req);
-    if (name === 'login') { const x = login(d.username, d.pass, ip); recordLogin(x.id); return json(200, { ...pub(x), renamedTo: x._renamedTo || null }, ck(session(x), 1209600)); }
+    if (name === 'login') { const x = login(d.username, d.pass, ip); recordLogin(x.id); return json(200, { ...pub(x), avatar: avatarDescriptor(x, x), renamedTo: x._renamedTo || null }, ck(session(x), 1209600)); }
     if (name === 'register') { const r = register(d, ip); return json(200, { username: r?.username || null }); }
     if (name === 'registerPreview') { return json(200, registerPreview(d, ip)); }
     if (name === 'logout') { if (u) run('DELETE FROM sessions WHERE token=?', u.token); return json(200, {}, ck('', 0)); }

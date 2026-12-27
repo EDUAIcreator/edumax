@@ -46,7 +46,7 @@ test('route: mọi đường trong luồng đề của GV đều khớp route', 
 });
 
 test('route: các hash chết KHÔNG có route — vì thế mới cần redirect/ẩn', () => {
-  for (const p of ['/du-an', '/du-an/moi', '/du-an/abc-123', '/hoi-dap/abc-123', '/anh-cho-duyet'])
+  for (const p of ['/du-an', '/du-an/moi', '/du-an/abc-123', '/hoi-dap/abc-123']) // /anh-cho-duyet da co route that (Anh dai dien) tu 28/12
     assert.ok(!hit(p), p + ' lại khớp route — kiểm tra lại bảng route');
 });
 
@@ -167,7 +167,7 @@ test('banner trang chủ GV: link /nguoi-dung và /duyet-de chỉ admin thấy',
 test('index.html gắn ?v= vào file app để chẩn đoán cache', () => {
   for (const f of ['/style.css', '/mobile.css', '/theme.js', '/js/app.js', '/js/music.js'])
     assert.ok(indexHtml.includes(`${f}?v=`), 'thiếu ?v= ở ' + f);
-  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-chocham-b.1'"), 'thiếu APP_VERSION trong mobile.js');
+  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-avatar.1'"), 'thiếu APP_VERSION trong mobile.js');
   assert.ok(mobJs.includes('phiên bản ${APP_VERSION}'), 'mục Thêm chưa hiện số phiên bản');
 });
 test('khóa dịch mới có đủ cả hai ngôn ngữ', async () => {

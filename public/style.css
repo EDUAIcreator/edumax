@@ -1054,3 +1054,49 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 }
 /* ================= Phòng chấm (phần B, 28/12) — hết ================= */
 /* ================= Chờ chấm (phần A, 28/12) — hết ================= */
+
+/* ================= Ảnh đại diện khung tròn — bắt đầu ================= */
+/* Nút .btn có display:inline-flex nên ghi đè thuộc tính hidden của trình
+ * duyệt; luật này khôi phục hidden trong hộp thoại avatar (cả nút Hủy tải
+ * lên và khung máy ảnh khi chưa mở). */
+[hidden]{display:none!important}
+/* Thành phần dùng chung: tròn, không méo, viền mảnh hợp nền sáng/tối; kích
+ * thước cố định theo --s nên ảnh lỗi/đang tải không làm nhảy bố cục. */
+.avt{--s:40px;position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:var(--s);height:var(--s);border-radius:50%;overflow:hidden;border:1px solid var(--line);background:var(--card);color:#fff;font-weight:700;font-size:calc(var(--s)*.42);line-height:1;vertical-align:middle}
+.avt svg{width:100%;height:100%;display:block}
+.avt-ini{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.avt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:var(--card)}
+/* Khung huy hiệu (Bảng vàng): vòng ngoài, không che mặt. */
+.avt-frame{display:inline-flex;padding:2px;border:2px solid var(--fc,#94A3B8);border-radius:50%;vertical-align:middle}
+/* Hộp thoại chọn ảnh ở trang Tài khoản. */
+.avt-top{display:flex;gap:16px;align-items:center}
+.avt-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.avt-opt{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:12px;cursor:pointer}
+.avt-opt .avt-svg{width:44px;height:44px}
+.avt-opt .avt-svg svg{width:100%;height:100%;display:block}
+.avt-opt.sel{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 35%,transparent)}
+.avt-opt:focus-visible,.avt-cam video:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.avt-note{margin:10px 0 0}
+.avt-prog{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0}
+.avt-prog i{display:block;height:100%;width:0;background:var(--acc)}
+.avt-cam{margin-top:10px}
+.avt-cam video{width:100%;max-height:320px;border-radius:12px;background:#000}
+/* --- Phần 2: khung cắt tròn --- */
+.avt-crop{display:flex;justify-content:center}
+.avt-crop canvas{width:100%;max-width:480px;height:auto;border-radius:12px;touch-action:none;cursor:grab;background:#0e1721}
+.avt-crop canvas:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.avt-zoom{align-items:flex-end}
+.avt-prev span{display:flex;flex-direction:column;align-items:center;gap:4px}
+.avt-prev canvas{border-radius:50%;border:1px solid var(--line);background:var(--card)}
+/* --- Phần 3: avatar kề tên trong bảng/danh sách — căn giữa, không nhảy bố cục. --- */
+.avt-cell{display:inline-flex;align-items:center;gap:8px;vertical-align:middle;min-width:0}
+.avt-cell>span{min-width:0}
+.avt-cell b{display:block}
+.avt-cell small{display:block;color:var(--mut)}
+/* --- Phần 4+5: lưới ảnh chờ duyệt --- */
+.avt-pend{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.avt-pend .card{display:flex;flex-direction:column;gap:8px}
+.avt-pend .avt-id{display:flex;gap:10px;align-items:center}
+.avt-pend .avt-id b{display:block}
+@media(max-width:640px){.avt-grid{grid-template-columns:repeat(4,1fr)}}
+/* ================= Hết Ảnh đại diện khung tròn ================= */
