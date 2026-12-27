@@ -678,20 +678,29 @@ function renderSchema(schema) {
  * điều hướng thường, nhận CSP_PREVIEW riêng từ máy chủ và nhận mã qua
  * postMessage. Iframe có sandbox="allow-scripts" (không allow-same-origin)
  * nên mã trong khung không đọc được cookie/DOM/API hay gọi mạng. */
-let previewReady = false;
+let previewReady = false, previewPayload = null, previewBound = false;
 function renderPreview() {
   const html = project.code.html || '', css = project.code.css || '', js = project.code.js || '';
   $('#consoleOut').innerHTML = '';
   $('#consoleBox').hidden = false;
   $('#previewWrap').hidden = false;
   $('#previewWrap').classList.toggle('phone', $('#viewSel').value === 'phone');
+  // Ghi nhớ bản mã mới nhất để gửi khi khung tải xong.
+  previewPayload = { html, css, js };
   const frame = $('#preview');
-  const send = () => { try { frame.contentWindow.postMessage({ type: 'preview', html, css, js }, '*'); } catch (e) {} };
-  if (previewReady) send();
-  else {
-    if (!frame.getAttribute('src')) frame.src = '/code/preview.html';
-    frame.addEventListener('load', () => { previewReady = true; send(); }, { once: true });
+  if (!previewBound) {
+    previewBound = true;
+    // Một trình nghe duy nhất: mỗi lần khung tải xong thì gửi đúng bản mã mới nhất.
+    frame.addEventListener('load', () => {
+      previewReady = true;
+      if (previewPayload) { try { frame.contentWindow.postMessage({ type: 'preview', ...previewPayload }, '*'); } catch (e) {} }
+    });
   }
+  // Tải lại khung mỗi lần xem trước để mã chạy trong tài liệu mới: biến toàn cục
+  // (let/const), bộ hẹn giờ và sự kiện của lần chạy trước không còn sót lại.
+  // (Nếu chỉ gửi mã vào cùng một tài liệu, bấm Xem trước lần 2 với cùng mã let
+  // sẽ báo "đã khai báo rồi" và mã không chạy nữa.)
+  frame.src = '/code/preview.html';
   say('Đã xem trước trang web.');
   if (innerWidth <= 900) setMtab('out');
 }
@@ -789,11 +798,22 @@ async function init() {
   });
   $('#btnRestore').addEventListener('click', async () => {
     if (!project) return;
-    const field = fieldOf();
-    if (!await dlg({ title: 'Khôi phục mẫu?', text: 'Mã đang soạn sẽ được đưa về mẫu ban đầu của ' + (LANGS[lang] || lang) + '. Bạn vẫn có thể bấm Hoàn tác bằng Ctrl+Z ngay sau đó.', okText: 'Khôi phục' })) return;
-    const template = lang === 'html' ? (TEMPLATES[field] || '') : (TEMPLATES[lang] || '');
-    editor.setValue(template);
-    project.code[field] = template;
+    const isHtml = lang === 'html';
+    if (!await dlg({ title: 'Khôi phục mẫu?', text: isHtml ? 'Cả ba phần HTML, CSS và JavaScript sẽ được đưa về mẫu ban đầu. Bạn vẫn có thể bấm Hoàn tác bằng Ctrl+Z ngay sau đó.' : 'Mã đang soạn sẽ được đưa về mẫu ban đầu của ' + (LANGS[lang] || lang) + '. Bạn vẫn có thể bấm Hoàn tác bằng Ctrl+Z ngay sau đó.', okText: 'Khôi phục' })) return;
+    if (isHtml) {
+      // Khôi phục cả ba phần cùng lúc: chỉ khôi phục riêng phần HTML sẽ để
+      // lại mã JavaScript cũ tham chiếu tới phần tử không còn tồn tại, khiến
+      // mã báo lỗi ngay khi xem trước.
+      project.code.html = TEMPLATES.html || '';
+      project.code.css = TEMPLATES.css || '';
+      project.code.js = TEMPLATES.js || '';
+      editor.setValue(project.code[htab] || '');
+    } else {
+      const field = fieldOf();
+      const template = TEMPLATES[lang] || '';
+      editor.setValue(template);
+      project.code[field] = template;
+    }
     await saveNow();
     say('Đã khôi phục mẫu.');
   });
