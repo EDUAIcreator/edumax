@@ -17,6 +17,9 @@ export default {
   'common.theme': 'Theme',
   'common.theme_palette': 'Colour palette',
   'common.lang_switch': 'Switch language',
+  // --- Brand block ---
+  'app.tagline': 'Learn step by step',
+  'app.brand_home': 'EduMax, back to home',
   'common.questions_one': '{count} question',
   'common.questions_other': '{count} questions',
   'theme.ink_blue': 'Ink blue',

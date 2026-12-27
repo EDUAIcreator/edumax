@@ -17,6 +17,9 @@ export default {
   'common.theme': 'Giao diện',
   'common.theme_palette': 'Bảng màu',
   'common.lang_switch': 'Đổi ngôn ngữ',
+  // --- Khối thương hiệu ---
+  'app.tagline': 'Học chắc từng bước',
+  'app.brand_home': 'EduMax, về trang đầu',
   'common.questions_one': '{count} câu hỏi',
   'common.questions_other': '{count} câu hỏi',
   'theme.ink_blue': 'Mực xanh',
