@@ -607,20 +607,28 @@ export function streakPreview(m) {
   }) });
   const fakePage = (current, prefs) => ({
     today, studied: true, current, longest: Math.max(current, 13), total: current + 8,
-    state: 'alive', brokenMsg: null, shields: 1,
+    state: 'alive', brokenMsg: null, shields: 1, shieldUsedThisWeek: false,
+    hour: 9, sky: 'morning', pace: previewPace, todayTasks: previewPace, paceDone: true,
     week: ['studied', 'studied', 'rest', 'break', 'missed', 'today', 'future'].map((status, i) => ({ day: new Date(Date.parse('2026-12-21') + i * 864e5).toISOString().slice(0, 10), status })),
     calendar: [], badges: [], newBadges: [], next: null,
     month: fakeMonth(),
     badgesAll: STREAK_BADGE_DEFS().map(b => ({ ...b, earned: current >= +(b.key.slice(6)) || (b.key === 'master50' && current >= 30), at: null })),
     prefs,
   });
-  const fakeCard = n => ({ today, studied: n > 0, current: n, longest: Math.max(n, 13), total: n + 8, state: 'alive', brokenMsg: null, week: fakePage(n, {}).week, badges: [], newBadges: [], next: { href: '#/luyen-de', text: tStr('teacher.lam_1_bai_luyen') } });
-  put(m, html`${head(tStr('teacher.xem_thu_chuoi_hoc_tap'), tStr('teacher.du_lieu_gia_chi_de_xem'))} <div class="card"><h2>${t('teacher.hieu_ung_an_mung_bam_de')}</h2><p class="mut sm">${t('teacher.moi_nut_mo_hieu_ung_mot')}</p><div class="row" style="flex-wrap:wrap">${[3, 7, 14, 30, 50, 100].map(n => html`<button class="btn" data-a="cel" data-n="${n}">${t('teacher.moc', { n: esc(n) })}</button>`)}</div></div><h2 class="mt">${t('teacher.trang_chuoi_cua_em_chuoi_7')}</h2>${raw(streakPageHtml(fakePage(7, { card: 3, acc: 'bubbles', sound: false, remind: true }))) }<h2 class="mt">${t('teacher.moi_muc_ca_heo')}</h2>${[0, 1, 3, 7, 14, 30, 100].map(n => raw(streakCardHtml(fakeCard(n))))}<h2 class="mt">${t('teacher.the_chuoi_sau_22_00_chua')}</h2>${raw(streakCardHtml({ ...fakeCard(7), studied: false, hour: 22, shields: 1 }))}`);
+  /* --- Chuỗi học tập (mục 2): dữ liệu giả có đủ nhịp/việc/buổi để xem thử
+     vòng tiến độ, viền vàng và nền theo buổi — không gọi máy chủ. Nút chọn
+     nhịp trong trang xem thử chỉ vẽ lại trang giả với nhịp đó. --- */
+  let previewPace = 2;
+  const fakeCard = (n, over = {}) => ({ today, studied: n > 0, current: n, longest: Math.max(n, 13), total: n + 8, state: 'alive', brokenMsg: null, hour: 9, sky: 'morning', shields: 1, shieldUsedThisWeek: false, pace: previewPace, todayTasks: n > 0 ? previewPace : 0, paceDone: n > 0, week: fakePage(n, {}).week, badges: [], newBadges: [], next: { href: '#/luyen-de', text: tStr('teacher.lam_1_bai_luyen') }, ...over });
+  const render = () => {
+  put(m, html`${head(tStr('teacher.xem_thu_chuoi_hoc_tap'), tStr('teacher.du_lieu_gia_chi_de_xem'))} <div class="card"><h2>${t('teacher.hieu_ung_an_mung_bam_de')}</h2><p class="mut sm">${t('teacher.moi_nut_mo_hieu_ung_mot')}</p><div class="row" style="flex-wrap:wrap">${[3, 7, 14, 30, 50, 100].map(n => html`<button class="btn" data-a="cel" data-n="${n}">${t('teacher.moc', { n: esc(n) })}</button>`)}</div></div><h2 class="mt">${t('teacher.trang_chuoi_cua_em_chuoi_7')}</h2>${raw(streakPageHtml(fakePage(7, { card: 3, acc: 'bubbles', sound: false, remind: true }))) }<h2 class="mt">${t('teacher.moi_muc_ca_heo')}</h2>${[0, 1, 3, 7, 14, 30, 100].map(n => raw(streakCardHtml(fakeCard(n))))}<h2 class="mt">${t('teacher.streak_pace_states')}</h2>${raw(streakCardHtml(fakeCard(7, { studied: false, todayTasks: 0, paceDone: false, hour: 9 })))}${raw(streakCardHtml(fakeCard(7, { studied: true, todayTasks: 1, paceDone: false, hour: 14, sky: 'afternoon' })))}${raw(streakCardHtml(fakeCard(7, { studied: true, todayTasks: 2, paceDone: true, hour: 9 })))}<h2 class="mt">${t('teacher.streak_sky')}</h2>${raw(streakCardHtml(fakeCard(7, { studied: true, todayTasks: 1, paceDone: false, hour: 8, sky: 'morning' })))}${raw(streakCardHtml(fakeCard(7, { studied: true, todayTasks: 1, paceDone: false, hour: 15, sky: 'afternoon' })))}${raw(streakCardHtml(fakeCard(7, { studied: true, todayTasks: 1, paceDone: false, hour: 20, sky: 'evening' })))}<h2 class="mt">${t('teacher.the_chuoi_sau_22_00_chua')}</h2>${raw(streakCardHtml({ ...fakeCard(7), studied: false, hour: 22, shields: 1 }))}`);
   for (const el of $$('.stk-badge.earned')) {
     el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; el.style.transform = `perspective(400px) rotateY(${x * 10}deg) rotateX(${-y * 10}deg)`; });
     el.addEventListener('mouseleave', () => { el.style.transform = ''; });
   }
-  return { cel: b => { const n = +b.dataset.n; showCelebration({ current: n, prev: n - 1, milestone: n, badge: n === 50 ? null : { label: `${n} ${tHtml('streak.days_in_a_row_one')}`, desc: `${tHtml('teacher.hoc', { n: n })}` }, name: tStr('streak.you') }); } };
+  };
+  render();
+  return { cel: b => { const n = +b.dataset.n; showCelebration({ current: n, prev: n - 1, milestone: n, badge: n === 50 ? null : { label: `${n} ${tHtml('streak.days_in_a_row_one')}`, desc: `${tHtml('teacher.hoc', { n: n })}` }, name: tStr('streak.you') }); }, stkPace: b => { previewPace = +b.dataset.pace; render(); } };
 }
 
 

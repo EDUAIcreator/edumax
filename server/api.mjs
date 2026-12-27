@@ -7,7 +7,7 @@ import { grade, examProblems, problems, split, branches, activeQs, answered, per
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word
 import { scanText } from './formula.mjs';
-import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
+import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sanitizePace, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
 import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity, everLoggedIn } from './activity.mjs';
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
@@ -32,7 +32,7 @@ migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu tr�
 import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shufflePartsOf } from './exam-config.mjs';
 import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
-import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Trang Xếp hạng (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
+import { ensureDailySets, dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Trang Xếp hạng (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
 migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
 
 export const API = {};
@@ -66,7 +66,10 @@ def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {};
     if ('card' in clean) card = clean.card;
     if ('acc' in clean) acc = clean.acc;
   }
-  run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak, streakSound: d.streakSound === undefined ? !!p.streakSound : !!d.streakSound /* --- Chuỗi học tập (phần 3): âm thanh ăn mừng, mặc định tắt --- */, streakRemind: d.streakRemind === undefined ? (p.streakRemind !== false) : !!d.streakRemind, streakCard: card, streakAcc: acc }), u.id); }, true);
+  /* --- Chuỗi học tập (mục 2): nhịp tự chọn Nhẹ 1 / Vừa 2 / Bứt phá 3,
+     giá trị lạ thì về mặc định Vừa (2). --- */
+  const pace = d.streakPace === undefined ? sanitizePace(p.streakPace) : sanitizePace(d.streakPace);
+  run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak, streakSound: d.streakSound === undefined ? !!p.streakSound : !!d.streakSound /* --- Chuỗi học tập (phần 3): âm thanh ăn mừng, mặc định tắt --- */, streakRemind: d.streakRemind === undefined ? (p.streakRemind !== false) : !!d.streakRemind, streakCard: card, streakAcc: acc, streakPace: pace }), u.id); }, true);
 def('changePassword', ANY, (u, d) => {
   limit('cp' + u.id, 10, 6e5);
   if (!check(d.old || '', u.pass)) throw new E('Mật khẩu hiện tại không đúng.', 400, 'auth_wrong_current');
@@ -909,7 +912,7 @@ export function finish(a, reason, at) {
   /* ---- Xếp hạng (phần 4): nộp đề hôm nay thì bỏ đệm bảng xếp hạng ---- */
   if (a.kind === 'daily') { try { bustRankCache(); } catch (e) { console.error('rank cache bust', e); } }
 }
-export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Bỏ "Đề hôm nay" (28/12): không còn tự tạo bộ đề lúc nửa đêm — ensureDailySets() đã gỡ khỏi sweep; bộ đề cũ vẫn giữ trong DB, chỉ không tạo thêm. --- */ for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
+export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Đề hôm nay (phần 2): tạo bộ đề hôm nay + 7 ngày tới (chạy lại an toàn, lỗi không chặn sweep) --- */ try { ensureDailySets(); } catch (e) { console.error('daily sweep', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];

@@ -16,7 +16,7 @@ const ts = (k, vars = {}) => tStr(k, vars) || sub(pickVi(k, vars)?? '', vars);
    Dịch theo key; chưa có khóa thì giữ nguyên chuỗi máy chủ. */
 const badgeLbl = b => ts('streak.badge.' + b.key + '.label') || b.label;
 const badgeDesc = b => ts('streak.badge.' + b.key + '.desc') || b.desc;
-const TIER_KEYS = ['wake', 'wake', 'swim', 'break', 'surf', 'king', 'legend'];
+const TIER_KEYS = ['sleep', 'wake', 'swim', 'break', 'surf', 'king', 'legend'];
 const tierName = i => ts('streak.tier.' + TIER_KEYS[i]) || TIERS[i]?.name || '';
 const msName = n => tierName(tierOf(n));
 const wkLbl = s => ts('streak.wk.' + s) || (WK_META[s] || WK_META.future).lbl;
@@ -25,10 +25,13 @@ const accLabel = k => ts('streak.acc.' + k) || ACCESSORIES.find(a => a.key === k
 /* Ngày/tháng ngắn cho aria-label tuần: VI "21/12", EN "21 Dec". */
 const fmtDM = d => { const s = fmtDate(d); return getLang() === 'en' ? s.replace(/ \d{4}$/, '') : s.slice(0, 5); };
 
-/** 7 dạng cá heo theo số ngày liên tiếp. Tên mức: 6 tên cho 7 dạng —
- * 0 ngày và 1–2 ngày cùng tên "Thức giấc" (ngủ → thức dậy). */
+/** 7 dạng cá heo theo số ngày liên tiếp — 7 tên riêng, mốc 0 · 1 · 3 · 7 ·
+ * 14 · 30 · 100 ngày: Ngủ (mắt nhắm, chữ Z) → Thức giấc (mặt trời mọc) →
+ * Bơi khỏe (bọt nước + vệt bơi) → Bứt phá (nhảy khỏi mặt nước, giọt bắn) →
+ * Lướt sóng (ván + kính râm) → Vua biển (vương miện + sao vàng) → Huyền
+ * thoại (thiên hà, sao). Mỗi dạng nhìn là phân biệt được. */
 export const TIERS = [
-  { name: 'Thức giấc', grad: ['#E0F2FE', '#BAE6FD'], ink: '#0C4A6E', sub: '#075985', body: ['#38BDF8', '#0284C7'], size: 96, tilt: -4 },
+  { name: 'Ngủ', grad: ['#E0F2FE', '#BAE6FD'], ink: '#0C4A6E', sub: '#075985', body: ['#38BDF8', '#0284C7'], size: 96, tilt: -4 },
   { name: 'Thức giấc', grad: ['#7DD3FC', '#38BDF8'], ink: '#082F49', sub: '#0C4A6E', body: ['#0284C7', '#0369A1'], size: 108, tilt: -10 },
   { name: 'Bơi khỏe', grad: ['#5EEAD4', '#38BDF8'], ink: '#083344', sub: '#155E75', body: ['#0D9488', '#0369A1'], size: 122, tilt: -16 },
   { name: 'Bứt phá', grad: ['#FDBA74', '#FB7185'], ink: '#431407', sub: '#7C2D12', body: ['#EA580C', '#E11D48'], size: 136, tilt: -28 },
@@ -92,8 +95,8 @@ export function dolphinSvg(tier, size, opts = {}) {
     : `<circle cx="152" cy="64" r="4.5" fill="#0F172A"/><circle cx="153.5" cy="62.5" r="1.5" fill="#FFF"/>`;
   const extras = [
     tier === 0 ? `<text x="148" y="36" font-size="17" font-weight="700" fill="#FFF">Z</text><text x="162" y="22" font-size="12" font-weight="700" fill="#FFF">z</text><path d="M18 128 Q34 120 50 128 T82 128 T114 128 T146 128 T178 128" stroke="#FFF" stroke-width="3" fill="none" opacity=".65" stroke-linecap="round"/><path d="M34 140 Q50 132 66 140 T98 140 T130 140 T162 140" stroke="#FFF" stroke-width="3" fill="none" opacity=".4" stroke-linecap="round"/>` : '',
-    tier === 1 ? `<circle cx="150" cy="30" r="4" fill="#FFF" opacity=".85"/><circle cx="160" cy="18" r="2.5" fill="#FFF" opacity=".6"/>` : '',
-    tier === 2 ? `<circle cx="146" cy="38" r="4" fill="#FFF" opacity=".85"/><circle cx="158" cy="24" r="3" fill="#FFF" opacity=".7"/><circle cx="132" cy="28" r="2.5" fill="#FFF" opacity=".6"/><circle cx="120" cy="14" r="2" fill="#FFF" opacity=".5"/>` : '',
+    tier === 1 ? `<circle cx="28" cy="26" r="9" fill="#FDE68A"/><g stroke="#FBBF24" stroke-width="2.5" stroke-linecap="round"><line x1="28" y1="11" x2="28" y2="15"/><line x1="28" y1="37" x2="28" y2="41"/><line x1="13" y1="26" x2="17" y2="26"/><line x1="39" y1="26" x2="43" y2="26"/></g><circle cx="150" cy="30" r="4" fill="#FFF" opacity=".85"/><circle cx="160" cy="18" r="2.5" fill="#FFF" opacity=".6"/>` : '',
+    tier === 2 ? `<circle cx="146" cy="38" r="4" fill="#FFF" opacity=".85"/><circle cx="158" cy="24" r="3" fill="#FFF" opacity=".7"/><circle cx="132" cy="28" r="2.5" fill="#FFF" opacity=".6"/><circle cx="120" cy="14" r="2" fill="#FFF" opacity=".5"/><g stroke="#FFF" stroke-width="3" stroke-linecap="round" opacity=".7"><line x1="22" y1="104" x2="40" y2="104"/><line x1="16" y1="116" x2="36" y2="116"/><line x1="26" y1="92" x2="42" y2="92"/></g>` : '',
     tier === 3 ? `<circle cx="60" cy="128" r="4" fill="#BAE6FD"/><circle cx="86" cy="135" r="3" fill="#BAE6FD"/><circle cx="120" cy="130" r="4.5" fill="#BAE6FD"/><circle cx="152" cy="124" r="3" fill="#BAE6FD"/><circle cx="100" cy="120" r="2.5" fill="#FFF" opacity=".8"/>` : '',
     tier === 4 ? `<ellipse cx="100" cy="132" rx="72" ry="7" fill="#F59E0B"/><ellipse cx="100" cy="132" rx="72" ry="7" fill="none" stroke="#B45309" stroke-width="1"/><path d="M18 142 Q34 136 50 142 T82 142 T114 142 T146 142 T178 142" stroke="#FFF" stroke-width="3" fill="none" opacity=".6" stroke-linecap="round"/><rect x="138" y="56" width="36" height="13" rx="6.5" fill="#111827"/><line x1="138" y1="62" x2="126" y2="58" stroke="#111827" stroke-width="2.5" stroke-linecap="round"/>` : '',
     tier === 5 ? `<path d="M126 38 L134 14 L145 28 L156 10 L167 26 L176 38 Q151 46 126 38 Z" fill="#FBBF24" stroke="#B45309" stroke-width="1.5" stroke-linejoin="round"/><circle cx="151" cy="29" r="3" fill="#EF4444"/>${STAR(28, 28, 1, '#FDE68A')}${STAR(176, 18, .8, '#FDE68A')}${STAR(188, 96, .9, '#FDE68A')}${STAR(20, 116, .8, '#FDE68A')}${STAR(100, 8, .7, '#FDE68A')}` : '',
@@ -115,15 +118,44 @@ function badgesHtml(s) {
   return `<div class="badge-row" aria-label="${esc(ts('streak.badges_earned'))}">${s.badges.map(b => `<span class="badge" style="--ring:${esc(b.ring)}" title="${esc(badgeDesc(b))}"><img src="/logo.png" alt=""><b>${esc(badgeLbl(b))}</b></span>`).join('')}</div><p class="stk-note">${th('streak.badge_milestones_note')}</p>`;
 }
 
+/** Buổi trong ngày theo giờ VN (gương của skyOf phía máy chủ): sáng <11,
+ * chiều <18, tối còn lại — nền thẻ đổi theo buổi. */
+export const skyOf = h => (h < 11 ? 'morning' : h < 18 ? 'afternoon' : 'evening');
+const PACE_KEYS = ['', 'light', 'medium', 'hard'];
+const paceLabel = n => ts('streak.pace.' + (PACE_KEYS[n] || 'medium')) || ['Nhẹ', 'Vừa', 'Bứt phá'][n - 1] || 'Vừa';
+/** Nhịp + số việc hôm nay của một bản tóm tắt: máy chủ trả pace/todayTasks;
+ * dữ liệu cũ/thiếu (vd thẻ ở trang lớp) thì đã học = đủ nhịp, chưa học = 0. */
+export const paceOfSummary = s => {
+  const pace = Number.isInteger(s?.pace) && [1, 2, 3].includes(s.pace) ? s.pace : 2;
+  const done = Number.isInteger(s?.todayTasks) ? s.todayTasks : (s?.studied ? pace : 0);
+  return { pace, done, paceDone: done >= pace };
+};
+/** Hàng nhịp: vòng tiến độ "done/pace việc" + 3 nút chọn nhịp (Nhẹ/Vừa/Bứt
+ * phá). Vòng là SVG tĩnh (không chuyển động), chỉ chữ và màu đổi. Nút dùng
+ * data-a="stkPace" — trang chứa thẻ phải có action stkPace (daily.js,
+ * student.js); ở trang lớp thì ẩn hàng này (opts.pace=false). */
+export function paceRowHtml(s) {
+  const { pace, done } = paceOfSummary(s);
+  const C = 2 * Math.PI * 15.5, off = C * (1 - Math.min(1, done / pace));
+  const ring = `<span class="stk-ring" role="img" aria-label="${esc(ts('streak.today_progress', { done, pace }))}"><svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="15.5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="5"/><circle cx="22" cy="22" r="15.5" fill="none" stroke="#FFF" stroke-width="5" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 22 22)"/></svg><b>${done}/${pace}</b></span>`;
+  const btns = [1, 2, 3].map(n => `<button type="button" class="stk-pace-btn${n === pace ? ' sel' : ''}" data-a="stkPace" data-pace="${n}" aria-pressed="${n === pace}">${esc(paceLabel(n))}</button>`).join('');
+  return `<div class="stk-pace"><div class="stk-pace-prog">${ring}<span class="stk-pace-txt">${th('streak.today_progress', { done, pace })}<small>${th('streak.pace_label')}</small></span></div><div class="stk-pace-pick" role="group" aria-label="${esc(ts('streak.pace_label'))}">${btns}</div></div>`;
+}
+
 /** Thẻ chuỗi đầy đủ. `s` là kết quả action `streak` của máy chủ.
  * `extraCls` thêm class lưới của trang gọi (vd 'span-r' ở trang Hôm nay).
+ * `opts.pace === false` thì ẩn hàng chọn nhịp (thẻ tóm tắt ở trang lớp).
  * Trả về chuỗi HTML thuần — trang gọi bọc bằng raw() của core.js. */
-export function streakCardHtml(s, extraCls = '') {
+export function streakCardHtml(s, extraCls = '', opts = {}) {
   const t = tierOf(s.current), T = TIERS[t], ms = nextMilestone(s.current);
   /* --- Chuỗi học tập (phần 4): màu thẻ + phụ kiện do học sinh chọn (đã
      mở khóa, máy chủ kiểm tra khi lưu). Không chọn thì dùng mức thật. --- */
   const cardTier = Number.isInteger(s.prefs?.card) && s.prefs.card >= 0 && s.prefs.card <= 6 ? s.prefs.card : t;
   const acc = typeof s.prefs?.acc === 'string' ? s.prefs.acc : null;
+  /* --- Chuỗi học tập (mục 2): nhịp + buổi trong ngày. Đủ nhịp thì thẻ có
+     viền vàng (class stk-gold); nền đổi theo buổi (stk-sky-*). --- */
+  const { pace, done, paceDone } = paceOfSummary(s);
+  const sky = typeof s.sky === 'string' && ['morning', 'afternoon', 'evening'].includes(s.sky) ? s.sky : skyOf(typeof s.hour === 'number' ? s.hour : 12);
   const week = (s.week || []).map((c, i) => {
     const m = WK_META[c.status] || WK_META.future;
     return `<div class="stk-wc ${m.cls}" title="${esc(fmtDM(c.day))}: ${esc(wkLbl(c.status))}"><b>${wdLbl(i)}</b><span>${m.sym}</span></div>`;
@@ -135,17 +167,22 @@ export function streakCardHtml(s, extraCls = '') {
   const shieldLine = Number.isInteger(s.shields)
     ? `<p class="stk-shield" title="${esc(ts('streak.shield_title'))}">${M_SHIELD}<span>${th('streak.shield_label')} <b>${s.shields}</b></span></p>`
     : '';
-  const cta = s.studied
+  /* --- Chuỗi học tập (mục 2): chỉ cần 1 việc là giữ được chuỗi; đủ nhịp
+     thì hiện "Hôm nay xong rồi, giỏi lắm!" + viền vàng. Đã giữ chuỗi nhưng
+     chưa đủ nhịp thì vẫn hiện một nút chính để làm thêm cho đủ nhịp. --- */
+  const cta = paceDone
     ? `<p class="stk-done" role="status">${th('streak.done_today')}</p>`
-    : s.hour >= 22
-      ? `<p class="stk-sleep" role="status">${th('streak.go_to_bed')}</p>`
-      : `<a class="btn pri stk-cta-btn" href="${esc(s.next?.href || '#/luyen-de')}">${th('streak.cta_keep_streak')}</a>`;
+    : s.studied
+      ? `<p class="stk-kept" role="status">${th('streak.kept_today', { count: pace - done })}</p><a class="btn pri stk-cta-btn" href="${esc(s.next?.href || '#/luyen-de')}">${th('streak.cta_pace_more', { count: pace - done })}</a>`
+      : s.hour >= 22
+        ? `<p class="stk-sleep" role="status">${th('streak.go_to_bed')}</p>`
+        : `<a class="btn pri stk-cta-btn" href="${esc(s.next?.href || '#/luyen-de')}">${th('streak.cta_keep_streak')}</a>`;
   const stateLine = s.state === 'broken'
     ? `<p class="stk-note"><b>${th('streak.restart')}</b> <span lang="vi" data-user-content>${esc(s.brokenMsg || '')}</span></p>`
     : s.state === 'none'
       ? `<p class="stk-note">${th('streak.start_small')}</p>`
       : s.studied ? '' : `<p class="stk-note">${th('streak.not_studied_yet')}</p>`;
-  return `<article class="stk stk-t${cardTier}${extraCls ? ' ' + esc(extraCls) : ''}" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: s.current, tier: tierName(t) }))}"><div class="stk-top"><h2><a href="#/chuoi">${th('streak.streak_title')}</a></h2><span class="stk-tier">${esc(tierName(t))}</span><button class="ic" data-a="hideStreak" aria-label="${esc(ts('streak.hide_card'))}">✕</button></div>${s.newBadges?.length ? `<div class="note ok" role="status"><b>${th('streak.congrats')}</b> ${th('streak.new_badge_earned', { labels: s.newBadges.map(b => badgeLbl(b)).join(', ') })}</div>` : ''}<div class="stk-main"><div class="stk-num"><b>${s.current}</b><span>${th('streak.days_in_a_row', { count: s.current })}</span><p class="stk-sub">${th('streak.record_longest', { count: s.longest })} · ${th('streak.record_total', { count: s.total })}</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(s.state === 'broken' ? 1 : t, TIERS[s.state === 'broken' ? 1 : t].size, { uid: 'card', wave: s.state === 'broken', acc })}</div></div><div class="stk-week" role="img" aria-label="${esc(weekAria)}">${week}</div><p class="stk-prog-lbl">${progTxt}</p><div class="stk-prog" role="progressbar" aria-valuenow="${ms.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(ts('streak.progress_to_milestone', { milestone: ms.next ? msName(ms.next.n) : ts('streak.highest') }))}"><div class="stk-fill" style="width:${ms.pct}%"><svg class="stk-wave" viewBox="0 0 120 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 Q15 0 30 6 T60 6 T90 6 T120 6 V10 H0 Z" fill="#FFF" opacity=".55"/><path d="M60 6 Q75 0 90 6 T120 6 T150 6 T180 6 V10 H60 Z" fill="#FFF" opacity=".55"/></svg></div></div>${stateLine}${shieldLine}${cta}${badgesHtml(s)}</article>`;
+  return `<article class="stk stk-t${cardTier} stk-sky-${sky}${paceDone ? ' stk-gold' : ''}${extraCls ? ' ' + esc(extraCls) : ''}" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: s.current, tier: tierName(t) }))}"><div class="stk-top"><h2><a href="#/chuoi">${th('streak.streak_title')}</a></h2><span class="stk-tier">${esc(tierName(t))}</span><button class="ic" data-a="hideStreak" aria-label="${esc(ts('streak.hide_card'))}">✕</button></div>${s.newBadges?.length ? `<div class="note ok" role="status"><b>${th('streak.congrats')}</b> ${th('streak.new_badge_earned', { labels: s.newBadges.map(b => badgeLbl(b)).join(', ') })}</div>` : ''}<div class="stk-main"><div class="stk-num"><b>${s.current}</b><span>${th('streak.days_in_a_row', { count: s.current })}</span><p class="stk-sub">${th('streak.record_longest', { count: s.longest })} · ${th('streak.record_total', { count: s.total })}</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(s.state === 'broken' ? 1 : t, TIERS[s.state === 'broken' ? 1 : t].size, { uid: 'card', wave: s.state === 'broken', acc })}</div></div>${opts.pace === false ? '' : paceRowHtml(s)}<div class="stk-week" role="img" aria-label="${esc(weekAria)}">${week}</div><p class="stk-prog-lbl">${progTxt}</p><div class="stk-prog" role="progressbar" aria-valuenow="${ms.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(ts('streak.progress_to_milestone', { milestone: ms.next ? msName(ms.next.n) : ts('streak.highest') }))}"><div class="stk-fill" style="width:${ms.pct}%"><svg class="stk-wave" viewBox="0 0 120 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 Q15 0 30 6 T60 6 T90 6 T120 6 V10 H0 Z" fill="#FFF" opacity=".55"/><path d="M60 6 Q75 0 90 6 T120 6 T150 6 T180 6 V10 H60 Z" fill="#FFF" opacity=".55"/></svg></div></div>${stateLine}${shieldLine}${cta}${badgesHtml(s)}</article>`;
 }
 
 /* ================= Hiệu ứng ăn mừng khi vừa hoàn thành (phần 3) =================
@@ -373,5 +410,5 @@ export function streakPageHtml(d) {
     const open = unlocked.includes(a.key);
     return `<button type="button" class="stk-pick-opt${acc === a.key ? ' sel' : ''}${open ? '' : ' locked'}" data-a="stkAcc" data-acc="${a.key}" ${open ? '' : 'disabled'} aria-pressed="${acc === a.key}">${esc(accLabel(a.key))}${open ? '' : ' ' + th('streak.acc_need_days', { count: a.need })}</button>`;
   }).join('');
-  return `<div class="stk-page"><article class="stk stk-t${cardTier} stk-page-head" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: d.current, tier: tierName(t) }))}"><div class="stk-main"><div class="stk-num"><b>${d.current}</b><span>${th('streak.days_in_a_row', { count: d.current })}</span><p class="stk-sub">${th('streak.record_longest', { count: d.longest })} · ${th('streak.record_total', { count: d.total })}</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(d.state === 'broken' ? 1 : t, TIERS[d.state === 'broken' ? 1 : t].size, { uid: 'page', wave: d.state === 'broken', acc })}</div></div>${/* --- Chuỗi học tập (phần 5): dòng khiên bảo vệ --- */ Number.isInteger(d.shields) ? `<p class="stk-shield" title="${esc(ts('streak.shield_title'))}">${M_SHIELD}<span>${th('streak.shield_label')} <b>${d.shields}</b></span></p>` : ''}${d.state === 'broken' ? `<p class="stk-note"><b>${th('streak.restart')}</b> <span lang="vi" data-user-content>${esc(d.brokenMsg || '')}</span></p>` : ''}</article><div class="card"><div class="row sp"><h2>${th('streak.month_title', { m, y })}</h2><div class="row"><a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, -1)}">${th('streak.prev_month')}</a>${d.month.ym >= curYm ? `<span class="btn min" aria-disabled="true">${th('streak.next_month')}</span>` : `<a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, 1)}">${th('streak.next_month')}</a>`}</div></div><div class="stk-month" role="img" aria-label="${esc(ts('streak.month_cal_aria', { m, y }))}">${WD.map((w, i) => `<div class="stk-mc-h">${wdLbl(i)}</div>`).join('')}${cells}</div><p class="mut sm" style="margin:10px 0 0">${th('streak.month_legend')}</p></div><div class="card"><h2>${th('streak.badge_collection')}</h2><div class="stk-badges">${badges}</div><p class="mut sm" style="margin:10px 0 0">${th('streak.badge_collection_note')}</p></div><div class="card"><h2>${th('streak.change_colors')}</h2><p class="mut sm">${th('streak.change_colors_note')}</p><h3 class="mt">${th('streak.card_color')}</h3><div class="stk-pick-row">${cardPick}</div><h3 class="mt">${th('streak.dolphin_acc')}</h3><div class="stk-pick-row">${accPick}</div><h3 class="mt">${th('streak.sound_remind')}</h3><div class="stk-pick-row"><button type="button" class="btn stk-toggle" data-a="stkSound" aria-pressed="${d.prefs?.sound ? 'true' : 'false'}">${th('streak.sound_celebration', { state: d.prefs?.sound ? th('streak.sound_on') : th('streak.sound_off') })}</button><button type="button" class="btn stk-toggle" data-a="stkRemind" aria-pressed="${d.prefs?.remind !== false ? 'true' : 'false'}">${th('streak.remind_toggle', { state: d.prefs?.remind !== false ? th('streak.sound_on') : th('streak.sound_off') })}</button></div></div></div>`;
+  return `<div class="stk-page"><article class="stk stk-t${cardTier} stk-sky-${typeof d.sky === 'string' && ['morning', 'afternoon', 'evening'].includes(d.sky) ? d.sky : skyOf(typeof d.hour === 'number' ? d.hour : 12)}${paceOfSummary(d).paceDone ? ' stk-gold' : ''} stk-page-head" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: d.current, tier: tierName(t) }))}"><div class="stk-main"><div class="stk-num"><b>${d.current}</b><span>${th('streak.days_in_a_row', { count: d.current })}</span><p class="stk-sub">${th('streak.record_longest', { count: d.longest })} · ${th('streak.record_total', { count: d.total })}</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(d.state === 'broken' ? 1 : t, TIERS[d.state === 'broken' ? 1 : t].size, { uid: 'page', wave: d.state === 'broken', acc })}</div></div>${paceRowHtml(d)}${/* --- Chuỗi học tập (phần 5): dòng khiên bảo vệ --- */ Number.isInteger(d.shields) ? `<p class="stk-shield" title="${esc(ts('streak.shield_title'))}">${M_SHIELD}<span>${th('streak.shield_label')} <b>${d.shields}</b></span></p>` : ''}${d.state === 'broken' ? `<p class="stk-note"><b>${th('streak.restart')}</b> <span lang="vi" data-user-content>${esc(d.brokenMsg || '')}</span></p>` : ''}</article><div class="card"><div class="row sp"><h2>${th('streak.month_title', { m, y })}</h2><div class="row"><a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, -1)}">${th('streak.prev_month')}</a>${d.month.ym >= curYm ? `<span class="btn min" aria-disabled="true">${th('streak.next_month')}</span>` : `<a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, 1)}">${th('streak.next_month')}</a>`}</div></div><div class="stk-month" role="img" aria-label="${esc(ts('streak.month_cal_aria', { m, y }))}">${WD.map((w, i) => `<div class="stk-mc-h">${wdLbl(i)}</div>`).join('')}${cells}</div><p class="mut sm" style="margin:10px 0 0">${th('streak.month_legend')}</p></div><div class="card"><h2>${th('streak.badge_collection')}</h2><div class="stk-badges">${badges}</div><p class="mut sm" style="margin:10px 0 0">${th('streak.badge_collection_note')}</p></div><div class="card"><h2>${th('streak.change_colors')}</h2><p class="mut sm">${th('streak.change_colors_note')}</p><h3 class="mt">${th('streak.card_color')}</h3><div class="stk-pick-row">${cardPick}</div><h3 class="mt">${th('streak.dolphin_acc')}</h3><div class="stk-pick-row">${accPick}</div><h3 class="mt">${th('streak.sound_remind')}</h3><div class="stk-pick-row"><button type="button" class="btn stk-toggle" data-a="stkSound" aria-pressed="${d.prefs?.sound ? 'true' : 'false'}">${th('streak.sound_celebration', { state: d.prefs?.sound ? th('streak.sound_on') : th('streak.sound_off') })}</button><button type="button" class="btn stk-toggle" data-a="stkRemind" aria-pressed="${d.prefs?.remind !== false ? 'true' : 'false'}">${th('streak.remind_toggle', { state: d.prefs?.remind !== false ? th('streak.sound_on') : th('streak.sound_off') })}</button></div></div></div>`;
 }

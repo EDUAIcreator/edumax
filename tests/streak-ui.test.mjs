@@ -18,7 +18,7 @@ const summary = (over = {}) => ({ today: '2026-12-26', studied: false, current: 
 test('mức cá heo: 0, 1, 2, 3, 6, 7, 13, 14, 29, 30, 99, 100, 365', () => {
   assert.deepEqual([0, 1, 2, 3, 6, 7, 13, 14, 29, 30, 99, 100, 365].map(tierOf), [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
   assert.equal(TIERS.length, 7);
-  assert.deepEqual(TIERS.map(t => t.name), ['Thức giấc', 'Thức giấc', 'Bơi khỏe', 'Bứt phá', 'Lướt sóng', 'Vua biển', 'Huyền thoại']);
+  assert.deepEqual(TIERS.map(t => t.name), ['Ngủ', 'Thức giấc', 'Bơi khỏe', 'Bứt phá', 'Lướt sóng', 'Vua biển', 'Huyền thoại']);
   for (const t of TIERS) assert.ok(t.size > 0 && t.grad.length === 2 && t.ink, 'mỗi mức có kích thước, nền chuyển màu và màu chữ');
   assert.deepEqual(MILESTONES.map(m => m.n), [3, 7, 14, 30, 50, 100]);
 });
@@ -41,6 +41,7 @@ test('cá heo SVG: mỗi mức có dấu hiệu riêng, thẻ đóng mở cân b
     assert.ok(s.includes('role="img"') && s.includes('Cá heo EduMax'), 'có nhãn cho trình đọc màn hình');
   }
   assert.ok(svgs[0].includes('>Z</text>'), 'mức 0: cá heo ngủ, có chữ Z');
+  assert.ok(svgs[1].includes('#FBBF24') && svgs[1] !== svgs[0], 'mức 1–2: thức giấc, có mặt trời mọc, khác hẳn mức ngủ');
   assert.ok(svgs[2].includes('<circle'), 'mức 3–6: có bọt nước');
   assert.ok(svgs[3].includes('fill="#BAE6FD"'), 'mức 7–13: nhảy khỏi mặt nước, có giọt nước bắn');
   assert.ok(svgs[4].includes('fill="#F59E0B"') && svgs[4].includes('rx="6.5"'), 'mức 14–29: lướt sóng, đeo kính');
@@ -66,7 +67,7 @@ test('thẻ chuỗi: số lớn, mốc tiếp theo, nút theo trạng thái, nh�
   assert.ok(broken.includes('Mình bắt đầu lại nhé!'), 'mất chuỗi: cá heo vẫy tay, không khóc, không dọa');
   assert.ok(broken.includes('kỷ lục 13 ngày'), 'vẫn hiện chuỗi dài nhất');
   const zero = streakCardHtml(summary());
-  assert.ok(zero.includes('Thức giấc') && zero.includes('stk-t0'), 'chuỗi 0: cá heo ngủ, nền xanh nhạt');
+  assert.ok(zero.includes('Ngủ') && zero.includes('stk-t0'), 'chuỗi 0: cá heo ngủ, nền xanh nhạt');
 });
 
 test('7 ô tuần: đã học có tích, nghỉ có phép có khiên, hôm nay có viền', () => {
@@ -121,14 +122,25 @@ test('máy chủ: thẻ vẽ từ action streak thật — chuỗi 7 ngày và c
     assert.equal(s.current, 7); assert.equal(s.longest, 7); assert.equal(s.total, 7); assert.equal(s.studied, true);
     const h = streakCardHtml(s);
     assert.ok(h.includes('Chuỗi 7 ngày, đạt mốc Bứt phá'), 'thẻ đọc đúng mức từ số máy chủ');
-    assert.ok(h.includes('Hôm nay xong rồi, giỏi lắm!'));
+    /* Mục 2: hôm nay mới 1 việc, nhịp mặc định Vừa (2) → chưa đủ nhịp: hiện
+       dòng "đã giữ chuỗi" + vòng 1/2, chưa phải câu "xong rồi". */
+    assert.equal(s.todayTasks, 1); assert.equal(s.pace, 2); assert.equal(s.paceDone, false);
+    assert.ok(h.includes('Đã giữ chuỗi hôm nay'), '1/2 việc: đã giữ chuỗi nhưng chưa đủ nhịp');
+    assert.ok(h.includes('1/2'), 'vòng tiến độ 1/2 việc');
+    assert.ok(!h.includes('Hôm nay xong rồi, giỏi lắm!'), 'chưa đủ nhịp thì chưa hiện câu xong');
+    await s1('setPrefs', { streakPace: 1 });
+    const sDone = await s1('streak');
+    assert.equal(sDone.paceDone, true, 'nhịp Nhẹ (1): 1 việc là đủ nhịp');
+    assert.ok(streakCardHtml(sDone).includes('Hôm nay xong rồi, giỏi lắm!'), 'đủ nhịp: hiện câu xong + viền vàng');
+    assert.ok(streakCardHtml(sDone).includes('stk-gold'), 'đủ nhịp: viền vàng');
+    await s1('setPrefs', { streakPace: 2 });
     // Học sinh mới, chưa có ngày nào: thẻ mức 0, nút giữ chuỗi.
     await s1('register', { username: 'hs.hai', name: 'Học Sinh Hai', pass: P, code }); await s1('login', { username: 'hs.hai', pass: P });
     await A('approveMember', { class_id: cls, user_id: (await s1('me')).id, ok: true });
     const s0 = await s1('streak');
     assert.equal(s0.current, 0); assert.equal(s0.state, 'none');
     const h0 = streakCardHtml(s0);
-    assert.ok(h0.includes('stk-t0') && h0.includes('Thức giấc') && h0.includes('Học 5 phút để giữ chuỗi'));
+    assert.ok(h0.includes('stk-t0') && h0.includes('Ngủ') && h0.includes('Học 5 phút để giữ chuỗi'));
   } finally { db?.close(); srv?.kill(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -347,7 +359,7 @@ test('máy chủ: streakPage — lịch tháng đếm đúng số việc, huy hi
     assert.equal(p.badgesAll.length, 8, 'đủ 8 huy hiệu');
     assert.equal(p.badgesAll.find(b => b.key === 'streak3').earned, true, 'đạt huy hiệu 3 ngày');
     assert.equal(p.badgesAll.find(b => b.key === 'streak7').earned, false, 'chưa đạt huy hiệu 7 ngày');
-    assert.deepEqual(p.prefs, { card: null, acc: null, sound: false, remind: true }, 'lựa chọn mặc định');
+    assert.deepEqual(p.prefs, { card: null, acc: null, pace: 2, sound: false, remind: true }, 'lựa chọn mặc định');
     const hp = streakPageHtml(p);
     assert.ok(hp.includes(`Tháng ${+today.slice(5, 7)}/${today.slice(0, 4)}`), 'trang vẽ được từ dữ liệu thật của máy chủ');
     assert.ok(!/trường|lớp/i.test(hp), 'trang thật không có trường, lớp');
@@ -367,7 +379,7 @@ test('máy chủ: streakPage — lịch tháng đếm đúng số việc, huy hi
     await s('setPrefs', { streakAcc: 'stars' });
     assert.equal((await s('streakPage')).prefs.acc, 'crown', 'sao cần 100 ngày nên giữ vương miện');
     await s('setPrefs', { streakCard: null, streakAcc: null, streakRemind: false });
-    assert.deepEqual((await s('streakPage')).prefs, { card: null, acc: null, sound: false, remind: false }, 'xóa lựa chọn + tắt nhắc đều lưu được');
+    assert.deepEqual((await s('streakPage')).prefs, { card: null, acc: null, pace: 2, sound: false, remind: false }, 'xóa lựa chọn + tắt nhắc đều lưu được');
     // Tháng khác + tháng sai định dạng.
     const pm = await s('streakPage', { month: '2026-11' });
     assert.equal(pm.month.ym, '2026-11'); assert.equal(pm.month.days.length, 30, 'tháng 11 có 30 ngày');
@@ -403,7 +415,11 @@ const loadStreak5 = async () => streak5 || (streak5 = await import('../server/st
 
 test('khiên bảo vệ: tuần này + tuần trước, ngày nghỉ lớp không tốn khiên', async () => {
   const { shieldCount, vnDay: vn5, addDays: add5, weekMonday: mon5 } = await loadStreak5();
-  const today = vn5(), mon = mon5(today), prev = mon5(add5(today, -7));
+  /* Dùng thứ Sáu của tuần này làm "hôm nay" giả (shieldCount thuần túy,
+     nhận today làm tham số) để test không phụ thuộc hôm nay là thứ mấy:
+     bản cũ xóa thứ Tư tuần này — vào thứ Hai/Ba ngày đó còn ở tương lai
+     nên khiên không bị tính là đã dùng, test đỏ oan vào đầu tuần. */
+  const mon = mon5(vn5()), today = add5(mon, 4), prev = mon5(add5(today, -7));
   const range = (a, b) => { const s = new Set(); for (let d = a; d <= b; d = add5(d, 1)) s.add(d); return s; };
   const allPast = range(prev, add5(today, -1));
   assert.equal(shieldCount(allPast, new Set(), today), 2, 'không lỡ ngày nào trong 2 tuần → giữ 2 khiên');
@@ -488,16 +504,20 @@ test('máy chủ: action streak trả hour + shields', async () => {
     const uid = (await s('me')).id;
     await A5('approveMember', { class_id: cls, user_id: uid, ok: true });
     const today = vnD();
-    // 7 ngày liên tiếp tới hôm qua: tuần này chưa lỡ ngày nào (1 khiên),
-    // tuần trước có ngày lỡ (hết khiên) → shields luôn bằng 1 dù hôm nay là thứ mấy.
+    // 7 ngày liên tiếp tới hôm qua. Tuần trước luôn có ngày lỡ (chỉ 7 ngày
+    // gần nhất được học) nên khiên tuần trước đã dùng; tuần này chưa lỡ ngày
+    // nào → còn 1 khiên — TRỪ thứ Hai: 7 ngày đó phủ đúng cả tuần trước nên
+    // tuần trước còn nguyên khiên, tuần này chưa có ngày đã qua → giữ 2.
     for (let i = 1; i <= 7; i++) db5b.prepare(`INSERT OR IGNORE INTO streak_days(user_id,day,source,at) VALUES(?,?,?,?)`).run(uid, addD(today, -i), 'attempt', Date.now());
+    const dow = (new Date(Date.parse(today + 'T00:00:00Z')).getUTCDay() + 6) % 7; // 0 = thứ Hai
+    const expectedShields = dow === 0 ? 2 : 1;
     const st = await s('streak');
     assert.equal(st.current, 7, 'chuỗi 7 ngày');
     assert.equal(typeof st.hour, 'number', 'trả giờ VN hiện tại');
     assert.ok(st.hour >= 0 && st.hour <= 23, 'giờ trong 0–23');
-    assert.equal(st.shields, 1, '7 ngày liên tiếp → 1 khiên');
+    assert.equal(st.shields, expectedShields, `7 ngày liên tiếp → ${expectedShields} khiên (${dow === 0 ? 'thứ Hai' : 'không phải thứ Hai'})`);
     const pg = await s('streakPage');
-    assert.equal(pg.shields, 1, 'trang chuỗi cũng có shields');
+    assert.equal(pg.shields, expectedShields, 'trang chuỗi cũng có shields');
     assert.equal(typeof pg.hour, 'number', 'trang chuỗi cũng có hour');
   } finally { db5b?.close(); srv5?.kill(); rmSync(dir5b, { recursive: true, force: true }); }
 });

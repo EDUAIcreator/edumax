@@ -165,7 +165,7 @@ export const overviewStudentHtml = o => {
         <div class="stats lh-stats4">${statBox('Bài đã làm', `${o.mine.done}/${o.mine.sets}`)}${statBox(t('class.avg'), o.mine.avg === null ? '—' : num(o.mine.avg))}</div>
         ${o.mine.sets ? html`<div class="prog"><i style="width:${Math.min(100, Math.round(o.mine.done / o.mine.sets * 100))}%"></i></div>` : ''}
       </div>
-      <div class="card"><h2>${t('class.my_streak')}</h2>${raw(streakCardHtml({ today: o.streak.today, studied: o.streak.studied, current: o.streak.current, longest: o.streak.longest, total: o.streak.total, state: o.streak.state, week: o.streak.week, badges: [], newBadges: [], next: o.streak.next }))}</div>
+      <div class="card"><h2>${t('class.my_streak')}</h2>${raw(streakCardHtml({ today: o.streak.today, studied: o.streak.studied, current: o.streak.current, longest: o.streak.longest, total: o.streak.total, state: o.streak.state, week: o.streak.week, badges: [], newBadges: [], next: o.streak.next }, '', { pace: false }))}</div>
     </aside>
   </div>`;
 };

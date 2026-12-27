@@ -45,12 +45,13 @@ export function computeStreak(days, breaks, today) {
   for (const e of ends) { const w = walk(days, breaks, e); if (w.count > longest) longest = w.count; w.covered.forEach(x => coveredAll.add(x)); }
   return { current: cur.count, longest, total, covered: cur.covered, coveredAll };
 }
-/** Số khiên bảo vệ đang giữ (tối đa 2): mỗi tuần (thứ Hai–Chủ nhật) còn
- * nguyên 1 ngày nghỉ tự động thì giữ 1 khiên; tuần nào đã lỡ 1 ngày (không
- * phải ngày nghỉ lớp, không phải hôm nay/tương lai) thì khiên tuần đó đã
- * dùng. Chỉ hiển thị — cách tính chuỗi trong walk() giữ nguyên: lỡ 2 ngày
- * trong cùng một tuần vẫn đứt chuỗi (đã chốt trong tests/streak.test.mjs),
- * khiên tuần trước không cứu được ngày lỡ thứ hai trong tuần này. */
+/** Số khiên bảo vệ đang giữ (tối đa 2) — LUẬT DUY NHẤT, gộp từ phần 5
+ * và mục 2 đợt nâng cấp chuỗi: mỗi tuần (thứ Hai–Chủ nhật) có đúng 1 khiên,
+ * khiên TỰ DÙNG khi lỡ một ngày trong tuần đó (walk() đã làm vậy: ngày lỡ
+ * đầu tiên của mỗi tuần được miễn, ngày lỡ thứ hai trong cùng tuần thì đứt
+ * chuỗi). Tuần nào đã lỡ 1 ngày (không phải ngày nghỉ lớp, không phải hôm
+ * nay/tương lai) thì khiên tuần đó đã dùng. Không còn luật "khiên chỉ hiển
+ * thị" nào khác. */
 export function shieldCount(days, breaks, today) {
   let n = 0;
   for (const mon of [weekMonday(today), weekMonday(addDays(today, -7))]) {
@@ -64,6 +65,21 @@ export function shieldCount(days, breaks, today) {
   }
   return n;
 }
+/** Khiên tuần này đã dùng chưa: có ngày lỡ (không phải nghỉ lớp) từ thứ Hai
+ * tới hôm qua thì khiên tuần này đã tự dùng để giữ chuỗi. */
+export function shieldUsedThisWeek(days, breaks, today) {
+  for (let d = weekMonday(today); d < today; d = addDays(d, 1)) if (!days.has(d) && !breaks.has(d)) return true;
+  return false;
+}
+/** Nhịp học tự chọn (mục 2): số việc cần làm trong ngày để "đủ nhịp".
+ * Chỉ cần 1 việc là giữ được chuỗi; đủ nhịp thì ngày đó có thêm viền vàng.
+ * Nhẹ 1, Vừa 2 (mặc định), Bứt phá 3. Giá trị lạ thì về mặc định 2. */
+export const PACES = [1, 2, 3];
+export const sanitizePace = v => (Number.isInteger(v) && PACES.includes(v) ? v : 2);
+export const paceOf = prefs => sanitizePace(prefs?.streakPace);
+/** Buổi trong ngày theo giờ VN — nền thẻ chuỗi đổi theo buổi: sáng <11,
+ * chiều <18, tối còn lại. */
+export const skyOf = h => (h < 11 ? 'morning' : h < 18 ? 'afternoon' : 'evening');
 const statusOf = (d, days, breaks, covered, today) => d > today ? 'future' : days.has(d) ? 'studied' : d === today ? 'today' : breaks.has(d) ? 'break' : covered.has(d) ? 'rest' : 'missed';
 export function weekCells(days, breaks, today, covered) {
   const mon = weekMonday(today);
@@ -78,11 +94,9 @@ export function calendarWeeks(days, breaks, today, coveredAll, n = 12) {
 const J = s => JSON.parse(s || 'null');
 function attemptDays(userId) {
   const out = new Map();
-  // --- Bỏ "Đề hôm nay" (28/12): lượt 'daily' KHÔNG còn tính chuỗi (ngày chuỗi
-  // đã ghi từ trước vẫn giữ nguyên — bảng streak_days chỉ thêm, không xóa);
-  // lượt 'practice' trên bộ đề hôm nay cũ (làm lại đề cũ) thì không tính. ---
+  // --- Đề hôm nay (phần 2): lượt 'daily' tính chuỗi; lượt 'practice' trên bộ đề hôm nay (làm lại đề cũ) thì không. ---
   const hasDaily = !!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_sets'");
-  for (const a of all(`SELECT a.set_id,a.kind,a.submitted,a.saved,a.ord,s.content FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.user_id=? AND a.submitted IS NOT NULL AND a.kind IN('contest','practice','trial')`, userId)) {
+  for (const a of all(`SELECT a.set_id,a.kind,a.submitted,a.saved,a.ord,s.content FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.user_id=? AND a.submitted IS NOT NULL AND a.kind IN('contest','practice','trial','daily')`, userId)) {
     if (a.kind === 'practice' && hasDaily && one('SELECT 1 FROM daily_sets WHERE set_id=?', a.set_id)) continue;
     const ord = J(a.ord)?.q || [], by = new Map(J(a.content).map(q => [q.id, q])), sv = J(a.saved) || {};
     if (!ord.length) continue;
@@ -139,6 +153,27 @@ export function recordMistakeReview(userId, m, ok) {
 export function recordActivity(userId, kind, ref) {
   run(`INSERT OR IGNORE INTO streak_days(user_id,day,source,at) VALUES(?,?,?,?)`, userId, vnDay(), kind, now());
 }
+
+/** Số việc học thật đã làm trong ngày `today` (mục 2, máy chủ tính — mọi
+ * trang hiển thị giống nhau): mỗi bài đã nộp đủ 50% câu = 1 việc (bài được
+ * giao/luyện/đề hôm nay; lượt luyện lại trên bộ đề hôm nay không tính);
+ * mỗi bài tự luận đã nộp đủ 50% = 1; ôn đủ câu sai đến hạn = 1; mỗi bài
+ * Phòng code đã giải = 1; đấu xong một trận = 1. Chỉ mở trang thì KHÔNG
+ * tính. Ngày đã vào sổ chuỗi mà không đếm được việc nào từ nguồn trên (vd
+ * dòng ghi trực tiếp) thì tính 1 việc — ngày đó chắc chắn đã học gì đó. */
+export function todayTasks(userId, today = vnDay()) {
+  let n = 0;
+  const att = attemptDays(userId).get(today); if (att) n += att.count || 1;
+  const es = essayDays(userId).get(today); if (es) n += es.count || 1;
+  if (mistakeDays(userId).has(today)) n += 1;
+  for (const src of ['code', 'arena']) if (one(`SELECT 1 FROM streak_days WHERE user_id=? AND day=? AND source=?`, userId, today, src)) n += 1;
+  if (n === 0 && one(`SELECT 1 FROM streak_days WHERE user_id=? AND day=?`, userId, today)) n = 1;
+  return n;
+}
+/** Móc cho Đấu trường (mục 2 — module Đấu trường chưa có trong app nên hiện
+ * chưa có nguồn này): đấu xong một trận thì gọi hàm này để tính ngày hôm
+ * đó, cùng sổ streak_days như Phòng code. */
+export function recordArenaMatch(userId) { recordActivity(userId, 'arena', 'arena'); }
 
 /* ---------- Ngày nghỉ của lớp ---------- */
 export function classBreakDays(userId) {
@@ -304,6 +339,7 @@ export function streakPageData(userId, monthYm) {
     prefs: {
       card: clean.card ?? null,
       acc: clean.acc ?? null,
+      pace: paceOf(stored),
       sound: !!stored.streakSound,
       remind: stored.streakRemind !== false,
     },
@@ -353,11 +389,19 @@ export function streakSummary(userId, opts = {}) {
   const { current, longest, total, covered, coveredAll } = computeStreak(days, breaks, today);
   const studied = days.has(today);
   const { badges, newBadges } = opts.teacher ? { badges: storedBadges(userId), newBadges: [] } : awardBadges(userId, longest);
+  /* --- Chuỗi học tập (mục 2): nhịp tự chọn + số việc hôm nay + buổi trong
+     ngày. Giáo viên xem chuỗi của học sinh thì không cần nhịp/việc hôm nay
+     (tránh quét thêm theo từng học sinh trong danh sách lớp). --- */
+  const hour = vnHour();
+  const pace = opts.teacher ? 2 : paceOf(J(one(`SELECT prefs FROM users WHERE id=?`, userId)?.prefs) || {});
+  const done = opts.teacher ? 0 : todayTasks(userId, today);
   return {
     today, studied, current, longest, total,
     /* --- Chuỗi học tập (phần 5): giờ VN hiện tại + số khiên đang giữ --- */
-    hour: vnHour(),
+    hour,
     shields: shieldCount(days, breaks, today),
+    shieldUsedThisWeek: shieldUsedThisWeek(days, breaks, today),
+    pace, todayTasks: done, paceDone: done >= pace, sky: skyOf(hour),
     state: total === 0 ? 'none' : current > 0 ? 'alive' : 'broken',
     brokenMsg: total > 0 && current === 0 ? `Chuỗi đã đứt, nhưng kỷ lục ${longest} ngày của bạn vẫn còn đó. Bắt đầu lại từ hôm nay nhé.` : null,
     week: weekCells(days, breaks, today, covered),
