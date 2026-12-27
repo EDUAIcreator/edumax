@@ -115,6 +115,10 @@ textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,Consolas,Menlo
 .output .err{color:var(--bad);font-weight:600}
 .output .ok{color:var(--ok);font-weight:600}
 .output .hintline{color:var(--bad);font-weight:400;margin-top:8px;display:block}
+.sqlout p{margin:0 0 8px}
+.sqlout .err{color:var(--bad);font-weight:600}
+.sqlout .ok{color:var(--ok);font-weight:600}
+.sqlout .hintline{color:var(--mut);font-weight:400}
 .sqlout table{border-collapse:collapse;width:100%;margin-bottom:14px;font-size:14px}
 .sqlout th,.sqlout td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .sqlout th{background:var(--soft)}

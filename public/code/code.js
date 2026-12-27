@@ -434,6 +434,34 @@ function pyExplain(err) {
   const m = /(\w+Error)\s*:/.exec(err);
   return m && PY_ERR[m[1]] ? { hint: PY_ERR[m[1]] } : {};
 }
+/* Giải thích lỗi SQLite bằng tiếng Việt, giữ nguyên thông báo gốc.
+ * Hàm thuần (không dùng DOM hay biến ngoài) để test Node có thể trích
+ * ra và chạy trực tiếp. */
+function sqlExplain(err) {
+  const m = String(err || '');
+  let t;
+  if ((t = /near "([^"]+)": syntax error/.exec(m))) return { main: 'Lỗi cú pháp gần "' + t[1] + '".', hint: 'Kiểm tra chính tả, dấu phẩy, dấu ngoặc và thứ tự từ khóa (SELECT … FROM … WHERE …).' };
+  if (/syntax error/.test(m)) return { main: 'Lỗi cú pháp SQL.', hint: 'Kiểm tra chính tả, dấu phẩy, dấu ngoặc và thứ tự từ khóa (SELECT … FROM … WHERE …).' };
+  if ((t = /no such table: (\S+)/.exec(m))) return { main: 'Không có bảng "' + t[1] + '".', hint: 'Kiểm tra tên bảng trong Sơ đồ bảng bên trên — có thể bạn gõ sai tên bảng.' };
+  if ((t = /no such column: (\S+)/.exec(m))) return { main: 'Không có cột "' + t[1] + '".', hint: 'Kiểm tra tên cột trong Sơ đồ bảng — có thể bạn gõ sai tên cột, hoặc cột đó ở bảng khác.' };
+  if ((t = /no such function: (\S+)/.exec(m))) return { main: 'Không có hàm "' + t[1] + '".', hint: 'SQLite không có hàm này — kiểm tra lại tên hàm, hoặc dùng một hàm khác.' };
+  if ((t = /UNIQUE constraint failed: ([\w.]+)/.exec(m))) return { main: 'Trùng giá trị duy nhất ở ' + t[1] + '.', hint: 'Giá trị này đã có trong bảng rồi, không thêm trùng được — đổi giá trị khác hoặc sửa dòng đã có.' };
+  if ((t = /NOT NULL constraint failed: ([\w.]+)/.exec(m))) return { main: 'Thiếu giá trị ở cột ' + t[1] + '.', hint: 'Cột này bắt buộc phải có giá trị, không được để trống.' };
+  if (/FOREIGN KEY constraint failed/.test(m)) return { main: 'Vi phạm khóa ngoại.', hint: 'Giá trị bạn ghi tham chiếu tới một dòng không có trong bảng cha — kiểm tra mã đã có trong bảng cha chưa.' };
+  if ((t = /ambiguous column name: (\S+)/.exec(m))) return { main: 'Tên cột "' + t[1] + '" mơ hồ (có ở nhiều bảng).', hint: 'Ghi rõ tên bảng trước tên cột, ví dụ TenBang.' + t[1] + '.' };
+  if (/attempt to write a readonly database/.test(m)) return { main: 'Cơ sở dữ liệu đang ở chế độ chỉ đọc.', hint: 'Bấm "Khôi phục dữ liệu mẫu" để tạo lại dữ liệu mẫu rồi thử lại.' };
+  if (/cannot start a transaction within a transaction/.test(m)) return { main: 'Không mở được giao dịch mới khi đang trong một giao dịch.', hint: 'Chia nhỏ câu lệnh ra, hoặc bỏ BEGIN/COMMIT thừa.' };
+  return { main: '', hint: '' };
+}
+/* Hiện lỗi SQL vào khung kết quả SQL: dòng chính tiếng Việt, thông báo
+ * gốc, rồi gợi ý — giống cách Python hiện lỗi ở khung kết quả của nó. */
+function sqlError(original, hint, mainLine) {
+  const box = $('#sqlOut');
+  box.innerHTML = '';
+  if (mainLine) { const m = document.createElement('p'); m.className = 'err'; m.textContent = mainLine; box.append(m); }
+  if (original) { const o = document.createElement('p'); o.className = 'err'; o.style.fontWeight = '400'; o.textContent = original; box.append(o); }
+  if (hint) { const h = document.createElement('p'); h.className = 'hintline'; h.textContent = 'Gợi ý: ' + hint; box.append(h); }
+}
 function killWorker(which) {
   if (which === 'py' && pyWorker) { pyWorker.terminate(); pyWorker = null; pyState = 'dead'; }
   if (which === 'sql' && sqlWorker) { sqlWorker.terminate(); sqlWorker = null; sqlState = 'dead'; }
@@ -450,7 +478,11 @@ async function run() {
 function stopRun() {
   clearTimeout(runTimer);
   if (lang === 'python') { killWorker('py'); outText('Đã dừng chương trình.', 'err'); }
-  if (lang === 'sql') { killWorker('sql'); outText('Đã dừng truy vấn.', 'err'); }
+  if (lang === 'sql') {
+    killWorker('sql');
+    // Khung kết quả Python đang ẩn khi ở tab SQL nên ghi vào khung SQL.
+    const p = document.createElement('p'); p.className = 'err'; p.textContent = 'Đã dừng truy vấn.'; $('#sqlOut').append(p);
+  }
   say(LANGS[lang] + ' sẵn sàng');
 }
 function runPython() {
@@ -539,7 +571,7 @@ async function ensureSql(showProg) {
       if (d.type === 'error') { sqlState = 'dead'; showProgress(); say('Không khởi động được SQLite: ' + d.error); }
     };
     sqlWorker.onerror = () => { sqlState = 'dead'; showProgress(); say('Không khởi động được SQLite. Hãy tải lại trang.'); };
-    sqlWorker.postMessage({ type: 'init', bytes: sqlBytes });
+    sqlWorker.postMessage({ type: 'init', bytes: sqlBytes, sample: sqlSample });
   }
   return true;
 }
@@ -562,12 +594,15 @@ function runSql() {
       clearTimeout(runTimer);
       setRunning(false);
       showProgress();
+      const dur = Date.now() - runStart;
       if (d.bytes) sqlBytes = d.bytes;
       if (d.reset) { sqlDirty = false; say('Đã khôi phục dữ liệu mẫu.'); }
-      else if ((d.results || []).length) sqlDirty = true;
+      else if (d.changed > 0) sqlDirty = true; // chỉ SELECT thì dữ liệu không đổi, không đánh dấu "đã sửa"
       if (d.schema) renderSchema(d.schema);
-      renderSqlResults(d);
-      say((d.reset ? 'Đã khôi phục dữ liệu mẫu. ' : '') + 'Chạy xong trong ' + fmtTime(Date.now() - runStart) + '.');
+      renderSqlResults(d, dur);
+      say((d.reset ? 'Đã khôi phục dữ liệu mẫu. ' : '') + 'Chạy xong trong ' + fmtTime(dur) + '.');
+      // Chạy SQL thành công cũng ghi ngày học chuỗi như Python (tối đa 1 ngày).
+      if (!d.reset) api('codeSolved', { ref: project ? project.id : 'sql' }).catch(() => {});
       if (innerWidth <= 900) setMtab('out');
       return;
     }
@@ -575,7 +610,8 @@ function runSql() {
       clearTimeout(runTimer);
       setRunning(false);
       showProgress();
-      sqlStatus('Lỗi SQL: ' + d.error, 'err');
+      const ex = sqlExplain(d.error);
+      sqlError(d.error, ex.hint, ex.main || 'Truy vấn báo lỗi.');
       say('Truy vấn báo lỗi.');
     }
   };
@@ -595,30 +631,35 @@ function runSql() {
   };
   go().catch(err => { clearTimeout(runTimer); setRunning(false); sqlStatus('Không chạy được SQL: ' + err.message, 'err'); });
 }
-function renderSqlResults(d) {
+const SQL_MAX_ROWS = 1000; // tối đa 1000 dòng hiển thị cho mỗi tập kết quả
+function renderSqlResults(d, durMs) {
   const box = $('#sqlOut');
   box.innerHTML = '';
   const sets = d.results || [];
+  const dur = durMs != null ? fmtTime(durMs) : '';
   if (!sets.length) {
     const p = document.createElement('p');
     p.className = 'ok';
-    p.textContent = 'Đã chạy xong. Số dòng thay đổi: ' + (d.changed ?? 0) + '.';
+    p.textContent = 'Đã chạy xong' + (dur ? ' trong ' + dur : '') + '. Số dòng thay đổi: ' + (d.changed ?? 0) + '.';
     box.append(p);
     return;
   }
+  let total = 0;
   for (const s of sets) {
     const wrap = document.createElement('div');
     wrap.className = 'tw';
     const rows = s.values || [];
-    const shown = rows.slice(0, 200);
-    const note = rows.length > 200 ? '<p class="mut sm">Chỉ hiện 200 dòng đầu trong tổng số ' + rows.length + ' dòng.</p>' : '';
+    total += rows.length;
+    const shown = rows.slice(0, SQL_MAX_ROWS);
+    const note = rows.length > SQL_MAX_ROWS ? '<p class="mut sm">Chỉ hiện ' + SQL_MAX_ROWS + ' dòng đầu trong tổng số ' + rows.length + ' dòng.</p>' : '';
+    const cell = v => v === null ? 'NULL' : (v instanceof Uint8Array ? '[dữ liệu nhị phân]' : v);
     wrap.innerHTML = '<table><thead><tr>' + (s.columns || []).map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
-      shown.map(r => '<tr>' + r.map(v => '<td>' + esc(v === null ? 'NULL' : v) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' + note;
+      shown.map(r => '<tr>' + r.map(v => '<td>' + esc(cell(v)) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' + note;
     box.append(wrap);
   }
   const p = document.createElement('p');
   p.className = 'ok';
-  p.textContent = 'Trả về ' + sets.reduce((a, s) => a + (s.values || []).length, 0) + ' dòng.';
+  p.textContent = 'Trả về ' + total + ' dòng' + (dur ? ' trong ' + dur : '') + '.';
   box.append(p);
 }
 function renderSchema(schema) {

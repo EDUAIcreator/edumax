@@ -15,7 +15,8 @@ async function prefetch() {
     postMessage({ type: 'progress', done, total, file: 'sql-wasm.wasm' });
   }
 }
-async function ensure(bytes) {
+async function ensure(bytes, name) {
+  if (name) sample = name;
   if (db) return;
   await prefetch();
   importScripts('/vendor/sql.js/sql-wasm.js');
@@ -35,9 +36,9 @@ function schemaOf() {
 onmessage = async e => {
   const d = e.data || {};
   try {
-    if (d.type === 'init') { await ensure(d.bytes); postMessage({ type: 'ready', schema: schemaOf() }); return; }
+    if (d.type === 'init') { await ensure(d.bytes, d.sample); postMessage({ type: 'ready', schema: schemaOf() }); return; }
     if (d.type === 'run') {
-      await ensure(d.bytes);
+      await ensure(d.bytes, d.sample);
       const results = db.exec(d.sql);
       const changed = db.getRowsModified();
       const bytes = db.export();

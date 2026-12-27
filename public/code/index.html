@@ -74,6 +74,10 @@
   </section>
   <div class="grip" id="gripR" role="separator" aria-orientation="vertical" aria-label="Đổi độ rộng cột phải" tabindex="0"></div>
   <section id="rightPanel" class="right" aria-label="Dữ liệu vào và kết quả">
+    <div id="progress" class="progress" hidden>
+      <div class="pbar"><i id="progressFill"></i></div>
+      <span id="progressText" class="sm"></span>
+    </div>
     <div id="pyBox">
       <div id="stdinWrap">
         <label class="f" for="stdin"><span>Dữ liệu đầu vào</span><small>Mỗi dòng là một lần nhập (input()). Viết sẵn trước khi bấm Chạy.</small></label>
@@ -81,10 +85,6 @@
       </div>
       <div id="outWrap">
         <div class="out-head"><b>Kết quả</b><span id="runTime" class="mut sm"></span><button type="button" id="btnClearOut" class="btn min">Xóa</button></div>
-        <div id="progress" class="progress" hidden>
-          <div class="pbar"><i id="progressFill"></i></div>
-          <span id="progressText" class="sm"></span>
-        </div>
         <pre id="output" class="output" aria-live="polite"></pre>
       </div>
     </div>
@@ -109,7 +109,7 @@
         </ul>
       </details>
       <div id="schema" class="schema"></div>
-      <div id="sqlOut" class="sqlout"></div>
+      <div id="sqlOut" class="sqlout" aria-live="polite"></div>
     </div>
     <div id="viewBox" hidden>
       <label class="f" for="viewSel"><span>Khổ xem trước</span></label>
