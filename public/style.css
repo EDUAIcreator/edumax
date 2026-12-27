@@ -744,3 +744,62 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 .draw-tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .draw-tools .btn[aria-pressed=true]{border-color:var(--p);background:var(--ps)}
 @media(max-width:520px){.essay-kb .kb-label{display:none}.kb{padding:5px 8px}.ph{width:100px}.ph img{width:100px;height:76px}}
+
+/* ================= Hôm nay (phần 3) — bắt đầu ================= */
+/* Trang Hôm nay của học sinh: lưới 65/35 trên máy tính, 1 cột trên điện thoại.
+   Thứ tự DOM là a→i theo spec; trên máy tính, khối chuỗi (e) và Top 5 (i)
+   nằm cột phải nhờ grid-column, trên điện thoại về đúng thứ tự a→i. */
+.today-grid{display:grid;grid-template-columns:minmax(0,65fr) minmax(0,35fr);gap:14px;align-items:start;grid-auto-flow:dense}
+.today-grid>.span-l{grid-column:1}
+.today-grid>.span-r{grid-column:2}
+.today-kicker{margin:0 0 4px;color:var(--mut);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.today-next h2{margin:0 0 4px;font-size:20px}
+.btn.big{padding:12px 20px;font-size:16px}
+/* Hàng trong thẻ Đề hôm nay / Chủ đề yếu / hộp thoại ngày: cho nút xuống dòng
+   thay vì bóp nát tiêu đề trên điện thoại hẹp. */
+.today-daily li{flex-wrap:wrap}
+.today-daily .grow{flex:1 1 220px}
+.check-list{list-style:none;margin:0;padding:0}
+.check-list li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.check-list li:first-child{border-top:0}
+.check-list small{display:block}
+.check-ic{color:var(--mut);font-weight:700;flex:none}
+.check-list li.done .check-ic{color:var(--ok)}
+.cal-month{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-h{text-align:center;font-size:12px;color:var(--mut);padding:4px 0}
+.cal-d{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:13px;cursor:pointer;min-width:0}
+.cal-d b{font-weight:600}
+.cal-d span{font-size:12px;line-height:1}
+.cal-d.blank{border-color:transparent;background:transparent;cursor:default}
+.cal-d.st-done span{color:var(--ok)}
+.cal-d.st-doing span{color:var(--warn)}
+.cal-d.st-missed span{color:var(--bad)}
+.cal-d.st-today span{color:var(--p)}
+.cal-legend{margin:10px 0 0}
+.rank-mini{list-style:none;margin:0;padding:0}
+.rank-mini li{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.rank-mini li:first-child{border-top:0}
+.rank-n{width:22px;height:22px;border-radius:50%;background:var(--bg);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+@media(max-width:900px){.today-grid{grid-template-columns:1fr}.today-grid>.span-l,.today-grid>.span-r{grid-column:1}}
+/* ================= Hôm nay (phần 3) — hết ================= */
+/* ================= Xếp hạng (phần 4) — bắt đầu ================= */
+.rank-podium{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;align-items:end;margin:12px 0}
+.rank-pod{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 8px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px}
+.rank-pod.first{background:var(--card);border-color:var(--acc);padding-top:20px;padding-bottom:18px}
+.rank-pod-n{width:26px;height:26px;border-radius:50%;background:var(--p);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.rank-pod.first .rank-pod-n{background:var(--acc)}
+.rank-av{display:inline-flex;width:36px;height:36px;flex:none}
+.rank-av.big{width:52px;height:52px}
+.rank-av svg{width:100%;height:100%;display:block}
+.rank-list li .rank-av{width:30px;height:30px}
+.rank-mv{font-size:12px;color:var(--mut);white-space:nowrap}
+.rank-mv.up{color:var(--ok);font-weight:700}
+.rank-mv.down{color:var(--bad);font-weight:700}
+.rank-mv.new{color:var(--warn);font-weight:700}
+.rank-list li b:last-child{white-space:nowrap}
+@media(max-width:560px){.rank-podium{gap:6px}.rank-pod{padding:10px 4px}.rank-av.big{width:44px;height:44px}}
+/* ================= Xếp hạng (phần 4) — hết ================= */
+
+/* ================= Hôm nay — giáo viên + quản trị đề hôm nay (phần 5) — bắt đầu ================= */
+.t5-pool .grow b{overflow-wrap:anywhere}
+/* ================= Hôm nay — giáo viên + quản trị đề hôm nay (phần 5) — hết ================= */

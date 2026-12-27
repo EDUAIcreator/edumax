@@ -29,6 +29,7 @@ migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu tr�
 import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shufflePartsOf } from './exam-config.mjs';
 import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
+import { ensureDailySets, dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Trang Xếp hạng (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
 migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
 
 export const API = {};
@@ -871,14 +872,16 @@ def('setContestClasses', T, (u, d) => {
 });
 
 /* ---------- Làm bài ---------- */
-const setOf = id => one('SELECT s.*,c.owner c_owner,c.class_id,c.reveal,c.closed,c.close_at,c.open_at,c.monitor,c.shuffle,c.max_attempts,c.title c_title,c.code FROM sets s LEFT JOIN contests c ON c.id=s.contest_id WHERE s.id=?', id);
+const setOf = id => one('SELECT s.*,c.owner c_owner,c.class_id,c.reveal,c.closed,c.close_at,c.open_at,c.monitor,COALESCE(c.shuffle, s.shuffle, 0) AS shuffle,c.max_attempts,c.title c_title,c.code FROM sets s LEFT JOIN contests c ON c.id=s.contest_id WHERE s.id=?', id);
 export function finish(a, reason, at) {
   const s = setOf(a.set_id), r = grade(J(s.content), J(s.answers), J(s.groups), J(a.saved), a.branch, J(a.manual));
   run('UPDATE attempts SET submitted=?,reason=?,score=?,auto=?,correct=?,total=? WHERE id=? AND submitted IS NULL', at, reason, r.score, r.auto, r.correct, r.total, a.id);
   /* ---- Bảng vàng (phần 2): cộng điểm làm đề nghiêm túc, không chặn nộp bài ---- */
   try { maybeAwardExam({ ...a, submitted: at }, s, r); } catch (e) { console.error('golden exam award', e); }
+  /* ---- Xếp hạng (phần 4): nộp đề hôm nay thì bỏ đệm bảng xếp hạng ---- */
+  if (a.kind === 'daily') { try { bustRankCache(); } catch (e) { console.error('rank cache bust', e); } }
 }
-export function sweep() { maybeDailyBackup(); /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
+export function sweep() { maybeDailyBackup(); /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Đề hôm nay (phần 2): tạo bộ đề hôm nay + 7 ngày tới (chạy lại an toàn, lỗi không chặn sweep) --- */ try { ensureDailySets(); } catch (e) { console.error('daily sweep', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];
@@ -981,11 +984,11 @@ def('logEvent', S, (u, d) => { const a = mine(u, d.id); if (a.submitted || !['le
 const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.reveal === 'closed' && allClosed({ id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }));
 def('result', ANY, (u, d) => {
   const a = fresh(d.id); if (!a) deny(); const s = setOf(a.set_id), boss = a.user_id !== u.id; if (boss && !(s.contest_id && a.kind === 'contest' && (adm(u) || s.c_owner === u.id))) deny(); if (!a.submitted && !boss) return { open: true };
-  const show = boss || revealed(a, s), keys = J(s.answers), r = grade(J(s.content), keys, J(s.groups), J(a.saved), a.branch, J(a.manual)), sv = J(a.saved), by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord), st = one('SELECT name,username FROM users WHERE id=?', a.user_id);
+  const show21 = a.kind === 'daily' && a.submitted ? revealAllowed(a.submitted, dailyRevealAfter21()) : true, show = boss || (revealed(a, s) && show21), keys = J(s.answers), r = grade(J(s.content), keys, J(s.groups), J(a.saved), a.branch, J(a.manual)), sv = J(a.saved), by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord), st = one('SELECT name,username FROM users WHERE id=?', a.user_id);
   // --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): kết quả tính theo
   // phần I/II/III/IV thay vì theo định hướng môn Tin (I/II/IIb) như trước. ---
   const parts = show ? (() => { const m = new Map(); for (const id of o.q) { const q = by.get(id), p = typePartOf(q), d = r.detail[id], e = m.get(p) || { key: p, label: TYPE_PART_LABELS[p], pts: 0, max: 0, correct: 0, total: 0 }; e.pts = Math.round((e.pts + (d?.pts || 0)) * 100) / 100; e.max = Math.round((e.max + (d?.max || 0)) * 100) / 100; if (d?.pct === 100) e.correct++; e.total++; m.set(p, e); } return [...m.values()]; })() : null;
-  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, reveal: s.reveal, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? a.score : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })), given: sv[id] ?? null, key: keys[id], ...r.detail[id] }; }) : null };
+  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, reveal: s.reveal, reveal_at: a.kind === 'daily' && a.submitted && !show21 ? revealAt(a.submitted) : undefined, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? a.score : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })), given: sv[id] ?? null, key: keys[id], ...r.detail[id] }; }) : null };
 });
 def('gradeEssay', T, (u, d) => {
   const a = fresh(d.id), s = a && setOf(a.set_id); if (!a?.submitted || !s.contest_id || (s.c_owner !== u.id && !adm(u))) deny(); const m = J(a.manual), sv = J(a.saved), r0 = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
@@ -1039,7 +1042,7 @@ def('myResults', S, u => { sweep(); return all('SELECT a.id,a.kind,a.submitted,a
 /* ---------- Sổ câu sai ---------- */
 const STEPS = [1, 3, 7, 14, 30];
 function syncMistakes(u) {
-  sweep(); for (const a of all("SELECT * FROM attempts WHERE user_id=? AND submitted IS NOT NULL AND synced=0 AND kind IN('contest','practice')", u.id)) {
+  sweep(); for (const a of all("SELECT * FROM attempts WHERE user_id=? AND submitted IS NOT NULL AND synced=0 AND kind IN('contest','practice','daily')", u.id)) {
     const s = setOf(a.set_id); if (!revealed(a, s)) continue; const sv = J(a.saved), k = J(s.answers), l = new Set(J(a.ord).q);
     tx(() => { for (const q of J(s.content)) if (l.has(q.id) && q.type !== 'essay' && percent(q, k[q.id], sv[q.id]) < 100) run('INSERT INTO mistakes(id,user_id,qid,question,answer,subject_id,source,due) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,qid) DO UPDATE SET stage=0,mastered=0,due=excluded.due,question=excluded.question,answer=excluded.answer', uid(), u.id, q.id, JSON.stringify(q), JSON.stringify(k[q.id]), s.subject_id, s.c_title || s.title, vnDate(a.submitted + DAY)); run('UPDATE attempts SET synced=1 WHERE id=?', a.id); });
   }
@@ -1349,7 +1352,7 @@ def('createMakeup', T, (u, d) => {
     for (const cid of pids) run('INSERT INTO contest_classes(contest_id,class_id) VALUES(?,?)', id, cid);
     run('INSERT INTO contest_makeup VALUES(?,?)', id, p.id);
     for (const sid of ids) run('INSERT INTO contest_allow VALUES(?,?)', id, sid);
-    for (const s of all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', p.id)) run('INSERT INTO sets VALUES(?,?,?,?,?,?,?,?,?,?,?)', uid(), id, s.exam_id, s.ver, s.title, s.subject_id, s.duration, s.content, s.answers, s.groups, s.pos);
+    for (const s of all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', p.id)) run('INSERT INTO sets(id,contest_id,exam_id,ver,title,subject_id,duration,content,answers,groups,pos) VALUES(?,?,?,?,?,?,?,?,?,?,?)', uid(), id, s.exam_id, s.ver, s.title, s.subject_id, s.duration, s.content, s.answers, s.groups, s.pos); // --- Đề hôm nay (phần 2): liệt kê cột rõ ràng (sets.shuffle mặc định 0; đảo của thi bù lấy từ kỳ thi) ---
   });
   for (const sid of ids) notify(sid, 'contest', `Bài thi bù: ${title}`, `${u.name} đã xếp cho bạn một đợt thi bù “${title}”.`, id);
   log(u, 'tạo thi bù', id); return { id };
@@ -1891,6 +1894,59 @@ def('deleteTemplate', T, (u, d) => {
   if (!t || t.owner !== u.id) deny();
   run('DELETE FROM exam_templates WHERE id=?', d.id);
 });
+/* ================= Đề hôm nay (phần 2) =================
+ * Một đề mỗi ngày cho mỗi khối và môn; logic ở server/daily.mjs.
+ * Lượt tính điểm: kind 'daily' (một lượt/ngày). Làm lại đề ngày cũ:
+ * kind 'practice' trên cùng bộ đề — không tính hạng, không tính chuỗi. */
+def('dailyToday', S, u => dailyToday(u));
+def('startDaily', S, (u, d) => {
+  const row = dailySetRowById(d.set_id);
+  if (!row) throw new E('Không tìm thấy đề hôm nay.');
+  if (row.day !== vnDate()) throw new E('Đề này không phải của hôm nay.');
+  if (!studentGrades(u.id).includes(row.grade)) throw new E('Đề này không dành cho khối của em.');
+  return tx(() => {
+    const done = one("SELECT id FROM attempts WHERE set_id=? AND user_id=? AND kind='daily' AND submitted IS NOT NULL", d.set_id, u.id);
+    if (done) return { id: done.id, submitted: true };
+    return begin(u, setOf(d.set_id), 'daily', d.branch, now() + DAILY_MIN * 6e4);
+  });
+});
+def('redoDaily', S, (u, d) => {
+  const row = dailySetRowById(d.set_id);
+  if (!row) throw new E('Không tìm thấy đề hôm nay.');
+  if (row.day >= vnDate()) throw new E('Chỉ làm lại đề của ngày đã qua.');
+  if (!studentGrades(u.id).includes(row.grade)) throw new E('Đề này không dành cho khối của em.');
+  return tx(() => begin(u, setOf(d.set_id), 'practice', d.branch, now() + DAILY_MIN * 6e4));
+});
+def('dailyPoolAdd', T, (u, d) => {
+  const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id);
+  if (!e) deny();
+  if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny();
+  return poolAdd(e, d.qid, u.id);
+});
+def('dailyPoolRemove', T, (u, d) => {
+  const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id);
+  if (!e) deny();
+  if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny();
+  return poolRemove(e.id, d.qid);
+});
+def('dailyPreview', T, (u, d) => previewSet(String(d.day || ''), subj(d.subject_id), grd(d.grade)));
+def('dailySwap', T, (u, d) => swapDaily(String(d.day || ''), subj(d.subject_id), grd(d.grade), String(d.old_qid || ''), String(d.new_qid || '')));
+def('dailyStatus', T, () => dailyStatus());
+def('examDate', ANY, () => getExamDate());
+def('setExamDate', 'a', (u, d) => setExamDate(d));
+def('dailyReveal', 'a', () => ({ after21: dailyRevealAfter21() }));
+def('setDailyReveal', 'a', (u, d) => { setSetting('daily_reveal_after_21', d.after21 ? '1' : '0'); return { after21: !!d.after21 }; });
+
+/* --- Trang Hôm nay (phần 3): dữ liệu trang hôm nay (trừ số chuỗi — client gọi action `streak` riêng) + luyện 10 câu theo chủ đề yếu --- */
+def('todayData', S, u => todayData(u, API.home.fn(u)));
+def('practiceReq', S, (u, d) => { const s = practiceSetForReq(u.id, String(d.req_id || '')); const a = begin(u, setOf(s.set_id), 'practice', null, now() + DAILY_PRACTICE_MIN * 6e4); return { id: a.id, set_id: s.set_id, count: s.count, title: s.title }; });
+/* --- Trang Xếp hạng (phần 4): bảng Làm đề / Chăm học, tính trên máy chủ, đệm 60 giây --- */
+def('rankData', 'st', (u, d) => rankData(u, d || {}));
+def('rankOptOut', S, (u, d) => rankOptOut(u, !!d.hidden));
+/* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
+def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
+def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });
+def('dailyCandidates', T, (u, d) => dailyCandidates(String(d.day || ''), subj(d.subject_id), grd(d.grade)));
 
 /* ================= Trình phát nhạc nền (phần 5+4) =================
  * Logic ở server/music.mjs. Chỉ quản trị viên quản lý nhạc; học sinh và

@@ -16,7 +16,7 @@ const streakCard = s => {
   return raw(streakCardHtml(s));
 };
 const streakCal = s => html`<div class="card"><div class="row sp"><h2>Lịch học 12 tuần</h2><span class="mut sm">Chuỗi dài nhất: ${s.longest} ngày · Tổng ${s.total} ngày học</span></div><div class="cal12">${s.calendar.map(w => html`<div class="calw"><span class="cald">${w.monday.slice(8)}/${w.monday.slice(5, 7)}</span>${w.days.map(c => html`<span class="cal ${WK[c.status][1]}" title="${c.day.split('-').reverse().join('/')}: ${WK[c.status][2]}">${WK[c.status][0]}</span>`)}</div>`)}</div><p class="mut sm" style="margin:10px 0 0">✓ đã học · N ngày nghỉ tự động · L nghỉ lễ · ✕ bỏ lỡ · • hôm nay · · chưa tới</p>${s.badges.length ? html`<h2 class="mt">Huy hiệu của bạn</h2>${badgeRow(s)}` : ''}</div>`;
-const GO = h => location.hash = h, AL = 'ABCDEFGH', KIND = { contest: 'Bài được giao', practice: 'Luyện tập', trial: 'Làm thử' };
+const GO = h => location.hash = h, AL = 'ABCDEFGH', KIND = { contest: 'Bài được giao', practice: 'Luyện tập', trial: 'Làm thử', daily: 'Đề hôm nay' /* --- Hôm nay (phần 3): nhãn cho kết quả đề hôm nay --- */ };
 
 const KSTATE = { none: ['Chưa đủ dữ liệu', '#6b7280'], weak: ['Cần ôn thêm', '#d97706'], growing: ['Đang tiến bộ', '#2563eb'], solid: ['Đã vững', '#15803d'] };
 const kTag = (state, n) => html`<span class="sub" style="color:${KSTATE[state][1]}">● ${KSTATE[state][0]}${n ? ` · ${n} câu` : ''}</span>`;

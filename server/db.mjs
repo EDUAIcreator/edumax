@@ -86,6 +86,8 @@ export function tx(fn) {
 }
 // --- Màu trạng thái câu (Phần B): cột seen lưu id các câu học sinh đã xem (giữ sau tải lại/đổi máy) ---
 if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='seen'").get()) db.exec("ALTER TABLE attempts ADD COLUMN seen TEXT DEFAULT '[]'");
+/* --- Đề hôm nay (phần 2): cờ đảo câu của bộ đề (bộ đề hôm nay đảo, đề luyện tập không đảo; mặc định 0 nên dữ liệu cũ giữ nguyên hành vi) --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('sets') WHERE name='shuffle'").get()) db.exec("ALTER TABLE sets ADD COLUMN shuffle INTEGER DEFAULT 0");
 /* --- Công thức (phần 3): đã xin 2 phút tải ảnh sau khi hết giờ (1 lần/bài). --- */
 if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='photo_grace'").get()) db.exec("ALTER TABLE attempts ADD COLUMN photo_grace INTEGER DEFAULT 0");
 // --- Lịch thi (server/schedule.mjs): bảng mới + migration, giữ dữ liệu cũ ---
