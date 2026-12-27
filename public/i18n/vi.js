@@ -144,6 +144,7 @@ const base = {
   'class.todo_empty': 'Không còn việc chờ xử lý.',
   'class.todo_pending': '{count} em chờ duyệt vào lớp',
   'class.todo_grading': '{count} bài chờ chấm',
+  'class.todo_left': '{count} bài của học sinh đã rời lớp',
   'class.todo_expiring': '{count} bài hết hạn hôm nay',
   'class.open_now': 'Bài đang mở',
   'class.open_empty': 'Chưa giao bài nào.',

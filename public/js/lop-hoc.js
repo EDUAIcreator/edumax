@@ -56,8 +56,10 @@ const dueLine = c => {
 const todoLine = c => {
   const bits = [];
   if (c.pending) bits.push(ts('class.waiting_approval', { count: c.pending }));
-  if (c.pendingGrade) bits.push(ts('class.waiting_grading', { count: c.pendingGrade }));
-  return bits.length ? html`<p class="lh-todo">${bits.join(' · ')}</p>` : html`<p class="lh-todo ok">${t('class.all_done')}</p>`;
+  /* --- Bài chờ chấm (27/12): số trên thẻ bấm được, mở trang Chờ chấm đã
+   * lọc theo lớp này. --- */
+  if (c.pendingGrade) bits.push(html`<a href="#/cho-cham?class=${c.id}">${ts('class.waiting_grading', { count: c.pendingGrade })}</a>`);
+  return bits.length ? html`<p class="lh-todo">${bits.flatMap((b, i) => i ? [raw(' · '), b] : [b])}</p>` : html`<p class="lh-todo ok">${t('class.all_done')}</p>`;
 };
 export const classCardHtml = (c, role) => {
   const col = classColor(c);
@@ -113,9 +115,10 @@ export const overviewTeacherHtml = o => {
   return html`<div class="lh-ov">
     <div>
       <div class="card"><div class="row sp"><h2>${t('class.todo')}</h2></div>
-        ${o.todo.pending || o.todo.pendingGrade || o.todo.expiringToday ? html`<ul class="list">
+        ${o.todo.pending || o.todo.pendingGrade || o.todo.pendingLeft || o.todo.expiringToday ? html`<ul class="list">
           ${o.todo.pending ? html`<li><div class="grow"><a href="#/lop-hoc/${o.class.id}?tab=hs"><b>${t('class.todo_pending', { count: o.todo.pending })}</b></a><span class="sub">Duyệt trong tab Học sinh.</span></div>${tag(o.todo.pending + '', 'warn')}</li>` : ''}
-          ${o.todo.pendingGrade ? html`<li><div class="grow"><b>${t('class.todo_grading', { count: o.todo.pendingGrade })}</b><span class="sub">Bài tự luận và trắc nghiệm đã nộp chưa có điểm.</span></div>${tag(o.todo.pendingGrade + '', 'warn')}</li>` : ''}
+          ${o.todo.pendingGrade ? html`<li><div class="grow"><a href="#/cho-cham?class=${o.class.id}"><b>${t('class.todo_grading', { count: o.todo.pendingGrade })}</b></a><span class="sub">Bài tự luận và trắc nghiệm đã nộp chưa có điểm.</span></div>${tag(o.todo.pendingGrade + '', 'warn')}</li>` : ''}
+          ${o.todo.pendingLeft ? html`<li><div class="grow"><a href="#/cho-cham?class=${o.class.id}&left=1"><b>${t('class.todo_left', { count: o.todo.pendingLeft })}</b></a></div>${tag(o.todo.pendingLeft + '', 'warn')}</li>` : ''}
           ${o.todo.expiringToday ? html`<li><div class="grow"><b>${t('class.todo_expiring', { count: o.todo.expiringToday })}</b><span class="sub">Nhắc học sinh nộp trước giờ đóng.</span></div>${tag(o.todo.expiringToday + '', 'warn')}</li>` : ''}
         </ul>` : html`<p class="mut">${t('class.todo_empty')}</p>`}
       </div>

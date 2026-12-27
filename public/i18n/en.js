@@ -144,6 +144,7 @@ const base = {
   'class.todo_empty': 'Nothing waiting.',
   'class.todo_pending': '{count} students waiting for approval',
   'class.todo_grading': '{count} pieces waiting to be graded',
+  'class.todo_left': '{count} pieces from students who left the class',
   'class.todo_expiring': '{count} pieces due today',
   'class.open_now': 'Open work',
   'class.open_empty': 'No work set yet.',

@@ -2,6 +2,7 @@
  * Điểm tiêu chí lưu theo xu ở máy chủ nên tổng điểm không lệch do số thực;
  * giao diện chỉ hiển thị điểm đã làm tròn 2 chữ số. Style chỉ dùng inline. */
 import { $, $$, api, esc, html, put, st, toast, guard, num, day, dt, head, ic, modal, confirm, empty, tabs, opts, grades, save, upload, reload, onLeave, raw, rich, qimg } from './core.js';
+import { t } from './i18n.js';
 
 const pts = c => num(c / 100);
 const rubMax = r => r.criteria.reduce((a, c) => a + Math.max(0, ...c.levels.map(l => l.pts)), 0) / 100;
@@ -189,7 +190,8 @@ export async function gradeEssaySub(m, [subId, qid], qs) {
     if (!d.rubric) throw new Error('Câu này chưa gắn bảng tiêu chí.');
     const r = await api('saveRubricEssayScore', { sub_id: subId, qid, round, levels: state.levels, marks: state.marks, comment: $('#cmBox').value });
     toast(`Đã lưu điểm ${num(r.total)}${r.graded ? ' — đã đủ điểm mọi câu.' : ''}`);
-    reload();
+    /* --- Bài chờ chấm (27/12): chấm từ trang Chờ chấm thì quay lại hàng chờ thay vì tải lại trang. --- */
+    if (qs?.get('from') === 'cho-cham') { dispatchEvent(new Event('edumax-cho-cham')); location.hash = '#/cho-cham'; } else reload();
   };
   const imgMarks = (imgId, i) => state.marks.map((mk, n) => mk.type === 'image' && (mk.anchor || mk.img) === imgId ? html`<button type="button" class="mk" data-a="showmark" data-i="${n}" title="${mk.text}" style="position:absolute;left:${mk.x * 100}%;top:${mk.y * 100}%;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:#B5121B;color:#fff;border:2px solid #fff;font-size:12px;cursor:pointer">${n + 1}</button>` : '').join('');
   put(m, html`${head(`Chấm: ${d.title}`, `${d.student?.name || ''} · Câu ${d.question.text?.slice(0, 60) || ''} · tối đa ${num(d.question.max)} điểm${d.round !== null && d.round !== undefined ? ' · Bản nộp lại ' + d.round : ''}`, html`<a class="btn" href="#/tu-luan/${d.essay_id}">Về bài tự luận</a>${rounds.rounds.length > 1 ? html`<a class="btn" href="#/nop-lai-xem/${subId}">So sánh các bản nộp</a>` : ''}`, [[d.title, `#/tu-luan/${d.essay_id}`], ['Chấm bài', '']])}
@@ -213,6 +215,8 @@ export async function gradeEssaySub(m, [subId, qid], qs) {
   </div></div>`);
   bindBank();
   $('#cmBox').value = d.comment || '';
+  /* --- Bài chờ chấm (27/12): mở từ trang Chờ chấm thì nút lưu thành "Lưu và chấm bài tiếp theo". --- */
+  if (qs?.get('from') === 'cho-cham') { const sb = document.querySelector('button[data-a="save"]'); if (sb) sb.textContent = t('cho_cham.save_next'); }
   keys(() => guard(save), dir => { const n = d.queue[d.queueIndex + dir]; if (n) location.hash = `#/tu-luan/${n.sub_id}/cham/${qid}`; });
   const rerender = () => { put($('#rpanel'), rubricPanel(d, state)); put($('#marks'), marksHTML(state.marks)); };
   return {

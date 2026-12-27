@@ -140,9 +140,89 @@ const cls = (u, id) => own(u, 'classes', id, 'teacher_id');
 const CLASS_ICONS = ['book', 'pen', 'cal', 'bank', 'chat', 'star', 'flag', 'users', 'img', 'tag'];
 const classColor = v => v === null || v === undefined || v === '' ? null : int(v, 0, 7, 'Màu lớp');
 const classIcon = v => { const s = String(v ?? '').trim(); if (!s) return null; if (!CLASS_ICONS.includes(s)) throw new E('Biểu tượng lớp không hợp lệ.'); return s; };
+/* --- Bài chờ chấm (27/12, sửa lỗi đếm sai 10:12): MỘT hàm duy nhất cho
+ * mọi nơi hiện con số này — thẻ lớp, tab Tổng quan, menu, trang Chờ chấm.
+ * Chỉ đếm bài: đã nộp + còn ít nhất một câu tự luận chưa có điểm + học
+ * sinh đang trong lớp + giáo viên có quyền chấm. KHÔNG đếm: bài làm thử
+ * của giáo viên (kind='trial'), đề đã xóa (exams.deleted), đề không có
+ * tự luận (không còn câu chờ — grade() cho điểm tự động), học sinh đã
+ * rời lớp (trả riêng ở `left`, vẫn chấm được, không mất bài), học sinh
+ * lớp khác trong bài giao nhiều lớp. Kỳ thi đã đóng vẫn đếm; lớp lưu
+ * trữ vẫn đếm (thẻ và danh sách dùng chung một hàm nên luôn khớp).
+ * Bài nộp lại (essay_resubs): chỉ tính bản mới nhất; bản chính chỉ tính
+ * khi chưa có bản nộp lại. Học sinh học hai lớp chỉ đếm một lần trong
+ * tổng (dedupe theo id bài), nhưng mỗi thẻ lớp vẫn hiện 1. Kỳ thi mở
+ * bằng mã (không giao lớp nào) không thuộc lớp nào nên không đếm ở đây
+ * — chấm qua trang Kỳ thi. --- */
+function pendingGrading(u, opts = {}) {
+  const isAdmin = adm(u);
+  const onlyClass = opts.class_id || null;
+  const scopeClasses = all(isAdmin ? 'SELECT id,name FROM classes ORDER BY name' : 'SELECT id,name FROM classes WHERE teacher_id=? ORDER BY name', ...(isAdmin ? [] : [u.id]));
+  const classById = new Map(scopeClasses.map(c => [c.id, c]));
+  const classIds = onlyClass ? (classById.has(onlyClass) ? [onlyClass] : []) : [...classById.keys()];
+  const empty = { total: 0, byClass: {}, leftTotal: 0, leftByClass: {}, items: [], left: [] };
+  if (!classIds.length) return empty;
+  const inScope = new Set(classIds);
+  const memberSet = new Set(all(`SELECT class_id,user_id FROM members WHERE status='active'`).map(r => r.class_id + ':' + r.user_id));
+  const userClasses = new Map();
+  for (const r of all(`SELECT m.user_id,c.name FROM members m JOIN classes c ON c.id=m.class_id WHERE m.status='active' ORDER BY c.name`)) { const l = userClasses.get(r.user_id) || []; l.push(r.name); userClasses.set(r.user_id, l); }
+  const contestClasses = new Map();
+  for (const r of all(`SELECT contest_id,class_id FROM contest_classes`)) { const l = contestClasses.get(r.contest_id) || []; l.push(r.class_id); contestClasses.set(r.contest_id, l); }
+  const items = new Map(), leftItems = new Map();
+  const byClass = {}, leftByClass = {};
+  const place = (it, attributed) => {
+    const active = [], left = [];
+    for (const cid of attributed) { if (!inScope.has(cid)) continue; (memberSet.has(cid + ':' + it.student.id) ? active : left).push(cid); }
+    if (active.length) { if (!items.has(it.kind + ':' + it.id)) items.set(it.kind + ':' + it.id, { ...it, classes: active.map(id => ({ id, name: classById.get(id).name })) }); for (const cid of active) byClass[cid] = (byClass[cid] || 0) + 1; }
+    if (left.length) { if (!leftItems.has(it.kind + ':' + it.id)) leftItems.set(it.kind + ':' + it.id, { ...it, left: true, classes: left.map(id => ({ id, name: classById.get(id).name })), current_classes: userClasses.get(it.student.id) || [] }); for (const cid of left) leftByClass[cid] = (leftByClass[cid] || 0) + 1; }
+  };
+  // Bài làm kỳ thi: grade() là nguồn đúng duy nhất (câu tự luận đã trả
+  // lời mà chưa có điểm tay → pending; bỏ trống → 0 điểm, không chờ).
+  const attempts = all(`SELECT a.*, s.contest_id, s.title set_title, s.content, s.answers skeys, s.groups, c.title contest_title, c.owner contest_owner, c.class_id contest_class_id, e.deleted exam_deleted, e.title exam_title FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id LEFT JOIN exams e ON e.id=s.exam_id WHERE a.kind='contest' AND a.submitted IS NOT NULL${isAdmin ? '' : ' AND c.owner=?'} ORDER BY a.submitted`, ...(isAdmin ? [] : [u.id]));
+  for (const a of attempts) {
+    if (a.exam_deleted) continue;
+    const r = grade(J(a.content), J(a.skeys), J(a.groups), J(a.saved), a.branch, J(a.manual));
+    if (!r.pending) continue;
+    const pendQs = J(a.content).filter(q => q.type === 'essay' && r.detail[q.id]?.pts === null);
+    if (!pendQs.length) continue;
+    const st = one('SELECT id,name,username FROM users WHERE id=?', a.user_id); if (!st) continue;
+    const attributed = [...new Set([...(contestClasses.get(a.contest_id) || []), ...(a.contest_class_id ? [a.contest_class_id] : [])])];
+    if (!attributed.some(cid => inScope.has(cid))) continue;
+    place({ kind: 'attempt', id: a.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: a.contest_title, set_title: a.set_title, exam_title: a.exam_title, pending: pendQs.length, submitted: a.submitted, round: null, first_qid: pendQs[0].id, contest_id: a.contest_id, set_id: a.set_id }, attributed);
+  }
+  // Bài tự luận riêng: bản nộp lại mới nhất quyết định trạng thái chờ.
+  const subs = all(`SELECT es.*, e.title essay_title, e.class_id essay_class_id, e.owner essay_owner, e.questions FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE es.submitted IS NOT NULL${isAdmin ? '' : ' AND e.owner=?'} ORDER BY es.submitted`, ...(isAdmin ? [] : [u.id]));
+  const roundsBySub = new Map();
+  if (subs.length) {
+    const ph = subs.map(() => '?').join(',');
+    for (const r of all(`SELECT * FROM essay_resubs WHERE sub_id IN (${ph}) ORDER BY sub_id,round`, ...subs.map(s => s.id))) { const l = roundsBySub.get(r.sub_id) || []; l.push(r); roundsBySub.set(r.sub_id, l); }
+  }
+  for (const es of subs) {
+    if (!inScope.has(es.essay_class_id)) continue;
+    const rounds = roundsBySub.get(es.id) || [];
+    const latest = rounds.length ? rounds[rounds.length - 1] : null;
+    const scores = J((latest || es).scores) || {};
+    const graded = (latest || es).graded;
+    if (graded) continue;
+    const qs = J(es.questions) || [];
+    const pendQs = qs.filter(q => scores[q.id] === null || scores[q.id] === undefined || scores[q.id] === '');
+    if (!pendQs.length) continue;
+    const st = one('SELECT id,name,username FROM users WHERE id=?', es.user_id); if (!st) continue;
+    place({ kind: 'essay', id: es.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: es.essay_title, pending: pendQs.length, submitted: es.submitted, round: latest ? latest.round : null, first_qid: pendQs[0].id, essay_id: es.essay_id }, [es.essay_class_id]);
+  }
+  const sortOld = (x, y) => x.submitted - y.submitted;
+  const outItems = [...items.values()].sort(sortOld), outLeft = [...leftItems.values()].sort(sortOld);
+  if (onlyClass) {
+    const f = l => l.filter(it => it.classes.some(c => c.id === onlyClass));
+    const fi = f(outItems), fl = f(outLeft);
+    return { total: fi.length, byClass: { [onlyClass]: fi.length }, leftTotal: fl.length, leftByClass: { [onlyClass]: fl.length }, items: fi, left: fl };
+  }
+  return { total: outItems.length, byClass, leftTotal: outLeft.length, leftByClass, items: outItems, left: outLeft };
+}
+def('pendingGrading', T, (u, d) => pendingGrading(u, { class_id: d.class_id || null }));
 /* --- Lớp học (phần a): số liệu thêm cho thẻ lớp — điểm TB lớp, bài đang mở,
  * bài chờ chấm (giáo viên), 4 ảnh đại diện, bài sắp hết hạn (học sinh), ghim. --- */
-const classCardExtra = (u, c, pins) => {
+const classCardExtra = (u, c, pins, pg) => {
   const sc = classScores(c.id), act = all(`SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' ORDER BY u.name`, c.id);
   const avgs = act.map(m => sc.of(m.id).avg).filter(x => x !== null);
   const out = { avg: avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null, pinned: pins.has(c.id), avatars: act.slice(0, 4).map(m => avatarDescriptor(u, m.id)) };
@@ -150,9 +230,9 @@ const classCardExtra = (u, c, pins) => {
     const JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)';
     out.nextDue = one(`SELECT c.title, c.close_at FROM contests c WHERE ${JC} AND c.closed IS NULL AND c.close_at IS NOT NULL AND c.close_at>? AND (SELECT count(*) FROM sets WHERE contest_id=c.id) > (SELECT count(DISTINCT a.set_id) FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=c.id AND a.user_id=? AND a.kind='contest' AND a.submitted IS NOT NULL) ORDER BY c.close_at LIMIT 1`, c.id, c.id, now(), u.id) || null;
   } else {
-    const JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)';
-    out.pendingGrade = one(`SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE ${JC} AND a.kind='contest' AND a.submitted IS NOT NULL AND a.score IS NULL`, c.id, c.id).n
-      + one(`SELECT count(*) n FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE e.class_id=? AND es.submitted IS NOT NULL AND es.graded=0`, c.id).n;
+    /* --- Bài chờ chấm (27/12): số thẻ lớp lấy từ pendingGrading() — cùng
+     * hàm với Tổng quan, menu và trang Chờ chấm nên luôn khớp. --- */
+    out.pendingGrade = (pg || pendingGrading(u, { class_id: c.id })).byClass[c.id] || 0;
   }
   return out;
 };
@@ -162,7 +242,8 @@ def('classes', ANY, (u, d) => {
   const withTeacherAv = c => ({ ...c, teacher_avatar: avatarDescriptor(u, c.teacher_id) });
   const pins = new Set(all('SELECT class_id FROM class_pins WHERE user_id=?', u.id).map(r => r.class_id));
   if (u.role === 'student') return all(base + `,m.status mine FROM classes c JOIN users t ON t.id=c.teacher_id JOIN members m ON m.class_id=c.id AND m.user_id=? WHERE c.archived=0 ORDER BY c.created DESC`, now(), u.id).map(c => ({ ...withTeacherAv(c), ...classCardExtra(u, c, pins), code: undefined }));
-  return all(base + ` FROM classes c JOIN users t ON t.id=c.teacher_id WHERE ${adm(u) ? '1=1 OR c.teacher_id=?' : 'c.teacher_id=?'} ORDER BY c.archived,c.created DESC`, now(), u.id).map(c => ({ ...withTeacherAv(c), ...classCardExtra(u, c, pins) }));
+  const pg = pendingGrading(u); // tính một lần cho mọi thẻ lớp (xem hàm trên)
+  return all(base + ` FROM classes c JOIN users t ON t.id=c.teacher_id WHERE ${adm(u) ? '1=1 OR c.teacher_id=?' : 'c.teacher_id=?'} ORDER BY c.archived,c.created DESC`, now(), u.id).map(c => ({ ...withTeacherAv(c), ...classCardExtra(u, c, pins, pg) }));
 });
 /* --- Lớp học (phần a): ghim/bỏ ghim lớp hay dùng (mỗi tài khoản tự ghim). --- */
 def('pinClass', ANY, (u, d) => {
@@ -220,11 +301,14 @@ def('classOverview', ANY, (u, d) => {
   const submitted = one(`SELECT count(DISTINCT a.user_id || '/' || a.set_id) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests cc ON cc.id=s.contest_id WHERE (cc.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR cc.class_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL`, c.id, c.id).n;
   const avgs = act.map(m => sc.of(m.id).avg).filter(x => x !== null);
   const expiringToday = contests.filter(x => x.state !== 'closed' && x.close_at && vnDate(x.close_at) === vnDate()).length;
-  const pendingGrade = one(`SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests cc ON cc.id=s.contest_id WHERE (cc.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR cc.class_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL AND a.score IS NULL`, c.id, c.id).n
-    + one(`SELECT count(*) n FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE e.class_id=? AND es.submitted IS NOT NULL AND es.graded=0`, c.id).n;
+  /* --- Bài chờ chấm (27/12): cùng hàm pendingGrading() với thẻ lớp,
+   * menu và trang Chờ chấm; pendingLeft = bài của học sinh đã rời lớp
+   * (không đếm vào thẻ, vẫn tìm được ở trang Chờ chấm). --- */
+  const pg = pendingGrading(u, { class_id: c.id });
+  const pendingGrade = pg.total, pendingLeft = pg.leftTotal;
   return {
     role: 'teacher', class: { id: c.id, name: c.name, school: c.school, grade: c.grade, teacher: c.teacher, code: c.code },
-    todo: { pending: one(`SELECT count(*) n FROM members WHERE class_id=? AND status='pending'`, c.id).n, pendingGrade, expiringToday },
+    todo: { pending: one(`SELECT count(*) n FROM members WHERE class_id=? AND status='pending'`, c.id).n, pendingGrade, pendingLeft, expiringToday },
     open: contests.filter(x => x.state !== 'closed').sort((a, b) => (a.close_at || Infinity) - (b.close_at || Infinity)).slice(0, 5),
     stats: { today: att.counts.today, submitRate: sc.sets && act.length ? Math.min(1, submitted / (act.length * sc.sets)) : null, avg: avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null, attention: teacherAttention(u).list.filter(x => x.class_id === c.id).length },
     week: upcomingFor(u).filter(s => s.class_id === c.id).slice(0, 7),

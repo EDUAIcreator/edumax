@@ -2,7 +2,8 @@
   "files": [
     "public/js/app.js",
     "public/js/core.js",
-    "public/js/i18n.js"
+    "public/js/i18n.js",
+    "public/js/cho-cham.js"
   ],
   "fragments": [
     "student",
