@@ -1,0 +1,237 @@
+[
+ {
+  "file": "public/js/core.js",
+  "reason": "Câu dự phòng tiếng Việt khi mất mạng; bản EN dịch theo mã lỗi common_no_network qua errText (guard dùng errText).",
+  "text": "Không kết nối được máy chủ. Hãy kiểm tra mạng."
+ },
+ {
+  "file": "public/js/core.js",
+  "reason": "Câu dự phòng tiếng Việt khi máy chủ không trả mã lỗi; bản EN dịch theo mã lỗi (j.code) hoặc common.error qua errText.",
+  "text": "Có lỗi xảy ra."
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server/exam-config.mjs); exam.js dùng trực tiếp TYPE_PART_LABELS nên chưa đổi thành khóa — nhãn hiển thị dịch qua map PART_LABEL_KEYS ở typePartGroups/configForm.",
+  "text": "Phần I. Trắc nghiệm khách quan nhiều lựa chọn"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server); hiển thị dịch qua map PART_SHORT_KEYS ở typePartGroups.",
+  "text": "Phần I"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server/exam-config.mjs); exam.js dùng trực tiếp TYPE_PART_LABELS nên chưa đổi thành khóa — nhãn hiển thị dịch qua map PART_LABEL_KEYS ở typePartGroups/configForm.",
+  "text": "Phần II. Trắc nghiệm đúng/sai"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server); hiển thị dịch qua map PART_SHORT_KEYS ở typePartGroups.",
+  "text": "Phần II"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server/exam-config.mjs); exam.js dùng trực tiếp TYPE_PART_LABELS nên chưa đổi thành khóa — nhãn hiển thị dịch qua map PART_LABEL_KEYS ở typePartGroups/configForm.",
+  "text": "Phần III. Trắc nghiệm trả lời ngắn"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server); hiển thị dịch qua map PART_SHORT_KEYS ở typePartGroups.",
+  "text": "Phần III"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server/exam-config.mjs); exam.js dùng trực tiếp TYPE_PART_LABELS nên chưa đổi thành khóa — nhãn hiển thị dịch qua map PART_LABEL_KEYS ở typePartGroups/configForm.",
+  "text": "Phần IV. Phần tự luận"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Giá trị dữ liệu trong TYPE_PARTS (mirror server); hiển thị dịch qua map PART_SHORT_KEYS ở typePartGroups.",
+  "text": "Phần IV"
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Thức giấc",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Bơi khỏe",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Bứt phá",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Lướt sóng",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Vua biển",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Huyền thoại",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Đã học",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Ngày nghỉ tự động",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Nghỉ lễ",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Bỏ lỡ",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Hôm nay",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Chưa tới",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Bong bóng",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Kính râm",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Vương miện",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Sao thiên hà",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Giỏi lắm! Chuỗi của bạn dài thêm một ngày.",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Bạn giữ chuỗi rất đều. Tiếp tục nhé!",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Một ngày học nữa — chuỗi vẫn đang lớn lên.",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/streak-ui.js",
+  "text": "Tuyệt vời! Hôm nay bạn đã học xong.",
+  "reason": "Dữ liệu gốc top-level (TIERS/MILESTONES/WK_META/ACCESSORIES/PRAISE), giữ nguyên làm fallback tiếng Việt cho test Node không gọi setLang; hiển thị đi qua helper lazy tierName/msName/wkLbl/accLabel/praiseFor."
+ },
+ {
+  "file": "public/js/daily.js",
+  "text": "Đã học",
+  "reason": "Nhãn trong hằng top-level WK của daily.js — hằng chết, không còn chỗ nào dùng (grep không thấy WK[ hay WK.); giữ nguyên code, không dịch."
+ },
+ {
+  "file": "public/js/daily.js",
+  "text": "Ngày nghỉ tự động",
+  "reason": "Nhãn trong hằng top-level WK của daily.js — hằng chết, không còn chỗ nào dùng (grep không thấy WK[ hay WK.); giữ nguyên code, không dịch."
+ },
+ {
+  "file": "public/js/daily.js",
+  "text": "Nghỉ lễ",
+  "reason": "Nhãn trong hằng top-level WK của daily.js — hằng chết, không còn chỗ nào dùng (grep không thấy WK[ hay WK.); giữ nguyên code, không dịch."
+ },
+ {
+  "file": "public/js/daily.js",
+  "text": "Bỏ lỡ",
+  "reason": "Nhãn trong hằng top-level WK của daily.js — hằng chết, không còn chỗ nào dùng (grep không thấy WK[ hay WK.); giữ nguyên code, không dịch."
+ },
+ {
+  "file": "public/js/daily.js",
+  "text": "Hôm nay",
+  "reason": "Nhãn trong hằng top-level WK của daily.js — hằng chết, không còn chỗ nào dùng (grep không thấy WK[ hay WK.); giữ nguyên code, không dịch."
+ },
+ {
+  "file": "public/js/daily.js",
+  "text": "Chưa tới",
+  "reason": "Nhãn trong hằng top-level WK của daily.js — hằng chết, không còn chỗ nào dùng (grep không thấy WK[ hay WK.); giữ nguyên code, không dịch."
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Cá heo",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Sao biển",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Rùa biển",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Cá",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Sò",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Ngọc trai",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Thuyền giấy",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/golden.js",
+  "text": "Mặt trời",
+  "reason": "nhãn trong AVATARS top-level — avatar.js (agent khác) dùng để hiển thị; golden.js chỉ hiện key, không hiện label"
+ },
+ {
+  "file": "public/js/collab.js",
+  "text": "Nhóm 1",
+  "reason": "tên nhóm mặc định lưu vào dữ liệu khi chia nhóm — dịch sẽ tạo tên nhóm không nhất quán theo ngôn ngữ giao diện"
+ },
+ {
+  "file": "public/js/collab.js",
+  "text": "Nhóm 2",
+  "reason": "tên nhóm mặc định lưu vào dữ liệu khi chia nhóm — dịch sẽ tạo tên nhóm không nhất quán theo ngôn ngữ giao diện"
+ },
+ {
+  "file": "public/js/collab.js",
+  "text": "Nhóm",
+  "reason": "tên nhóm mặc định (fallback) lưu vào dữ liệu khi chia nhóm — dịch sẽ tạo tên nhóm không nhất quán theo ngôn ngữ giao diện"
+ }
+]

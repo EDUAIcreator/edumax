@@ -1,8 +1,13 @@
 /* Từ điển tiếng Việt — EduMax (song ngữ, phần a: khung + trang đăng nhập).
  * Khóa dạng chấm, giá trị dùng {biến} để chèn (biến luôn được làm sạch khi
- * hiển thị). Số ít/số nhiều: khóa _one/_other + biến {count}. */
+ * hiển thị). Số ít/số nhiều: khóa _one/_other + biến {count}.
+ * Các phần (b)(c)(d) nằm ở frag.*.js, gộp vào đây để loadDict chỉ tải 1 file. */
+import fragStudent from './frag.student.js';
+import fragTeacher from './frag.teacher.js';
+import fragShell from './frag.shell.js';
+import fragAdmin from './frag.admin.js';
 import fragFormula from './frag.formula.js';
-export default {
+const base = {
   // --- Khung chung ---
   'common.close': 'Đóng',
   'common.cancel': 'Hủy',
@@ -17,17 +22,20 @@ export default {
   'common.theme': 'Giao diện',
   'common.theme_palette': 'Bảng màu',
   'common.lang_switch': 'Đổi ngôn ngữ',
-  // --- Khối thương hiệu ---
-  'app.tagline': 'Học chắc từng bước',
-  'app.brand_home': 'EduMax, về trang đầu',
   'common.questions_one': '{count} câu hỏi',
   'common.questions_other': '{count} câu hỏi',
+  'common.points_one': 'điểm',
+  'common.points_other': 'điểm',
   'theme.ink_blue': 'Mực xanh',
   'theme.pine': 'Rừng thông',
   'theme.bay': 'Vịnh sớm',
   'theme.lotus': 'Sen hồng',
   'theme.dusk': 'Chiều tím',
   'theme.earth': 'Đất nâu',
+
+  // --- Khối thương hiệu đầu menu (12cef8d8) ---
+  'app.brand_home': 'EduMax, về trang đầu',
+  'app.tagline': 'Học chắc từng bước',
 
   // --- Trang đăng nhập ---
   'auth.login.title': 'Chào mừng đến EduMax',
@@ -196,3 +204,4 @@ export default {
   ...fragFormula.vi,
 
 };
+export default { ...base, ...fragStudent.vi, ...fragTeacher.vi, ...fragShell.vi, ...fragAdmin.vi, ...fragFormula.vi };

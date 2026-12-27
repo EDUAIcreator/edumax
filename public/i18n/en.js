@@ -1,8 +1,13 @@
 /* English dictionary — EduMax (bilingual, part a: framework + auth pages).
  * Same keys as vi.js. {vars} are escaped on display. Plurals: _one/_other
- * with {count}. */
+ * with {count}. Parts (b)(c)(d) live in frag.*.js, merged here so loadDict
+ * still loads a single file. */
+import fragStudent from './frag.student.js';
+import fragTeacher from './frag.teacher.js';
+import fragShell from './frag.shell.js';
+import fragAdmin from './frag.admin.js';
 import fragFormula from './frag.formula.js';
-export default {
+const base = {
   // --- Shared ---
   'common.close': 'Close',
   'common.cancel': 'Cancel',
@@ -17,17 +22,20 @@ export default {
   'common.theme': 'Theme',
   'common.theme_palette': 'Colour palette',
   'common.lang_switch': 'Switch language',
-  // --- Brand block ---
-  'app.tagline': 'Learn step by step',
-  'app.brand_home': 'EduMax, back to home',
   'common.questions_one': '{count} question',
   'common.questions_other': '{count} questions',
+  'common.points_one': 'point',
+  'common.points_other': 'points',
   'theme.ink_blue': 'Ink blue',
   'theme.pine': 'Pine forest',
   'theme.bay': 'Morning bay',
   'theme.lotus': 'Pink lotus',
   'theme.dusk': 'Purple dusk',
   'theme.earth': 'Brown earth',
+
+  // --- Brand block at the top of the menu (12cef8d8) ---
+  'app.brand_home': 'EduMax, back to home',
+  'app.tagline': 'Learn step by step',
 
   // --- Sign-in page ---
   'auth.login.title': 'Welcome to EduMax',
@@ -196,3 +204,4 @@ export default {
   ...fragFormula.en,
 
 };
+export default { ...base, ...fragStudent.en, ...fragTeacher.en, ...fragShell.en, ...fragAdmin.en, ...fragFormula.en };

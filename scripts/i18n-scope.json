@@ -1,0 +1,13 @@
+{
+  "files": [
+    "public/js/app.js",
+    "public/js/core.js",
+    "public/js/i18n.js"
+  ],
+  "fragments": [
+    "student",
+    "teacher",
+    "shell",
+    "formula"
+  ]
+}

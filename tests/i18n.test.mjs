@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process'; import { mkdtempSync, rmSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import vi from '../public/i18n/vi.js'; import en from '../public/i18n/en.js';
-import { t, setLang, getLang, errText, fmtDate, fmtTime, fmtScore, fmtNum, parseScore, rawHtml } from '../public/js/i18n.js';
+import { t, tStr, tHtml, setLang, getLang, errText, fmtDate, fmtTime, fmtScore, fmtNum, parseScore, rawHtml } from '../public/js/i18n.js';
 
 const varsOf = s => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 /* Chữ có dấu tiếng Việt — liệt kê tường minh (không dùng dải À-ỹ vì dải đó
@@ -35,23 +35,31 @@ test('từ điển: bản Anh không còn chữ tiếng Việt; thuật ngữ th
   assert.equal(en['common.questions_other'], '{count} questions');
 });
 
-/* ---------- Hàm t() ---------- */
+/* ---------- Hàm t() / tStr() ---------- */
+// tStr() trả chuỗi thường (toast, textContent, setAttribute); t() bọc kết quả
+// trong rawHtml để chèn vào template html`` mà không bị escape lần hai.
 test('t(): số ít/số nhiều, escape biến, rawHtml, không bao giờ hiện tên khóa', async () => {
   await setLang('en');
-  assert.equal(t('common.questions', { count: 1 }), '1 question');
-  assert.equal(t('common.questions', { count: 5 }), '5 questions');
-  assert.equal(t('auth.wait.pending_sub', { name: '<script>alert(1)</script>' }), 'Hi &lt;script&gt;alert(1)&lt;/script&gt;. Your account has been sent to your teacher or an admin. Please come back after it is approved.');
-  assert.equal(t('auth.register.un_preview', { username: rawHtml('<b class="mono">doduybinh1104</b>') }), 'Your username will be <b class="mono">doduybinh1104</b> — please save it.');
-  assert.equal(t('khong.co.khoa.nay'), '', 'thiếu khóa phải trả chuỗi rỗng, không hiện tên khóa');
+  assert.equal(tStr('common.questions', { count: 1 }), '1 question');
+  assert.equal(tStr('common.questions', { count: 5 }), '5 questions');
+  assert.equal(tStr('auth.wait.pending_sub', { name: '<script>alert(1)</script>' }), 'Hi <script>alert(1)</script>. Your account has been sent to your teacher or an admin. Please come back after it is approved.', 'tStr() để biến thô (toast/textContent không giải entity)');
+  assert.equal(tHtml('auth.wait.pending_sub', { name: '<script>alert(1)</script>' }), 'Hi &lt;script&gt;alert(1)&lt;/script&gt;. Your account has been sent to your teacher or an admin. Please come back after it is approved.', 'tHtml() escape biến (xây HTML bằng template thường)');
+  // t() KHÔNG escape biến (trả Raw, html`` không escape lại): nội dung người
+  // dùng phải esc() trước khi đưa vào t() — assertion này khóa hành vi đó lại.
+  assert.deepEqual(t('auth.wait.pending_sub', { name: '<b>x</b>' }), { __edumax_raw: true, s: 'Hi <b>x</b>. Your account has been sent to your teacher or an admin. Please come back after it is approved.' }, 't() để biến thô — caller phải esc() nội dung người dùng');
+  assert.equal(tStr('auth.register.un_preview', { username: rawHtml('<b class="mono">doduybinh1104</b>') }), 'Your username will be <b class="mono">doduybinh1104</b> — please save it.');
+  assert.equal(tStr('khong.co.khoa.nay'), '', 'thiếu khóa phải trả chuỗi rỗng, không hiện tên khóa');
+  assert.deepEqual(t('common.questions', { count: 1 }), { __edumax_raw: true, s: '1 question' });
   await setLang('vi');
-  assert.equal(t('common.questions', { count: 1 }), '1 câu hỏi');
-  assert.equal(t('common.questions', { count: 5 }), '5 câu hỏi');
+  assert.equal(tStr('common.questions', { count: 1 }), '1 câu hỏi');
+  assert.equal(tStr('common.questions', { count: 5 }), '5 câu hỏi');
+  assert.deepEqual(t('common.questions', { count: 1 }), { __edumax_raw: true, s: '1 câu hỏi' });
   assert.equal(getLang(), 'vi');
 });
 test('t(): thiếu bản Anh thì hiện tiếng Việt', async () => {
   const k = 'auth.login.title', saved = en[k];
   delete en[k]; // xóa khỏi từ điển Anh đã tải (cùng object mà i18n.js đang dùng)
-  try { await setLang('en'); assert.equal(t(k), vi[k]); } finally { en[k] = saved; await setLang('vi'); }
+  try { await setLang('en'); assert.equal(tStr(k), vi[k]); } finally { en[k] = saved; await setLang('vi'); }
 });
 test('errText(): dịch theo mã lỗi; thiếu mã thì dùng câu máy chủ', async () => {
   await setLang('en');
@@ -91,6 +99,40 @@ test('phần (a): trang xác thực trong app.js không còn chữ Việt viết
   // Các chuỗi xác thực phải nằm trong từ điển, không nằm trong app.js:
   for (const s of ['Chào mừng đến EduMax', 'Đăng ký tài khoản học sinh', 'Quên mật khẩu?', 'Hai mật khẩu chưa khớp.']) assert.ok(!noComments.includes(s), 'chuỗi "' + s + '" còn viết cứng trong app.js');
   for (const s of ['Chào mừng đến EduMax', 'Hai mật khẩu chưa khớp.']) assert.ok(Object.values(vi).includes(s), 'chuỗi "' + s + '" phải có trong từ điển vi.js');
+});
+
+/* ---------- Fragment từ điển: parity vi/en từng fragment ---------- */
+/* Phạm vi theo scripts/i18n-scope.json: mỗi commit (b)/(c)/(d) chỉ mang
+ * fragment trong phạm vi của nó; test bỏ qua fragment chưa tới lượt (file
+ * chưa có trong cây) để commit từng phần vẫn tự nhất quán. */
+test('fragment từ điển: mỗi fragment đủ khóa vi/en, cùng biến', async () => {
+  const { default: v } = await import('../public/i18n/vi.js'), { default: e } = await import('../public/i18n/en.js');
+  const scope = JSON.parse(readFileSync(new URL('../scripts/i18n-scope.json', import.meta.url), 'utf8'));
+  const frags = scope.fragments;
+  for (const f of frags) {
+    const { default: frag } = await import(`../public/i18n/frag.${f}.js`);
+    const vk = Object.keys(frag.vi).sort(), ek = Object.keys(frag.en).sort();
+    assert.deepEqual(ek, vk, `frag.${f}: khóa EN phải khớp khóa VI (thiếu/thừa: ` + JSON.stringify(vk.filter(k => !ek.includes(k))) + ' / ' + JSON.stringify(ek.filter(k => !vk.includes(k))) + ')');
+    for (const k of vk) assert.deepEqual(varsOf(frag.en[k]), varsOf(frag.vi[k]), `frag.${f}.${k}: biến EN phải khớp VI`);
+  }
+  assert.ok(Object.keys(v).length >= 200, 'từ điển gộp phải có ít nhất 200 khóa sau (b)(c)(d)');
+});
+
+/* ---------- Không còn chữ Việt viết cứng trong public/js (theo phạm vi) ---------- */
+/* Chỉ quét file trong scripts/i18n-scope.json: mỗi commit (b)/(c)/(d) mở
+ * rộng phạm vi theo đúng file nó mang; file ngoài phạm vi chưa được khẳng
+ * định. Khi (d) xong, phạm vi là toàn bộ public/js. */
+test('quét public/js trong phạm vi: không còn chữ Việt viết cứng ngoài allowlist', async () => {
+  const { scanLiterals, sentencesOf } = await import('../scripts/i18n-extract.mjs');
+  const allow = JSON.parse(readFileSync(new URL('../scripts/i18n-allowlist.json', import.meta.url), 'utf8'));
+  const scope = JSON.parse(readFileSync(new URL('../scripts/i18n-scope.json', import.meta.url), 'utf8'));
+  const allowed = (file, text) => allow.some(a => file.endsWith(a.file) && a.text === text);
+  const left = [];
+  for (const f of scope.files) {
+    const src = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    for (const lit of scanLiterals(src)) for (const s of sentencesOf(lit)) if (!allowed(f, s.text)) left.push(f + ':' + lit.line + ' ' + JSON.stringify(s.text));
+  }
+  assert.equal(left.length, 0, 'còn chữ Việt viết cứng ngoài allowlist:\n' + left.slice(0, 30).join('\n'));
 });
 
 /* ---------- Máy chủ: {code, vars, vi} + lưu ngôn ngữ theo tài khoản ---------- */

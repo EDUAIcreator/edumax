@@ -1,9 +1,14 @@
 /* Song ngữ VI/EN — khung dùng chung (phần a).
  * - Hai từ điển public/i18n/vi.js và en.js; chỉ tải ngôn ngữ đang dùng (từ
  *   điển tiếng Việt chỉ tải thêm khi cần làm dự phòng cho khóa thiếu).
- * - t('khóa', {biến}): thiếu bản dịch EN thì hiện tiếng Việt, KHÔNG BAO GIỜ
- *   hiện tên khóa. Biến chèn vào được làm sạch (escape HTML) nên họ tên chứa
- *   mã HTML không chạy. Số ít/số nhiều tiếng Anh: khóa _one/_other + {count}.
+ * - Ba hàm, ba ngữ cảnh (KHÔNG lẫn): t() CHỈ trong template html`` — trả
+ *   Raw, KHÔNG escape biến (nội dung người dùng phải esc() trước, hoặc
+ *   rawHtml() cho HTML đã làm sạch); tStr() trả chuỗi thường, biến thô
+ *   (toast/textContent/setAttribute/document.title); tHtml() trả chuỗi
+ *   thường, biến ĐÃ escape (template thường rồi gán innerHTML). Đưa biến
+ *   thô vào t() là lỗ hổng XSS. Thiếu bản dịch EN thì hiện tiếng Việt,
+ *   KHÔNG BAO GIỜ hiện tên khóa. Số ít/số nhiều tiếng Anh: khóa _one/_other
+ *   + {count}.
  * - Ngôn ngữ mặc định tiếng Việt; không tự đổi theo ngôn ngữ trình duyệt.
  *   Chưa đăng nhập lưu trên máy (localStorage 'edumax-lang'); đã đăng nhập
  *   lưu theo tài khoản (cột users.lang, API setLang) để máy khác cũng đúng.
@@ -57,9 +62,11 @@ export async function initLang(accountLang) {
   await setLang(l);
   return l;
 }
-/** Dịch một khóa. Thiếu ở ngôn ngữ hiện tại → tiếng Việt; thiếu cả hai →
- *  chuỗi rỗng (không bao giờ hiện tên khóa) + ghi lỗi ra console. */
-export function t(key, vars = {}) {
+/** Dịch một khóa thành CHUỖI THƯỜNG, biến KHÔNG escape (dùng cho toast,
+ *  textContent, setAttribute, document.title, gán thuộc tính DOM... — những
+ *  nơi nhận văn bản thô, không phải HTML). Thiếu ở ngôn ngữ hiện tại → tiếng
+ *  Việt; thiếu cả hai → chuỗi rỗng (không bao giờ hiện tên khóa). */
+export function tStr(key, vars = {}) {
   let s;
   const count = vars.count;
   const pick = d => {
@@ -80,25 +87,50 @@ export function t(key, vars = {}) {
   return String(s).replace(/\{(\w+)\}/g, (m, k) => {
     const v = vars[k];
     if (v === undefined) return m;
-    if (v && v.__edumax_raw === true) return v.s; // đã làm sạch ở nơi gọi
+    if (v && v.__edumax_raw === true) return v.s;
+    return String(v);
+  });
+}
+/** Dịch một khóa thành CHUỖI THƯỜNG, biến ĐÃ escape (dùng khi tự xây HTML
+ *  bằng template literal thường — vd phiếu in slips.mjs — rồi gán innerHTML).
+ *  Khác tStr(): tStr() để biến thô vì toast/textContent không giải entity. */
+export function tHtml(key, vars = {}) {
+  let s;
+  const count = vars.count;
+  const pick = d => {
+    if (!d) return undefined;
+    if (count !== undefined) {
+      const k1 = count === 1 ? key + '_one' : key + '_other';
+      if (d[k1] !== undefined) return d[k1];
+    }
+    return d[key];
+  };
+  s = pick(dict) ?? pick(dictVi);
+  if (s === undefined) {
+    if (!dictVi && !loading) loadDict('vi').then(d => { dictVi = d; }).catch(() => {});
+    console.error('[i18n] missing key:', key);
+    return '';
+  }
+  return String(s).replace(/\{(\w+)\}/g, (m, k) => {
+    const v = vars[k];
+    if (v === undefined) return m;
+    if (v && v.__edumax_raw === true) return v.s;
     return escHtml(v);
   });
 }
-/* --- Công thức (phần 2): tStr() là tên mà exam.js (phần 1) đã import nhưng
- * i18n.js chưa từng export (t() ở trên đã trả chuỗi thường, đúng nghĩa của
- * tStr) nên trang dùng exam.js sẽ lỗi nạp module. Giữ alias này; agent song
- * ngữ đang viết lại file này thì giữ lại tStr khi gộp. --- */
-export const tStr = t;
+/** Dịch một khóa để chèn vào template html`` (trả Raw — không bị escape lần
+ *  hai; biến đã được làm sạch một lần trong tStr). */
+export function t(key, vars = {}) { return rawHtml(tStr(key, vars)); }
 /** Câu lỗi cho người dùng từ lỗi API: có mã lỗi thì dịch theo mã (tiếng
  *  Việt giữ nguyên câu cụ thể máy chủ gửi), không mã thì dùng câu gốc. */
 export function errText(e) {
-  if (!e) return t('common.error');
+  if (!e) return tStr('common.error');
   if (e.errCode) {
-    if (lang === 'vi') return e.message || t('common.error');
-    const s = t('err.' + e.errCode, e.vars || {});
-    return s || e.message || t('common.error');
+    if (lang === 'vi') return e.message || tStr('common.error');
+    const s = tStr('err.' + e.errCode, e.vars || {});
+    return s || e.message || tStr('common.error');
   }
-  return e.message || t('common.error');
+  return e.message || tStr('common.error');
 }
 
 /* ---------- Ngày, giờ, số: luôn giờ Việt Nam ---------- */
@@ -106,11 +138,12 @@ const TZ = 'Asia/Ho_Chi_Minh';
 const locale = () => (lang === 'en' ? 'en-GB' : 'vi-VN');
 export const fmtDate = ts => ts ? new Date(ts).toLocaleDateString(locale(), { timeZone: TZ, day: '2-digit', month: lang === 'en' ? 'short' : '2-digit', year: 'numeric' }) : '';
 export const fmtTime = ts => ts ? new Date(ts).toLocaleTimeString(locale(), { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-/** Điểm: VI "8,5 điểm", EN "8.5 points" (1 → "1 point"). */
+/** Điểm: VI "8,5 điểm", EN "8.5 points" (1 → "1 point"). Đơn vị qua từ điển
+ *  (common.points_one/other) — không viết cứng "điểm" trong helper. */
 export const fmtScore = n => {
   if (n === null || n === undefined) return '—';
   const num = Number(n).toLocaleString(locale(), { maximumFractionDigits: 2 });
-  return lang === 'en' ? `${num} ${Number(n) === 1 ? 'point' : 'points'}` : `${num} điểm`;
+  return `${num} ${tStr('common.points', { count: Number(n) })}`;
 };
 /** Số thập phân theo ngôn ngữ hiện tại (8,5 / 8.5). */
 export const fmtNum = (n, d = 2) => n === null || n === undefined ? '—' : Number(n).toLocaleString(locale(), { maximumFractionDigits: d });
