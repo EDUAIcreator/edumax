@@ -21,6 +21,7 @@ const base = {
   'common.back_home': 'Back to overview',
   'common.skip': 'Skip to main content',
   'common.dark': 'Switch light/dark theme',
+  'common.gentle': 'Gentle eyes (warm background)',
   'common.theme': 'Theme',
   'common.theme_palette': 'Colour palette',
   'common.lang_switch': 'Switch language',

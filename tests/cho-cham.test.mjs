@@ -50,7 +50,7 @@ const submitContest = async (student, contestId, essayMode = 'text') => {
     let v;
     if (q.type === 'mc') v = keys[q.id]?.answer ?? 0;
     else if (q.type === 'short') v = keys[q.id]?.answer ?? '';
-    else if (q.type === 'essay') { if (essayMode === 'blank') return null; v = essayMode === 'photo' ? '![ảnh bài làm](/file/test-anh-01)' : 'Bài làm mẫu cho câu tự luận.'; }
+    else if (q.type === 'essay') { if (essayMode === 'blank') return null; v = essayMode === 'photo' ? '![ảnh bài làm](/file/test-anh-01)' : essayMode === 'formula' ? 'Đáp án: $x^2+\\frac{1}{2}$.' : essayMode === 'code' ? 'def tinh(x):\n    return x * 2' : 'Bài làm mẫu cho câu tự luận.'; }
     else return null;
     return { id: q.id, v, t: Date.now() + i };
   }).filter(Boolean);
@@ -284,4 +284,113 @@ test('hồi quy: bài cũ chỉ có chữ vẫn mở, chấm được, điểm k
   const after = await A('result', { id: attId });
   assert.equal(after.score, 9); // MC 3 + ngắn 2 + tự luận 4
   await assertInvariant(A, cls, 'hồi quy sau khi chấm');
+});
+
+/* ---------- Phần A (28/12): cờ gợi ý, nhóm theo bài, thống kê đợt chấm ---------- */
+test('phần A: cờ ảnh/công thức/mã/gợi ý/nộp muộn/cần xem từ dữ liệu thật', async () => {
+  const cls = await mkClass(A, 'Lớp Cờ A'); enroll(cls, ['hs-a1', 'hs-a2']);
+  // Công thức + có hướng dẫn chấm → formula + sugg.
+  const exF = await mkExam(A, 'Đề công thức', [eq('co-e01', 'Tính giá trị.')], { essay: 10 });
+  const ctF = await mkContest(A, exF, [cls]);
+  await submitContest(S['hs-a1'], ctF, 'formula');
+  // Mã Python thụt lề, không hướng dẫn → code, không sugg.
+  const exC = await mkExam(A, 'Đề mã', [{ id: 'ma-e01', type: 'essay', text: 'Viết hàm.', guide: '' }], { essay: 10 });
+  const ctC = await mkContest(A, exC, [cls]);
+  await submitContest(S['hs-a1'], ctC, 'code');
+  // Chỉ ảnh → img + cần xem (không có chữ).
+  const exP = await mkExam(A, 'Đề ảnh', [eq('an-e01', 'Chụp bài làm.')], { essay: 10 });
+  const ctP = await mkContest(A, exP, [cls]);
+  const attP = await submitContest(S['hs-a2'], ctP, 'photo');
+  // Nộp muộn: nộp xong mới lùi hạn về trước lúc nộp.
+  db.prepare('UPDATE contests SET close_at=? WHERE id=?').run(Date.now() - 36e5, ctP);
+  const list = await pg(A, cls);
+  const byCt = id => list.items.find(i => i.contest_id === id);
+  assert.deepEqual(byCt(ctF).flags, { img: false, formula: true, code: false, late: false, sugg: true, review: false });
+  assert.deepEqual(byCt(ctC).flags, { img: false, formula: false, code: true, late: false, sugg: false, review: false });
+  assert.equal(byCt(ctP).flags.img, true);
+  assert.equal(byCt(ctP).flags.late, true); // nộp sau hạn
+  assert.equal(byCt(ctP).flags.review, true); // muộn + chỉ có ảnh
+  assert.equal(byCt(ctP).id, attP);
+  // Bài tự luận riêng: 6 ảnh thật (file đã tải lên, không chữ) → img + cần xem; tên bài rất dài vẫn đủ.
+  const longTitle = 'Bài tự luận dài ' + 'x'.repeat(180);
+  const es = await mkEssay(A, cls, longTitle, [{ id: 'sa-q01', text: 'Chụp 6 ảnh.', max: 10, guide: '' }]);
+  const imgIds = ['t-img-1', 't-img-2', 't-img-3', 't-img-4', 't-img-5', 't-img-6'];
+  for (const fid of imgIds) db.prepare('INSERT INTO files(id,owner,kind,name,mime,size,folder_id,deleted,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)').run(fid, uidOf['hs-a1'], 'img', 'anh.png', 'image/png', 100, null, 0, Date.now(), Date.now());
+  await submitEssayWork(S['hs-a1'], es, { 'sa-q01': { text: '', images: imgIds } });
+  const list2 = await pg(A, cls);
+  const six = list2.items.find(i => i.kind === 'essay' && i.essay_id === es);
+  assert.equal(six.title.length, longTitle.length);
+  assert.equal(six.flags.img, true); assert.equal(six.flags.review, true);
+  assert.equal(six.flags.sugg, false);
+  await assertInvariant(A, cls, 'cờ phần A');
+});
+
+test('phần A: nhóm theo bài (tổng/đã chấm/chờ) + đã chấm hôm nay + tốc độ đo thật', async () => {
+  // Giáo viên mới (gv.c): nhật ký chấm trống nên số "đã chấm hôm nay" và
+  // tốc độ đo được tuyệt đối, không nhiễu từ các test trước.
+  const C = client();
+  const { pass: passC } = await admin('createUser', { username: 'gv.c', name: 'GV C', role: 'teacher' });
+  await loginAs(C, 'gv.c', passC);
+  const cls = await mkClass(C, 'Lớp Nhóm A'); enroll(cls, ['hs-a1', 'hs-a2']);
+  const ex = await mkExam(C, 'Đề nhóm', [eq('nh-e01', 'Viết.')], { essay: 10 });
+  const ct = await mkContest(C, ex, [cls]);
+  const r1 = await submitContest(S['hs-a1'], ct, 'text');
+  const r2 = await submitContest(S['hs-a2'], ct, 'text');
+  let all = await pg(C);
+  let g = all.groups.find(x => x.kind === 'attempt' && x.id === ct && x.classId === cls);
+  assert.deepEqual([g.total, g.graded, g.pending], [2, 0, 2]);
+  assert.equal(all.stats.gradedToday, 0);
+  assert.equal(all.stats.paceMin, null); // chưa chấm bài nào: ẩn ước tính
+  await C('gradeEssay', { id: r1, points: { 'nh-e01': 7 } });
+  all = await pg(C);
+  g = all.groups.find(x => x.kind === 'attempt' && x.id === ct && x.classId === cls);
+  assert.deepEqual([g.total, g.graded, g.pending], [2, 1, 1]);
+  assert.equal(all.stats.gradedToday, 1);
+  assert.equal(all.stats.paceMin, null); // hôm nay mới 1 lần chấm: chưa đo được tốc độ
+  // Tốc độ đo thật: 2 lần chấm cách nhau 10 phút vào HÔM QUA (hôm nay chỉ
+  // có 1 lần nên ngày hôm qua là ngày gần nhất đủ 2 bài); mục còn chờ
+  // nên không tính vào "đã chấm hôm nay".
+  const ex2 = await mkExam(C, 'Đề nhóm 2', [eq('nh2-e01', 'Viết.')], { essay: 10 });
+  const ct2 = await mkContest(C, ex2, [cls]);
+  const r3 = await submitContest(S['hs-a1'], ct2, 'text');
+  const gvC = db.prepare("SELECT id FROM users WHERE username='gv.c'").get().id;
+  const ymd = new Date(Date.now() + 7 * 36e5 - 864e5).toISOString().slice(0, 10);
+  const t0 = Date.parse(ymd + 'T10:00:00+07:00');
+  db.prepare('INSERT INTO audit(user_id,action,target,at) VALUES(?,?,?,?)').run(gvC, 'chấm tự luận', r2, t0);
+  db.prepare('INSERT INTO audit(user_id,action,target,at) VALUES(?,?,?,?)').run(gvC, 'chấm tự luận', r3, t0 + 10 * 6e4);
+  all = await pg(C);
+  assert.equal(all.stats.gradedToday, 1); // r2, r3 còn chờ nên không tính
+  assert.equal(all.stats.paceMin, 10);
+  await assertInvariant(C, cls, 'nhóm phần A');
+});
+
+test('phần A: 45 bài chờ — thẻ 45, nhóm 45, tổng 45', async () => {
+  const cls = await mkClass(A, 'Lớp 45 Bài');
+  const names25 = Array.from({ length: 25 }, (_, i) => `hs-n${String(i + 1).padStart(2, '0')}`);
+  enroll(cls, names25);
+  const rows20 = Array.from({ length: 20 }, (_, i) => [`hs-m${String(i + 1).padStart(2, '0')}`, `Học Sinh M${i + 1}`]);
+  const mk = async (t, rows, classId) => { const r = await t('bulkStudents', { class_id: classId, rows, confirm: true }); for (const row of r.rows) { const c = client(); await loginAs(c, row.username, row.pass); S[row.username] = c; } return r.rows; };
+  await mk(A, rows20, cls);
+  const ex = await mkExam(A, 'Đề 45', [eq('b45-e01', 'Viết một đoạn văn.')], { essay: 10 });
+  const ct = await mkContest(A, ex, [cls]);
+  for (const u of [...names25, ...rows20.map(r => r[0])]) await submitContest(S[u], ct, 'text');
+  await assertInvariant(A, cls, '45 bài chờ');
+  const list = await pg(A, cls);
+  assert.equal(list.items.length, 45);
+  const g = (await pg(A)).groups.find(x => x.kind === 'attempt' && x.id === ct && x.classId === cls);
+  assert.deepEqual([g.total, g.graded, g.pending], [45, 0, 45]);
+});
+
+test('phần A: chấm bài sau không đổi điểm bài đã chấm trước', async () => {
+  const cls = await mkClass(A, 'Lớp Điểm Cũ'); enroll(cls, ['hs-a1', 'hs-a2']);
+  const ex = await mkExam(A, 'Đề điểm cũ', [eq('dc-e01', 'Viết.')], { essay: 10 });
+  const ct = await mkContest(A, ex, [cls]);
+  const r1 = await submitContest(S['hs-a1'], ct, 'text');
+  const r2 = await submitContest(S['hs-a2'], ct, 'text');
+  await A('gradeEssay', { id: r1, points: { 'dc-e01': 8 } });
+  assert.equal((await A('result', { id: r1 })).score, 8);
+  await A('gradeEssay', { id: r2, points: { 'dc-e01': 5 } });
+  assert.equal((await A('result', { id: r1 })).score, 8); // bài cũ không đổi
+  assert.equal((await A('result', { id: r2 })).score, 5);
+  await assertInvariant(A, cls, 'điểm cũ');
 });

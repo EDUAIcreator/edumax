@@ -73,7 +73,7 @@ def('setPrefs', ANY, (u, d) => { const p = J(u.prefs) || {};
   /* --- Chuỗi học tập (mục 2): nhịp tự chọn Nhẹ 1 / Vừa 2 / Bứt phá 3,
      giá trị lạ thì về mặc định Vừa (2). --- */
   const pace = d.streakPace === undefined ? sanitizePace(p.streakPace) : sanitizePace(d.streakPace);
-  run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak, streakSound: d.streakSound === undefined ? !!p.streakSound : !!d.streakSound /* --- Chuỗi học tập (phần 3): âm thanh ăn mừng, mặc định tắt --- */, streakRemind: d.streakRemind === undefined ? (p.streakRemind !== false) : !!d.streakRemind, streakCard: card, streakAcc: acc, streakPace: pace }), u.id); }, true);
+  run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify({ ...p, dark: d.dark === undefined ? !!p.dark : !!d.dark, theme: d.theme === undefined ? (Number.isInteger(p.theme) ? p.theme : 0) : int(d.theme, 0, 5, 'Bảng màu'), gentle: d.gentle === undefined ? !!p.gentle : !!d.gentle /* --- Chờ chấm (phần A): chế độ "Dịu mắt" nền ấm --- */, hideStreak: d.hideStreak === undefined ? !!p.hideStreak : !!d.hideStreak, streakSound: d.streakSound === undefined ? !!p.streakSound : !!d.streakSound /* --- Chuỗi học tập (phần 3): âm thanh ăn mừng, mặc định tắt --- */, streakRemind: d.streakRemind === undefined ? (p.streakRemind !== false) : !!d.streakRemind, streakCard: card, streakAcc: acc, streakPace: pace }), u.id); }, true);
 def('changePassword', ANY, (u, d) => {
   limit('cp' + u.id, 10, 6e5);
   if (!check(d.old || '', u.pass)) throw new E('Mật khẩu hiện tại không đúng.', 400, 'auth_wrong_current');
@@ -188,16 +188,76 @@ const classIcon = v => { const s = String(v ?? '').trim(); if (!s) return null; 
  * tổng (dedupe theo id bài), nhưng mỗi thẻ lớp vẫn hiện 1. Kỳ thi mở
  * bằng mã (không giao lớp nào) không thuộc lớp nào nên không đếm ở đây
  * — chấm qua trang Kỳ thi. --- */
+/* --- Chờ chấm (phần A, 28/12): cờ gợi ý cho từng bài chờ — CHỈ đọc dữ liệu
+ * đã có, không tự cho điểm, không đổi cách đếm. "Gợi ý" ở đây = hướng dẫn
+ * chấm (guide) hoặc bảng tiêu chí đã gắn cho câu chờ chấm; máy không bao
+ * giờ tự sinh điểm. Ảnh trong bài làm kỳ thi nằm trong chữ đáp án dạng
+ * `![...](/file/<id>)`; bài tự luận riêng lưu mảng images. --- */
+const ccAnsText = v => typeof v === 'string' ? v : String(v?.text || '');
+const ccAnsImages = v => Array.isArray(v?.images) ? v.images : [...ccAnsText(v).matchAll(/!\[[^\]\n]*\]\(\/file\/([\w-]+)\)/g)].map(m => m[1]);
+const ccHasFormula = t => /\$[^$\n]{1,200}\$|\\ce\s*\{|\\(frac|sqrt|sum|prod|int|lim|log|sin|cos|tan|pi|Delta|alpha|beta|theta)\b/.test(t);
+const ccHasCode = t => /```/.test(t) || /(^|\n)[ \t]{2,}\S/.test(t) || /(^|\n)\s*(def |class |import |from \w+ import |print\(|input\(|for \s+\w+\s+in\s|while\s|if\s+.+:\s*$|return\s+\S|elif\s|else:)/m.test(t);
+/** Cờ cho một bài chờ: ảnh / công thức / mã / nộp muộn / có gợi ý / cần xem.
+ * pendQs: câu tự luận còn chờ; ansOf: qid → đáp án thô; guideOf: qid →
+ * có hướng dẫn chấm hoặc bảng tiêu chí; due: hạn nộp (null = không hạn). */
+const ccFlags = (pendQs, ansOf, guideOf, due, submitted, round) => {
+  let img = false, formula = false, code = false, sugg = false, anyText = false;
+  for (const q of pendQs) {
+    const v = ansOf(q.id), t = ccAnsText(v);
+    if (ccAnsImages(v).length) img = true;
+    if (t.trim()) anyText = true;
+    if (ccHasFormula(t)) formula = true;
+    if (ccHasCode(t)) code = true;
+    if (guideOf(q.id)) sugg = true;
+  }
+  const late = !!due && submitted > due;
+  return { img, formula, code, late, sugg, review: late || round != null || (img && !anyText) };
+};
+/* --- Chờ chấm (phần A): thống kê đợt chấm của chính giáo viên này, đọc từ
+ * nhật ký kiểm toán (audit) — các lần chấm đã ghi: 'chấm tự luận', 'chấm
+ * bài tự luận', 'chấm theo tiêu chí', 'chấm bài tự luận theo tiêu chí'.
+ * gradedToday: số bài khác nhau đã chấm xong hôm nay (trừ bài còn chờ).
+ * paceMin: phút/bài đo thật — ngày gần nhất (14 ngày) có ≥2 bài, lấy
+ * khoảng thời gian từ lần chấm đầu tới lần cuối chia cho (số bài − 1);
+ * không đo được thì null và giao diện ẩn phần ước tính thời gian. --- */
+const ccGradeActions = ['chấm tự luận', 'chấm bài tự luận', 'chấm theo tiêu chí', 'chấm bài tự luận theo tiêu chí'];
+function ccGradingStats(u, pendingIds) {
+  const rows = all(`SELECT target,at FROM audit WHERE user_id=? AND action IN (?,?,?,?) AND at>? ORDER BY at`, u.id, ...ccGradeActions, now() - 14 * DAY);
+  const byDay = new Map();
+  for (const r of rows) {
+    const d = byDay.get(vnDate(r.at)) || { targets: new Map() };
+    const t = d.targets.get(r.target) || { first: r.at, last: r.at };
+    t.last = r.at; d.targets.set(r.target, t); byDay.set(vnDate(r.at), d);
+  }
+  const today = byDay.get(vnDate())?.targets || new Map();
+  let gradedToday = 0; for (const id of today.keys()) if (!pendingIds.has(id)) gradedToday++;
+  let paceMin = null;
+  for (const day of [...byDay.keys()].sort().reverse()) {
+    const ts = [...byDay.get(day).targets.values()];
+    if (ts.length < 2) continue;
+    const span = (Math.max(...ts.map(t => t.last)) - Math.min(...ts.map(t => t.first))) / 6e4;
+    if (span < 1) continue;
+    paceMin = Math.round(span / (ts.length - 1) * 10) / 10; break;
+  }
+  return { gradedToday, paceMin };
+}
 function pendingGrading(u, opts = {}) {
   const isAdmin = adm(u);
   const onlyClass = opts.class_id || null;
   const scopeClasses = all(isAdmin ? 'SELECT id,name FROM classes ORDER BY name' : 'SELECT id,name FROM classes WHERE teacher_id=? ORDER BY name', ...(isAdmin ? [] : [u.id]));
   const classById = new Map(scopeClasses.map(c => [c.id, c]));
   const classIds = onlyClass ? (classById.has(onlyClass) ? [onlyClass] : []) : [...classById.keys()];
-  const empty = { total: 0, byClass: {}, leftTotal: 0, leftByClass: {}, items: [], left: [] };
+  const empty = { total: 0, byClass: {}, leftTotal: 0, leftByClass: {}, items: [], left: [], groups: [], stats: null };
   if (!classIds.length) return empty;
   const inScope = new Set(classIds);
   const memberSet = new Set(all(`SELECT class_id,user_id FROM members WHERE status='active'`).map(r => r.class_id + ':' + r.user_id));
+  /* --- Chờ chấm (phần A): bảng tiêu chí đã gắn (kind:set/essay) để tính cờ
+   * "đã có gợi ý" cho từng câu chờ chấm. --- */
+  const linkSet = new Set(all(isAdmin ? 'SELECT kind,target_id,question_id FROM rubric_links' : `SELECT l.kind,l.target_id,l.question_id FROM rubric_links l JOIN rubrics r ON r.id=l.rubric_id WHERE r.owner=?`, ...(isAdmin ? [] : [u.id])).map(r => r.kind + ':' + r.target_id + ':' + r.question_id));
+  /* --- Chờ chấm (phần A): tổng theo (bài, lớp) — đếm cả bài đã chấm xong
+   * để thẻ bài hiện "x/y đã chấm"; chỉ tính học sinh đang trong lớp. --- */
+  const grp = new Map();
+  const grpGet = (kind, id, cid) => { const k = kind + ':' + id + ':' + cid; let g = grp.get(k); if (!g) grp.set(k, g = { kind, id, classId: cid, total: 0, graded: 0, pending: 0 }); return g; };
   const userClasses = new Map();
   for (const r of all(`SELECT m.user_id,c.name FROM members m JOIN classes c ON c.id=m.class_id WHERE m.status='active' ORDER BY c.name`)) { const l = userClasses.get(r.user_id) || []; l.push(r.name); userClasses.set(r.user_id, l); }
   const contestClasses = new Map();
@@ -212,20 +272,24 @@ function pendingGrading(u, opts = {}) {
   };
   // Bài làm kỳ thi: grade() là nguồn đúng duy nhất (câu tự luận đã trả
   // lời mà chưa có điểm tay → pending; bỏ trống → 0 điểm, không chờ).
-  const attempts = all(`SELECT a.*, s.contest_id, s.title set_title, s.content, s.answers skeys, s.groups, c.title contest_title, c.owner contest_owner, c.class_id contest_class_id, e.deleted exam_deleted, e.title exam_title FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id LEFT JOIN exams e ON e.id=s.exam_id WHERE a.kind='contest' AND a.submitted IS NOT NULL${isAdmin ? '' : ' AND c.owner=?'} ORDER BY a.submitted`, ...(isAdmin ? [] : [u.id]));
+  const attempts = all(`SELECT a.*, s.contest_id, s.title set_title, s.content, s.answers skeys, s.groups, c.title contest_title, c.owner contest_owner, c.class_id contest_class_id, c.close_at contest_close, e.deleted exam_deleted, e.title exam_title FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id LEFT JOIN exams e ON e.id=s.exam_id WHERE a.kind='contest' AND a.submitted IS NOT NULL${isAdmin ? '' : ' AND c.owner=?'} ORDER BY a.submitted`, ...(isAdmin ? [] : [u.id]));
   for (const a of attempts) {
     if (a.exam_deleted) continue;
+    const attributed = [...new Set([...(contestClasses.get(a.contest_id) || []), ...(a.contest_class_id ? [a.contest_class_id] : [])])];
+    if (!attributed.some(cid => inScope.has(cid))) continue;
     const r = grade(J(a.content), J(a.skeys), J(a.groups), J(a.saved), a.branch, J(a.manual));
+    /* --- Chờ chấm (phần A): tổng theo (bài, lớp) — đếm cả bài đã chấm. --- */
+    for (const cid of attributed.filter(cid => inScope.has(cid) && memberSet.has(cid + ':' + a.user_id))) { const g = grpGet('attempt', a.contest_id, cid); g.total++; if (!r.pending) g.graded++; }
     if (!r.pending) continue;
     const pendQs = J(a.content).filter(q => q.type === 'essay' && r.detail[q.id]?.pts === null);
     if (!pendQs.length) continue;
     const st = one('SELECT id,name,username FROM users WHERE id=?', a.user_id); if (!st) continue;
-    const attributed = [...new Set([...(contestClasses.get(a.contest_id) || []), ...(a.contest_class_id ? [a.contest_class_id] : [])])];
-    if (!attributed.some(cid => inScope.has(cid))) continue;
-    place({ kind: 'attempt', id: a.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: a.contest_title, set_title: a.set_title, exam_title: a.exam_title, pending: pendQs.length, submitted: a.submitted, round: null, first_qid: pendQs[0].id, contest_id: a.contest_id, set_id: a.set_id }, attributed);
+    const keys = J(a.skeys), saved = J(a.saved);
+    const flags = ccFlags(pendQs, qid => saved[qid], qid => !!keys[qid]?.guide || linkSet.has('set:' + a.set_id + ':' + qid), a.contest_close, a.submitted, null);
+    place({ kind: 'attempt', id: a.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: a.contest_title, set_title: a.set_title, exam_title: a.exam_title, pending: pendQs.length, submitted: a.submitted, round: null, first_qid: pendQs[0].id, contest_id: a.contest_id, set_id: a.set_id, flags }, attributed);
   }
   // Bài tự luận riêng: bản nộp lại mới nhất quyết định trạng thái chờ.
-  const subs = all(`SELECT es.*, e.title essay_title, e.class_id essay_class_id, e.owner essay_owner, e.questions FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE es.submitted IS NOT NULL${isAdmin ? '' : ' AND e.owner=?'} ORDER BY es.submitted`, ...(isAdmin ? [] : [u.id]));
+  const subs = all(`SELECT es.*, e.title essay_title, e.class_id essay_class_id, e.owner essay_owner, e.due essay_due, e.questions FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE es.submitted IS NOT NULL${isAdmin ? '' : ' AND e.owner=?'} ORDER BY es.submitted`, ...(isAdmin ? [] : [u.id]));
   const roundsBySub = new Map();
   if (subs.length) {
     const ph = subs.map(() => '?').join(',');
@@ -237,21 +301,32 @@ function pendingGrading(u, opts = {}) {
     const latest = rounds.length ? rounds[rounds.length - 1] : null;
     const scores = J((latest || es).scores) || {};
     const graded = (latest || es).graded;
+    /* --- Chờ chấm (phần A): tổng theo (bài, lớp) — đếm cả bài đã chấm. --- */
+    if (memberSet.has(es.essay_class_id + ':' + es.user_id)) { const g = grpGet('essay', es.essay_id, es.essay_class_id); g.total++; if (graded) g.graded++; }
     if (graded) continue;
     const qs = J(es.questions) || [];
     const pendQs = qs.filter(q => scores[q.id] === null || scores[q.id] === undefined || scores[q.id] === '');
     if (!pendQs.length) continue;
     const st = one('SELECT id,name,username FROM users WHERE id=?', es.user_id); if (!st) continue;
-    place({ kind: 'essay', id: es.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: es.essay_title, pending: pendQs.length, submitted: es.submitted, round: latest ? latest.round : null, first_qid: pendQs[0].id, essay_id: es.essay_id }, [es.essay_class_id]);
+    const qById = new Map(qs.map(q => [q.id, q]));
+    const answers = J((latest || es).answers) || {};
+    const flags = ccFlags(pendQs, qid => answers[qid], qid => !!qById.get(qid)?.guide || linkSet.has('essay:' + es.essay_id + ':' + qid), es.essay_due, es.submitted, latest ? latest.round : null);
+    place({ kind: 'essay', id: es.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: es.essay_title, pending: pendQs.length, submitted: es.submitted, round: latest ? latest.round : null, first_qid: pendQs[0].id, essay_id: es.essay_id, flags }, [es.essay_class_id]);
   }
   const sortOld = (x, y) => x.submitted - y.submitted;
   const outItems = [...items.values()].sort(sortOld), outLeft = [...leftItems.values()].sort(sortOld);
   if (onlyClass) {
     const f = l => l.filter(it => it.classes.some(c => c.id === onlyClass));
     const fi = f(outItems), fl = f(outLeft);
-    return { total: fi.length, byClass: { [onlyClass]: fi.length }, leftTotal: fl.length, leftByClass: { [onlyClass]: fl.length }, items: fi, left: fl };
+    return { total: fi.length, byClass: { [onlyClass]: fi.length }, leftTotal: fl.length, leftByClass: { [onlyClass]: fl.length }, items: fi, left: fl, groups: [], stats: null };
   }
-  return { total: outItems.length, byClass, leftTotal: outLeft.length, leftByClass, items: outItems, left: outLeft };
+  /* --- Chờ chấm (phần A): chỉ giữ nhóm còn bài chờ; thống kê đợt chấm
+   * tính một lần ở đây (không chạy ở nhánh onlyClass để thẻ lớp không
+   * phải truy vấn nhật ký thêm lần nào). --- */
+  for (const it of outItems) for (const c of it.classes) { const g = grp.get(it.kind + ':' + (it.kind === 'attempt' ? it.contest_id : it.essay_id) + ':' + c.id); if (g) g.pending++; }
+  const groups = [...grp.values()].filter(g => g.pending > 0).map(g => ({ ...g, className: classById.get(g.classId)?.name || '' }));
+  const pendingIds = new Set([...outItems, ...outLeft].map(it => it.id));
+  return { total: outItems.length, byClass, leftTotal: outLeft.length, leftByClass, items: outItems, left: outLeft, groups, stats: { ...ccGradingStats(u, pendingIds), oldest: outItems[0]?.submitted || null } };
 }
 def('pendingGrading', T, (u, d) => pendingGrading(u, { class_id: d.class_id || null }));
 /* --- Lớp học (phần a): số liệu thêm cho thẻ lớp — điểm TB lớp, bài đang mở,

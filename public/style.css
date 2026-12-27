@@ -868,3 +868,71 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 .arena-result h2{margin-bottom:6px}
 @media(max-width:640px){.arena-levels{grid-template-columns:1fr}.arena-head .gold-av-img{width:44px;height:44px}.arena-count b{font-size:48px}}
 /* ================= Đấu trường — phần 1: Luyện với cá heo — hết ================= */
+
+/* ================= Chờ chấm (phần A, 28/12) — bắt đầu =================
+ * Nền dịu, thẻ trắng bo 18px, viền mảnh, bóng rất nhẹ, nhiều khoảng trống.
+ * Tiêu đề 26px, nội dung 16px, số cùng độ rộng (tabular-nums). Màu luôn
+ * kèm chữ (nhãn trong huy hiệu, không dùng màu làm tín hiệu duy nhất).
+ * Chuyển động dưới 200ms; tắt hẳn khi máy giảm chuyển động. */
+[data-gentle="1"]:not([data-dark="1"]){--bg:#f8f2e7;--card:#fffdf6;--soft:#f3ecdb;--line:#e6dcc4;--ps:#f7ead0}
+.cc{font-size:16px}
+.cc h1{font-size:26px;line-height:1.25}
+.cc-num{font-variant-numeric:tabular-nums}
+.cc-hero{display:flex;gap:20px;align-items:center;background:linear-gradient(115deg,var(--ps),var(--card) 65%);border-radius:18px;padding:22px 24px}
+.cc-dolphin{width:104px;height:84px;flex:none}
+.cc-hero h1{margin:0 0 4px}
+.cc-hero p{margin:4px 0}
+.cc-hero-acts{margin-top:14px}
+.cc-hero-acts .btn[aria-disabled="true"]{opacity:.45;pointer-events:none}
+.cc-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 110px;gap:14px;margin-bottom:16px}
+.cc-stat{display:flex;flex-direction:column;gap:2px;justify-content:center;padding:16px 18px;margin:0;border-radius:18px}
+.cc-stat-n{font-size:30px;font-weight:800;line-height:1.15}
+.cc-stat-n.amber{color:var(--warn)}.cc-stat-n.green{color:var(--ok)}.cc-stat-n.blue{color:var(--p)}
+.cc-ring-wrap{align-items:center;padding:10px}
+.cc-ring{position:relative;width:76px;height:76px;margin:0 auto}
+.cc-ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:17px}
+.cc-ring-cap{display:block;text-align:center;font-size:12px;color:var(--mut);margin-top:6px}
+.cc-filters{border-radius:18px}
+.cc-filters .f{margin-bottom:0}
+.cc-chip{border:1px solid var(--line);background:var(--card);border-radius:20px;padding:6px 14px;font-weight:600;font-size:14.5px;color:var(--mut);cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.cc-chip[aria-pressed="true"]{background:var(--ps);border-color:var(--p);color:var(--pd)}
+.cc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.cc-card{border-radius:18px;margin:0;display:flex;flex-direction:column;gap:8px}
+.cc-card .cc-who{text-decoration:none;color:var(--ink)}
+.cc-card .avt-cell{align-items:center}
+.cc-title{font-weight:700;font-size:16.5px;text-decoration:none;color:var(--ink);overflow-wrap:anywhere}
+.cc-title:hover{text-decoration:underline}
+.cc-atitle{font-size:17px;margin:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cc-meta{margin:0}
+.cc-meta b{font-size:16px}
+.cc-badges{display:flex;flex-wrap:wrap;gap:6px}
+.cc-badge{display:inline-flex;gap:5px;align-items:center;border-radius:6px;padding:2px 9px;font-size:13px;font-weight:600;background:var(--soft);color:var(--mut);white-space:nowrap}
+.cc-badge svg.i{width:14px;height:14px}
+.cc-badge.img{background:var(--ps);color:var(--pd)}
+.cc-badge.fx{background:#f3e8fd;color:#6b21a8}
+.cc-badge.code{background:#e8eefc;color:#1d4e89}
+.cc-badge.sugg{background:#f3e8fd;color:#6b21a8}
+.cc-badge.late{background:var(--warns);color:var(--warn)}
+.cc-badge.review,.cc-badge.old{background:#fdeede;color:#b34700}
+[data-dark="1"] .cc-badge.fx,[data-dark="1"] .cc-badge.sugg{background:#3d2a5e;color:#d9bfff}
+[data-dark="1"] .cc-badge.code{background:#22344b;color:#a9cbf4}
+[data-dark="1"] .cc-badge.review,[data-dark="1"] .cc-badge.old{background:#4a2c14;color:#ffb27a}
+.cc-prog{display:flex;align-items:center;gap:10px}
+.cc-prog .prog{flex:1}
+.cc-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:4px}
+.cc-empty{text-align:center;padding:44px 20px;border-radius:18px}
+.cc-empty .cc-dolphin{width:132px;height:106px;margin:0 auto 8px;display:block}
+.cc-empty h3{margin:6px 0 4px;font-size:20px}
+.cc-empty p{color:var(--mut);margin:0}
+@media(max-width:768px){
+  .cc-hero{flex-direction:column;align-items:flex-start;gap:8px;padding:18px}
+  .cc-dolphin{width:84px;height:68px}
+  .cc-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cc-ring-wrap{grid-column:1/-1}
+  .cc-grid{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){
+  .cc *{transition:none!important;animation:none!important}
+  .cc-hero,.cc-card,.cc-stat{transition:none}
+}
+/* ================= Chờ chấm (phần A, 28/12) — hết ================= */

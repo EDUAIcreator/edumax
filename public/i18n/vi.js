@@ -21,6 +21,7 @@ const base = {
   'common.back_home': 'Về tổng quan',
   'common.skip': 'Đến nội dung chính',
   'common.dark': 'Đổi giao diện sáng/tối',
+  'common.gentle': 'Dịu mắt (nền ấm)',
   'common.theme': 'Giao diện',
   'common.theme_palette': 'Bảng màu',
   'common.lang_switch': 'Đổi ngôn ngữ',

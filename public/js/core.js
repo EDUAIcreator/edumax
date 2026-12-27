@@ -113,6 +113,18 @@ export const PART = { get mc() { return tStr('core.part_mc'); }, get tf() { retu
 export const tabs = (list, cur) => html`<div class="tabs" role="tablist">${list.map(([k, t]) => html`<button role="tab" data-a="tab" data-k="${k}" aria-selected="${k === cur}">${t}</button>`)}</div>`;
 export const seg = (list, cur, a = 'seg') => html`<div class="seg">${list.map(([k, t]) => html`<button type="button" data-a="${a}" data-k="${k}" aria-pressed="${String(k) === String(cur)}">${t}</button>`)}</div>`;
 export const reload = () => dispatchEvent(new Event('edumax-reload'));
+/* --- Chờ chấm (phần A): chế độ "Dịu mắt" — nền ấm, chữ giữ nguyên độ
+ * tương phản. Lưu cùng chỗ với bảng màu/tối (localStorage 'edumax-theme'
+ * + users.prefs qua API setPrefs); dataset.gentle để CSS đổi nền. --- */
+export const gentleOn = () => { try { return !!JSON.parse(localStorage.getItem('edumax-theme') || '{}').gentle; } catch { return false; } };
+export async function setGentle(on) {
+  const local = () => { try { return JSON.parse(localStorage.getItem('edumax-theme')) || {}; } catch { return {}; } };
+  const p = { theme: 0, dark: false, ...(st.me?.prefs || local()), gentle: !!on };
+  document.documentElement.dataset.gentle = p.gentle ? 1 : 0;
+  try { localStorage.setItem('edumax-theme', JSON.stringify(p)); } catch { }
+  if (st.me) { st.me.prefs = p; try { await api('setPrefs', p); } catch { /* vẫn đổi giao diện, lưu sau */ } }
+  return p.gentle;
+}
 export const onLeave = f => dispatchEvent(new CustomEvent('edumax-leave', { detail: f }));
 
 /* ================= Trạng thái hoạt động — nhịp tim (phần 2) — bắt đầu ================
