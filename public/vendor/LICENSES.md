@@ -51,3 +51,13 @@ GIỮ LẠI trên đĩa nhưng Phòng code v2 KHÔNG tải nữa (đã thay bằ
 CodeMirror 6). Giữ vì test cũ `tests/code-room.test.mjs` còn kiểm tra các
 file này tồn tại. Khi nào test cũ được cập nhật sang CodeMirror 6 thì xóa
 thư mục này.
+
+## KaTeX 0.16.47 + mhchem — hiển thị công thức (`public/vendor/katex/`)
+
+Giấy phép **MIT** (Khan Academy và cộng tác viên). Dùng để hiển thị công
+thức Toán/Lý/Hóa/Sinh/Tin trong đề, phương án, lời giải, bài làm, nhận xét
+(`public/js/core.js` — `rich()`). `katex.min.js` + `katex.min.css` + font
+đã có từ trước; phần mở rộng **mhchem** (`contrib/mhchem.min.js`, cùng
+phiên bản 0.16.47, tải từ jsdelivr) thêm năm 2026-12-27 để hiển thị phương
+trình hóa học `\ce{...}`. Không dùng CDN lúc chạy — mọi file đều lưu sẵn
+trong dự án, chỉ tải từ jsdelivr một lần khi lấy file về.

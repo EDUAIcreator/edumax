@@ -1,3 +1,4 @@
+import { tStr } from './i18n.js'; // công thức (phần 2): nhãn "công thức lỗi" theo ngôn ngữ
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = s => new Raw(s);
@@ -25,11 +26,50 @@ export const size = n => n > 1048576 ? num(n / 1048576, 1) + ' MB' : Math.max(1,
 export const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 const I = { home: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', cls: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5', folder: 'M3 6h7l2 2h9v11H3z', cal: 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4', pen: 'M4 20l1-5L16 4l4 4L9 19z', book: 'M5 4h14v16H7a2 2 0 010-4h12', bank: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', chat: 'M4 5h16v11H9l-5 4z', tag: 'M3 4h8l10 10-7 7L3 11zM7.5 8.5h.01', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', find: 'M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21', out: 'M10 4H4v16h6M9 12h12M17 8l4 4-4 4', sun: 'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19', moon: 'M20 14A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14z', plus: 'M12 5v14M5 12h14', dots: 'M12 4a1 1 0 100 2 1 1 0 000-2M12 11a1 1 0 100 2 1 1 0 000-2M12 18a1 1 0 100 2 1 1 0 000-2', x: 'M6 6l12 12M18 6L6 18', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', users: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-4 3-6 6.5-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 010 6M18 14.500c2.300.700 3.500 2.500 3.500 5.500', key: 'M8 19a5 5 0 100-10 5 5 0 000 10zM11.500 10.500L20 2M16 6l3 3', star: 'M12 3l2.800 5.800 6.200.900-4.500 4.400 1.100 6.300L12 17.400l-5.600 3 1.100-6.300L3 9.700l6.200-.900z', redo: 'M4 12a8 8 0 108-8H5M8 1L5 4l3 3', check: 'M4 12l5 5L20 6', menu: 'M4 6h16M4 12h16M4 18h16', img: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.500 9h.010', flag: 'M5 21V4h13l-3 4 3 4H5', user: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4', eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zM12 15a3 3 0 100-6 3 3 0 000 6z', eyeoff: 'M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24M1 1l22 22', code: 'M8 6L2 12l6 6M16 6l6 6-6 6' };
 export const ic = n => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n] || ''}"/></svg>`);
+/* --- Công thức (phần 2): hiển thị KaTeX + mhchem.
+ * - Công thức đúng hiện như thường; công thức dài được bọc .fx để cuộn riêng
+ *   trong ô của nó (không vỡ trang, không cuộn ngang cả trang trên điện thoại).
+ * - Công thức lỗi cú pháp: giáo viên/quản trị thấy huy hiệu đỏ ghi rõ lỗi gì
+ *   (kèm mã nguồn trong title); học sinh chỉ thấy dòng chữ thay thế, không
+ *   bao giờ thấy công thức vỡ hay mã LaTeX thô.
+ * - mhchem (phần mở rộng của KaTeX, vendored) cho \ce{...}; nếu chưa nạp
+ *   được thì công thức \ce không bị kết luận lỗi. --- */
+let MHCHEM = null;
+export function mhchemOk() {
+  if (MHCHEM === null) {
+    try { MHCHEM = typeof window !== 'undefined' && !!window.katex && (katex.renderToString('\\ce{H2O}', { throwOnError: true }), true); } catch { MHCHEM = false; }
+  }
+  return MHCHEM;
+}
+const katexErr = e => String(e?.message || e).replace(/^KaTeX parse error:\s*/, '');
+const katexOpts = disp => ({ displayMode: disp, throwOnError: true, trust: false, maxExpand: 200 });
+/** Liệt kê công thức lỗi trong một đoạn chữ: [{src, err}]. */
+export function formulaBad(s) {
+  const out = [];
+  if (typeof window === 'undefined' || !window.katex) return out;
+  for (const p of String(s ?? '').split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+\$)/)) {
+    const m = /^(\$\$?)([\s\S]+)\1$/.exec(p); if (!m) continue;
+    if (/\\ce\s*\{/.test(m[2]) && !mhchemOk()) continue; // mhchem chưa nạp: không kết luận lỗi
+    try { katex.renderToString(m[2], katexOpts(m[1] === '$$')); }
+    catch (e) { out.push({ src: m[2], err: katexErr(e) }); }
+  }
+  return out;
+}
+
 /** Văn bản có $LaTeX$, `mã` và khối \`\`\`; mọi phần khác được thoát ký tự. */
-export function rich(s) {
+export function rich(s, o = {}) {
+  const teacher = o.teacher ?? (st.me?.role === 'teacher' || st.me?.role === 'admin');
   const out = String(s ?? '').split(/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$)/).map(p => {
     if (p.startsWith('```') && p.length > 5) return `<pre>${esc(p.slice(3, -3).replace(/^\w*\n/, '').replace(/\n$/, ''))}</pre>`; if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
-    const m = /^(\$\$?)([\s\S]+)\1$/.exec(p); if (m && window.katex) try { return katex.renderToString(m[2], { displayMode: m[1] === '$$', throwOnError: true, trust: false, maxExpand: 200 }); } catch { } return esc(p);
+    const m = /^(\$\$?)([\s\S]+)\1$/.exec(p);
+    if (m && window.katex) {
+      try { return `<span class="fx${m[1] === '$$' ? ' fx-d' : ''}">${katex.renderToString(m[2], katexOpts(m[1] === '$$'))}</span>`; }
+      catch (e) {
+        if (teacher) return `<span class="fx-bad" role="alert" title="${esc(m[2])}">${esc(tStr('formula.bad_badge') || 'Công thức lỗi:')} ${esc(katexErr(e))}</span>`;
+        return `<span class="fx-miss" title="${esc(m[2])}">${esc(tStr('formula.bad_hidden') || '[công thức đang được sửa]')}</span>`;
+      }
+    }
+    return esc(p);
   }).join(''); return raw(`<div class="q">${out}</div>`);
 }
 export const qimg = id => id ? html`<img class="qimg" src="/file/${id}" alt="Hình của câu hỏi">` : '';

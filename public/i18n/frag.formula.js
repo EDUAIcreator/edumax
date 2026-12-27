@@ -16,6 +16,13 @@ export default {
     'formula.scan_field_options': 'Phương án',
     'formula.scan_field_guide': 'Hướng dẫn chấm',
     'formula.scan_field_explain': 'Lời giải',
+    /* --- Phần 2: hiển thị. --- */
+    'formula.bad_badge': 'Công thức lỗi:',
+    'formula.bad_hidden': '[công thức đang được sửa]',
+    'formula.bad_title': 'Có công thức hiển thị lỗi',
+    'formula.bad_hint': 'Sửa lại công thức trong trình soạn đề. Học sinh chỉ thấy dòng chữ thay thế, không thấy công thức vỡ.',
+    'formula.bad_q': 'Câu {n}',
+    'formula.word_export': 'Xuất file Word',
   },
   en: {
     'formula.unread_blocks_ready': 'Some formulas could not be read — fix them before assigning this exam',
@@ -31,5 +38,12 @@ export default {
     'formula.scan_field_options': 'Option',
     'formula.scan_field_guide': 'Grading guide',
     'formula.scan_field_explain': 'Explanation',
+    /* --- Part 2: display. --- */
+    'formula.bad_badge': 'Broken formula:',
+    'formula.bad_hidden': '[formula being fixed]',
+    'formula.bad_title': 'Some formulas do not render',
+    'formula.bad_hint': 'Fix the formula in the exam editor. Students only see a placeholder, never a broken formula.',
+    'formula.bad_q': 'Question {n}',
+    'formula.word_export': 'Export as Word',
   },
 };

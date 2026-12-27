@@ -59,3 +59,24 @@ export function scanText(text) {
 }
 /** Cảnh báo công thức chưa đọc được (dùng chung cho docx, grading, exam). */
 export const UNREAD_WARN = 'Có công thức hoặc hình cần làm lại';
+/** Đổi nội dung \ce{...} (hoặc công thức hóa gõ tay) sang chữ Unicode: số sau
+ * nguyên tố → chỉ số dưới, điện tích cuối → chỉ số trên, -> → →.
+ * Dùng khi xuất Word (phần 2): Word không hiểu \ce nên ghi thẳng chữ
+ * Unicode, lúc nhập lại vẫn đọc đúng (H₂SO₄, 2H₂O, Ba²⁺). */
+export function chemUnicode(s) {
+  const tok = t => {
+    const c = /^(\d+)(.+)$/.exec(t);
+    if (c && isChem(c[2])) return c[1] + chemTo(c[2]);
+    if (isChem(t)) return chemTo(t);
+    if (/[+-]$/.test(t)) { const r = chemTo(t); if (r !== t) return r; }
+    return null;
+  };
+  return String(s ?? '').split(/(\s+)/).map(w => {
+    if (!w.trim()) return w;
+    if (w === '->' || w === '-->') return '→';
+    if (w === '<->') return '↔';
+    if (w === '<=>' || w === '<->>') return '⇌';
+    if (w === '<-' || w === '<--') return '←';
+    return tok(w.replace(/[{}]/g, '').replace(/\^/g, '')) ?? w;
+  }).join('');
+}

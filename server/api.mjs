@@ -4,6 +4,7 @@ import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
+import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word
 import { scanText } from './formula.mjs';
 import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
@@ -965,6 +966,16 @@ export function csv(u, kind, id, classId, sep = ';') { return sheet(exportData(u
 export function xlsxExport(u, kind, id, classId) {
   const d = exportData(u, kind, id, classId);
   return xlsxBuffer({ name: d.name, widths: d.rows[0].map((_, i) => i === 0 ? 30 : i === 1 ? 18 : 22), header: d.rows[0], rows: d.rows.slice(1) });
+}
+
+
+/* --- Công thức (phần 2): xuất đề thi ra file Word, công thức LaTeX đổi sang
+ * OMML để mở bằng Word vẫn hiện đúng. Chỉ giáo viên sở hữu đề hoặc quản trị
+ * (exam() đã chặn học sinh và giáo viên khác). --- */
+export function wordExport(u, id) {
+  const e = exam(u, id);
+  const subjName = e.subject_id ? one('SELECT name FROM subjects WHERE id=?', e.subject_id)?.name : null;
+  return examToDocx({ title: e.title, subject: subjName, grade: e.grade, duration: e.duration, questions: J(e.questions) });
 }
 
 /* ---------- Chuỗi học tập ----------

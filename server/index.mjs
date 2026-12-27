@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { join, extname, normalize } from 'node:path'; import { gzipSync } from 'node:zlib';
 import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
-import { API, register, registerPreview, sweep, csv, xlsxExport, vnDate, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
+import { API, register, registerPreview, sweep, csv, xlsxExport, wordExport, vnDate, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
 /* --- Trạng thái hoạt động (phần 1): ghi "đã đăng nhập" khác với "đã vào nhưng chưa có nhịp tim nào" (xem server/activity.mjs) --- */
 import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
@@ -32,14 +32,16 @@ const server = createServer(async (req, res) => {
   const json = (s, d, h = {}) => { if (!res.headersSent) res.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h }).end(JSON.stringify(d ?? {})); };
   try {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
-    if (!/^\/(api|file|csv|xlsx)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); return statics(req, res, path); }
+    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); return statics(req, res, path); }
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
-    if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/')) {
+    if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/') || path.startsWith('/word/')) {
       if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl')); }
       const [, , k, id] = path.split('/'), cls = url.searchParams.get('class') || undefined;
       /* --- Xuất file (.xlsx): file Excel thật, mở mọi máy đều đúng cột --- */
       if (path.startsWith('/xlsx/')) { const b = xlsxExport(u, k, id, cls); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}-${vnDate()}.xlsx"`, 'Cache-Control': 'no-store' }).end(b); }
+      /* --- Xuất Word (công thức phần 2): đề thi ra file .docx, công thức LaTeX đổi sang OMML --- */
+      if (path.startsWith('/word/')) { if (k !== 'exam') throw new E('Không tìm thấy tệp.', 404); const b = wordExport(u, id); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="edumax-de-${vnDate()}.docx"`, 'Content-Length': b.length, 'Cache-Control': 'no-store' }).end(b); }
       /* --- Xuất CSV: giữ lựa chọn phụ, cho chọn dấu tách cột (?sep=, hoặc ;) --- */
       const t = csv(u, k, id, cls, url.searchParams.get('sep') === ',' ? ',' : ';'); return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}.csv"`, 'Cache-Control': 'no-store' }).end(t);
     }
