@@ -74,6 +74,8 @@ export function shareForm(e) { const m = e.share_meta && typeof e.share_meta ===
 export const renameForm = (kind, x) => modal({ title: 'Đổi tên', body: html`<label class="f"><span>Tên mới</span><input name="name" value="${x.title || x.name}" maxlength="200"></label>`, ok: async d => { await api('renameItem', { kind, id: x.id, name: d.name }); reload(); } });
 export const trashIt = (kind, id, to) => confirm('Chuyển vào thùng rác?', 'Bạn có thể khôi phục trong mục Thùng rác. Kết quả thi đã có không bị ảnh hưởng.', 'Chuyển vào thùng rác', async () => { await api('trashItem', { kind, id }); toast('Đã chuyển vào thùng rác.'); to ? GO(to) : reload(); });
 export async function view(m, [id]) {
+  /* --- Sửa iPhone 27/12 (R-024): khôi phục dòng tải đề bị mất khi gộp Công thức (phần 2) — render thiếu dòng này nên MỌI trang #/de/:id đều ném "e is not defined" rồi rơi vào "Không tải được nội dung" (đây mới là lỗi thật khi Chloe bấm vào đề). Dòng này giống hệt cây main a5e394a. --- */
+  const e = await api('exam', { id }), ks = [...new Set(e.questions.map(gkey))];
   /* --- Công thức (phần 2): liệt kê công thức lỗi cú pháp trong đề (câu nào,
    * chỗ nào, lỗi gì) để giáo viên sửa; học sinh không vào được trang này. --- */
   const fb = e.questions.flatMap((q, i) => ['text', 'guide', 'explain'].flatMap(f => formulaBad(q[f] || '').map(b => ({ ...b, q: i, field: f }))).concat((q.options || []).flatMap((o, j) => formulaBad(o || '').map(b => ({ ...b, q: i, field: 'options', opt: j })))));

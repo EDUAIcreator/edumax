@@ -1,9 +1,14 @@
 // Khung điện thoại EduMax — thanh dưới, thanh trên gọn, bảng trượt, giữ vị trí cuộn + bộ lọc.
 // Chỉ kích hoạt dưới 900px; không đổi API, phân quyền hay cách tính điểm.
 // Nạp qua <script type="module" src="/js/mobile.js"> (xem .preview/mobile/WIRING.md).
-import { $, $$, api, html, put, st, ic } from './core.js';
+import { $, $$, api, html, put, raw, st, ic, PATHS } from './core.js';
+import { tStr } from './i18n.js'; /* --- Sửa iPhone 27/12 (R-024): nhãn "Hôm nay" qua tStr() — t() trả Raw object, gán vào template literal thường sẽ thành "[object Object]". --- */
+import { BELL } from './bell.js'; /* --- Sửa iPhone 27/12 (R-024): icon chuông dùng chung với sidebar, thay cho ic('chat'). --- */
 
 const MQ = matchMedia('(max-width: 900px)');
+/* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
+   đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
+const APP_VERSION = '2026.12.27-iphone.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
@@ -12,16 +17,16 @@ const sleep0 = () => new Promise(r => requestAnimationFrame(r));
 
 /* ---------- Thanh dưới ---------- */
 const NAV_S = [
-  { h: '#/', icon: 'home', label: 'Trang chủ', match: p => p === '/' },
-  { h: '#/ky-thi', icon: 'cal', label: 'Bài tập', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') || p.startsWith('/vao-thi') },
-  { h: '#/luyen-de', icon: 'bank', label: 'Luyện tập', match: p => p === '/luyen-de' || p.startsWith('/luyen/') || p.startsWith('/ngan-hang/') },
-  { h: '#/tai-lieu', icon: 'book', label: 'Học liệu', match: p => p === '/tai-lieu' || p.startsWith('/tai-lieu/') },
+  { h: PATHS.today, icon: 'home', label: 'Hôm nay', i18n: 'mobile.today', match: p => p === '/' || p === '/hom-nay' },
+  { h: '/ky-thi', icon: 'cal', label: 'Bài tập', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') || p.startsWith('/vao-thi') },
+  { h: '/luyen-de', icon: 'bank', label: 'Luyện tập', match: p => p === '/luyen-de' || p.startsWith('/luyen/') || p.startsWith('/ngan-hang/') },
+  { h: '/tai-lieu', icon: 'book', label: 'Học liệu', match: p => p === '/tai-lieu' || p.startsWith('/tai-lieu/') },
 ];
 const NAV_T = [
-  { h: '#/', icon: 'home', label: 'Trang chủ', match: p => p === '/' },
-  { h: '#/lop-hoc', icon: 'cls', label: 'Lớp', match: p => p === '/lop-hoc' || p.startsWith('/lop-hoc/') },
+  { h: PATHS.today, icon: 'home', label: 'Hôm nay', i18n: 'mobile.today', match: p => p === '/' || p === '/hom-nay' },
+  { h: '/lop-hoc', icon: 'cls', label: 'Lớp', match: p => p === '/lop-hoc' || p.startsWith('/lop-hoc/') },
   { plus: true },
-  { h: '#/ky-thi', icon: 'cal', label: 'Kỳ thi', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') },
+  { h: '/ky-thi', icon: 'cal', label: 'Kỳ thi', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') },
 ];
 const MORE_S = [
   ['/lop-hoc', 'cls', 'Lớp của tôi', 'Mã lớp và bài được giao'], ['/vao-thi', 'key', 'Vào thi bằng mã', 'Nhập mã 6 ký tự giáo viên gửi'],
@@ -52,7 +57,7 @@ function ensureNav() {
   el.className = 'mnav'; el.setAttribute('aria-label', 'Điều hướng chính trên điện thoại');
   el.innerHTML = items.map(it => it.plus
     ? `<span class="mnav-plus"><button type="button" data-m="plus" aria-label="Tạo mới: giao bài, soạn đề, nhập Word, tạo lớp">${ic('plus')}</button></span>`
-    : `<a href="#${it.h}" data-mnav="${it.h}">${ic(it.icon)}<span>${it.label}</span></a>`).join('')
+    : `<a href="#${it.h}" data-mnav="${it.h}">${ic(it.icon)}<span>${it.i18n ? tStr(it.i18n) : it.label}</span></a>`).join('')
     + `<button type="button" class="mnav-it" data-m="more" aria-label="Thêm">${ic('dots')}<span>Thêm</span></button>`;
   document.body.append(el);
   builtRole = role;
@@ -65,7 +70,7 @@ function updateActive() {
     const on = !!it && !it.plus && it.match(p); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); any = any || on;
   });
   const more = $('.mnav [data-m="more"]');
-  if (more) { const moreItems = st.me?.role === 'student' ? MORE_S : st.me?.role === 'admin' ? MORE_A : MORE_T; const on = !any && moreItems.some(([h]) => p === h || p.startsWith(h + '/')); more.classList.toggle('on', on); }
+  if (more) { const moreItems = st.me?.role === 'student' ? MORE_S : st.me?.role === 'admin' ? MORE_A : MORE_T; const on = !any && moreItems.some(([h]) => p === h || p.startsWith(h + '/') || (h === '/thu-vien' && /^\/(de|nhap-word)/.test(p)) || (h === '/luyen-de' && /^\/(luyen|ngan-hang)\//.test(p))); more.classList.toggle('on', on); }
   document.body.classList.toggle('m-home', p === '/');
   document.body.classList.toggle('mnav-off', isTake());
 }
@@ -116,7 +121,7 @@ function ensureTop() {
   if (topOrig === null) topOrig = top.innerHTML;
   if (top.dataset.mob) { updateTitle(); return; }
   top.dataset.mob = '1';
-  put(top, html`<button type="button" class="ic mt-back" data-m="back" aria-label="Quay lại"><span style="display:inline-flex;transform:rotate(-90deg)">${ic('up')}</span></button><div class="mt-title"><b></b><small></small></div><button type="button" class="ic" data-g="find" aria-label="Tìm kiếm">${ic('find')}</button><button type="button" class="ic mbell" data-m="bell" aria-label="Thông báo"><span class="bell-ic">${ic('chat')}</span><span class="bdg" hidden></span></button>`);
+  put(top, html`<button type="button" class="ic mt-back" data-m="back" aria-label="Quay lại"><span style="display:inline-flex;transform:rotate(-90deg)">${ic('up')}</span></button><div class="mt-title"><b></b><small></small></div><button type="button" class="ic" data-g="find" aria-label="Tìm kiếm">${ic('find')}</button><button type="button" class="ic mbell" data-m="bell" aria-label="Thông báo"><span class="bell-ic">${raw(BELL)}</span><span class="bdg" hidden></span></button>`);
   updateTitle(); updateBadge();
 }
 function updateTitle() {
@@ -218,7 +223,8 @@ function init() {
         <button type="button" class="mi" data-g="nav"><span class="mi-ic">${ic('menu')}</span><span class="grow"><b>Menu bên</b><small>Toàn bộ mục và tài khoản</small></span></button>
         <button type="button" class="mi" data-g="account"><span class="mi-ic">${ic('user')}</span><span class="grow"><b>Tài khoản của tôi</b><small>Đổi mật khẩu, bảng màu</small></span></button>
         <button type="button" class="mi" data-g="dark"><span class="mi-ic">${ic('moon')}</span><span class="grow"><b>Sáng / tối</b><small>Đổi giao diện</small></span></button>
-        <button type="button" class="mi dan" data-g="logout"><span class="mi-ic">${ic('out')}</span><span class="grow"><b>Đăng xuất</b></span></button>` });
+        <button type="button" class="mi dan" data-g="logout"><span class="mi-ic">${ic('out')}</span><span class="grow"><b>Đăng xuất</b></span></button>
+        <p class="mut sm" style="text-align:center;padding:12px 0 2px">EduMax · phiên bản ${APP_VERSION}</p>` });
     }
   });
   // Badge chuông: làm mới khi chuyển trang (giới hạn 1 lần/giây).

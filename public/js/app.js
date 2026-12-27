@@ -1,4 +1,4 @@
-import { $, $$, api, html, put, raw, st, ic, modal, toast, guard, fold, head, empty, day, dt, esc } from './core.js';
+import { $, $$, api, html, put, raw, st, ic, modal, toast, guard, fold, head, empty, day, dt, esc, link, PATHS } from './core.js';
 /* --- Song ngữ (phần a): hàm dịch + chuyển ngôn ngữ (xem public/js/i18n.js). --- */
 import { t, tStr, setLang, initLang, getLang, preserveFormState, errText, rawHtml, fmtDate, I18N_UI_ENABLED } from './i18n.js';
 import { streakChipHtml } from './streak-ui.js';
@@ -40,6 +40,11 @@ export async function go() {
   await initLang(st.me?.lang);
   if (n !== seq) return; if (!st.me) { shown = ''; if (path === '/dang-ky') return regPage(); if (path === '/dang-nhap') return loginPage(); return guestHome(app); } if (path === '/dang-nhap' || path === '/dang-ky') { location.hash = '#/'; return; }
   if (st.me.status === 'pending' || st.me.must) { shown = ''; return waitPage(); }
+  /* --- Sửa iPhone 27/12 (R-024): các hash cũ của Học tập hợp tác (chưa nối
+     route — collab là mục 6 đợt 10) — chuyển về trang lớp / Hôm nay thay vì
+     rơi vào "Không tìm thấy trang". #/hoi-dap/:id giữ id lớp; #/du-an/*
+     không biết lớp nên về Hôm nay. --- */
+  if (/^\/(du-an|hoi-dap)(\/|$)/.test(path)) { const m2 = /^\/hoi-dap\/([\w-]+)$/.exec(path); location.hash = m2 ? link(PATHS.klass(m2[1])) : link(PATHS.today); return; }
   let hit; for (const [re, f, roles = 'sta', bare] of R) { const m = re.exec(path); if (m) { hit = { f: re.source === '^\\/$' ? f(st.me) : f, a: m.slice(1), roles, bare }; break; } }
   if (hit?.bare) { shown = ''; put(app, html`<div id="main"></div>`); } else if (shown !== st.me.id) { shell(); shown = st.me.id; }
   installBell(); // Chuông thông báo sidebar: gắn nút chuông (không làm gì khi chưa đăng nhập hoặc chưa có shell)
@@ -50,9 +55,9 @@ export async function go() {
      nên không bao giờ được tô đang mở (trước đây a.hash rỗng làm
      path.startsWith('/') đúng với mọi trang). --- */
   const m = $('#main'); $$('.nav a').forEach(a => { const p = a.hash.slice(1), on = !a.hash ? false : p === '/' ? path === '/' : path === p || path.startsWith(p + '/') || (p === '/thu-vien' && /^\/(de|nhap-word)/.test(path)) || (p === '/luyen-de' && /^\/(luyen|ngan-hang)\//.test(path)) || (p === '/hom-nay' && path === '/'); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  if (!hit || !hit.roles.includes(st.me.role[0])) { put(m, empty(t('app.not_found'), t('app.not_found_sub'), html`<a class="btn" href="#/">${t('common.back_home')}</a>`)); return; }
+  if (!hit || !hit.roles.includes(st.me.role[0])) { document.title = tStr('app.not_found') + ' · EduMax'; /* --- Sửa iPhone 27/12 (R-024): đổi tiêu đề TRƯỚC khi return — thanh trên điện thoại đọc document.title nên trước đây giữ tên đề cũ; hiện địa chỉ đã mở + 2 nút thoát. --- */ put(m, empty(t('app.not_found'), html`${t('app.not_found_sub')}<br><small class="mut">${t('app.not_found_path', { path: esc(location.hash || '#/') })}</small>`, html`<div class="row"><button class="btn" data-g="back">${t('common.back')}</button><a class="btn pri" href="${link(PATHS.home)}">${t('app.back_today')}</a></div>`)); return; }
   put(m, html`<div class="sk" aria-label="${t('app.loading_content')}"></div><div class="sk"></div>`); scrollTo(0, 0);
-  try { const r = await hit.f(m, hit.a, new URLSearchParams(qs)) || {}; if (n !== seq) { r.stop?.(); return; } H = r; document.title = ($('h1', m)?.textContent || 'EduMax') + ' · EduMax'; if (!m.contains(document.activeElement) && document.activeElement === document.body && !hit.bare) m.focus({ preventScroll: true }); } catch (e) { if (n !== seq) return; if (!e.status && !e.net) console.error(e); put(m, empty(t('app.load_failed'), e.message, html`<button class="btn" data-g="retry">${t('common.retry')}</button>`)); }
+  try { const r = await hit.f(m, hit.a, new URLSearchParams(qs)) || {}; if (n !== seq) { r.stop?.(); return; } H = r; document.title = ($('h1', m)?.textContent || 'EduMax') + ' · EduMax'; if (!m.contains(document.activeElement) && document.activeElement === document.body && !hit.bare) m.focus({ preventScroll: true }); } catch (e) { if (n !== seq) return; if (!e.status && !e.net) console.error(e); document.title = tStr('app.load_failed') + ' · EduMax'; /* --- Sửa iPhone 27/12 (R-024): trang tải lỗi cũng đổi tiêu đề, không giữ tên đề cũ. --- */ put(m, empty(t('app.load_failed'), e.message, html`<button class="btn" data-g="retry">${t('common.retry')}</button>`)); }
 }
 const PW = (n, l, ac) => html`<label class="f"><span>${l}</span><span class="pw">${ic('lock')}<input type="password" name="${n}" required autocomplete="${ac}"><button type="button" class="eye" data-g="eye" aria-label="${t('auth.login.show_pass')}">${ic('eye')}</button></span><small class="caps" hidden>${t('auth.login.caps')}</small></label>`;
 const UN = (auto, hint) => html`<label class="f"><span>${t('auth.login.username')}</span><span class="inp">${ic('user')}<input name="username" autocomplete="username" autocapitalize="none" required ${auto ? 'autofocus' : ''}></span>${hint || ''}</label>`;
@@ -103,7 +108,7 @@ async function palette() {
   guard(async () => { const s = await api('search'); all = [...base, ...s.classes.map(([a, n]) => [n, tStr('app.group_class'), () => location.hash = '#/lop-hoc/' + a]), ...s.exams.map(([a, n]) => [n, tStr('app.group_exam'), () => location.hash = '#/de/' + a]), ...s.materials.map(([a, n]) => [n, tStr('app.group_material'), () => location.hash = '#/tai-lieu/' + a])]; draw(); });
 }
 const G = {
-  find: palette, retry: () => go(), nav: () => $('.shell').classList.add('open'), skip: () => $('#main').focus(), dark: () => setTheme({ dark: !(st.me?.prefs || prefs()).dark }), theme: async b => { await setTheme({ theme: +b.dataset.i }); $$('.pal button').forEach(x => x.setAttribute('aria-pressed', x.dataset.i === b.dataset.i)); }, eye: b => { const i = b.previousElementSibling, s = i.type === 'password'; i.type = s ? 'text' : 'password'; put(b, ic(s ? 'eyeoff' : 'eye')); b.setAttribute('aria-label', s ? t('auth.login.hide_pass') : t('auth.login.show_pass')); },
+  find: palette, retry: () => go(), back: () => { if (history.length > 1) history.back(); else location.hash = link(PATHS.home); }, /* --- Sửa iPhone 27/12 (R-024): nút "Quay lại" ở trang lỗi; hết lịch sử thì về Hôm nay. --- */ nav: () => $('.shell').classList.add('open'), skip: () => $('#main').focus(), dark: () => setTheme({ dark: !(st.me?.prefs || prefs()).dark }), theme: async b => { await setTheme({ theme: +b.dataset.i }); $$('.pal button').forEach(x => x.setAttribute('aria-pressed', x.dataset.i === b.dataset.i)); }, eye: b => { const i = b.previousElementSibling, s = i.type === 'password'; i.type = s ? 'text' : 'password'; put(b, ic(s ? 'eyeoff' : 'eye')); b.setAttribute('aria-label', s ? t('auth.login.hide_pass') : t('auth.login.show_pass')); },
   logout: async () => { if (leave?.() && !window.confirm(tStr('app.confirm_logout'))) return; await api('logout'); st.me = undefined; shown = ''; H.stop?.(); H = {}; leave = null; location.hash = '#/dang-nhap'; loginPage(); },
   /* Đổi ngôn ngữ ở chân menu (nút VI | EN): cùng lựa chọn với trang đăng
      nhập, lưu theo tài khoản. Đặt shown='' để go() vẽ lại cả shell (menu +

@@ -61,6 +61,8 @@
     border-radius: 9px; border: 2px solid var(--card); background: var(--acc); color: #fff;
     font-size: 11px; font-weight: 700; line-height: 14px; display: grid; place-items: center;
   }
+  /* --- Sửa iPhone 27/12 (R-024): display:grid ở trên ghi đè [hidden] nên badge 0 vẫn hiện; ép ẩn. --- */
+  .mbell .bdg[hidden] { display: none; }
 
   /* ---------- Bảng trượt từ dưới lên ---------- */
   .msheet-back {

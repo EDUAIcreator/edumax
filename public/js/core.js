@@ -8,6 +8,13 @@ const val = v => v === null || v === undefined || v === false ? '' : Array.isArr
 export const html = (p, ...v) => new Raw(p.reduce((a, s, i) => a + s + (i < v.length ? (typeof v[i] === 'boolean' && s.endsWith('="') ? v[i] : val(v[i])) : ''), ''));
 export const put = (el, h) => { el.innerHTML = val(h); return el; };
 export const st = { me: null };
+/* --- Bảng đường dẫn dùng chung (sửa iPhone 27/12, R-024): mọi link MỚI hoặc
+ * link chạm tới trong lần sửa này đi qua PATHS + link() thay vì viết tay
+ * từng hash — tránh gõ sai đường dẫn rồi rơi vào trang "Không tìm thấy".
+ * Phạm vi: chỉ các link sửa lần này (trang lỗi, redirect, banner GV, thanh
+ * dưới điện thoại); phần còn lại của app vẫn dùng hash viết tay, chưa refactor. */
+export const PATHS = { home: '/', today: '/hom-nay', classes: '/lop-hoc', klass: id => '/lop-hoc/' + id, users: '/nguoi-dung', review: '/duyet-de' };
+export const link = p => '#' + p;
 export async function api(name, d = {}) {
   let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; /* --- Song ngữ (phần a): mã lỗi để giao diện dịch. --- */ e.errCode = 'common_no_network'; throw e; }
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; /* --- Song ngữ (phần a): giữ mã lỗi + biến để giao diện tự dịch. --- */ e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; location.hash = '#/dang-nhap'; } throw e; } return j;

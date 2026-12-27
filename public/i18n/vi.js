@@ -16,6 +16,7 @@ const base = {
   'common.error': 'Có lỗi xảy ra.',
   'common.no_network': 'Không kết nối được máy chủ. Hãy kiểm tra mạng.',
   'common.retry': 'Thử lại',
+  'common.back': 'Quay lại',
   'common.back_home': 'Về tổng quan',
   'common.skip': 'Đến nội dung chính',
   'common.dark': 'Đổi giao diện sáng/tối',

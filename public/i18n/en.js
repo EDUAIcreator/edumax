@@ -16,6 +16,7 @@ const base = {
   'common.error': 'Something went wrong.',
   'common.no_network': 'Cannot reach the server. Check your network.',
   'common.retry': 'Try again',
+  'common.back': 'Go back',
   'common.back_home': 'Back to overview',
   'common.skip': 'Skip to main content',
   'common.dark': 'Switch light/dark theme',
