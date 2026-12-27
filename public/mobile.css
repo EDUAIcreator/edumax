@@ -1,0 +1,100 @@
+/* Khung điện thoại EduMax — CHỈ dưới 900px. Mọi luật đều nằm trong media query này,
+   nên giao diện máy tính không đổi. Nạp qua <link href="/mobile.css"> (xem .preview/mobile/WIRING.md). */
+@media (max-width: 900px) {
+  /* Chữ đủ lớn để iPhone không tự phóng to khi chạm vào ô nhập. */
+  body { font-size: 16px; }
+  input, select, textarea { font-size: 16px; }
+  .sm { font-size: 13px; }
+
+  /* Chừa chỗ cho thanh dưới cố định, kể cả vùng an toàn iPhone. */
+  main { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  body.mnav-off main { padding-bottom: 70px; }
+
+  /* ---------- Thanh dưới ---------- */
+  .mnav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    display: flex; align-items: stretch;
+    background: var(--card); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-shadow: 0 -4px 16px rgba(16, 33, 54, .08);
+  }
+  .mnav a, .mnav button.mnav-it {
+    flex: 1 1 0; min-width: 0; min-height: 48px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    padding: 7px 2px 8px; border: 0; background: none; border-radius: 0;
+    color: var(--mut); text-decoration: none; font-size: 11.5px; font-weight: 600; line-height: 1.2;
+    cursor: pointer;
+  }
+  .mnav a svg.i, .mnav button.mnav-it svg.i { width: 22px; height: 22px; }
+  .mnav a span, .mnav button.mnav-it span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mnav a.on, .mnav button.mnav-it.on { color: var(--p); }
+  .mnav a.on::before, .mnav button.mnav-it.on::before {
+    content: ""; position: absolute; top: 0; width: 26px; height: 3px; border-radius: 0 0 3px 3px; background: var(--p);
+  }
+  .mnav a, .mnav button.mnav-it { position: relative; }
+  /* Nút tròn "+" ở giữa (giáo viên). */
+  .mnav .mnav-plus { flex: 0 0 64px; display: flex; align-items: center; justify-content: center; padding: 0; }
+  .mnav .mnav-plus button {
+    width: 52px; height: 52px; margin-top: -20px; border-radius: 50%; border: 3px solid var(--card);
+    background: var(--p); color: var(--on); display: grid; place-items: center; cursor: pointer;
+    box-shadow: 0 6px 16px rgba(16, 33, 54, .28);
+  }
+  .mnav .mnav-plus button svg.i { width: 24px; height: 24px; }
+  .mnav .mnav-plus button:active { background: var(--pd); }
+  body.mnav-off .mnav { display: none; }
+  /* Trang làm bài có thanh riêng của nó (.tb); ẩn thanh trên + thanh dưới để khỏi chồng. */
+  body.mnav-off .top { display: none; }
+
+  /* ---------- Thanh trên gọn ---------- */
+  .top { height: 52px; padding: 6px 10px; gap: 8px; transition: padding .15s ease, height .15s ease; }
+  .top.compact { height: 44px; padding-top: 3px; padding-bottom: 3px; }
+  .top .mt-back { flex: none; }
+  .top .mt-title { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+  .top .mt-title b { display: block; font-size: 17px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top .mt-title small { display: block; font-size: 12.5px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top.compact .mt-title small { display: none; }
+  body.m-home .mt-back { visibility: hidden; }
+  .top .ic { width: 40px; height: 40px; }
+  .mbell { position: relative; }
+  .mbell .bdg {
+    position: absolute; top: 0; right: 0; min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 9px; border: 2px solid var(--card); background: var(--acc); color: #fff;
+    font-size: 11px; font-weight: 700; line-height: 14px; display: grid; place-items: center;
+  }
+
+  /* ---------- Bảng trượt từ dưới lên ---------- */
+  .msheet-back {
+    position: fixed; inset: 0; z-index: 70; background: rgba(11, 20, 32, .5);
+    opacity: 0; transition: opacity .18s ease;
+  }
+  .msheet-back.open { opacity: 1; }
+  .msheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 71;
+    background: var(--card); border: 1px solid var(--line); border-bottom: 0;
+    border-radius: 20px 20px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .28);
+    padding: 6px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    max-height: 82dvh; overflow-y: auto;
+    transform: translateY(102%); transition: transform .18s ease-out;
+  }
+  .msheet.open { transform: translateY(0); }
+  .msheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 4px auto 8px; }
+  .msheet .sh-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+  .msheet .sh-hd h2 { margin: 0; font-size: 18px; }
+  .msheet .mi {
+    display: flex; gap: 12px; align-items: center; width: 100%; min-height: 52px;
+    padding: 10px 2px; border: 0; border-bottom: 1px solid var(--line); background: none;
+    text-align: left; font-weight: 600; color: var(--ink); text-decoration: none; cursor: pointer;
+  }
+  .msheet .mi:last-child { border-bottom: 0; }
+  .msheet .mi .mi-ic {
+    width: 38px; height: 38px; flex: none; border-radius: 10px; background: var(--ps); color: var(--pd);
+    display: grid; place-items: center;
+  }
+  .msheet .mi .mi-ic svg.i { width: 20px; height: 20px; }
+  .msheet .mi small { display: block; color: var(--mut); font-weight: 400; font-size: 13px; }
+  .msheet .mi.dan { color: var(--bad); }
+  .msheet .mi.dan .mi-ic { background: var(--bads); color: var(--bad); }
+  .msheet .mi .unread-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--acc); flex: none; margin-left: auto; }
+  .msheet .sh-foot { padding-top: 12px; }
+  .msheet .sh-foot .btn { width: 100%; min-height: 48px; }
+}

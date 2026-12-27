@@ -2,7 +2,7 @@ import { $, $$, api, html, put, raw, st, ic, modal, toast, guard, fold, head, em
 /* --- Song ngữ (phần a): hàm dịch + chuyển ngôn ngữ (xem public/js/i18n.js). --- */
 import { t, tStr, setLang, initLang, getLang, preserveFormState, errText, rawHtml, fmtDate } from './i18n.js';
 import { streakChipHtml } from './streak-ui.js';
-import * as T from './teacher.js'; import * as X from './exam.js'; import * as S from './student.js'; import * as M from './material.js'; import * as RB from './rubrics.js'; import { board as goldenBoard } from './golden.js';
+import * as T from './teacher.js'; import * as X from './exam.js'; import * as S from './student.js'; import * as M from './material.js'; import * as RB from './rubrics.js'; import { board as goldenBoard } from './golden.js'; import './mobile.js';
 import { guestHome } from './golden.js';
 import { installBell, refreshBell } from './bell.js'; /* Chuông thông báo sidebar (5e72300) */
 const THEMES = [['theme.ink_blue', '#1d4e89'], ['theme.pine', '#1f6b4f'], ['theme.bay', '#0d6978'], ['theme.lotus', '#a3315c'], ['theme.dusk', '#5a45a0'], ['theme.earth', '#8f4a0c']];
