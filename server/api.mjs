@@ -17,8 +17,9 @@ import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseC
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 import { saveBuffer } from './files.mjs';
-/* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV --- */
-import { xlsxBuffer } from './xlsx.mjs';
+/* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
+ * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
+import { xlsx } from '../public/js/xlsx.js';
 /* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
 import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
 
@@ -962,10 +963,19 @@ function exportData(u, kind, id, classId) {
   deny();
 }
 export function csv(u, kind, id, classId, sep = ';') { return sheet(exportData(u, kind, id, classId).rows, sep); }
-/** File .xlsx thật cho bảng điểm / kết quả kỳ thi: cột điểm là số thật. */
+/** File .xlsx thật cho bảng điểm / kết quả kỳ thi: cột điểm là số thật.
+ * Cùng bộ tạo với trình duyệt (xlsx.js): cột số dùng type number/int, tên
+ * đăng nhập dùng mono; các cột khác giữ nguyên như cũ. */
 export function xlsxExport(u, kind, id, classId) {
   const d = exportData(u, kind, id, classId);
-  return xlsxBuffer({ name: d.name, widths: d.rows[0].map((_, i) => i === 0 ? 30 : i === 1 ? 18 : 22), header: d.rows[0], rows: d.rows.slice(1) });
+  const head = d.rows[0], body = d.rows.slice(1);
+  // Bảng điểm: Họ tên, Tên đăng nhập, rồi mọi cột điểm + Điểm TB là số.
+  // Kết quả kỳ thi: Đã làm, Số câu, Số câu đúng, Số lần rời trang, Rời trang
+  // (giây) là số nguyên; Điểm là số thập phân.
+  const numType = kind === 'class' ? i => i >= 2 ? 'number' : undefined
+    : i => [5, 6, 7, 9, 10].includes(i) ? 'int' : i === 8 ? 'number' : undefined;
+  const columns = head.map((t, i) => ({ title: t, width: i === 0 ? 30 : i === 1 ? 18 : 22, type: numType(i) || (i === 1 ? 'mono' : undefined), center: numType(i) ? true : undefined }));
+  return Buffer.from(xlsx({ sheet: d.name, columns, rows: body }));
 }
 
 

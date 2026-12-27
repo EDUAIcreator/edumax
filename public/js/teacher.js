@@ -5,10 +5,9 @@ import * as LD from './lamde.js';
 /* --- Nhạc nền (phần 4): thẻ quản lý nhạc trong trang Người dùng --- */
 import { musicAdminCard, musicAdminActions } from './music.js';
 /* --- Xuất file (.xlsx): tạo file Excel thật trong trình duyệt --- */
-import { xlsxBytes, vnToday, slipsHtml, renameSlipsHtml } from './xlsx.mjs';
+import { xlsx } from './xlsx.js'; import { vnToday, slipsHtml, renameSlipsHtml } from './slips.mjs';
 /* --- Chuỗi học tập (phần 4): trang xem thử cho quản trị viên --- */
-import { streakPageHtml, streakCardHtml, showCelebration } from './streak-ui.js';
-/* ---------- Trạng thái hoạt động (phần 1) ----------
+import { streakPageHtml, streakCardHtml, showCelebration } from './streak-ui.js';/* ---------- Trạng thái hoạt động (phần 1) ----------
  * Chấm + chữ cạnh tên học sinh (không chỉ màu). p là một phần tử của bản đồ
  * presence do classDetail/monitor trả về (chỉ giáo viên lớp + quản trị viên
  * mới nhận được); học sinh không thấy nên p có thể undefined -> hiện trống. */
@@ -67,16 +66,22 @@ export async function classes(m, _, qs) {
   return { add: () => classForm(), join: () => modal({ title: 'Vào lớp bằng mã', okText: 'Gửi yêu cầu', body: html`<label class="f"><span>Mã lớp</span><input name="code" class="mono" maxlength="5" autocapitalize="characters"></label>`, ok: async d => { const r = await api('joinClass', d); toast(`Đã gửi yêu cầu vào lớp ${r.name}.`); reload(); } }) };
 }
 /* --- Xuất file (.xlsx): mật khẩu tạm tải về dạng Excel thật (không CSV).
- * File tạo ngay trong trình duyệt, không gửi lại máy chủ, không ghi log. --- */
-const passes = (title, rows, clsName) => {
+ * File tạo ngay trong trình duyệt, không gửi lại máy chủ, không ghi log.
+ * File mật khẩu tạm có 8 cột (đặc tả sửa file 27/12): Họ tên | Ngày sinh |
+ * Giới tính | Lớp | Trường học | Email / tên đăng nhập | SĐT hoặc Email phụ
+ * huynh | Mật khẩu tạm. Ngày sinh, giới tính, trường, liên hệ phụ huynh lấy
+ * từ dữ liệu đã lưu/đã nhập của học sinh (hàng có thể kèm dob, gender,
+ * school, parent); thiếu thì để trống, không tự đặt. Bảng trên màn hình vẫn
+ * giữ 5 cột như cũ (STT, Họ tên, Lớp, Tên đăng nhập, Mật khẩu tạm). --- */
+const passes = (title, rows, clsName, schoolName) => {
   const cols = clsName ? ['STT', 'Họ tên', 'Lớp', 'Tên đăng nhập', 'Mật khẩu tạm'] : ['STT', 'Họ tên', 'Tên đăng nhập', 'Mật khẩu tạm'];
-  const sheet = { name: 'Mật khẩu tạm', widths: clsName ? [6, 30, 16, 20, 18] : [6, 30, 20, 18], header: cols, rows: rows.map((r, i) => clsName ? [i + 1, r.name, clsName, r.username, r.pass] : [i + 1, r.name, r.username, r.pass]), monoCols: clsName ? [3, 4] : [2, 3], centerCols: [0] };
+  const fileSpec = { sheet: 'Mật khẩu tạm', columns: [{ title: 'Họ tên', width: 30 }, { title: 'Ngày sinh', width: 14, type: 'date', center: true }, { title: 'Giới tính', width: 10, center: true }, { title: 'Lớp', width: 14 }, { title: 'Trường học', width: 28 }, { title: 'Email / tên đăng nhập', width: 20, type: 'mono' }, { title: 'SĐT hoặc Email phụ huynh', width: 22 }, { title: 'Mật khẩu tạm', width: 18, type: 'mono' }], rows: rows.map(r => [r.name, r.dob || '', r.gender || '', clsName || '', r.school || schoolName || '', r.username, r.parent || '', r.pass]) };
   /* Sao chép dạng TSV (tách bằng Tab) để dán vào Excel thành từng cột; giá trị
    * bắt đầu bằng = + - @ được thêm ' ở đầu để Excel không hiểu thành công thức. */
   const tsvCell = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').replace(/^([=+\-@])/, "'$1");
   const tsvRow = (r, i) => (clsName ? [i + 1, r.name, clsName, r.username, r.pass] : [i + 1, r.name, r.username, r.pass]).map(tsvCell).join('\t');
   const tsvAll = cols.join('\t') + '\r\n' + rows.map((r, i) => tsvRow(r, i)).join('\r\n');
-  return modal({ title, cancel: 'Đã lưu, đóng', wide: true, body: html`<div class="note warn">Mật khẩu tạm chỉ hiện một lần. Hãy tải về hoặc chép lại ngay. Người dùng sẽ phải đổi mật khẩu khi đăng nhập lần đầu.</div><div class="tw"><table><thead><tr>${cols.map(c => html`<th>${c}</th>`)}<th>Sao chép</th></tr></thead><tbody>${rows.map((r, i) => html`<tr><td class="n">${i + 1}</td><td>${r.name}</td>${clsName ? html`<td>${clsName}</td>` : ''}<td class="mono">${r.username}</td><td class="mono">${r.pass}</td><td><button type="button" class="btn min" data-a="cp" data-i="${i}" aria-label="Sao chép ${r.name}">${ic('copy')}</button></td></tr>`)}</tbody></table></div><button type="button" class="btn mt" data-a="dl">Tải file Excel (.xlsx)</button> <button type="button" class="btn mt" data-a="print">In phiếu phát cho học sinh</button> <button type="button" class="btn mt" data-a="copyAll">Sao chép tất cả</button>`, acts: { dl: () => save(`mat-khau-tam-${vnToday()}.xlsx`, xlsxBytes(sheet), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), print: () => { const w = window.open('', '_blank'); if (!w) { toast('Trình duyệt đã chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi bấm lại.', true); return; } w.document.write(slipsHtml(rows, clsName)); w.document.close(); }, cp: b => copy(tsvRow(rows[+b.dataset.i], +b.dataset.i), 'Đã sao chép.'), copyAll: () => copy(tsvAll, 'Đã sao chép tất cả. Dán vào Excel để tách thành từng cột.') } });
+  return modal({ title, cancel: 'Đã lưu, đóng', wide: true, body: html`<div class="note warn">Mật khẩu tạm chỉ hiện một lần. Hãy tải về hoặc chép lại ngay. Người dùng sẽ phải đổi mật khẩu khi đăng nhập lần đầu.</div><div class="tw"><table><thead><tr>${cols.map(c => html`<th>${c}</th>`)}<th>Sao chép</th></tr></thead><tbody>${rows.map((r, i) => html`<tr><td class="n">${i + 1}</td><td>${r.name}</td>${clsName ? html`<td>${clsName}</td>` : ''}<td class="mono">${r.username}</td><td class="mono">${r.pass}</td><td><button type="button" class="btn min" data-a="cp" data-i="${i}" aria-label="Sao chép ${r.name}">${ic('copy')}</button></td></tr>`)}</tbody></table></div><button type="button" class="btn mt" data-a="dl">Tải file Excel (.xlsx)</button> <button type="button" class="btn mt" data-a="print">In phiếu phát cho học sinh</button> <button type="button" class="btn mt" data-a="copyAll">Sao chép tất cả</button>`, acts: { dl: () => save(`mat-khau-tam-${vnToday()}.xlsx`, xlsx(fileSpec), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), print: () => { const w = window.open('', '_blank'); if (!w) { toast('Trình duyệt đã chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi bấm lại.', true); return; } w.document.write(slipsHtml(rows, clsName)); w.document.close(); }, cp: b => copy(tsvRow(rows[+b.dataset.i], +b.dataset.i), 'Đã sao chép.'), copyAll: () => copy(tsvAll, 'Đã sao chép tất cả. Dán vào Excel để tách thành từng cột.') } });
 };
 const resetPw = (id, name) => confirm('Cấp lại mật khẩu?', `${name} sẽ bị đăng xuất khỏi mọi thiết bị và cần dùng mật khẩu tạm mới.`, 'Cấp mật khẩu mới', async () => { const r = await api('resetPassword', { id }); setTimeout(() => passes('Mật khẩu tạm mới', [{ name, ...r }])); }, false);
 const splitLine = l => { const s = l.includes('\t') ? '\t' : l.includes(';') ? ';' : ','; const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (ch === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; } else if (ch === s && !q) { out.push(cur.trim()); cur = ''; } else cur += ch; } out.push(cur.trim()); return out; };
@@ -143,15 +148,14 @@ export async function klass(m, [id], qs) {
     attSelAll: b => { const rows = attFiltered(); if (b.checked) rows.forEach(r => attSel.add(r.id)); else rows.forEach(r => attSel.delete(r.id)); const t = $('#attRows'); if (t) put(t, attRowsHtml()); attNudgeLabel(); },
     attDetail: async b => { const d = await api('studentActivity', { user_id: b.dataset.i }); const KIND = { attempt: 'Bài đã nộp', essay: 'Bài tự luận', material: 'Học liệu' }; modal({ title: d.student.name, wide: true, cancel: 'Đóng', body: html`<p>${actTag({ key: d.status, label: d.label, last: d.last })}${d.last ? ' · Lần cuối ' + dt(d.last) : ''}${d.doing ? ' · Đang làm: ' + d.doing : ''}</p><h2 class="mt">30 ngày qua</h2><p class="mut sm">Ô đậm dần theo số phút học: 0 · 1–15 · 16–45 · 46+ phút. Di chuột vào từng ô để xem chi tiết ngày (phút, bài nộp, học liệu đã mở).</p><div class="attcal">${d.month.map(m => html`<span class="lv${m.level}" title="${m.day.split('-').reverse().join('/')}: ${m.minutes} phút · ${m.submits} bài nộp · ${m.mats} học liệu">${m.day.slice(8)}</span>`)}</div><h2 class="mt">Việc đã làm gần đây</h2>${d.recent.length ? html`<ul class="list">${d.recent.map(x => html`<li><div class="grow"><b>${KIND[x.kind] || 'Hoạt động'}</b><span class="sub">${x.title}${x.score !== null && x.score !== undefined ? ' · ' + num(x.score) + ' điểm' : ''}</span></div><span class="mut sm">${dt(x.at)}</span></li>`)}</ul>` : html`<p class="mut">Chưa có việc nào được ghi nhận trong 30 ngày qua.</p>`}` }); },
     attNudge: () => { const ids = [...attSel]; if (!ids.length) return; const names = ids.map(x => att.rows.find(r => r.id === x)?.name).filter(Boolean); modal({ title: `Nhắc học (${ids.length} em)`, okText: 'Gửi nhắc', body: html`<p class="mut">Lời nhắc hiện trong EduMax của em, không gửi ra ngoài. Mỗi em tối đa một lần nhắc mỗi ngày — em nào đã được nhắc hôm nay sẽ không nhận lại.</p><p class="mut sm">Gửi tới: ${names.join(', ')}</p><label class="f"><span>Lời nhắc (dùng {ten} để gọi tên từng em)</span><textarea name="text" rows="4">Chào {ten}, thầy/cô thấy em đã lâu chưa vào EduMax. Em vào ôn lại bài hôm nay nhé — chỉ cần vài phút thôi. Có gì khó, em nhắn thầy/cô nhé!</textarea></label>`, ok: async d => { const r = await api('activityNudge', { class_id: id, user_ids: ids, text: d.text }); toast(`Đã gửi nhắc cho ${r.sent} em.${r.skipped ? ' ' + r.skipped + ' em đã được nhắc hôm nay nên không gửi lại.' : ''}`); attSel.clear(); draw(); } }); },
-    attXlsx: () => { const rows = attFiltered(); const sheet = { name: 'Chuyên cần', widths: [6, 28, 18, 16, 18, 14, 14, 14, 12, 12, 12], header: ['STT', 'Họ tên', 'Tên đăng nhập', 'Trạng thái', 'Lần cuối', 'Ngày vào 7 ngày', 'Ngày vào 30 ngày', 'Phút học tuần này', 'Bài đã nộp', 'Bài được giao', 'Chuỗi (ngày)'], rows: rows.map((r, i) => [i + 1, r.name, r.username, r.label, r.last ? dt(r.last) : '', r.days7, r.days30, r.weekMin, r.done, r.assigned, attStreak[r.id] ?? null]) }; save(`chuyen-can-${c.name}-${vnToday()}.xlsx`, xlsxBytes(sheet), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); },
+    attXlsx: () => { const rows = attFiltered(); save(`chuyen-can-${c.name}-${vnToday()}.xlsx`, xlsx({ sheet: 'Chuyên cần', columns: [{ title: 'STT', width: 6, type: 'int', center: true }, { title: 'Họ tên', width: 28 }, { title: 'Tên đăng nhập', width: 18 }, { title: 'Trạng thái', width: 16 }, { title: 'Lần cuối', width: 18 }, { title: 'Ngày vào 7 ngày', width: 14, type: 'int', center: true }, { title: 'Ngày vào 30 ngày', width: 14, type: 'int', center: true }, { title: 'Phút học tuần này', width: 14, type: 'int', center: true }, { title: 'Bài đã nộp', width: 12, type: 'int', center: true }, { title: 'Bài được giao', width: 12, type: 'int', center: true }, { title: 'Chuỗi (ngày)', width: 12, type: 'int', center: true }], rows: rows.map((r, i) => [i + 1, r.name, r.username, r.label, r.last ? dt(r.last) : '', r.days7, r.days30, r.weekMin, r.done, r.assigned, attStreak[r.id] ?? null]) }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); },
     kRemedial: async b => {
       const g = km.groups[+b.dataset.i];
       const exams = await api('kExamsForReq', { req_id: g.req.id });
       if (!exams.length) { toast('Chưa có đề sẵn sàng nào chứa câu đã gắn với yêu cầu này. Hãy gắn câu hỏi vào yêu cầu trước (trang Môn học → Bản đồ kiến thức).', true); return; }
       modal({ title: 'Giao bài ôn thêm', wide: true, okText: 'Giao bài', body: html`<p class="mut">Nhóm: ${g.students.length} học sinh cần ôn “${g.req.name}”. Các em chỉ thấy tên “Bài ôn thêm”, không thấy lý do hay tên nhóm.</p><label class="f"><span>Đề (chỉ đề sẵn sàng có chứa câu đã gắn)</span><select name="exam">${opts(exams.map(e => [e.id, `${e.title} (${e.count} câu đã gắn)`]))}</select></label><label class="f"><span>Tên bài học sinh thấy</span><input name="title" value="Bài ôn thêm" maxlength="200"></label><label class="f"><span>Số lượt làm mỗi em</span><input type="number" name="max_attempts" min="1" max="20" value="1"></label><div class="tw" style="max-height:220px;overflow:auto"><table><tbody>${g.students.map(s => html`<tr><td><label class="chk"><input type="checkbox" name="st" value="${s.id}" checked><span>${s.name}</span></label></td><td class="mut sm">${s.username}</td></tr>`)}</tbody></table></div>`, ok: async (v, dlg) => { const ids = $$('input[name=st]:checked', dlg).map(x => x.value); if (!ids.length) throw new Error('Hãy chọn ít nhất một học sinh.'); await api('kAssignRemedial', { class_id: id, req_id: g.req.id, exam_id: v.exam, student_ids: ids, title: v.title, max_attempts: +v.max_attempts }); toast('Đã giao bài ôn thêm.'); reload(); } });
     },
-/* --- Xuất file (phần 5): CSV phụ, cho chọn dấu tách cột --- */
-    csv: b => menu(b, [['Dấu phẩy (,)', () => location.href = '/csv/class/' + id + '?sep=,'], ['Dấu chấm phẩy (;)', () => location.href = '/csv/class/' + id + '?sep=;']]), more: b => menu(b, [['Sửa thông tin lớp', () => classForm(c)], ['Đổi mã lớp', () => confirm('Đổi mã lớp?', 'Mã cũ sẽ không dùng được nữa. Học sinh đang trong lớp không bị ảnh hưởng.', 'Đổi mã', async () => { await api('newClassCode', { id }); reload(); }, false)], ['Bài tự luận của lớp', () => GO('#/tu-luan')], [c.archived ? 'Mở lại lớp' : 'Lưu trữ lớp', async () => { await api('archiveClass', { id }); toast(c.archived ? 'Đã mở lại lớp.' : 'Đã lưu trữ lớp.'); reload(); }]]),
+/* --- Xuất file (phần 5): CSV phụ, cho chọn dấu tách cột --- */    csv: b => menu(b, [['Dấu phẩy (,)', () => location.href = '/csv/class/' + id + '?sep=,'], ['Dấu chấm phẩy (;)', () => location.href = '/csv/class/' + id + '?sep=;']]), more: b => menu(b, [['Sửa thông tin lớp', () => classForm(c)], ['Đổi mã lớp', () => confirm('Đổi mã lớp?', 'Mã cũ sẽ không dùng được nữa. Học sinh đang trong lớp không bị ảnh hưởng.', 'Đổi mã', async () => { await api('newClassCode', { id }); reload(); }, false)], ['Bài tự luận của lớp', () => GO('#/tu-luan')], [c.archived ? 'Mở lại lớp' : 'Lưu trữ lớp', async () => { await api('archiveClass', { id }); toast(c.archived ? 'Đã mở lại lớp.' : 'Đã lưu trữ lớp.'); reload(); }]]),
     /* --- Ngày sinh trong danh sách lớp (phần 2): giáo viên bổ sung/sửa ngày sinh cho học sinh lớp mình. Ngày sai thì máy chủ báo lỗi, hộp vẫn mở để sửa lại. --- */
     dob: b => { const x = by(b.dataset.i); if (!x) return; modal({ title: 'Ngày sinh: ' + x.name, okText: 'Lưu', body: html`<label class="f"><span>Ngày sinh (ngày/tháng/năm)</span><input name="dob" placeholder="vd 11/10/2011" value="${dobVi(x.dob)}" inputmode="numeric"></label><p class="mut sm">Tên đăng nhập của em dùng ngày sinh này (vd doduybinh1104). Ngày sai như 31/02 sẽ báo lỗi, không tự đoán ngày/tháng.</p>`, ok: async f => { const r = await api('setUserDob', { user_id: x.id, dob: f.dob }); x.dob = r.dob; toast('Đã lưu ngày sinh.'); keep(); } }); },
     ap: async b => { await api('approveMember', { class_id: id, user_id: b.dataset.i, ok: true }); toast('Đã duyệt.'); keep(); }, rj: b => confirm('Từ chối học sinh này?', 'Yêu cầu vào lớp sẽ bị xóa.', 'Từ chối', async () => { await api('approveMember', { class_id: id, user_id: b.dataset.i }); keep(); }),
@@ -168,10 +172,11 @@ export async function klass(m, [id], qs) {
         un: b => { link.delete(+b.dataset.i); createNew.delete(+b.dataset.i); dirty = true; drawPv(); },
         /* --- Đổi tên (delta 22:11): chỉ tạo các dòng hợp lệ — bỏ qua dòng lỗi và dòng trùng chưa chọn. --- */
         ov: async () => {
-          const r = await api('bulkStudents', { class_id: id, rows: sendRows(), mode, link: [...link].map(([i, uid]) => ({ i, id: uid })), createNew: [...createNew], confirm: true, onlyValid: true });
-          const created = r.rows.filter(y => !y.linked && !y.skipped), linkedN = r.rows.filter(y => y.linked).length;
+          const inp = sendRows();
+          const r = await api('bulkStudents', { class_id: id, rows: inp, mode, link: [...link].map(([i, uid]) => ({ i, id: uid })), createNew: [...createNew], confirm: true, onlyValid: true });
+          const created = enrich(r.rows, inp).filter(y => !y.linked && !y.skipped), linkedN = r.rows.filter(y => y.linked).length;
           keep();
-          if (created.length) setTimeout(() => passes('Đã tạo tài khoản', created, c.name), 300);
+          if (created.length) setTimeout(() => passes('Đã tạo tài khoản', created, c.name, c.school), 300);
           if (linkedN) toast(`Đã thêm ${linkedN} tài khoản cũ vào lớp.`);
           if (r.skipped) toast(`Đã bỏ qua ${r.skipped} dòng chưa hợp lệ.`);
         },
@@ -183,10 +188,11 @@ export async function klass(m, [id], qs) {
           pv = r.rows; raw = x; dirty = false; drawPv();
           return false;
         }
-        const r = await api('bulkStudents', { class_id: id, rows: sendRows(), mode, link: [...link].map(([i, uid]) => ({ i, id: uid })), createNew: [...createNew], confirm: true });
-        const created = r.rows.filter(y => !y.linked), linkedN = r.rows.filter(y => y.linked).length;
+        const inp = sendRows();
+        const r = await api('bulkStudents', { class_id: id, rows: inp, mode, link: [...link].map(([i, uid]) => ({ i, id: uid })), createNew: [...createNew], confirm: true });
+        const created = enrich(r.rows, inp).filter(y => !y.linked), linkedN = r.rows.filter(y => y.linked).length;
         keep();
-        if (created.length) setTimeout(() => passes('Đã tạo tài khoản', created, c.name), 300);
+        if (created.length) setTimeout(() => passes('Đã tạo tài khoản', created, c.name, c.school), 300);
         if (linkedN) toast(`Đã thêm ${linkedN} tài khoản cũ vào lớp.`);
       } });
       const sendRows = () => {
@@ -194,6 +200,10 @@ export async function klass(m, [id], qs) {
         edited.forEach((v, i) => { const r = x[i]; if (!r) return; if (r.length >= 6) r[5] = v; else r[0] = v; });
         return x;
       };
+      /* --- File mật khẩu tạm 8 cột (27/12): giới tính, trường, liên hệ phụ
+         huynh không lưu vào app nên lấy từ đúng dòng đã nhập (thứ tự dòng
+         máy chủ trả về khớp với dòng đã gửi); thiếu thì để trống. --- */
+      const enrich = (rows, inp) => rows.map((y, i) => { const r = inp[i] || []; return { ...y, gender: r.length >= 6 ? String(r[2] || '').trim() : '', school: r.length >= 6 ? String(r[4] || '').trim() : '', parent: r.length >= 6 ? String(r[6] || '').trim() : '' }; });
       const resetPv = () => { pv = null; raw = null; dirty = false; ready = false; link.clear(); createNew.clear(); edited.clear(); put($('#pv'), ''); $('footer .pri', d).textContent = 'Xem trước'; };
       const sameBox = (y, i) => html`<div class="note warn" style="margin:6px 0 0"><b>Có phải cùng một em?</b><br>${y.same.detail ? `Đã có tài khoản ${y.same.name} (${y.same.username})${y.same.classes.length ? ' ở lớp ' + y.same.classes.join(', ') : ''}.` : `Tên đăng nhập ${y.same.username} đã được dùng.`}<div class="row mt">${link.has(i) ? html`<span class="tag ok">Sẽ thêm tài khoản cũ vào lớp</span><button type="button" class="btn min" data-a="un" data-i="${i}">Hủy chọn</button>` : createNew.has(i) ? html`<span class="tag warn">Sẽ tạo tài khoản mới: ${y.username}</span><button type="button" class="btn min" data-a="un" data-i="${i}">Hủy chọn</button>` : html`${y.same.detail ? html`<button type="button" class="btn min pri" data-a="lk" data-i="${i}" data-id="${y.same.id}">Thêm vào lớp</button>` : ''}<button type="button" class="btn min" data-a="nw" data-i="${i}">Tạo mới</button>`}</div></div>`;
       const checkDups = () => {
@@ -380,7 +390,7 @@ export async function users(m) {
       rnDl: () => {
         if (!state) return;
         const rows = state.rows.filter(r => !flt || r.classes.includes(flt));
-        save(`doi-ten-dang-nhap-${vnToday()}.xlsx`, xlsxBytes({ name: 'Đổi tên đăng nhập', widths: [6, 28, 18, 20, 20, 42], header: ['STT', 'Họ tên', 'Lớp', 'Tên đăng nhập cũ', 'Tên đăng nhập mới', 'Ghi chú'], rows: rows.map((r, i) => [i + 1, r.name, r.classes.join(', '), r.oldUsername, r.newUsername, [r.needsDob ? 'Cần bổ sung ngày sinh trước khi đổi tên' : '', ...r.notes].filter(Boolean).join('; ')]), monoCols: [3, 4] }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        save(`doi-ten-dang-nhap-${vnToday()}.xlsx`, xlsx({ sheet: 'Đổi tên đăng nhập', columns: [{ title: 'STT', width: 6, type: 'int', center: true }, { title: 'Họ tên', width: 28 }, { title: 'Lớp', width: 18 }, { title: 'Tên đăng nhập cũ', width: 20, type: 'mono' }, { title: 'Tên đăng nhập mới', width: 20, type: 'mono' }, { title: 'Ghi chú', width: 42 }], rows: rows.map((r, i) => [i + 1, r.name, r.classes.join(', '), r.oldUsername, r.newUsername, [r.needsDob ? 'Cần bổ sung ngày sinh trước khi đổi tên' : '', ...r.notes].filter(Boolean).join('; ')]) }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       },
       rnApply: () => {
         if (!state) return;
@@ -397,7 +407,7 @@ export async function users(m) {
       },
       rnDlPaste: () => {
         if (!paste) return;
-        save(`doi-ten-dang-nhap-${vnToday()}.xlsx`, xlsxBytes({ name: 'Đổi tên đăng nhập', widths: [6, 28, 20, 20, 42], header: ['STT', 'Họ tên', 'Tên đăng nhập cũ', 'Tên đăng nhập mới', 'Ghi chú'], rows: paste.rows.map((r, i) => [i + 1, r.name, r.oldUsername, r.newUsername, r.error || (r.unchanged ? 'Giữ nguyên' : '')]), monoCols: [2, 3] }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        save(`doi-ten-dang-nhap-${vnToday()}.xlsx`, xlsx({ sheet: 'Đổi tên đăng nhập', columns: [{ title: 'STT', width: 6, type: 'int', center: true }, { title: 'Họ tên', width: 28 }, { title: 'Tên đăng nhập cũ', width: 20, type: 'mono' }, { title: 'Tên đăng nhập mới', width: 20, type: 'mono' }, { title: 'Ghi chú', width: 42 }], rows: paste.rows.map((r, i) => [i + 1, r.name, r.oldUsername, r.newUsername, r.error || (r.unchanged ? 'Giữ nguyên' : '')]) }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       },
       rnPrint: () => {
         const rows = pmode === 'paste' ? (paste?.rows || []).filter(r => !r.error && !r.unchanged) : (state?.rows || []).filter(r => !r.needsDob && r.changed);
