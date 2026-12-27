@@ -6,29 +6,106 @@
 // `edumax-bell` (mô-đun khác dispatch sau khi tạo thông báo mới).
 // Không sửa public/js/app.js: file này chỉ export installBell/refreshBell;
 // cách nối dây nằm trong .preview/sidebar-bell/WIRING.md.
-import { $, $$, api, html, put, raw, st, dt, ic } from './core.js';
+import { $, $$, api, html, put, raw, st, ic, link } from './core.js';
+import { t, tStr, fmtDate, fmtTime } from './i18n.js';
 
 /* Icon chuông tự vẽ trong file này (core.js chưa có icon chuông) để không
    phải sửa file dùng chung. */
 export const BELL = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>'; /* --- Sửa iPhone 27/12 (R-024): export để mobile.js dùng chung icon chuông thay cho ic('chat'). --- */
 
-/* Nhãn loại thông báo — đầy đủ hơn NOTI ở student.js/teacher.js (thêm
-   account / streak / daily_shortage) để chuông hiện đúng nhãn mọi loại. */
-export const NOTI = { contest: 'Bài mới', deadline: 'Sắp hết hạn', score: 'Có điểm', pending: 'Chờ duyệt', account: 'Tài khoản', streak: 'Chuỗi học tập', daily_shortage: 'Đề hôm nay', sched_new: 'Lịch thi mới', sched_change: 'Đổi lịch thi', sched_cancel: 'Hủy lịch thi', sched_remind: 'Nhắc lịch thi', sched_open: 'Kỳ thi vừa mở' };
+/* ====== Hiển thị thông báo — dùng chung desktop + bảng trượt điện thoại ======
+ * Bố cục mỗi dòng theo đặc tả 27/12: .notif (grid 40px 1fr 10px).
+ * Chấm chưa đọc là phần tử html`` thật — KHÔNG phải chuỗi thường chui vào
+ * html`` (lỗi đó từng làm mã <span> hiện nguyên dạng chữ). Tên đề / tên
+ * học sinh luôn đi qua html`` nên được mã hóa — KHÔNG dùng raw cho nội
+ * dung từ người dùng (XSS). */
+
+/* Ngày Việt Nam (UTC+7) của một mốc ms — so sánh "hôm nay / hôm qua". */
+export function notifDay(ts) { return new Date((+ts || 0) + 7 * 36e5).toISOString().slice(0, 10); }
+
+/* Biểu tượng theo loại: có điểm = tích; bài mới / lịch = lịch;
+ * sắp hết hạn = đồng hồ; vào lớp = nhóm người; lời nhắn = bong bóng. */
+const NOTIF_ICON = { score: 'check', contest: 'cal', deadline: 'clock', pending: 'users', account: 'user', streak: 'star', daily_shortage: 'cal', sched_new: 'cal', sched_change: 'cal', sched_cancel: 'cal', sched_remind: 'cal', sched_open: 'cal' };
+export const notifIcon = kind => ic(NOTIF_ICON[kind] || 'chat');
+
+/* Tiêu đề ngắn: thông báo điểm chỉ hiện "Đã có điểm", tên đề xuống dòng
+ * nội dung. Các loại khác giữ tiêu đề máy chủ đã lưu (vốn ngắn). */
+const SCORE_TITLE_RE = /^Bài (?:tự luận )?(.+?) đã có điểm$/;
+export function notifTitle(x) {
+  if (x.kind === 'score') return tStr('notif.score_title');
+  return x.title || '';
+}
+export function notifBody(x) {
+  if (x.kind === 'score') {
+    const m = (x.title || '').match(SCORE_TITLE_RE);
+    if (m) return m[1];
+  }
+  return x.body || '';
+}
+
+/* Giờ hiển thị: hôm nay "14:15 hôm nay"; hôm qua "Hôm qua, 14:15";
+ * cũ hơn "14:15, 25/12/2026" (dd/MM/yyyy theo ngôn ngữ). */
+export function notifTime(ts) {
+  const today = notifDay(Date.now());
+  const d = notifDay(ts);
+  if (d === today) return tStr('notif.time_today', { time: fmtTime(ts) });
+  const y = new Date(Date.now() - 864e5 + 7 * 36e5).toISOString().slice(0, 10);
+  if (d === y) return tStr('notif.time_yesterday', { time: fmtTime(ts) });
+  return tStr('notif.time_older', { time: fmtTime(ts), date: fmtDate(ts) });
+}
+
+/* Một dòng thông báo. data-href dùng link() chung từ bảng đường dẫn —
+ * bấm mở đúng trang, không ra "Không tìm thấy trang". */
+export function notifRow(x) {
+  const href = bellHref(x, st.me?.role);
+  return html`<button type="button" class="notif${x.read ? '' : ' unread'}" data-id="${x.id}"${href ? html` data-href="${href}"` : ''}><span class="notif-ic">${notifIcon(x.kind)}</span><span class="notif-body"><span class="notif-title">${notifTitle(x)}</span><span class="notif-text">${notifBody(x)}</span><span class="notif-time">${notifTime(x.created)}</span></span>${x.read ? '' : html`<span class="unread-dot" role="img" aria-label="${tStr('notif.unread')}"></span>`}</button>`;
+}
+
+/* Một trang thông báo (mặc định 10 dòng), có tiêu đề nhóm "Hôm nay" /
+ * "Trước đó" chèn đúng ranh giới ngày — kể cả khi ranh giới nằm giữa hai
+ * trang (so với dòng trước trong toàn danh sách). */
+export function notifPageHtml(list, start, count = 10) {
+  const end = Math.min(list.length, start + count);
+  const parts = [];
+  const today = notifDay(Date.now());
+  for (let i = start; i < end; i++) {
+    if (i === 0 || notifDay(list[i].created) !== notifDay(list[i - 1].created))
+      parts.push(html`<div class="notif-grp">${notifDay(list[i].created) === today ? t('notif.today') : t('notif.earlier')}</div>`);
+    parts.push(notifRow(list[i]));
+  }
+  return html`${parts}`;
+}
+
+/* Bộ chia trang cho một panel: mỗi panel giữ một bộ riêng (desktop /
+ * điện thoại cuộn độc lập). */
+export function createPager(list, pageSize = 10) {
+  let shown = 0;
+  return {
+    get shown() { return shown; },
+    get total() { return list.length; },
+    get done() { return shown >= list.length; },
+    next() {
+      if (shown >= list.length) return null;
+      const h = notifPageHtml(list, shown, pageSize);
+      shown = Math.min(list.length, shown + pageSize);
+      return h;
+    },
+  };
+}
 
 /* Đích khi bấm vào một thông báo. Lịch thi mở đúng buổi (giống thẻ Tổng
    quan); các loại khác mở đúng trang của chúng; loại nào không có đích chắc
-   chắn thì trả về null để hiện tiêu đề dạng text thường (như thẻ Tổng quan). */
-const schedHref = x => { const m = /^sched(?:rem)?:(school|contest):([\w-]+):/.exec(x.ref || ''); return m ? `#/lich-thi/${m[1]}:${m[2]}?n=${x.id}` : null; };
+   chắn thì trả về null để dòng không dẫn đi đâu (như thẻ Tổng quan). */
+const schedHref = x => { const m = /^sched(?:rem)?:(school|contest):([\w-]+):/.exec(x.ref || ''); return m ? link(`/lich-thi/${m[1]}:${m[2]}?n=${x.id}`) : null; };
 export function bellHref(x, role) {
   const s = schedHref(x); if (s) return s;
   const ref = x.ref || '';
-  if (x.kind === 'score') { const m = /^essay:([\w-]+):/.exec(ref); return m ? `#/tu-luan/${m[1]}` : ref ? `#/ket-qua/${ref}` : null; }
-  if (x.kind === 'contest') return role === 'student' ? '#/ky-thi' : (ref ? `#/ky-thi/${ref}` : '#/ky-thi');
-  if (x.kind === 'deadline') return '#/ky-thi';
+  if (x.kind === 'score') { const m = /^essay:([\w-]+):/.exec(ref); return m ? link(`/tu-luan/${m[1]}`) : ref ? link(`/ket-qua/${ref}`) : null; }
+  if (x.kind === 'contest') return role === 'student' ? link('/ky-thi') : (ref ? link(`/ky-thi/${ref}`) : link('/ky-thi'));
+  if (x.kind === 'deadline') return link('/ky-thi');
   if (x.kind === 'pending') {
-    let m = /^join:([\w-]+):/.exec(ref); if (m) return role === 'student' ? `#/lop-hoc/${m[1]}` : `#/lop-hoc/${m[1]}?tab=hs`;
-    m = /^esub:([\w-]+):/.exec(ref); if (m) return `#/tu-luan/${m[1]}`;
+    let m = /^join:([\w-]+):/.exec(ref); if (m) return role === 'student' ? link(`/lop-hoc/${m[1]}`) : link(`/lop-hoc/${m[1]}?tab=hs`);
+    m = /^esub:([\w-]+):/.exec(ref); if (m) return link(`/tu-luan/${m[1]}`);
     return null;
   }
   return null;
@@ -39,8 +116,10 @@ let fetching = null, lastFetch = 0, cache = null;
 function setBadge(n) {
   const b = $('#bellBtn'); if (!b) return;
   const s = $('.bell-n', b); if (!s) return;
-  s.hidden = !n; s.textContent = n > 99 ? '99+' : String(n);
-  b.setAttribute('aria-label', n ? `Thông báo, ${n} chưa đọc` : 'Thông báo');
+  /* display:grid trong style.css ghi đè [hidden] nên số 0 vẫn hiện —
+     đặt cả style.display (xem .bell-n[hidden] trong style.css). */
+  s.hidden = !n; s.style.display = n ? '' : 'none'; s.textContent = n > 99 ? '99+' : String(n);
+  b.setAttribute('aria-label', n ? tStr('bell.unread_label', { n }) : tStr('bell.title'));
 }
 
 /* Gắn nút chuông vào #bellSlot trong sidebar (xem WIRING.md). Gọi lại được:
@@ -89,17 +168,14 @@ function syncHomeCard() {
 
 function renderList(pop, n) {
   const box = $('.bell-list', pop); if (!box) return;
-  const all = $('[data-bell=readAll]', pop); if (all) all.style.display = n.unread ? '' : 'none';
-  if (!n.list.length) { put(box, html`<p class="mut">Chưa có thông báo nào.</p>`); return; }
-  put(box, html`<ul class="list">${n.list.map(x => {
-    const href = bellHref(x, st.me?.role);
-    const inner = html`<b>${x.title}</b><span class="sub">${NOTI[x.kind] || ''} · ${dt(x.created)}</span><span class="sub">${x.body}</span>`;
-    return html`<li class="bell-item${x.read ? '' : ' unread'}" data-id="${x.id}">${href ? html`<a href="${href}">${inner}</a>` : html`<div>${inner}</div>`}</li>`;
-  })}</ul>`);
+  pop._pager = createPager(n.list || []);
+  if (!n.list?.length) { put(box, html`<div class="mut" style="padding:16px">${tStr('notif.empty')}</div>`); }
+  else { const h = pop._pager.next(); put(box, h); }
+  const all = $('[data-bell="readAll"]', pop); if (all) all.hidden = !(n.list || []).some(x => !x.read);
 }
 
 function positionPop(pop, btn) {
-  const r = btn.getBoundingClientRect(), w = Math.min(360, innerWidth - 16);
+  const r = btn.getBoundingClientRect(), w = Math.min(380, innerWidth - 16);
   pop.style.width = w + 'px';
   pop.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
   // Nút chuông ở cuối sidebar: mở xuống dưới nếu vừa, không thì mở lên trên
@@ -126,35 +202,55 @@ async function openBell() {
   const btn = $('#bellBtn'); if (!btn) return;
   closeBell();
   const pop = document.createElement('div');
-  pop.className = 'bell-pop'; pop.id = 'bellPop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Thông báo');
+  pop.className = 'bell-pop'; pop.id = 'bellPop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', tStr('bell.title'));
   document.body.append(pop);
   btn.setAttribute('aria-expanded', 'true');
-  put(pop, html`<div class="row sp bell-hd"><h2>Thông báo</h2><div class="row"><button type="button" class="btn min" data-bell="readAll">Đánh dấu đã đọc</button><button type="button" class="ic" data-bell="close" aria-label="Đóng thông báo">${ic('x')}</button></div></div><div class="bell-list"><p class="mut">Đang tải…</p></div><div class="bell-ft"><a class="btn min" href="#/">Về trang Tổng quan</a></div>`);
+  put(pop, html`<div class="row sp bell-hd"><b>${tStr('bell.title')}</b><span class="bell-hd-act"><button type="button" class="btn min" data-bell="readAll" hidden>${tStr('notif.read_all')}</button><button type="button" class="ic" data-bell="close" aria-label="Đóng thông báo">${ic('x')}</button></span></div><div class="bell-list"><p class="mut">${tStr('bell.loading')}</p></div><div class="bell-ft"><a class="btn min" href="${link('/hom-nay')}">${t('app.back_today')}</a></div>`);
   positionPop(pop, btn);
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
   addEventListener('hashchange', onHash);
+  $('.bell-list', pop).addEventListener('scroll', e => {
+    const box = e.currentTarget;
+    const p = pop._pager;
+    if (!p || p.done) return;
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 120) {
+      const h = p.next();
+      if (h) box.insertAdjacentHTML('beforeend', String(h));
+    }
+  });
   pop.addEventListener('click', async e => {
+    const row = e.target.closest('.notif');
+    if (row) {
+      const href = row.dataset.href;
+      if (row.classList.contains('unread')) {
+        try {
+          const r = await api('markNotices', { ids: [row.dataset.id] });
+          setBadge(r.unread);
+          row.classList.remove('unread'); row.querySelector('.unread-dot')?.remove();
+          if (cache) { cache.unread = r.unread; const it = cache.list.find(x => String(x.id) === row.dataset.id); if (it) it.read = true; }
+          syncHomeCard();
+        } catch { /* vẫn mở đích dù đánh dấu lỗi */ }
+        const all = $('[data-bell="readAll"]', pop); if (all) all.hidden = !(cache?.list || []).some(x => !x.read);
+      }
+      closeBell();
+      if (href) location.hash = href.slice(1);
+      return;
+    }
     const b = e.target.closest('[data-bell]');
     if (b?.dataset.bell === 'close') return closeBell(true);
     if (b?.dataset.bell === 'readAll') {
-      try { await api('markNotices', { all: true }); cache = { unread: 0, list: (cache?.list || []).map(x => ({ ...x, read: true })) }; setBadge(0); renderList(pop, cache); syncHomeCard(); }
-      catch { /* nút vẫn ở đó để bấm lại */ }
+      try {
+        await api('markNotices', { all: true });
+        cache = { unread: 0, list: (cache?.list || []).map(x => ({ ...x, read: true })) };
+        setBadge(0); renderList(pop, cache); syncHomeCard();
+      } catch { /* nút vẫn ở đó để bấm lại */ }
       return;
     }
     if (b?.dataset.bell === 'retry') { closeBell(); openBell(); return; }
-    const item = e.target.closest('.bell-item'); if (!item) return;
-    const a = item.querySelector('a');
-    e.preventDefault(); // đánh dấu đã đọc xong mới chuyển trang
-    if (item.classList.contains('unread')) {
-      try { const r = await api('markNotices', { ids: [item.dataset.id] }); setBadge(r.unread); item.classList.remove('unread'); if (cache) { cache.unread = r.unread; const it = cache.list.find(x => x.id === item.dataset.id); if (it) it.read = true; } syncHomeCard(); }
-      catch { /* vẫn mở đích dù đánh dấu lỗi */ }
-    }
-    closeBell();
-    if (a) location.hash = a.getAttribute('href').slice(1);
   });
-  // Đặt tiêu điểm vào mục đầu tiên để dùng bàn phím duyệt được danh sách.
-  const first = $('[data-bell=readAll]', pop); first?.focus();
+  // Đặt tiêu điểm vào nút đóng để dùng bàn phím duyệt được danh sách.
+  $('[data-bell="close"]', pop)?.focus();
   try { const n = await api('notices'); lastFetch = Date.now(); cache = n; setBadge(n.unread); if (document.body.contains(pop)) { renderList(pop, n); positionPop(pop, btn); } }
-  catch { if (document.body.contains(pop)) { put($('.bell-list', pop), html`<p class="mut">Không tải được thông báo.</p><button type="button" class="btn min" data-bell="retry">Thử lại</button>`); positionPop(pop, btn); } }
+  catch { if (document.body.contains(pop)) { put($('.bell-list', pop), html`<p class="mut">${tStr('bell.load_failed')}</p><button type="button" class="btn min" data-bell="retry">Thử lại</button>`); positionPop(pop, btn); } }
 }

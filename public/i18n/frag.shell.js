@@ -123,7 +123,16 @@ export default {
     "nav.subjects": "Môn học",
     "nav.today": "Hôm nay",
     "nav.trash": "Thùng rác",
-    "nav.users": "Người dùng"
+    "nav.users": "Người dùng",
+    "notif.earlier": "Trước đó",
+    "notif.empty": "Chưa có thông báo",
+    "notif.read_all": "Đọc tất cả",
+    "notif.score_title": "Đã có điểm",
+    "notif.time_older": "{time}, {date}",
+    "notif.time_today": "{time} hôm nay",
+    "notif.time_yesterday": "Hôm qua, {time}",
+    "notif.today": "Hôm nay",
+    "notif.unread": "Chưa đọc"
   },
   "en": {
     "app.act_assign": "Assign / organise an exam",
@@ -248,6 +257,15 @@ export default {
     "nav.subjects": "Subjects",
     "nav.today": "Today",
     "nav.trash": "Trash",
-    "nav.users": "Users"
+    "nav.users": "Users",
+    "notif.earlier": "Earlier",
+    "notif.empty": "No notifications",
+    "notif.read_all": "Read all",
+    "notif.score_title": "Score is in",
+    "notif.time_older": "{time}, {date}",
+    "notif.time_today": "Today, {time}",
+    "notif.time_yesterday": "Yesterday, {time}",
+    "notif.today": "Today",
+    "notif.unread": "Unread"
   }
 };

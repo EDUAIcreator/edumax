@@ -3,12 +3,12 @@
 // Nạp qua <script type="module" src="/js/mobile.js"> (xem .preview/mobile/WIRING.md).
 import { $, $$, api, html, put, raw, st, ic, PATHS } from './core.js';
 import { tStr } from './i18n.js'; /* --- Sửa iPhone 27/12 (R-024): nhãn "Hôm nay" qua tStr() — t() trả Raw object, gán vào template literal thường sẽ thành "[object Object]". --- */
-import { BELL } from './bell.js'; /* --- Sửa iPhone 27/12 (R-024): icon chuông dùng chung với sidebar, thay cho ic('chat'). --- */
+import { BELL, notifPageHtml, createPager } from './bell.js'; /* --- Sửa thông báo 27/12: dòng thông báo + chia trang dùng chung với bản desktop; icon chuông dùng chung với sidebar từ lần sửa iPhone (R-024). --- */
 
 const MQ = matchMedia('(max-width: 900px)');
 /* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
    đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
-const APP_VERSION = '2026.12.27-iphone.1';
+const APP_VERSION = '2026.12.27-notif.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
@@ -77,13 +77,15 @@ function updateActive() {
 
 /* ---------- Bảng trượt ---------- */
 let sheet = null;
-function openSheet({ title, body, foot }) {
+let prevOverflow = null; /* khóa cuộn trang nền khi bảng mở (27/12). */
+function openSheet({ title, body, foot, actions }) {
   closeSheet(true);
   const opener = document.activeElement;
   const back = document.createElement('div'); back.className = 'msheet-back';
   const el = document.createElement('div'); el.className = 'msheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title);
-  put(el, html`<div class="grab" aria-hidden="true"></div><div class="sh-hd"><h2>${title}</h2><button type="button" class="ic" data-sh-close aria-label="Đóng">${ic('x')}</button></div><div class="sh-bd">${body}</div>${foot ? html`<div class="sh-foot">${foot}</div>` : ''}`);
+  put(el, html`<div class="grab" aria-hidden="true"></div><div class="sh-hd"><h2>${title}</h2><span class="sh-hd-act">${actions || ''}<button type="button" class="ic" data-sh-close aria-label="Đóng">${ic('x')}</button></span></div><div class="sh-bd">${body}</div>${foot ? html`<div class="sh-foot">${foot}</div>` : ''}`);
   document.body.append(back, el);
+  if (prevOverflow === null) { prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; }
   const keyH = e => {
     if (e.key === 'Escape') { e.stopPropagation(); closeSheet(); }
     else if (e.key === 'Tab') {
@@ -99,6 +101,27 @@ function openSheet({ title, body, foot }) {
     if (e.target.closest('[data-sh-close]')) return closeSheet();
     if (e.target.closest('a[href^="#"],[data-g]')) closeSheet(true);
   });
+  /* Vuốt xuống từ tay cầm / tiêu đề để đóng (chỉ khi bảng đang ở đầu).
+     Kéo lên thì để bảng cuộn như thường. */
+  let sy = null, swipeDy = 0;
+  const onTouchStart = e => { sy = e.touches[0].clientY; swipeDy = 0; };
+  const onTouchMove = e => {
+    if (sy === null || el.scrollTop > 0) return;
+    const dy = e.touches[0].clientY - sy;
+    if (dy > 0) { e.preventDefault(); el.style.transition = 'none'; el.style.transform = `translateY(${dy}px)`; swipeDy = dy; }
+  };
+  const onTouchEnd = () => {
+    if (sy === null) return;
+    el.style.transition = ''; el.style.transform = ''; sy = null;
+    if (swipeDy > 80) closeSheet();
+    swipeDy = 0;
+  };
+  [$('.grab', el), $('.sh-hd', el)].forEach(h => {
+    if (!h) return;
+    h.addEventListener('touchstart', onTouchStart, { passive: true });
+    h.addEventListener('touchmove', onTouchMove, { passive: false });
+    h.addEventListener('touchend', onTouchEnd);
+  });
   sheet = { back, el, opener, keyH };
   requestAnimationFrame(() => { back.classList.add('open'); el.classList.add('open'); });
   ($('.mi,button', el) || $('[data-sh-close]', el))?.focus();
@@ -107,6 +130,7 @@ function closeSheet(keepFocus) {
   if (!sheet) return;
   const { back, el, opener, keyH } = sheet; sheet = null;
   document.removeEventListener('keydown', keyH, true);
+  if (prevOverflow !== null) { document.body.style.overflow = prevOverflow; prevOverflow = null; }
   back.classList.remove('open'); el.classList.remove('open');
   setTimeout(() => { back.remove(); el.remove(); }, 200);
   if (!keepFocus && opener?.focus) opener.focus({ preventScroll: true });
@@ -133,17 +157,56 @@ function updateTitle() {
   const roleLabel = st.me ? { s: 'Học sinh', t: 'Giáo viên', a: 'Quản trị viên' }[st.me.role[0]] || '' : '';
   if (s.textContent !== roleLabel) s.textContent = roleLabel;
 }
-const NOTI = { contest: 'Bài mới', deadline: 'Sắp hết hạn', score: 'Có điểm', pending: 'Chờ duyệt', schedule: 'Lịch thi' };
 async function updateBadge() {
   const b = $('.mbell .bdg'); if (!b || !st.me) return;
   try { const n = await api('notices'); b.hidden = !n.unread; b.textContent = n.unread > 99 ? '99+' : n.unread; } catch { b.hidden = true; }
 }
 async function openNotices() {
-  let n; try { n = await api('notices'); } catch (e) { openSheet({ title: 'Thông báo', body: html`<p class="mut">Không tải được thông báo: ${e.message}</p>` }); return; }
-  const body = n.list.length ? html`${n.list.slice(0, 8).map(x => html`<div class="mi" style="cursor:default"><span class="mi-ic">${ic('chat')}</span><span class="grow"><b>${x.title}</b><small>${NOTI[x.kind] || x.kind} · ${new Date(x.created).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small><small>${x.body}</small></span>${x.read ? '' : '<span class="unread-dot" aria-label="Chưa đọc"></span>'}</div>`)}` : html`<p class="mut">Chưa có thông báo nào.</p>`;
-  openSheet({ title: 'Thông báo', body, foot: n.unread ? html`<button type="button" class="btn" data-m="readAll">Đánh dấu tất cả đã đọc</button>` : '' });
-  const btn = $('.msheet [data-m="readAll"]');
-  if (btn) btn.onclick = async () => { await api('markNotices', { all: true }).catch(() => {}); closeSheet(); updateBadge(); };
+  let n; try { n = await api('notices'); } catch { openSheet({ title: tStr('bell.title'), body: html`<p class="mut">${tStr('bell.load_failed')}</p>` }); return; }
+  const list = n.list || [];
+  const pager = createPager(list);
+  const first = pager.next();
+  openSheet({
+    title: tStr('bell.title'),
+    body: list.length ? first : html`<p class="mut">${tStr('notif.empty')}</p>`,
+    /* Nút "Đọc tất cả" nằm trên tiêu đề (đứng yên khi cuộn), chỉ hiện
+       khi còn thông báo chưa đọc. */
+    actions: list.some(x => !x.read) ? html`<button type="button" class="btn sm" data-m="notifReadAll">${tStr('notif.read_all')}</button>` : '',
+  });
+  const el = $('.msheet'); if (!el) return;
+  el._pager = pager;
+  /* Tải thêm khi cuộn tới cuối (10 dòng mỗi lần). */
+  el.addEventListener('scroll', () => {
+    if (pager.done) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+      const h = pager.next();
+      if (h) $('.sh-bd', el)?.insertAdjacentHTML('beforeend', String(h));
+    }
+  });
+  el.addEventListener('click', async e => {
+    const row = e.target.closest('.notif');
+    if (row) {
+      const href = row.dataset.href;
+      if (row.classList.contains('unread')) {
+        try { await api('markNotices', { ids: [row.dataset.id] }); } catch { /* vẫn mở đích dù đánh dấu lỗi */ }
+        const it = list.find(x => String(x.id) === row.dataset.id); if (it) it.read = true;
+        row.classList.remove('unread'); row.querySelector('.unread-dot')?.remove();
+        updateBadge();
+        document.dispatchEvent(new CustomEvent('edumax-bell'));
+      }
+      if (href) { closeSheet(true); location.hash = href.slice(1); }
+      return;
+    }
+    const ra = e.target.closest('[data-m="notifReadAll"]');
+    if (ra) {
+      try { await api('markNotices', { all: true }); } catch { /* nút vẫn ở đó để bấm lại */ }
+      list.forEach(x => { x.read = true; });
+      $$('.notif.unread', el).forEach(r => { r.classList.remove('unread'); r.querySelector('.unread-dot')?.remove(); });
+      ra.remove();
+      updateBadge();
+      document.dispatchEvent(new CustomEvent('edumax-bell'));
+    }
+  });
 }
 
 /* ---------- Giữ vị trí cuộn + bộ lọc ---------- */
