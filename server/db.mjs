@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS essay_subs(id TEXT PRIMARY KEY, essay_id TEXT REFEREN
 CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY, exam_id TEXT, user_id TEXT, body TEXT, done INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, action TEXT, target TEXT, at INTEGER);
+/* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày. Tài khoản bị
+ *  xóa mềm giữ nguyên dòng users (trạng thái 'deleted') nên tên đăng nhập
+ *  không cấp cho người khác; snapshot giữ lớp/ghim/nhóm để khôi phục đủ.
+ *  Sao lưu trước khi thêm bảng: node scripts/backup.mjs --force. --- */
+CREATE TABLE IF NOT EXISTS deleted_users(user_id TEXT PRIMARY KEY REFERENCES users(id), prev_status TEXT NOT NULL DEFAULT 'active', deleted_by TEXT, deleted_at INTEGER NOT NULL, purge_at INTEGER NOT NULL, warned_at INTEGER, snapshot TEXT NOT NULL DEFAULT '{}');
 /* ---------- Bảng tiêu chí, chấm theo tiêu chí, nhận xét, nộp lại, đánh giá chéo, hồ sơ ---------- */
 CREATE TABLE IF NOT EXISTS rubrics(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), grade INTEGER, show INTEGER DEFAULT 0, criteria TEXT NOT NULL, created INTEGER, updated INTEGER);
 CREATE TABLE IF NOT EXISTS rubric_links(id TEXT PRIMARY KEY, rubric_id TEXT REFERENCES rubrics(id) ON DELETE CASCADE, kind TEXT NOT NULL, target_id TEXT NOT NULL, question_id TEXT NOT NULL, show INTEGER, UNIQUE(kind,target_id,question_id));

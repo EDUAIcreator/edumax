@@ -16,7 +16,7 @@ export const tempPass = () => { const A = 'abcdefghjkmnpqrstuvwxyz23456789'; let
 const H = t => createHash('sha256').update(t).digest('hex');
 const DAY = 864e5;
 export function session(user) { const t = randomBytes(32).toString('base64url'); run('DELETE FROM sessions WHERE expires<?', now()); run('INSERT INTO sessions VALUES(?,?,?,?)', H(t), user.id, now(), now() + 14 * DAY); return t; }
-export function userOf(t) { if (!t) return null; const s = one('SELECT s.token,s.created login_at,u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', H(t), now()); return s && s.status !== 'locked' ? s : null; }
+export function userOf(t) { if (!t) return null; const s = one('SELECT s.token,s.created login_at,u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?', H(t), now()); return s && s.status !== 'locked' && s.status !== 'deleted' ? s : null; }
 const hits = new Map();
 export function limit(key, max, ms) { const t = now(), a = (hits.get(key) || []).filter(x => x > t - ms); if (a.length >= max) throw new E('Thao tác quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.', 429, 'auth_too_many'); a.push(t); hits.set(key, a); if (hits.size > 5000) for (const [k, v] of hits) if (v.at(-1) < t - 36e5) hits.delete(k); }
 export function login(username, pass, ip) {
@@ -38,6 +38,9 @@ export function login(username, pass, ip) {
      phút), và theo IP chỉ tính lần SAI — đăng nhập đúng của cả trường dùng
      chung Wi-Fi không bao giờ bị khóa theo IP. --- */
   if (!u || !ok) { limit('ip' + ip, 1000, 6e5); throw new E('Sai tên đăng nhập hoặc mật khẩu.', 401, 'auth_invalid'); }
+  /* --- Xóa người dùng (tính năng 5): tài khoản trong Thùng rác không đăng
+   *  nhập được — báo lỗi chung như sai mật khẩu, không lộ đã bị xóa. --- */
+  if (u.status === 'deleted') throw new E('Sai tên đăng nhập hoặc mật khẩu.', 401, 'auth_invalid');
   if (u.status === 'locked') throw new E('Tài khoản đang bị khóa. Hãy liên hệ quản trị viên.', 403, 'auth_locked');
   hits.delete('u' + username);
   if (usedAlias) {

@@ -18,6 +18,9 @@ import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseC
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 import { saveBuffer } from './files.mjs';
+/* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
+ *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
+import { deleteUsersCore, restoreUserCore, purgeUserCore, sweepTrashUsers, listTrash, userSummary, openAttemptInClass } from './trash-users.mjs';
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
  * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
 import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
@@ -114,11 +117,34 @@ export function registerPreview(d, ip) {
   if (a.error) throw new E(a.error);
   return { username: a.username, notes: a.notes };
 }
-def('users', 'a', (u, d) => all('SELECT id,username,name,role,status,created FROM users ORDER BY status=\'pending\' DESC, created DESC'));
+def('users', 'a', (u, d) => all("SELECT id,username,name,role,status,created FROM users WHERE status<>'deleted' ORDER BY status='pending' DESC, created DESC"));
 def('createUser', 'a', (u, d) => { if (!['student', 'teacher', 'admin'].includes(d.role)) throw new E('Vai trò không hợp lệ.'); let dob = null; /* --- Ngày sinh trong danh sách lớp (phần 1): tạo một tài khoản cũng lưu ngày sinh nếu có. --- */ if (d.dob !== undefined && d.dob !== null && String(d.dob).trim() !== '') { const p = parseDob(d.dob); if (p.error) throw new E(p.error); dob = dobIso(p.dob); } const p = tempPass(); makeUser({ username: d.username, name: d.name, role: d.role, pass: p, must: 1, dob }); log(u, 'tạo tài khoản', d.username); return { pass: p }; });
-def('setUserStatus', 'a', (u, d) => { if (d.id === u.id) throw new E('Bạn không thể khóa chính mình.'); if (!['active', 'locked'].includes(d.status)) throw new E('Trạng thái không hợp lệ.'); run('UPDATE users SET status=? WHERE id=?', d.status, d.id); if (d.status === 'locked') run('DELETE FROM sessions WHERE user_id=?', d.id); if (d.status === 'active') notify(d.id, 'pending', 'Tài khoản của bạn đã được duyệt', 'Bạn đã có thể đăng nhập và vào lớp để nhận bài.', 'approved:' + d.id); log(u, d.status === 'active' ? 'duyệt/mở tài khoản' : 'khóa tài khoản', d.id); });
+def('setUserStatus', 'a', (u, d) => { if (d.id === u.id) throw new E('Bạn không thể khóa chính mình.'); if (one("SELECT 1 FROM users WHERE id=? AND status='deleted'", d.id)) throw new E('Tài khoản đã ở trong Thùng rác — khôi phục trước rồi mới đổi trạng thái.', 400, 'trash_already'); if (!['active', 'locked'].includes(d.status)) throw new E('Trạng thái không hợp lệ.'); run('UPDATE users SET status=? WHERE id=?', d.status, d.id); if (d.status === 'locked') run('DELETE FROM sessions WHERE user_id=?', d.id); if (d.status === 'active') notify(d.id, 'pending', 'Tài khoản của bạn đã được duyệt', 'Bạn đã có thể đăng nhập và vào lớp để nhận bài.', 'approved:' + d.id); log(u, d.status === 'active' ? 'duyệt/mở tài khoản' : 'khóa tài khoản', d.id); });
+/* ---------- Xóa người dùng — Thùng rác 30 ngày (tính năng 5, 28/12) ----------
+ * Chỉ quản trị viên xóa tài khoản. Giáo viên chỉ "Xóa khỏi lớp"
+ * (removeMember bên dưới) — không xóa tài khoản. Tài khoản bị xóa được
+ * đăng xuất ngay, không đăng nhập được, khôi phục đủ lớp/bài/điểm trong
+ * 30 ngày; hết hạn tự xóa vĩnh viễn (sweepTrashUsers trong sweep()). */
+def('deleteUsersPreview', 'a', (u, d) => {
+  const ids = [...new Set((d.ids || []).map(String).filter(Boolean))].slice(0, 200);
+  if (!ids.length) throw new E('Chưa chọn tài khoản nào.', 400, 'trash_empty');
+  return ids.map(id => userSummary(id)).filter(Boolean);
+});
+def('deleteUsers', 'a', (u, d) => {
+  const ids = [...new Set((d.ids || []).map(String).filter(Boolean))].slice(0, 200);
+  /* --- Xóa từ 5 người trở lên: quản trị viên phải gõ đúng số lượng. --- */
+  if (ids.length >= 5 && Number(d.confirmCount) !== ids.length) throw new E(`Xóa ${ids.length} tài khoản: hãy gõ đúng số ${ids.length} để xác nhận.`, 400, 'trash_need_count');
+  return deleteUsersCore(u, ids, d.handoverTo || null);
+});
+def('deletedUsers', 'a', () => listTrash());
+def('restoreUser', 'a', (u, d) => restoreUserCore(u, d.id));
+def('purgeUser', 'a', (u, d) => {
+  if (d.confirm !== true) throw new E('Xóa vĩnh viễn cần xác nhận lần nữa.', 400, 'trash_need_confirm');
+  return purgeUserCore(d.id, u.id);
+});
 def('resetPassword', T, (u, d) => {
   const x = one('SELECT * FROM users WHERE id=?', d.id); if (!x) deny();
+  if (x.status === 'deleted') throw new E('Tài khoản đã ở trong Thùng rác.', 400, 'trash_already');
   if (!adm(u) && (x.role !== 'student' || !one("SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.teacher_id=?", x.id, u.id))) deny();
   const p = tempPass(); run('UPDATE users SET pass=?,must_change=1 WHERE id=?', hash(p), x.id); run('DELETE FROM sessions WHERE user_id=?', x.id); log(u, 'cấp lại mật khẩu', x.id); return { pass: p, username: x.username };
 });
@@ -322,7 +348,9 @@ def('joinClass', S, (u, d) => {
   if (one('SELECT 1 FROM members WHERE class_id=? AND user_id=?', c.id, u.id)) throw new E('Bạn đã vào hoặc đang chờ duyệt ở lớp này.'); run("INSERT INTO members VALUES(?,?,'pending',?)", c.id, u.id, now()); notify(c.teacher_id, 'pending', `Học sinh xin vào lớp ${c.name}`, `${u.name} vừa gửi yêu cầu vào lớp. Mở tab Học sinh của lớp để duyệt.`, `join:${c.id}:${u.id}`); return { name: c.name };
 });
 def('approveMember', T, (u, d) => { cls(u, d.class_id); const m = one("SELECT * FROM members WHERE class_id=? AND user_id=? AND status='pending'", d.class_id, d.user_id); if (!m) deny(); tx(() => { if (d.ok) { run("UPDATE members SET status='active',joined=? WHERE class_id=? AND user_id=?", now(), d.class_id, d.user_id); run("UPDATE users SET status='active' WHERE id=? AND status='pending'", d.user_id); } else run('DELETE FROM members WHERE class_id=? AND user_id=?', d.class_id, d.user_id); }); if (d.ok) { const c = one('SELECT name FROM classes WHERE id=?', d.class_id); notify(d.user_id, 'pending', `Bạn đã vào lớp ${c?.name || ''}`, 'Giáo viên đã duyệt yêu cầu vào lớp của bạn.', `join:${d.class_id}:${d.user_id}`); } log(u, d.ok ? 'duyệt học sinh' : 'từ chối học sinh', d.user_id); });
-def('removeMember', T, (u, d) => { cls(u, d.class_id); run('DELETE FROM members WHERE class_id=? AND user_id=?', d.class_id, d.user_id); log(u, 'xóa học sinh khỏi lớp', d.user_id); });
+/* --- Xóa người dùng (tính năng 5): "Xóa khỏi lớp" chỉ gỡ thành viên,
+ *  không xóa tài khoản; em đang làm bài thi của lớp thì chưa gỡ được. --- */
+def('removeMember', T, (u, d) => { cls(u, d.class_id); const x = one('SELECT name FROM users WHERE id=?', d.user_id); if (openAttemptInClass(d.user_id, d.class_id)) throw new E(`${x?.name || 'Học sinh'} đang làm bài thi của lớp nên chưa xóa khỏi lớp được. Chờ em nộp bài rồi xóa sau.`, 400, 'trash_in_exam'); run('DELETE FROM members WHERE class_id=? AND user_id=?', d.class_id, d.user_id); log(u, 'xóa học sinh khỏi lớp', d.user_id); });
 def('addMembers', T, (u, d) => {
   cls(u, d.class_id); const bad = []; let ok = 0;
   for (const n of [...new Set((d.names || []).map(x => String(x).trim().toLowerCase()).filter(Boolean))].slice(0, 200)) { const x = one("SELECT * FROM users WHERE username=? AND role='student' AND status='active'", n); if (!x) { bad.push(n); continue; } run("INSERT INTO members VALUES(?,?,'active',?) ON CONFLICT DO UPDATE SET status='active'", d.class_id, x.id, now()); ok++; }
@@ -483,7 +511,7 @@ def('bulkStudents', T, (u, d) => {
  * (chạy một lần sau khi lên web), KHÔNG chạy tự động khi khởi động/triển khai. --- */
 migrateRenames();
 def('renamePreview', 'a', u => {
-  const students = all("SELECT id, name, username, created FROM users WHERE role='student' ORDER BY created, name");
+  const students = all("SELECT id, name, username, created FROM users WHERE role='student' AND status<>'deleted' ORDER BY created, name"); /* --- Xóa người dùng (tính năng 5): không đổi tên tài khoản đã xóa. --- */
   const hasDobCol = all("PRAGMA table_info(users)").some(c => c.name === 'dob'); // cột do phần lưu ngày sinh thêm; chưa có thì mọi tài khoản đều thiếu ngày sinh
   const savedDob = hasDobCol ? new Map(all("SELECT id, dob FROM users WHERE role='student'").map(r => [r.id, r.dob])) : new Map();
   const rows = computeRenameAll(students.map(s => ({ ...s, dob: savedDob.get(s.id) ?? null, classes: all('SELECT c.name FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=?', s.id).map(c => c.name) })), un => !!one("SELECT 1 FROM users WHERE username=? AND role<>'student'", un) || isAliasActive(un));
@@ -881,7 +909,7 @@ export function finish(a, reason, at) {
   /* ---- Xếp hạng (phần 4): nộp đề hôm nay thì bỏ đệm bảng xếp hạng ---- */
   if (a.kind === 'daily') { try { bustRankCache(); } catch (e) { console.error('rank cache bust', e); } }
 }
-export function sweep() { maybeDailyBackup(); /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Đề hôm nay (phần 2): tạo bộ đề hôm nay + 7 ngày tới (chạy lại an toàn, lỗi không chặn sweep) --- */ try { ensureDailySets(); } catch (e) { console.error('daily sweep', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
+export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Đề hôm nay (phần 2): tạo bộ đề hôm nay + 7 ngày tới (chạy lại an toàn, lỗi không chặn sweep) --- */ try { ensureDailySets(); } catch (e) { console.error('daily sweep', e); } for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];

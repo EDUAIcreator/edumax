@@ -292,6 +292,8 @@ export function setProfile(user, d) {
 export function isVisibleOnBoard(userId) {
   const p = one('SELECT public FROM golden_profiles WHERE user_id=?', userId);
   if (!p?.public) return false;
+  /* --- Xóa người dùng (tính năng 5): tài khoản đã xóa không hiện bảng vàng. --- */
+  if (one("SELECT 1 FROM users WHERE id=? AND status='deleted'", userId)) return false;
   if (one("SELECT value FROM golden_settings WHERE key='public_off'")?.value === '1') return false;
   const off = one(`SELECT 1 FROM golden_class_off o JOIN members mb ON mb.class_id=o.class_id WHERE mb.user_id=?`, userId);
   return !off;

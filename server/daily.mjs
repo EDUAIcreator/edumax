@@ -605,7 +605,7 @@ function scopeOf(u, scope, classId) {
 }
 
 function populationIds(sc) {
-  if (sc.scope === 'school') return all("SELECT id FROM users WHERE role='student'").map(r => r.id);
+  if (sc.scope === 'school') return all("SELECT id FROM users WHERE role='student' AND status<>'deleted'").map(r => r.id); /* --- Xóa người dùng (tính năng 5): tài khoản đã xóa không lên bảng xếp hạng. --- */
   if (sc.scope === 'grade') return all("SELECT DISTINCT m.user_id id FROM members m JOIN classes c ON c.id=m.class_id JOIN users u ON u.id=m.user_id WHERE c.grade=? AND c.archived=0 AND m.status='active' AND u.role='student'", sc.grade).map(r => r.id);
   if (!sc.classId) return [];
   return all("SELECT u.id FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' AND u.role='student'", sc.classId).map(r => r.id);
