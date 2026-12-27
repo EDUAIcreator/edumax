@@ -5,7 +5,7 @@
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process'; import { mkdtempSync, rmSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import vi from '../public/i18n/vi.js'; import en from '../public/i18n/en.js';
-import { t, tStr, tHtml, setLang, getLang, errText, fmtDate, fmtTime, fmtScore, fmtNum, parseScore, rawHtml } from '../public/js/i18n.js';
+import { t, tStr, tHtml, setLang, getLang, initLang, langQueryOverride, I18N_UI_ENABLED, errText, fmtDate, fmtTime, fmtScore, fmtNum, parseScore, rawHtml } from '../public/js/i18n.js';
 
 const varsOf = s => [...String(s).matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 /* Chữ có dấu tiếng Việt — liệt kê tường minh (không dùng dải À-ỹ vì dải đó
@@ -166,4 +166,43 @@ test('máy chủ: setLang lưu theo tài khoản, me trả lang', async () => {
   const bad = await c.no('setLang', { lang: 'fr' });
   assert.match(bad.error, /Ngôn ngữ/);
   assert.equal((await c('me')).lang, 'en');
+});
+
+/* ---------- Giai đoạn A: tạm ẩn nút VI|EN, ép tiếng Việt ---------- */
+/* initLang() chỉ chạy một lần mỗi module (cờ inited) nên mỗi kịch bản
+ * import một bản sao mới qua query khác nhau. */
+test('giai đoạn A: cờ I18N_UI_ENABLED=false; initLang ép tiếng Việt, không ghi đè lựa chọn đã lưu', async () => {
+  assert.equal(I18N_UI_ENABLED, false, 'giai đoạn A: cờ phải tắt — bật lại chỉ bằng cách lật cờ');
+  // localStorage giả đã lưu 'en'; tài khoản cũng lưu lang='en'.
+  const store = { 'edumax-lang': 'en' }, writes = [];
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { writes.push([k, v]); store[k] = v; } };
+  try {
+    const m = await import('../public/js/i18n.js?hide-a=1');
+    assert.equal(await m.initLang('en'), 'vi', 'tài khoản đã lưu lang=en vẫn thấy tiếng Việt');
+    assert.equal(m.getLang(), 'vi');
+    assert.deepEqual(writes, [], 'ép tiếng Việt không được ghi đè localStorage');
+    assert.equal(store['edumax-lang'], 'en', 'lựa chọn EN đã lưu phải còn nguyên để bật lại cờ là áp dụng');
+  } finally { delete globalThis.localStorage; }
+});
+test('giai đoạn A: ?lang=en bỏ qua ép tiếng Việt (chỉ cho test tự động)', async () => {
+  globalThis.location = { search: '?lang=en', hash: '' };
+  try {
+    const m = await import('../public/js/i18n.js?hide-a=2');
+    assert.equal(m.langQueryOverride(), 'en');
+    assert.equal(await m.initLang('vi'), 'en', '?lang=en hiện tiếng Anh dù tài khoản là vi');
+    assert.equal(m.getLang(), 'en');
+    assert.equal(m.tStr('common.questions', { count: 1 }), '1 question');
+  } finally { delete globalThis.location; }
+  // Không có ?lang=en: override null (cả query lẫn sau '#').
+  const m2 = await import('../public/js/i18n.js?hide-a=3');
+  assert.equal(m2.langQueryOverride(), null);
+});
+test('giai đoạn A: nút VI|EN chỉ render khi cờ bật; sau đăng nhập không áp ngôn ngữ tài khoản khi cờ tắt', () => {
+  const src = readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
+  for (const pat of ['data-g="lang"', 'id="langBtn"']) {
+    const i = src.indexOf(pat);
+    assert.ok(i > 0, 'không tìm thấy nút ' + pat);
+    assert.ok(src.slice(Math.max(0, i - 400), i).includes('I18N_UI_ENABLED ?'), pat + ' phải nằm trong nhánh ${I18N_UI_ENABLED ? ...}');
+  }
+  assert.ok(src.includes('I18N_UI_ENABLED && st.me.lang'), 'sau đăng nhập vẫn áp ngôn ngữ tài khoản khi cờ tắt');
 });

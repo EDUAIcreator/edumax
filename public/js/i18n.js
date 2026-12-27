@@ -23,6 +23,12 @@ const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '
  * để file này chạy được cả trong test Node (core.js cần document). */
 export const rawHtml = s => ({ __edumax_raw: true, s: String(s) });
 export const LANGS = ['vi', 'en'];
+/* Tạm ẩn nút VI|EN (giai đoạn A, 27/12): giao diện ép tiếng Việt cho mọi
+ * người cho đến khi dịch xong 100%. Bật lại chỉ bằng cách lật cờ này
+ * thành true — không xóa component, không xóa setLang/initLang. Lựa chọn
+ * EN đã lưu (users.lang, localStorage 'edumax-lang') KHÔNG bị xóa hay
+ * ghi đè; khi bật lại cờ, lựa chọn đó áp dụng trở lại. */
+export const I18N_UI_ENABLED = false;
 let lang = 'vi', dict = null, dictVi = null, loading = null, inited = false;
 
 export const getLang = () => lang;
@@ -41,23 +47,45 @@ async function loadDict(l) {
   if (l === 'vi') dictVi = d;
   return d;
 }
-/** Đặt ngôn ngữ hiện tại + tải từ điển (chỉ tải ngôn ngữ đang dùng). */
-export async function setLang(l) {
+/** Lối thoát chỉ cho test tự động: ?lang=en trên URL (query hoặc sau '#')
+ *  bỏ qua ép tiếng Việt. Không quảng bá trong giao diện, không ghi vào
+ *  tài liệu người dùng. */
+export function langQueryOverride() {
+  try {
+    if (typeof location === 'undefined') return null;
+    const q = new URLSearchParams(location.search || '');
+    let l = q.get('lang');
+    if (!l && typeof location.hash === 'string' && location.hash.includes('?'))
+      l = new URLSearchParams(location.hash.split('?')[1]).get('lang');
+    return l === 'en' ? 'en' : null;
+  } catch { return null; }
+}
+/** Đặt ngôn ngữ hiện tại + tải từ điển (chỉ tải ngôn ngữ đang dùng).
+ *  opts.persist === false: đổi giao diện mà KHÔNG ghi localStorage
+ *  (dùng khi ép tiếng Việt tạm thời — lựa chọn đã lưu phải còn nguyên). */
+export async function setLang(l, opts = {}) {
   if (!LANGS.includes(l)) l = 'vi';
   if (dict && lang === l) { if (typeof document !== 'undefined') document.documentElement.lang = l; return; }
   if (loading) await loading.catch(() => {});
   loading = loadDict(l);
   dict = await loading; loading = null; lang = l;
   if (typeof document !== 'undefined') document.documentElement.lang = l;
-  try { localStorage.setItem('edumax-lang', l); } catch { }
+  if (opts.persist !== false) { try { localStorage.setItem('edumax-lang', l); } catch { } }
 }
 /** Khởi tạo ngôn ngữ lúc mở trang: tài khoản (nếu đã đăng nhập) thắng
  *  lựa chọn lưu trên máy; chưa đăng nhập thì dùng lựa chọn trên máy.
  *  Chỉ chạy một lần mỗi lần mở trang — đổi ngôn ngữ sau đó đi qua setLang
- *  (kẻo go() chạy lại hoàn tác lựa chọn của người dùng). */
+ *  (kẻo go() chạy lại hoàn tác lựa chọn của người dùng).
+ *  Giai đoạn A (cờ I18N_UI_ENABLED=false): ép tiếng Việt, bỏ qua
+ *  users.lang đã lưu và lựa chọn trên máy — nhưng KHÔNG ghi đè chúng
+ *  (persist: false) để khi bật lại cờ, lựa chọn EN đã lưu áp dụng trở
+ *  lại. Ngoại lệ duy nhất: ?lang=en cho test tự động. */
 export async function initLang(accountLang) {
   if (inited) return lang;
   inited = true;
+  const q = langQueryOverride();
+  if (q) { await setLang(q); return q; }
+  if (!I18N_UI_ENABLED) { await setLang('vi', { persist: false }); return 'vi'; }
   const l = LANGS.includes(accountLang) ? accountLang : storedLang();
   await setLang(l);
   return l;
