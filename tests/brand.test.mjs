@@ -82,7 +82,7 @@ test('CSS: đủ 6 bảng màu, có khung + nền tối + thu gọn + bản mobi
   assert.ok(css.includes('@media(prefers-reduced-motion:reduce)'), 'thiếu luật giảm chuyển động');
   assert.ok(css.includes('@media (prefers-reduced-motion:reduce){.brand:hover .brand-logo{transform:none}'), 'giảm chuyển động phải tắt hẳn hiệu ứng rê chuột, không chỉ transition');
   assert.ok(/\.top \.brand\{[^}]*border:0/.test(css), 'bản mobile phải bỏ viền để đúng 48px');
-  assert.ok(!css.includes('.logo{'), 'không còn luật .logo cũ');
+  assert.ok(!/^\.logo\{/m.test(css), 'không còn luật .logo toàn cục cũ (chỉ còn .guest-top .logo có phạm vi, xem test trang chủ khách)');
 });
 
 test('tương phản AA (≥4.5:1): chữ tên + dòng phụ trên nền khung, 6 bảng × sáng/tối', () => {
@@ -104,4 +104,37 @@ test('tương phản AA (≥4.5:1): chữ tên + dòng phụ trên nền khung, 
   }
   for (const [label, r] of worst) assert.ok(r >= 4.5, `${label}: tương phản ${r.toFixed(2)} < 4.5 (AA)`);
   console.log('tương phản thấp nhất: ' + worst.map(([l, r]) => `${l} ${r.toFixed(2)}`).sort((a, b) => a[1] - b[1])[0]);
+});
+
+/* ---------- Trang chủ khách: logo 44px + một hàng + không kéo ngang (27/12) ----------
+   Nguyên nhân: commit khối thương hiệu đổi .logo -> .brand và xóa luật .logo,
+   nhưng trang chủ khách (guestHome trong golden.js) vẫn dùng <a class="logo">
+   với <img> không kích thước -> logo hiện 512px, tên + slogan dính liền có
+   gạch chân, .guest không có lề ngang. */
+test('trang chủ khách: logo 44px có width/height trong thẻ img; thanh trên một hàng', () => {
+  const golden = readFileSync(new URL('../public/js/golden.js', import.meta.url), 'utf-8');
+  const m = golden.match(/<header class="guest-top">([\s\S]*?)<\/header>/);
+  assert.ok(m, 'không tìm thấy header guest-top trong golden.js');
+  const top = m[1];
+  assert.ok(top.includes('<img src="/logo.png" alt="" width="44" height="44">'), 'logo trang chủ khách phải có width="44" height="44" ngay trong thẻ img');
+  assert.ok(top.includes('href="#/dang-nhap"'), 'thanh trên phải có nút Đăng nhập');
+  assert.ok(top.includes('href="#/dang-ky"'), 'thanh trên phải có nút Đăng ký');
+  assert.ok(/\.guest-top \.logo img\{[^}]*width:44px;height:44px/.test(css), 'thiếu CSS logo khách 44px');
+  assert.ok(/\.guest-top \.logo\{[^}]*text-decoration:none/.test(css), 'logo khách phải bỏ gạch chân');
+  assert.ok(/\.guest\{[^}]*padding:0 16px/.test(css), 'trang chủ khách phải có lề ngang 16px');
+  assert.ok(/\.guest-top\{[^}]*flex-wrap:nowrap/.test(css), 'thanh trên khách phải một hàng (không wrap)');
+  assert.ok(/\.guest-nav\{[^}]*flex:none/.test(css), 'cụm nút Đăng nhập/Đăng ký không được co hay xuống dòng');
+});
+
+test('mọi logo đều có width/height trong thẻ img (thiếu CSS cũng không phóng to)', () => {
+  const m = appJs.match(/const logo = \(\) => html`([\s\S]*?)`;/);
+  assert.ok(m && m[1].includes('<img class="brand-logo" src="/logo.png" alt="" width="52" height="52">'), 'logo() phải có width/height trong thẻ img');
+  assert.ok(appJs.includes('<img class="sea-logo" src="/logo-cut.webp" alt="EduMax" width="768" height="512">'), 'sea-logo phải có width/height trong thẻ img');
+  const exam = readFileSync(new URL('../public/js/exam.js', import.meta.url), 'utf-8');
+  assert.ok(exam.includes('<img src="/logo.png" width="38" height="38"'), 'logo phòng thi phải giữ width/height');
+});
+
+test('khách chưa đăng nhập thấy trang chủ công khai (guestHome đã nối trong go())', () => {
+  assert.ok(/import \{[^}]*guestHome[^}]*\} from '\.\/golden\.js';/.test(appJs), 'thiếu import guestHome (chấp nhận cả dạng gộp chung dòng goldenBoard lẫn dòng import riêng trên render)');
+  assert.ok(appJs.includes('return guestHome(app);'), 'go() phải gọi guestHome(app) cho khách');
 });

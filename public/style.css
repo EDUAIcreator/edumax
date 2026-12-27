@@ -617,9 +617,13 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .gold-row.m3{background:color-mix(in srgb,#B07845 10%,transparent)}
 @media (max-width:900px){.gold-layout{grid-template-columns:1fr}.gold-side{position:static}}
 /* Trang chủ khách (phần 1): thanh trên, giới thiệu, Bảng vàng, tính năng, chân trang. */
-.guest{max-width:960px;margin:0 auto}
-.guest-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;flex-wrap:wrap}
-.guest-nav{display:flex;gap:8px;flex-wrap:wrap}
+.guest{max-width:960px;margin:0 auto;padding:0 16px}
+.guest-top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;flex-wrap:nowrap}
+.guest-top .logo{display:flex;align-items:center;gap:10px;min-width:0;text-decoration:none;color:var(--ink);font-weight:800;font-size:22px;letter-spacing:-.02em}
+.guest-top .logo img{width:44px;height:44px;flex:none;border-radius:50%}
+.guest-top .logo span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.guest-top .logo small{display:block;font-weight:500;font-size:12.5px;color:var(--mut);letter-spacing:0}
+.guest-nav{display:flex;gap:8px;flex:none;flex-wrap:nowrap}
 .guest-hero{padding:28px 0 8px}
 .guest-hero h1{font-size:32px;line-height:1.2;margin:0 0 8px}
 .guest-board{margin-top:20px}
@@ -627,7 +631,7 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .guest-feat-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .guest-feat-list li{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card)}
 .guest-foot{margin-top:32px;padding:16px 0;color:var(--mut);font-size:13px;border-top:1px solid var(--line)}
-@media (max-width:640px){.guest-hero h1{font-size:26px}.guest-feat-list{grid-template-columns:1fr}}
+@media (max-width:640px){.guest-hero h1{font-size:26px}.guest-feat-list{grid-template-columns:1fr}.guest-top{gap:8px}.guest-top .logo{gap:8px;font-size:18px}.guest-top .logo small{font-size:11.5px}.guest-nav{gap:6px}.guest-nav .btn{min-height:36px;padding:6px 10px;font-size:14px}}
 /* ================= Hết Bảng vàng người học — phần 1+6 ================= */
 /* ================= Lớp học — phần (a): danh sách + đầu trang + Tổng quan — bắt đầu =================
  * Thẻ trắng bo 16px, viền mảnh, bóng rất nhẹ; màu lớp chỉ làm điểm nhấn

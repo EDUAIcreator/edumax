@@ -373,7 +373,7 @@ export async function guestHome(m) {
   let b = null;
   try { const r = await fetch('/api/golden-board?period=week'); b = await r.json(); } catch { b = null; }
   put(m, html`<div class="guest">
-    <header class="guest-top"><a class="logo" href="#/"><img src="/logo.png" alt=""><span>EduMax<small>Học chắc từng bước</small></span></a><nav class="guest-nav" aria-label="Tài khoản"><a class="btn" href="#/dang-nhap">Đăng nhập</a><a class="btn pri" href="#/dang-ky">Đăng ký</a></nav></header>
+    <header class="guest-top"><a class="logo" href="#/"><img src="/logo.png" alt="" width="44" height="44"><span>EduMax<small>Học chắc từng bước</small></span></a><nav class="guest-nav" aria-label="Tài khoản"><a class="btn" href="#/dang-nhap">Đăng nhập</a><a class="btn pri" href="#/dang-ky">Đăng ký</a></nav></header>
     <section class="guest-hero"><h1>Mọi kỳ thi, một nền tảng ôn luyện</h1><p class="mut">EduMax giúp học sinh ôn luyện nhiều kỳ thi trên một nền tảng: làm bài có điểm ngay, xem lời giải từng câu, ôn lại đúng câu mình sai.</p><div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn pri" href="#/dang-nhap">Đăng nhập</a><a class="btn" href="#/dang-ky">Đăng ký tài khoản học sinh</a></div></section>
     <section class="guest-board card" aria-label="Bảng vàng người học"><h2>Bảng vàng người học</h2><p class="mut">Điểm tích lũy cho việc học đều đặn — bảng chỉ hiện biệt danh, ảnh đại diện mẫu và điểm.</p>
       ${!b ? html`<p class="mut">Chưa tải được Bảng vàng.</p>`
