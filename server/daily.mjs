@@ -12,10 +12,12 @@
 // Không lấy câu từ đề đang hoặc sắp thi (exam nằm trong kỳ thi chưa đóng).
 // Không lặp câu trong 30 ngày (cửa sổ ±30 ngày trên daily_sets.questions).
 //
-// Bộ đề tự tạo lúc 00:00 giờ VN: sweep() gọi ensureDailySets() mỗi 30 giây,
-// và các action đề hôm nay cũng gọi lười (máy chủ tắt lúc 00:00 thì tạo khi
-// có người mở đầu tiên). Tạo lại an toàn: PK (day, subject_id, grade) +
-// kiểm tra tồn tại trong tx() nên khởi động lại không tạo trùng.
+// BỎ "ĐỀ HÔM NAY" (28/12): tính năng đã gỡ khỏi giao diện; file này chỉ còn
+// giữ dữ liệu cũ + các API đọc/lịch sử (dailyToday, startDaily, redoDaily,
+// rankData bảng 'daily', todayCalendar) để bài làm cũ vẫn xem được. KHÔNG
+// còn tự tạo bộ đề: ensureDailySets() không còn được gọi từ sweep() hay
+// dailyToday(); bộ đề cũ vẫn giữ trong DB, chỉ không tạo thêm. Lượt 'daily'
+// cũng không còn tính chuỗi học tập (xem server/streak.mjs).
 //
 // Lượt làm: kind 'daily' (tính điểm, một lượt/ngày); làm lại đề ngày cũ là
 // kind 'practice' trên cùng bộ đề — không tính hạng (xếp hạng chỉ đếm kind
@@ -220,9 +222,10 @@ export function dailySetRowById(setId) {
 export function studentGrades(userId) {
   return [...new Set(all("SELECT c.grade FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.archived=0 AND c.grade IS NOT NULL", userId).map(r => r.grade))];
 }
-/** Đề hôm nay của học sinh: mọi môn có đề cho khối của em, kèm trạng thái làm bài của em. */
+/** Đề hôm nay của học sinh — CHỈ ĐỌC dữ liệu cũ (Bỏ "Đề hôm nay" 28/12:
+ * không còn tự tạo bộ đề: ensureDailySets() không còn được gọi ở đâu).
+ * Mọi môn có đề cho khối của em, kèm trạng thái làm bài của em. */
 export function dailyToday(u) {
-  ensureDailySets(); // máy chủ tắt lúc 00:00 thì tạo khi có người mở đầu tiên
   const today = vnDay();
   const grades = studentGrades(u.id);
   if (!grades.length) return { day: today, grades: [], sets: [] };
@@ -465,8 +468,9 @@ export function todayCalendar(userId) {
   return { month, days };
 }
 
-/** Việc nên làm bây giờ — đúng một việc, theo thứ tự ưu tiên của spec. */
-function nextActionFor(u, h, daily, grades) {
+/** Việc nên làm bây giờ — đúng một việc, theo thứ tự ưu tiên của spec.
+ * (Bỏ "Đề hôm nay" 28/12: không còn nhánh 'daily'.) */
+function nextActionFor(u, h, grades) {
   const open = openAttempt(u.id);
   if (open) return { kind: 'doing', label: 'Tiếp tục làm bài', title: open.title, sub: (KIND_LABEL[open.kind] || 'Bài đang làm dở') + ` · đã làm ${open.answered}/${open.total} câu`, href: '#/lam-bai/' + open.attempt_id, attempt_id: open.attempt_id };
   const oc = (h.contests || []).find(c => c.state === 'open' && (c.mine?.done || 0) < (c.sets?.length || 1));
@@ -478,8 +482,6 @@ function nextActionFor(u, h, daily, grades) {
   for (const e of h.essays || []) { if (e.due && e.due > t && e.due <= soon) dues.push({ title: e.title, at: e.due, href: '#/tu-luan/' + e.id, label: 'Làm bài tự luận sắp hết hạn' }); }
   dues.sort((a, b) => a.at - b.at);
   if (dues.length) return { kind: 'due', label: dues[0].label, title: dues[0].title, sub: 'Hạn nộp ' + new Date(dues[0].at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }), href: dues[0].href };
-  const todo = (daily.sets || []).find(s => s.status === 'todo');
-  if (todo) return { kind: 'daily', label: 'Làm đề hôm nay', title: todo.title, sub: `${todo.count} câu · ${todo.duration} phút · thang 10`, href: '#/hom-nay', set_id: todo.set_id, branches: todo.branches };
   if ((h.due || 0) > 0) return { kind: 'review', label: 'Ôn câu sai đến hạn', title: `${h.due} câu đến hạn ôn`, sub: 'Ôn lại để giữ chuỗi học tập', href: '#/so-cau-sai', count: h.due };
   return { kind: 'done', label: 'Hôm nay em đã xong việc', title: grades.length ? 'Hôm nay em đã xong việc' : 'Em chưa vào lớp nào', sub: grades.length ? 'Muốn luyện thêm thì mở Luyện đề.' : 'Nhập mã lớp giáo viên gửi để nhận bài.', href: grades.length ? '#/luyen-de' : '#/lop-hoc', noClass: !grades.length };
 }
@@ -499,7 +501,6 @@ function continueLearningFor(u, h) {
  * action `streak` riêng để số ở mọi trang giống hệt nhau). */
 export function todayData(u, h) {
   const today = vnDay();
-  const daily = dailyToday(u);
   const grades = studentGrades(u.id);
   const ed = getExamDate();
   const daysLeft = ed.date ? diffDays(ed.date, today) : null;
@@ -508,14 +509,13 @@ export function todayData(u, h) {
   const mats = h.materials || [];
   const assignedN = (h.contests || []).length + (h.essays || []).length;
   const checklist = [
-    { key: 'daily', label: 'Đề hôm nay', done: daily.sets.length > 0 && daily.sets.every(s => s.status === 'done'), hint: daily.sets.length ? `${daily.sets.filter(s => s.status === 'done').length}/${daily.sets.length} môn đã làm` : 'Hôm nay chưa có đề' },
     { key: 'assigned', label: 'Bài được giao', done: assignedN === 0, hint: assignedN ? `${assignedN} bài chưa làm xong` : 'Chưa có bài được giao' },
     { key: 'review', label: 'Ôn câu sai đến hạn', done: !(h.due > 0), hint: h.due > 0 ? `${h.due} câu đến hạn` : 'Không có câu nào đến hạn' },
     { key: 'materials', label: 'Học liệu mới', done: mats.length === 0 || mats.every(m => readIds.has(m.id)), hint: mats.length ? `${mats.filter(m => !readIds.has(m.id)).length} học liệu chưa xem` : 'Chưa có học liệu mới' },
   ];
   return {
     day: today, weekday: vnWeekday(today), date: today.split('-').reverse().join('/'),
-    exam, nextAction: nextActionFor(u, h, daily, grades), daily, checklist,
+    exam, nextAction: nextActionFor(u, h, grades), checklist,
     calendar: todayCalendar(u.id), weakTopics: weakTopics(u.id),
     continueLearning: continueLearningFor(u, h), classTop5: todayTop5(u.id),
   };
@@ -761,7 +761,8 @@ export function rankOptOut(u, hidden) {
   return { hidden: !!hidden };
 }
 
-/* ================= Trang Hôm nay — giáo viên + quản trị đề hôm nay (phần 5) =================
+/* ================= Trang Hôm nay — giáo viên (phần 5; trang quản trị
+ * "Đề hôm nay" đã bỏ 28/12) =================
  * teacherToday(u, h): h là payload API.home.fn(u) (kỳ thi đang mở, lớp, số
  * học sinh, tài khoản chờ duyệt của quản trị) — không tính lại logic kỳ thi
  * ở đây. Phạm vi: giáo viên chỉ thấy lớp mình phụ trách (kể cả danh sách
@@ -771,13 +772,10 @@ export function rankOptOut(u, hidden) {
  * - pending: học sinh xin vào lớp (members status pending) trong phạm vi.
  * - expiringToday: kỳ thi có giờ đóng hiệu dụng trong hôm nay (giờ riêng
  *   từng lớp, nếu không có thì giờ chung) + bài tự luận mở hết hạn hôm nay.
- * - dailyByClass: số em đã nộp đề hôm nay / sĩ số từng lớp (theo khối của lớp).
  * - absent: học sinh không có ngày học nào từ 5 ngày trở lên. Ngày học gần
  *   nhất = max(ngày trong streak_days nếu bảng có, ngày nộp bài
  *   contest/practice/daily); em chưa từng học thì tính từ ngày vào lớp.
- * - mostMissed: câu trong đề hôm nay sai nhiều nhất (tỉ lệ sai, rồi số lượt).
- * - pool: dailyStatus() — tình trạng ngân hàng câu + bộ đề 8 ngày tới.
- * - exam/revealAfter21: ngày thi đếm ngược + cờ hiện đáp án sau 21:00. */
+ * - exam: ngày thi đếm ngược (quản trị sửa ngay trên trang Hôm nay). */
 const hasTable = t => !!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", t);
 export function teacherToday(u, h) {
   const today = vnDay();
@@ -786,22 +784,12 @@ export function teacherToday(u, h) {
   const inToday = v => v !== null && v !== undefined && v >= start && v < end;
   const classes = all(`SELECT c.* FROM classes c WHERE c.archived=0 AND ${isAdmin ? '1=1' : 'c.teacher_id=?'} ORDER BY c.created`, ...(isAdmin ? [] : [u.id]));
   const classIds = classes.map(c => c.id);
-  const grades = [...new Set(classes.map(c => c.grade).filter(g => g != null))];
   const openContests = (h.contests || []).map(c => ({ id: c.id, title: c.title, code: c.code, class_name: c.class_name, state: c.state, members: c.members, doing: c.doing, done: c.done, avg: c.avg, close_at: c.close_at, classes: (c.classes || []).map(x => ({ id: x.id, name: x.name, close_at: x.close_at, state: x.state })) }));
   const essays = all(`SELECT e.id,e.title,e.status,e.due,k.name class_name,(SELECT count(*) FROM essay_subs WHERE essay_id=e.id AND submitted IS NOT NULL) subs,(SELECT count(*) FROM essay_subs WHERE essay_id=e.id AND graded=1) graded FROM essays e JOIN classes k ON k.id=e.class_id WHERE ${isAdmin ? '1=1' : 'e.owner=?'} AND e.status<>'draft' ORDER BY e.created DESC`, ...(isAdmin ? [] : [u.id]));
   const essaysPending = essays.filter(e => e.subs > e.graded).map(e => ({ id: e.id, title: e.title, status: e.status, due: e.due, class_name: e.class_name, subs: e.subs, graded: e.graded, pending: e.subs - e.graded }));
   const pending = classIds.length ? all(`SELECT m.user_id,m.joined,x.name,c.id class_id,c.name class_name FROM members m JOIN users x ON x.id=m.user_id JOIN classes c ON c.id=m.class_id WHERE m.status='pending' AND c.id IN (${classIds.map(() => '?').join(',')}) ORDER BY m.joined`, ...classIds) : [];
   const expiringContests = openContests.filter(c => (c.classes?.length ? c.classes.some(x => inToday(x.close_at)) : inToday(c.close_at))).map(c => ({ id: c.id, title: c.title, class_name: c.class_name, close_at: c.classes?.length ? (c.classes.find(x => inToday(x.close_at))?.close_at ?? c.close_at) : c.close_at }));
   const expiringEssays = essays.filter(e => e.status === 'open' && inToday(e.due)).map(e => ({ id: e.id, title: e.title, class_name: e.class_name, due: e.due }));
-  const dailyByClass = classes.map(c => {
-    const sets = c.grade == null ? [] : all('SELECT set_id FROM daily_sets WHERE day=? AND grade=?', today, c.grade);
-    const members = one('SELECT count(*) n FROM members WHERE class_id=? AND status=?', c.id, 'active').n;
-    let done = 0;
-    if (sets.length && members) {
-      done = one(`SELECT count(DISTINCT user_id) n FROM attempts WHERE kind='daily' AND submitted IS NOT NULL AND set_id IN (${sets.map(() => '?').join(',')}) AND user_id IN (SELECT user_id FROM members WHERE class_id=? AND status='active')`, ...sets.map(s => s.set_id), c.id).n;
-    }
-    return { class_id: c.id, class_name: c.name, grade: c.grade, sets: sets.length, done, members };
-  });
   const absent = [];
   if (classIds.length) {
     const students = all(`SELECT m.user_id,m.class_id,m.joined,x.name,c.name class_name FROM members m JOIN users x ON x.id=m.user_id JOIN classes c ON c.id=m.class_id WHERE m.status='active' AND m.class_id IN (${classIds.map(() => '?').join(',')}) ORDER BY m.joined DESC`, ...classIds);
@@ -824,41 +812,13 @@ export function teacherToday(u, h) {
     }
     absent.sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'vi'));
   }
-  let mostMissed = null;
-  if (grades.length) {
-    const sets = all(`SELECT ds.set_id,ds.subject_id,ds.grade,s.content,s.answers FROM daily_sets ds JOIN sets s ON s.id=ds.set_id WHERE ds.day=? AND ds.grade IN (${grades.map(() => '?').join(',')})`, today, ...grades);
-    let worst = null;
-    for (const st of sets) {
-      const content = J(st.content) || [], keys = J(st.answers) || {};
-      const atts = all("SELECT saved, ord FROM attempts WHERE set_id=? AND kind='daily' AND submitted IS NOT NULL", st.set_id);
-      if (!atts.length) continue;
-      for (const q of content) {
-        let wrong = 0, total = 0;
-        for (const a of atts) {
-          // Chỉ đếm lượt đã gặp câu này: bộ đề phân nhánh (Tin học) có câu
-          // ICT/CS mà em nhánh kia không bao giờ thấy — không tính là sai.
-          // Cùng quy tắc với questionResults (phần 3): lượt không có ord
-          // (dữ liệu gieo tay) không đóng góp cho câu nào.
-          const inSet = new Set(J(a.ord)?.q || []);
-          if (!inSet.has(q.id)) continue;
-          const sv = J(a.saved) || {};
-          total += 1;
-          if (percent(q, keys[q.id], sv[q.id]) < 100) wrong += 1;
-        }
-        if (!total) continue;
-        const cand = { qid: q.id, text: q.text, type: q.type, subject_id: st.subject_id, grade: st.grade, wrong, total, rate: wrong / total };
-        if (!worst || cand.rate > worst.rate || (cand.rate === worst.rate && cand.total > worst.total)) worst = cand;
-      }
-    }
-    mostMissed = worst;
-  }
   return {
     day: today, weekday: vnWeekday(today), date: fmtDay(today),
     isAdmin, classes: classes.map(c => ({ id: c.id, name: c.name, grade: c.grade })),
     openContests, essaysPending, pending, pendingUsers: isAdmin ? (h.pendingUsers || 0) : 0,
     expiringToday: { contests: expiringContests, essays: expiringEssays },
-    dailyByClass, absent, mostMissed, pool: dailyStatus(),
-    exam: getExamDate(), revealAfter21: dailyRevealAfter21(),
+    absent,
+    exam: getExamDate(),
   };
 }
 

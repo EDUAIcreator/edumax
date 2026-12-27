@@ -39,7 +39,10 @@ const can = (p, role) => { const r = hit(p); return !!r && r.roles.includes(role
 test('route: mọi đường trong luồng đề của GV đều khớp route', () => {
   for (const p of ['/thu-vien', '/de/abc-123', '/de/abc-123/sua', '/de/moi', '/luyen/abc-123', '/ky-thi/moi', '/ky-thi/abc-123', '/bo-de/abc-123', '/ngan-hang/abc-123', '/nhap-word/abc-123', '/ket-qua/abc-123', '/lam-bai/abc-123', '/vao-thi/ABC123', '/tu-luan/abc-123/cham/xyz', '/cham/abc-123/xyz', '/lop-hoc/abc-123'])
     assert.ok(hit(p), p + ' không khớp route nào');
-  for (const p of ['/hom-nay', '/de-hom-nay', '/xep-hang']) assert.ok(hit(p), p + ' không khớp route (mục 2 đợt 10)');
+  for (const p of ['/hom-nay', '/xep-hang']) assert.ok(hit(p), p + ' không khớp route (mục 2 đợt 10)');
+  // Bỏ "Đề hôm nay" (28/12): /de-hom-nay không còn route — go() chuyển về /hom-nay.
+  assert.ok(!hit('/de-hom-nay'), '/de-hom-nay vẫn khớp route — phải gỡ route');
+  assert.ok(appJs.includes("if (path === '/de-hom-nay')") && appJs.includes('link(PATHS.today)'), '/de-hom-nay phải redirect về Hôm nay trong go()');
 });
 
 test('route: các hash chết KHÔNG có route — vì thế mới cần redirect/ẩn', () => {

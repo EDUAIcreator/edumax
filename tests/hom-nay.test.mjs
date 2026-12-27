@@ -55,6 +55,12 @@ before(async () => {
   // Một câu thiếu đáp án trong đề Toán (chèn thẳng vào JSON đề — saveExam 'ready' không cho lưu câu thiếu).
   const broken = [...toanQs, { id: 'toan-thieu01', type: 'mc', text: 'Câu thiếu đáp án', options: ['A', 'B'], answer: null, branch: 'common' }];
   db.prepare('UPDATE exams SET questions=? WHERE id=?').run(JSON.stringify(broken), toanId);
+  // Bỏ "Đề hôm nay" (28/12): bộ đề không còn tự tạo khi mở trang hay chạy
+  // sweep — test này tạo tường minh một lần để các test lớp API cũ (lượt
+  // làm, 21:00, làm lại, lịch, bảng Làm đề) vẫn có dữ liệu.
+  const genScript = join(dir, 'ensure-daily.mjs');
+  writeFileSync(genScript, `import { ensureDailySets } from ${JSON.stringify(join(process.cwd(), 'server/daily.mjs'))};\nensureDailySets();\nconsole.log('ensureDailySets OK');`);
+  execFileSync(process.execPath, [genScript], { env: { ...process.env, DATA_DIR: dir }, stdio: 'inherit' });
 });
 after(() => { db?.close(); srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
 const dailySet = (day, sub, grade = 10) => db.prepare('SELECT ds.*, s.content, s.answers, s.groups, s.shuffle FROM daily_sets ds JOIN sets s ON s.id=ds.set_id WHERE ds.day=? AND ds.subject_id=? AND ds.grade=?').get(day, sub, grade);
@@ -299,9 +305,8 @@ test('hôm nay: học sinh mới chưa có lớp — mọi khối đều có hư
   assert.equal(d.day, today); assert.ok(typeof d.weekday === 'string' && d.weekday.length > 0);
   assert.equal(d.exam, null);
   assert.equal(d.nextAction.kind, 'done'); assert.equal(d.nextAction.noClass, true);
-  assert.deepEqual(d.daily.sets, []); assert.deepEqual(d.daily.grades, []);
-  assert.deepEqual(d.checklist.map(c => [c.key, c.done]), [['daily', false], ['assigned', true], ['review', true], ['materials', true]]);
-  assert.equal(d.checklist[0].hint, 'Hôm nay chưa có đề');
+  assert.equal(d.daily, undefined, 'todayData không còn trả trường daily (Bỏ Đề hôm nay 28/12)');
+  assert.deepEqual(d.checklist.map(c => [c.key, c.done]), [['assigned', true], ['review', true], ['materials', true]]);
   assert.deepEqual(d.calendar, { month: today.slice(0, 7), days: [] });
   assert.deepEqual(d.weakTopics, []);
   assert.equal(d.continueLearning, null);
@@ -315,7 +320,7 @@ test('hôm nay: học sinh mới chưa có lớp — mọi khối đều có hư
   if (s) { assert.equal(typeof s.current, 'number'); assert.equal(typeof s.longest, 'number'); assert.equal(typeof s.total, 'number'); }
 });
 
-test('nextAction: thứ tự ưu tiên bài đang làm dở → kỳ thi đang mở → đề hôm nay → ôn câu sai → xong việc', async () => {
+test('nextAction: thứ tự ưu tiên bài đang làm dở → kỳ thi đang mở → bài sắp hết hạn → ôn câu sai → xong việc (không còn đề hôm nay)', async () => {
   cls10A2 = (await A('saveClass', { name: '10A2', grade: 10 })).id;
   // (a) Chưa vào lớp nào → xong việc + hướng dẫn nhập mã lớp.
   const { pass: pJoin } = await admin('createUser', { username: 'hsn-join', name: 'HS N Join', role: 'student' });
@@ -331,36 +336,35 @@ test('nextAction: thứ tự ưu tiên bài đang làm dở → kỳ thi đang m
   db.prepare("INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,saved) VALUES(?,?,?,?,?,?,?,?)").run(attId, contestSet, uidOf('hsn-join'), 'contest', Date.now(), Date.now() + 45 * 60000, JSON.stringify({ q: [], o: {} }), '{}');
   n = (await S['hsn-join']('todayData')).nextAction;
   assert.equal(n.kind, 'doing'); assert.equal(n.href, '#/lam-bai/' + attId);
-  // Kỳ thi đã làm xong thì không chặn nữa → rơi xuống đề hôm nay.
+  // Kỳ thi đã làm xong thì không chặn nữa → không còn đề hôm nay nên rơi xuống xong việc.
   db.prepare('UPDATE attempts SET submitted=?, score=10, correct=1, total=1 WHERE id=?').run(Date.now(), attId);
-  assert.equal((await S['hsn-join']('todayData')).nextAction.kind, 'daily');
-  // (e) Học sinh lớp 10A2 (không có kỳ thi) chưa làm đề → đề hôm nay.
+  assert.equal((await S['hsn-join']('todayData')).nextAction.kind, 'done');
+  // (e) Học sinh lớp 10A2 (không có kỳ thi): không còn đề hôm nay → xong việc.
   await mkStudent('hsn-daily', 'HS N Daily', cls10A2);
   n = (await S['hsn-daily']('todayData')).nextAction;
-  assert.equal(n.kind, 'daily'); assert.ok(n.set_id);
-  // (f) Đã làm đề hôm nay (cả 2 môn) + có câu đến hạn ôn → ôn câu sai.
+  assert.equal(n.kind, 'done');
+  // (f) Có câu đến hạn ôn → ôn câu sai (dù đã làm đề hôm nay cũ hay chưa).
   await mkStudent('hsn-review', 'HS N Review', cls10A2);
   seedDaily('hsn-review', 0); seedDaily('hsn-review', 0, Date.now(), subTin);
   db.prepare('INSERT INTO mistakes(id,user_id,qid,question,answer,subject_id,source,stage,due,mastered) VALUES(?,?,?,?,?,?,?,0,?,0)').run(randomUUID(), uidOf('hsn-review'), 'toan-c11', '{}', '{}', subToan, 'Đề hôm nay', today);
   n = (await S['hsn-review']('todayData')).nextAction;
   assert.equal(n.kind, 'review'); assert.equal(n.href, '#/so-cau-sai');
-  // (g) Đã làm đề hôm nay (cả 2 môn), không còn việc gì → xong việc.
+  // (g) Không còn việc gì → xong việc.
   await mkStudent('hsn-done', 'HS N Done', cls10A2);
   seedDaily('hsn-done', 0); seedDaily('hsn-done', 0, Date.now(), subTin);
   n = (await S['hsn-done']('todayData')).nextAction;
   assert.equal(n.kind, 'done'); assert.equal(n.noClass, false);
 });
 
-test('checklist: trạng thái trước và sau khi làm đề hôm nay', async () => {
+test('checklist: không còn mục Đề hôm nay; làm đề hôm nay cũ không đổi checklist', async () => {
   const before = (await S['hsn-daily']('todayData')).checklist;
-  assert.deepEqual(before.map(c => [c.key, c.done]), [['daily', false], ['assigned', true], ['review', true], ['materials', true]]);
-  assert.equal(before[0].hint, '0/2 môn đã làm');
+  assert.deepEqual(before.map(c => [c.key, c.done]), [['assigned', true], ['review', true], ['materials', true]]);
+  assert.ok(!before.some(c => c.key === 'daily'), 'checklist không còn mục daily');
   const after = (await S['hsn-done']('todayData')).checklist;
-  assert.deepEqual(after.map(c => [c.key, c.done]), [['daily', true], ['assigned', true], ['review', true], ['materials', true]]);
-  assert.equal(after[0].hint, '2/2 môn đã làm');
+  assert.deepEqual(after.map(c => [c.key, c.done]), [['assigned', true], ['review', true], ['materials', true]]);
 });
 
-test('nextAction: bài sắp hết hạn trong 24 giờ (tự luận) đứng sau kỳ thi đang mở, trước đề hôm nay', async () => {
+test('nextAction: bài sắp hết hạn trong 24 giờ (tự luận) đứng sau kỳ thi đang mở', async () => {
   const essay = await A('saveEssay', { class_id: cls10A2, title: 'Bài tự luận sắp hết hạn', due: Date.now() + 2 * 3600e3, questions: [{ id: 'tl-due-01', text: 'Trình bày ý kiến của em.', max: 10, guide: 'Chấm theo ý.' }] });
   await A('essayAction', { id: essay.id, do: 'open' });
   await mkStudent('hsn-due', 'HS N Due', cls10A2);
@@ -836,7 +840,7 @@ const seedDailyWrong = (username, setId, wrongCount) => {
   return wrongIds;
 };
 
-test('trang hôm nay giáo viên: kỳ thi đang mở, bài chờ chấm, chờ duyệt, hết hạn hôm nay, đề hôm nay theo lớp, vắng ≥5 ngày, câu sai nhất, ngân hàng câu', async () => {
+test('trang hôm nay giáo viên: kỳ thi đang mở, bài chờ chấm, chờ duyệt, hết hạn hôm nay, vắng ≥5 ngày (không còn thẻ đề hôm nay)', async () => {
   clsT5 = (await A('saveClass', { name: '10T5', grade: 10 })).id;
   clsT5B = (await Btea('saveClass', { name: '10T5B', grade: 10 })).id;
   await mkStudent('t5a', 'Em A Năm', clsT5);
@@ -872,22 +876,12 @@ test('trang hôm nay giáo viên: kỳ thi đang mở, bài chờ chấm, chờ 
   assert.ok(d.expiringToday.contests.some(c => c.id === contestId), 'kỳ thi hết hạn hôm nay phải hiện');
   assert.ok(!d.expiringToday.contests.some(c => c.title === 'Kiểm tra ngày mai'), 'kỳ thi hết hạn ngày mai không hiện');
   assert.ok(d.expiringToday.essays.some(e => e.id === essayId), 'bài tự luận hết hạn hôm nay phải hiện');
-  const dbc = d.dailyByClass.find(c => c.class_id === clsT5);
-  assert.ok(dbc); assert.equal(dbc.done, 2); assert.equal(dbc.members, 3); assert.ok(dbc.sets >= 1);
   const ab = d.absent.find(a => a.name === 'Em B Năm');
   assert.ok(ab, 'em vắng 10 ngày phải hiện'); assert.ok(ab.days >= 5);
   assert.ok(!d.absent.some(a => a.name === 'Em D Năm'), 'thầy A không thấy em vắng lớp thầy B');
   assert.ok(!d.absent.some(a => a.name === 'Em A Năm'), 'em vừa học hôm nay không vắng');
-  assert.equal(d.mostMissed.qid, w1[0], 'câu sai nhiều nhất là câu đầu bộ đề');
-  // Số tuyệt đối phụ thuộc cả DB dùng chung (hs1, hsn-daily, hsn-t4 và hai
-  // lượt nộp trắng tự động cũng làm bộ Toán hôm nay): chỉ khẳng định hai
-  // lượt gieo sai nằm trong số sai, và tỉ lệ nhất quán với số đếm.
-  assert.ok(d.mostMissed.wrong >= 2, 'ít nhất hai lượt gieo sai phải được đếm');
-  assert.ok(d.mostMissed.total >= d.mostMissed.wrong);
-  assert.equal(d.mostMissed.rate, d.mostMissed.wrong / d.mostMissed.total);
-  assert.ok(Array.isArray(d.pool) && d.pool.length > 0, 'phải có tình trạng ngân hàng câu');
+  assert.ok(!('dailyByClass' in d) && !('mostMissed' in d) && !('pool' in d) && !('revealAfter21' in d), 'teacherToday không còn trường đề hôm nay');
   assert.equal(d.exam.official, true, 'ngày thi đang là chính thức (phần 3 để lại)');
-  assert.equal(typeof d.revealAfter21, 'boolean');
 });
 
 test('trang hôm nay giáo viên: thầy khác chỉ thấy lớp mình; quản trị thấy mọi lớp', async () => {
@@ -933,22 +927,22 @@ test('quản trị đề hôm nay: chỉ quản trị nhập ngày thi và đổ
   await admin('setDailyReveal', { after21: false });
 });
 
-test('trang hôm nay giáo viên: giáo viên mới chưa có lớp thì mọi khối đều có hướng dẫn, không ô trống', async () => {
+test('trang hôm nay giáo viên: giáo viên mới chưa có lớp thì không ô trống, không còn trường đề hôm nay', async () => {
   const { pass: pN } = await admin('createUser', { username: 'gv.moi', name: 'GV Mới', role: 'teacher' });
   const N = client(); await loginAs(N, 'gv.moi', pN);
   const d = await N('teacherToday');
   assert.deepEqual(d.classes, []);
   assert.deepEqual(d.openContests, []);
   assert.deepEqual(d.absent, []);
-  assert.deepEqual(d.dailyByClass, []);
-  assert.equal(d.mostMissed, null);
-  assert.ok(Array.isArray(d.pool));
+  assert.ok(!('dailyByClass' in d) && !('mostMissed' in d) && !('pool' in d) && !('revealAfter21' in d), 'teacherToday không còn trường đề hôm nay');
+  assert.ok('exam' in d, 'teacherToday vẫn trả ngày thi');
 });
 
-test('trang hôm nay giáo viên: lớp chưa có đề hôm nay thì số liệu 0, không lỗi', async () => {
+test('trang hôm nay giáo viên: lớp không còn thẻ đề hôm nay, dữ liệu lớp vẫn hiện', async () => {
   const d = await A('teacherToday');
-  const c11 = d.dailyByClass.find(c => c.class_id === cls11);
-  assert.ok(c11, 'lớp 11A1 của thầy A phải hiện'); assert.equal(c11.sets, 0); assert.equal(c11.done, 0);
+  const c11 = d.classes.find(c => c.id === cls11);
+  assert.ok(c11, 'lớp 11A1 của thầy A phải hiện');
+  assert.ok(!('dailyByClass' in d), 'không còn số liệu đề hôm nay theo lớp');
 });
 
 test('trang hôm nay giáo viên: học sinh không gọi được; không lộ tên đăng nhập/email', async () => {

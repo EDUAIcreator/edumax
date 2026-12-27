@@ -9,7 +9,7 @@ import { guestHome } from './golden.js';
 import { installBell, refreshBell } from './bell.js'; /* Chuông thông báo sidebar (5e72300) */
 const THEMES = [['theme.ink_blue', '#1d4e89'], ['theme.pine', '#1f6b4f'], ['theme.bay', '#0d6978'], ['theme.lotus', '#a3315c'], ['theme.dusk', '#5a45a0'], ['theme.earth', '#8f4a0c']];
 const R = [
-  [/^\/$/, u => u.role === 'student' ? D.today : u.role === 'teacher' ? D.teacherToday : T.home], [/^\/hom-nay$/, (m, a, qs) => (st.me.role === 'teacher' || st.me.role === 'admin') ? D.teacherToday(m, a, qs) : D.today(m, a, qs), 'sta'], [/^\/de-hom-nay$/, D.dailyAdmin, 'ta'], [/^\/xep-hang$/, D.rank, 'st'], [/^\/lop-hoc$/, T.classes], [/^\/lop-hoc\/([\w-]+)$/, T.klass], [/^\/thu-vien$/, T.library, 'ta'], [/^\/de\/moi$/, X.editor, 'ta'], [/^\/de\/([\w-]+)\/sua$/, X.editor, 'ta'], [/^\/de\/([\w-]+)$/, X.view, 'ta'], [/^\/nhap-word(?:\/([\w-]+))?$/, X.word, 'ta'],
+  [/^\/$/, u => u.role === 'student' ? D.today : u.role === 'teacher' ? D.teacherToday : T.home], [/^\/hom-nay$/, (m, a, qs) => (st.me.role === 'teacher' || st.me.role === 'admin') ? D.teacherToday(m, a, qs) : D.today(m, a, qs), 'sta'], [/^\/xep-hang$/, D.rank, 'st'], [/^\/lop-hoc$/, T.classes], [/^\/lop-hoc\/([\w-]+)$/, T.klass], [/^\/thu-vien$/, T.library, 'ta'], [/^\/de\/moi$/, X.editor, 'ta'], [/^\/de\/([\w-]+)\/sua$/, X.editor, 'ta'], [/^\/de\/([\w-]+)$/, X.view, 'ta'], [/^\/nhap-word(?:\/([\w-]+))?$/, X.word, 'ta'],
   [/^\/ky-thi$/, T.contests], [/^\/ky-thi\/moi$/, T.newContest, 'ta'], [/^\/ky-thi\/([\w-]+)$/, T.monitor, 'ta'], [/^\/vao-thi(?:\/(\w+))?$/, X.enter], [/^\/luyen\/([\w-]+)$/, X.practice], [/^\/lam-bai\/([\w-]+)$/, X.take, 'sta', 1], [/^\/ket-qua$/, S.results, 's'], [/^\/ket-qua\/([\w-]+)$/, X.result], [/^\/chuoi$/, S.streakPage, 's'],
   [/^\/luyen-de$/, M.bank], [/^\/bo-de\/([\w-]+)$/, X.examSetPage], [/^\/ngan-hang\/([\w-]+)$/, M.bankExam, 'ta'], [/^\/tai-lieu$/, M.list], [/^\/tai-lieu\/moi$/, M.edit, 'ta'], [/^\/tai-lieu\/([\w-]+)\/sua$/, M.edit, 'ta'], [/^\/tai-lieu\/([\w-]+)$/, M.read], [/^\/so-cau-sai$/, S.mistakes, 's'], [/^\/bang-vang$/, goldenBoard],
   [/^\/tu-luan$/, S.essays], [/^\/tu-luan\/moi$/, S.essayEdit, 'ta'], [/^\/tu-luan\/([\w-]+)\/sua$/, S.essayEdit, 'ta'], [/^\/tu-luan\/([\w-]+)$/, S.essay], [/^\/cho-cham$/, CC.choCham, 'ta'], [/^\/mon-hoc$/, T.subjects, 'ta'], [/^\/thung-rac$/, T.trash, 'ta'], [/^\/gop-y$/, T.feedback], [/^\/nguoi-dung$/, T.users, 'a'], [/^\/xem-thu-chuoi$/, T.streakPreview, 'a'], [/^\/duyet-de$/, T.review, 'a'], [/^\/lich-thi(?:\/([\w:%-]+))?$/, S.schedule],
@@ -17,7 +17,7 @@ const R = [
 const NAV = {
   /* Nhãn menu là KHÓA dịch (nav.*), dịch lúc vẽ shell (t()) — không ghi
      chuỗi Việt trực tiếp: lúc load module từ điển chưa tải xong. */
-  t: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.classes'], ['/thu-vien', 'folder', 'nav.my_exams'], ['/ky-thi', 'cal', 'nav.exams'], ['/de-hom-nay', 'sun', 'nav.daily_exam'], ['/tu-luan', 'pen', 'nav.essays'], ['/cho-cham', 'check', 'nav.pending_grading'], ['/tai-lieu', 'book', 'nav.materials'], ['/luyen-de', 'bank', 'nav.bank'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/gop-y', 'chat', 'nav.feedback'], 'nav.manage', ['/mon-hoc', 'tag', 'nav.subjects'], ['/thung-rac', 'trash', 'nav.trash']],
+  t: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.classes'], ['/thu-vien', 'folder', 'nav.my_exams'], ['/ky-thi', 'cal', 'nav.exams'], ['/tu-luan', 'pen', 'nav.essays'], ['/cho-cham', 'check', 'nav.pending_grading'], ['/tai-lieu', 'book', 'nav.materials'], ['/luyen-de', 'bank', 'nav.bank'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/gop-y', 'chat', 'nav.feedback'], 'nav.manage', ['/mon-hoc', 'tag', 'nav.subjects'], ['/thung-rac', 'trash', 'nav.trash']],
   s: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.my_classes'], ['/ky-thi', 'cal', 'nav.assigned'], ['/vao-thi', 'key', 'nav.enter_code'], ['/luyen-de', 'bank', 'nav.practice'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/so-cau-sai', 'redo', 'nav.mistakes'], ['/tu-luan', 'pen', 'nav.essays'], ['/tai-lieu', 'book', 'nav.materials'], ['/ket-qua', 'check', 'nav.results'], ['/gop-y', 'chat', 'nav.feedback']]
 }; NAV.a = [...NAV.t, ['/nguoi-dung', 'users', 'nav.users'], ['/duyet-de', 'check', 'nav.review']];
 /* Khối thương hiệu đầu menu (27/12): hàm (không phải hằng) vì t() lúc
@@ -34,6 +34,9 @@ function shell() {
 }
 export async function go() {
   const n = ++seq, h = location.hash.slice(1) || '/', [path, qs] = h.split('?'); H.stop?.(); H = {}; leave = null; $$('dialog').forEach(d => d.close()); $('.menu')?.remove(); $('.shell')?.classList.remove('open');
+  /* --- Bỏ "Đề hôm nay" (28/12): địa chỉ cũ #/de-hom-nay chuyển về Hôm nay,
+     không rơi vào "Không tìm thấy trang" (kể cả khách chưa đăng nhập). --- */
+  if (path === '/de-hom-nay') { location.hash = link(PATHS.today); return; }
   if (st.me === null) { try { st.me = await api('me'); applyTheme(st.me.prefs); } catch (e) { if (e.status !== 401) { put(app, empty(t('common.no_network'), errText(e), html`<button class="btn" data-g="retry">${t('common.retry')}</button>`)); return; } } }
   /* --- Song ngữ (phần a): ngôn ngữ tài khoản thắng lựa chọn lưu trên máy;
      gọi một lần mỗi lần mở trang (initLang tự bỏ qua các lần sau). --- */
