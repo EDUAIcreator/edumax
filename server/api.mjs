@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { all, one, run, uid, now, tx, FILES } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
+import { avatarDescriptor } from './avatar.mjs'; /* --- Lớp học (a): chỉ avatarDescriptor, chưa triển khai toàn bộ Ảnh đại diện --- */
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word
@@ -134,15 +135,47 @@ def('toggleSubject', T, (u, d) => { const s = one('SELECT * FROM subjects WHERE 
 /* ---------- Lớp học ---------- */
 const member = (u, cid) => !!one("SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status='active'", cid, u.id);
 const cls = (u, id) => own(u, 'classes', id, 'teacher_id');
+/* --- Lớp học (phần a): biểu tượng hợp lệ cho lớp (dùng chung với bộ icon
+ * ic() ở client — danh sách này phải khớp CLASS_ICONS trong public/js/lop-hoc.js). --- */
+const CLASS_ICONS = ['book', 'pen', 'cal', 'bank', 'chat', 'star', 'flag', 'users', 'img', 'tag'];
+const classColor = v => v === null || v === undefined || v === '' ? null : int(v, 0, 7, 'Màu lớp');
+const classIcon = v => { const s = String(v ?? '').trim(); if (!s) return null; if (!CLASS_ICONS.includes(s)) throw new E('Biểu tượng lớp không hợp lệ.'); return s; };
+/* --- Lớp học (phần a): số liệu thêm cho thẻ lớp — điểm TB lớp, bài đang mở,
+ * bài chờ chấm (giáo viên), 4 ảnh đại diện, bài sắp hết hạn (học sinh), ghim. --- */
+const classCardExtra = (u, c, pins) => {
+  const sc = classScores(c.id), act = all(`SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' ORDER BY u.name`, c.id);
+  const avgs = act.map(m => sc.of(m.id).avg).filter(x => x !== null);
+  const out = { avg: avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null, pinned: pins.has(c.id), avatars: act.slice(0, 4).map(m => avatarDescriptor(u, m.id)) };
+  if (u.role === 'student') {
+    const JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)';
+    out.nextDue = one(`SELECT c.title, c.close_at FROM contests c WHERE ${JC} AND c.closed IS NULL AND c.close_at IS NOT NULL AND c.close_at>? AND (SELECT count(*) FROM sets WHERE contest_id=c.id) > (SELECT count(DISTINCT a.set_id) FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=c.id AND a.user_id=? AND a.kind='contest' AND a.submitted IS NOT NULL) ORDER BY c.close_at LIMIT 1`, c.id, c.id, now(), u.id) || null;
+  } else {
+    const JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)';
+    out.pendingGrade = one(`SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE ${JC} AND a.kind='contest' AND a.submitted IS NOT NULL AND a.score IS NULL`, c.id, c.id).n
+      + one(`SELECT count(*) n FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE e.class_id=? AND es.submitted IS NOT NULL AND es.graded=0`, c.id).n;
+  }
+  return out;
+};
 def('classes', ANY, (u, d) => {
-  const base = `SELECT c.*,t.name teacher,(SELECT count(*) FROM members WHERE class_id=c.id AND status='active') students,(SELECT count(*) FROM members WHERE class_id=c.id AND status='pending') pending,(SELECT count(*) FROM contests WHERE class_id=c.id OR id IN (SELECT contest_id FROM contest_classes WHERE class_id=c.id)) contests`; // --- Giao cho nhiều lớp (Phần A): đếm cả kỳ thi giao qua bảng contest_classes ---
-  if (u.role === 'student') return all(base + `,m.status mine FROM classes c JOIN users t ON t.id=c.teacher_id JOIN members m ON m.class_id=c.id AND m.user_id=? WHERE c.archived=0 ORDER BY c.created DESC`, u.id).map(c => ({ ...c, code: undefined }));
-  return all(base + ` FROM classes c JOIN users t ON t.id=c.teacher_id WHERE ${adm(u) ? '1=1 OR c.teacher_id=?' : 'c.teacher_id=?'} ORDER BY c.archived,c.created DESC`, u.id);
+  const base = `SELECT c.*,t.name teacher,(SELECT count(*) FROM members WHERE class_id=c.id AND status='active') students,(SELECT count(*) FROM members WHERE class_id=c.id AND status='pending') pending,(SELECT count(*) FROM contests WHERE class_id=c.id OR id IN (SELECT contest_id FROM contest_classes WHERE class_id=c.id)) contests,(SELECT count(*) FROM contests WHERE (class_id=c.id OR id IN (SELECT contest_id FROM contest_classes WHERE class_id=c.id)) AND closed IS NULL AND (close_at IS NULL OR close_at>?)) open`; // --- Giao cho nhiều lớp (Phần A): đếm cả kỳ thi giao qua bảng contest_classes ---
+  /* --- Ảnh đại diện (phần 3): kèm mô tả avatar của giáo viên chủ nhiệm; học sinh chỉ thấy ảnh giáo viên lớp mình (luật trong avatarDescriptor). --- */
+  const withTeacherAv = c => ({ ...c, teacher_avatar: avatarDescriptor(u, c.teacher_id) });
+  const pins = new Set(all('SELECT class_id FROM class_pins WHERE user_id=?', u.id).map(r => r.class_id));
+  if (u.role === 'student') return all(base + `,m.status mine FROM classes c JOIN users t ON t.id=c.teacher_id JOIN members m ON m.class_id=c.id AND m.user_id=? WHERE c.archived=0 ORDER BY c.created DESC`, now(), u.id).map(c => ({ ...withTeacherAv(c), ...classCardExtra(u, c, pins), code: undefined }));
+  return all(base + ` FROM classes c JOIN users t ON t.id=c.teacher_id WHERE ${adm(u) ? '1=1 OR c.teacher_id=?' : 'c.teacher_id=?'} ORDER BY c.archived,c.created DESC`, now(), u.id).map(c => ({ ...withTeacherAv(c), ...classCardExtra(u, c, pins) }));
+});
+/* --- Lớp học (phần a): ghim/bỏ ghim lớp hay dùng (mỗi tài khoản tự ghim). --- */
+def('pinClass', ANY, (u, d) => {
+  const c = one('SELECT * FROM classes WHERE id=?', d.class_id); if (!c) deny();
+  if (u.role === 'student' ? !member(u, c.id) : !adm(u) && c.teacher_id !== u.id) deny();
+  const has = one('SELECT 1 FROM class_pins WHERE user_id=? AND class_id=?', u.id, c.id);
+  if (has) run('DELETE FROM class_pins WHERE user_id=? AND class_id=?', u.id, c.id); else run('INSERT INTO class_pins VALUES(?,?,?)', u.id, c.id, now());
+  return { pinned: !has };
 });
 def('saveClass', T, (u, d) => {
-  const v = [str(d.name, 80, 'tên lớp'), str(d.school, 120), d.grade ? grd(d.grade) : null, str(d.descr, 1000)];
-  if (d.id) { cls(u, d.id); run('UPDATE classes SET name=?,school=?,grade=?,descr=?,show_rank=? WHERE id=?', ...v, !!d.show_rank, d.id); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(d.id, v[1]); } catch (e) { console.error('school link', e); } return { id: d.id }; }
-  const id = uid(); run('INSERT INTO classes(id,teacher_id,name,school,grade,descr,code,created) VALUES(?,?,?,?,?,?,?,?)', id, u.id, ...v, uniq(5, 'classes'), now()); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(id, v[1]); } catch (e) { console.error('school link', e); } return { id };
+  const v = [str(d.name, 80, 'tên lớp'), str(d.school, 120), d.grade ? grd(d.grade) : null, str(d.descr, 1000)], color = classColor(d.color), icon = classIcon(d.icon);
+  if (d.id) { cls(u, d.id); run('UPDATE classes SET name=?,school=?,grade=?,descr=?,show_rank=?,color=?,icon=? WHERE id=?', ...v, !!d.show_rank, color, icon, d.id); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(d.id, v[1]); } catch (e) { console.error('school link', e); } return { id: d.id }; }
+  const id = uid(); run('INSERT INTO classes(id,teacher_id,name,school,grade,descr,code,created,color,icon) VALUES(?,?,?,?,?,?,?,?,?,?)', id, u.id, ...v, uniq(5, 'classes'), now(), color, icon); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(id, v[1]); } catch (e) { console.error('school link', e); } return { id };
 });
 def('newClassCode', T, (u, d) => { cls(u, d.id); run('UPDATE classes SET code=? WHERE id=?', uniq(5, 'classes'), d.id); });
 def('archiveClass', T, (u, d) => { cls(u, d.id); run('UPDATE classes SET archived=1-archived WHERE id=?', d.id); });
@@ -164,6 +197,40 @@ def('classDetail', ANY, (u, d) => {
   // --- Giao cho nhiều lớp (Phần A): tab Bài đã giao của lớp chỉ tính học sinh lớp này ---
   const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
   return { ...c, code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ name: m.name, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests };
+});
+/* --- Lớp học (phần a): dữ liệu riêng cho tab Tổng quan — chỉ tải khi mở
+ * tab này, không tải kèm classDetail. Giáo viên: việc cần xử lý, bài đang
+ * mở kèm tiến độ, 4 số, lịch 7 ngày, học sinh cần quan tâm, tin lớp.
+ * Học sinh: việc cần làm ngay, bài sắp hết hạn, tin mới, tiến độ của em,
+ * chuỗi học tập — chỉ số của chính em, không lộ bạn khác. --- */
+def('classOverview', ANY, (u, d) => {
+  sweep();
+  const c = one('SELECT c.*,t.name teacher FROM classes c JOIN users t ON t.id=c.teacher_id WHERE c.id=?', d.id), st = u.role === 'student'; if (!c || (st ? !member(u, c.id) : !adm(u) && c.teacher_id !== u.id)) deny();
+  const sc = classScores(c.id);
+  const news = all(`SELECT * FROM notices WHERE user_id=? AND ref LIKE ? ORDER BY created DESC LIMIT 5`, u.id, '%' + c.id + '%').map(n => ({ ...n, read: !!n.read }));
+  if (st) {
+    const cs = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id);
+    const open = cs.filter(x => x.state !== 'closed' && x.mine.done < x.sets.length).sort((a, b) => (a.close_at || Infinity) - (b.close_at || Infinity));
+    const mine = sc.of(u.id), s = streakSummary(u.id);
+    return { role: 'student', class: { id: c.id, name: c.name, school: c.school, grade: c.grade, teacher: c.teacher }, next: open[0] || null, due: open.slice(0, 3), notices: news, mine: { done: mine.done, sets: sc.sets, avg: mine.avg }, streak: { current: s.current, longest: s.longest, total: s.total, studied: s.studied, state: s.state, week: s.week, next: s.next } };
+  }
+  const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
+  const act = all(`SELECT u.id FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active'`, c.id);
+  const att = classAttendance(c.id);
+  const submitted = one(`SELECT count(DISTINCT a.user_id || '/' || a.set_id) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests cc ON cc.id=s.contest_id WHERE (cc.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR cc.class_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL`, c.id, c.id).n;
+  const avgs = act.map(m => sc.of(m.id).avg).filter(x => x !== null);
+  const expiringToday = contests.filter(x => x.state !== 'closed' && x.close_at && vnDate(x.close_at) === vnDate()).length;
+  const pendingGrade = one(`SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests cc ON cc.id=s.contest_id WHERE (cc.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR cc.class_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL AND a.score IS NULL`, c.id, c.id).n
+    + one(`SELECT count(*) n FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE e.class_id=? AND es.submitted IS NOT NULL AND es.graded=0`, c.id).n;
+  return {
+    role: 'teacher', class: { id: c.id, name: c.name, school: c.school, grade: c.grade, teacher: c.teacher, code: c.code },
+    todo: { pending: one(`SELECT count(*) n FROM members WHERE class_id=? AND status='pending'`, c.id).n, pendingGrade, expiringToday },
+    open: contests.filter(x => x.state !== 'closed').sort((a, b) => (a.close_at || Infinity) - (b.close_at || Infinity)).slice(0, 5),
+    stats: { today: att.counts.today, submitRate: sc.sets && act.length ? Math.min(1, submitted / (act.length * sc.sets)) : null, avg: avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null, attention: teacherAttention(u).list.filter(x => x.class_id === c.id).length },
+    week: upcomingFor(u).filter(s => s.class_id === c.id).slice(0, 7),
+    attention: teacherAttention(u).list.filter(x => x.class_id === c.id).slice(0, 5),
+    notices: news,
+  };
 });
 def('joinClass', S, (u, d) => {
   limit('join' + u.id, 15, 6e5); const c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code || '').trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.');

@@ -104,6 +104,12 @@ if (!one('SELECT 1 FROM subjects'))
 // để NULL — giáo viên bổ sung sau ở danh sách lớp. Sao lưu trước khi thêm
 // cột: node scripts/backup.mjs --force. ---
 if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='dob'").get()) db.exec("ALTER TABLE users ADD COLUMN dob TEXT");
+/* --- Lớp học (phần a): màu (0–7, NULL = tự chọn theo khối/tên) + biểu
+   tượng của lớp + bảng ghim lớp hay dùng. Sao lưu trước khi thêm cột:
+   node scripts/backup.mjs --force. --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='color'").get()) db.exec("ALTER TABLE classes ADD COLUMN color INTEGER");
+if (!db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='icon'").get()) db.exec("ALTER TABLE classes ADD COLUMN icon TEXT");
+db.exec(`CREATE TABLE IF NOT EXISTS class_pins(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, created INTEGER, PRIMARY KEY(user_id, class_id))`);
 /* --- Song ngữ (phần a): ngôn ngữ giao diện theo tài khoản ('vi' mặc định),
  *  để máy khác cũng đúng. Tài khoản cũ chưa có thì mặc định 'vi'.
  *  Sao lưu trước khi thêm cột: node scripts/backup.mjs --force. --- */
