@@ -17,6 +17,10 @@ import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './no
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor } from './multiclass.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
+/* --- Đấu trường (phần 1): Luyện với cá heo — bảng arena_* riêng, điểm đấu
+ * tách riêng điểm học tập; nguồn câu tái dùng mẫu lọc của Đề hôm nay
+ * (candidates) nhưng không dùng lại mục Đề hôm nay. --- */
+import { arenaHome, arenaTopics, arenaRooms, arenaBotStart, arenaBotAnswer, arenaBotState, arenaBotLeave, arenaResult, arenaBoard } from './arena.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -2114,6 +2118,19 @@ def('practiceReq', S, (u, d) => { const s = practiceSetForReq(u.id, String(d.req
 /* --- Trang Xếp hạng (phần 4): bảng Làm đề / Chăm học, tính trên máy chủ, đệm 60 giây --- */
 def('rankData', 'st', (u, d) => rankData(u, d || {}));
 def('rankOptOut', S, (u, d) => rankOptOut(u, !!d.hidden));
+/* --- Đấu trường (phần 1): Luyện với cá heo (chơi với máy). Phòng
+ * người–người, mã phòng, ghép ngẫu nhiên, phòng nhóm/đấu lớp thuộc phần
+ * 2–4 — phần 1 chỉ có bot + phòng chờ trống + tab Đấu trường trong Bảng
+ * vàng (xem arenaBoard). --- */
+def('arenaHome', S, u => arenaHome(u));
+def('arenaTopics', S, u => arenaTopics(u.id));
+def('arenaRooms', S, () => arenaRooms());
+def('arenaBotStart', S, (u, d) => arenaBotStart(u, d || {}));
+def('arenaBotAnswer', S, (u, d) => arenaBotAnswer(u, d || {}));
+def('arenaBotState', S, (u, d) => arenaBotState(u, d || {}));
+def('arenaBotLeave', S, (u, d) => arenaBotLeave(u, d || {}));
+def('arenaResult', S, (u, d) => arenaResult(u, d || {}));
+def('arenaBoard', 'st', (u, d) => arenaBoard(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

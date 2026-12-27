@@ -7,6 +7,7 @@ import fragTeacher from './frag.teacher.js';
 import fragShell from './frag.shell.js';
 import fragAdmin from './frag.admin.js';
 import fragFormula from './frag.formula.js';
+import fragArena from './frag.arena.js';
 const base = {
   // --- Khung chung ---
   'common.close': 'Đóng',
@@ -206,4 +207,4 @@ const base = {
   ...fragFormula.vi,
 
 };
-export default { ...base, ...fragStudent.vi, ...fragTeacher.vi, ...fragShell.vi, ...fragAdmin.vi, ...fragFormula.vi };
+export default { ...base, ...fragStudent.vi, ...fragTeacher.vi, ...fragShell.vi, ...fragAdmin.vi, ...fragFormula.vi, ...fragArena.vi };

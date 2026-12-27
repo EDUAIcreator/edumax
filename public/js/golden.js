@@ -228,6 +228,7 @@ const PERIOD_KEYS = { week: 'daily.this_week', month: 'daily.this_month', all: '
 const periodLbl = k => tStr(PERIOD_KEYS[k]) || PERIODS.find(p => p[0] === k)?.[1] || k;
 const GOLD_TABS = role => [
   ['bang', tStr('daily.rank_board')],
+  ...(role !== 'a' ? [['arena', tStr('arena.board_tab')]] : []),
   ['lich-su', tStr('golden.history')],
   ...(role === 's' ? [['rieng-tu', tStr('golden.privacy_settings')]] : []),
   ...(role !== 's' ? [['lop', tStr('golden.my_class_board')]] : []),
@@ -244,6 +245,24 @@ function adminSection(rates, reports, globalOff) {
     <p class="mut sm">${t('golden.rates_hint')}</p>
     <div class="fg">${Object.entries(rates.defs).map(([k, d]) => html`<label class="f"><span>${RATE_TXT[k] ? tStr(RATE_TXT[k]) : d[3]}</span><input type="number" name="r_${k}" value="${rates.rates[k]}" min="${d[1]}" max="${d[2]}"></label>`)}</div>
     <div class="row"><button class="btn" data-a="saveRates">${t('golden.save_rates')}</button></div>
+  </div>`;
+}
+/* --- Đấu trường (phần 1): tab Đấu trường trong Bảng vàng — bảng tuần,
+ * trong lớp / trong khối, điểm từ arena_ledger (tách riêng điểm học tập). --- */
+function arenaRow(r) {
+  return html`<li class="gold-row ${r.rank <= 3 ? 'm' + r.rank : ''}">${rankHtml(r.rank)}<span class="gold-av-img">${avatarSvg(r.avatar, '#1D4E89')}</span><span class="gold-nick">${r.name}</span><span class="arena-rank" style="--rc:${['#5B7FA6', '#1D4E89', '#0D7A5F', '#E4572E', '#B8860B'][r.arenaRank?.index || 0]}">${tStr('arena.rank_' + (r.arenaRank?.key || 'tap-boi').replace(/-/g, '_'))}</span><b class="gold-pts">${r.points} ${t('arena.board_points')}</b></li>`;
+}
+function arenaTabHtml(d, qs) {
+  if (!d) return html`<p class="mut">${t('golden.load_fail')}</p>`;
+  const scope = qs.get('pham-vi') === 'khoi' ? 'grade' : 'class';
+  const rows = [...(d.podium || []), ...(d.list || [])];
+  return html`<div class="card"><h2>${t('arena.board_tab')} · ${d.periodLabel}</h2>
+    <div class="seg" role="group" aria-label="${t('arena.board_tab')}"><button data-a="arenaScope" data-k="lop" aria-pressed="${scope === 'class'}">${t('arena.board_scope_class')}</button><button data-a="arenaScope" data-k="khoi" aria-pressed="${scope === 'grade'}">${t('arena.board_scope_grade')}</button></div>
+    ${d.classes ? html`<label class="f mt"><span>${t('golden.my_class_board')}</span><select data-change="arenaClass">${d.classes.map(c => html`<option value="${c.id}" ${c.id === d.classId ? 'selected' : ''}>${c.name}</option>`)}</select></label>` : ''}
+    ${d.notice ? html`<p class="note">${d.notice}</p>` : ''}
+    ${d.me?.rank ? html`<div class="card gold-me"><b>${t('arena.board_me')}: ${d.me.rank}</b> · ${d.me.points} ${t('arena.board_points')}${d.me.toNext !== null ? html` · ${t('golden.points_to_next_rank', { count: d.me.toNext })}` : ''}</div>` : ''}
+    ${rows.length ? html`<ol class="gold-list">${rows.map(arenaRow)}</ol><p class="mut sm">${t('golden.top_count', { top: rows.length, total: d.total })}</p>` : html`<p class="mut">${t('arena.board_empty')}</p>`}
+    ${d.above?.length ? html`<h3 class="mt">${t('arena.board_me')}</h3><ol class="gold-list">${d.above.map(arenaRow)}</ol>` : ''}
   </div>`;
 }
 /** Trang Bảng vàng — route #/bang-vang (wiring trong .preview/golden-board/WIRING.md). */
@@ -265,7 +284,8 @@ export async function board(m, a, qs) {
     if (schoolSlug) schoolDetail = await api('schoolDetail', { slug: schoolSlug, period }).catch(e => { toast(e.message || tStr('golden.open_school_fail')); return null; });
     else schoolBoard = await api('schoolBoard', { period, mode });
   }
-  let prof = null, hist = null, classes = null, rates = null, reports = null, schoolReq = null, schoolSug = null, schoolList = null, schoolMerges = null;
+  let prof = null, hist = null, classes = null, rates = null, reports = null, schoolReq = null, schoolSug = null, schoolList = null, schoolMerges = null, arenaData = null;
+  if (tab === 'arena') arenaData = await api('arenaBoard', { scope: qs.get('pham-vi') === 'khoi' ? 'grade' : 'class', class_id: qs.get('lop') || '' }).catch(e => { toast(e.message || tStr('golden.load_fail')); return null; });
   if (tab === 'rieng-tu') prof = await api('goldenProfile');
   if (tab === 'lich-su') hist = await api('goldenHistory');
   if (tab === 'lop') classes = await api('goldenClassesOff');
@@ -286,6 +306,7 @@ export async function board(m, a, qs) {
         ? html`<ol class="gold-list">${b.top.map(boardRow)}</ol><p class="mut sm">${t('golden.top_count', { top: b.top.length, total: b.total })}</p>`
         : html`<p class="mut">${t('golden.no_public_period')}</p>`}`;
   const tabBody = tab === 'bang' ? boardTab
+    : tab === 'arena' ? arenaTabHtml(arenaData, qs)
     : tab === 'lich-su' ? html`<div class="card"><h2>${t('golden.why_points')}</h2>${historyHtml(hist.list, hist.total)}</div>`
     : tab === 'rieng-tu' ? privacySection(prof)
     : tab === 'lop' ? (classes.list.length ? classOffSection(classes.list, classes.globalOff) : html`<div class="card"><h2>${t('golden.my_class_board')}</h2><p class="mut">${t('golden.no_classes_off')}</p></div>`)
@@ -317,6 +338,8 @@ export async function board(m, a, qs) {
   return {
     per: b2 => { location.hash = '#/bang-vang?ky=' + b2.dataset.k + '&tab=' + tab + (tab === 'bang' && view === 'truong' ? '&xem=truong' : ''); },
     tab: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=' + b2.dataset.k; },
+    arenaScope: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=arena&pham-vi=' + b2.dataset.k; },
+    arenaClass: el => { location.hash = '#/bang-vang?ky=' + period + '&tab=arena&pham-vi=lop&lop=' + el.value; },
     /* --- Bảng vàng (phần 4): chuyển tab con + quản trị trường. --- */
     xem: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=bang&xem=' + b2.dataset.k; },
     cheDo: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=bang&xem=truong&che-do=' + b2.dataset.k; },

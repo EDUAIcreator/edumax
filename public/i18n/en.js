@@ -7,6 +7,7 @@ import fragTeacher from './frag.teacher.js';
 import fragShell from './frag.shell.js';
 import fragAdmin from './frag.admin.js';
 import fragFormula from './frag.formula.js';
+import fragArena from './frag.arena.js';
 const base = {
   // --- Shared ---
   'common.close': 'Close',
@@ -206,4 +207,4 @@ const base = {
   ...fragFormula.en,
 
 };
-export default { ...base, ...fragStudent.en, ...fragTeacher.en, ...fragShell.en, ...fragAdmin.en, ...fragFormula.en };
+export default { ...base, ...fragStudent.en, ...fragTeacher.en, ...fragShell.en, ...fragAdmin.en, ...fragFormula.en, ...fragArena.en };

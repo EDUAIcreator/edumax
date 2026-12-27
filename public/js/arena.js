@@ -1,0 +1,279 @@
+// Đấu trường — phần 1: Luyện với cá heo (chơi với máy).
+// Trang #/dau-truong: đầu trang (hạng, thắng, điểm đấu) + tab Phòng chờ |
+// Tìm ngẫu nhiên + luyện bot. Phòng người–người, mã phòng, ghép ngẫu nhiên
+// thuộc phần 2–3: các nút đó hiện thông báo "sắp có", không giả vờ mở được.
+// Trận bot: polling arenaBotState 1 giây (chưa cần SSE ở phần 1); đồng hồ
+// đếm ngược theo deadline của máy chủ (hiệu chỉnh skew); tải lại trang
+// giữa trận thì vào lại đúng trận qua sessionStorage + arenaHome.active.
+import { $, api, html, put, st, ic, modal, toast, head, empty, esc, rich, qimg, confirm } from './core.js';
+import { t, tStr } from './i18n.js';
+import { avatarSvg } from './golden.js';
+
+const STORE_KEY = 'arena-match';
+const AL = 'ABCD';
+const RANK_COLOR = ['#5B7FA6', '#1D4E89', '#0D7A5F', '#E4572E', '#B8860B'];
+const rankLabel = k => tStr('arena.rank_' + k) || k;
+
+let S = null; // trạng thái trang: {home, topics, rooms, tab, level, topic, qcount, match, st, sel, submitted, skew, poll, tick, net}
+const stopTimers = () => { if (!S) return; if (S.poll) clearInterval(S.poll); if (S.tick) clearInterval(S.tick); S.poll = S.tick = null; };
+
+/** Trang Đấu trường — route #/dau-truong (học sinh). */
+export async function arena(m) {
+  stopTimers();
+  const home = await api('arenaHome');
+  const topics = await api('arenaTopics');
+  const rooms = await api('arenaRooms');
+  S = { home, topics, rooms, tab: 'lobby', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null };
+  const saved = (() => { try { return sessionStorage.getItem(STORE_KEY); } catch { return null; } })();
+  if (saved) { try { S.st = await api('arenaBotState', { match_id: saved }); S.match = saved; } catch { try { sessionStorage.removeItem(STORE_KEY); } catch { } } }
+  if (S.match && S.st) { drawMatch(m); if (S.st.status !== 'finished' && S.st.status !== 'cancelled') startPoll(m); }
+  else drawLobby(m);
+  return {
+    stop: () => stopTimers(),
+    tab: el => { stopTimers(); S.tab = el.dataset.k; S.match = null; S.st = null; drawLobby(m); },
+    refresh: async () => { stopTimers(); S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); drawLobby(m); },
+    soonCreate: () => toast(tStr('arena.create_soon')),
+    soonJoin: () => {
+      modal({
+        title: tStr('arena.join_code'), cancel: t('common.close'),
+        body: html`<label class="f"><span>${t('arena.join_code')}</span><input id="arenaCode" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="${t('arena.join_code_ph')}"></label><p class="mut sm">${t('arena.join_soon')}</p>`,
+        okText: t('arena.join'), ok: () => toast(tStr('arena.join_soon')),
+      });
+    },
+    soonRandom: () => toast(tStr('arena.random_soon')),
+    botSetup: () => { $('#arenaBotSetup')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+    level: el => { S.level = +el.dataset.k; drawLobby(m); },
+    qcount: el => { S.qcount = +el.dataset.k; drawLobby(m); },
+    topic: el => { S.topic = el.value || null; },
+    startBot: async () => {
+      if (!S.topic) { toast(tStr('arena.need_topic'), true); return; }
+      const [subjectId, grade] = S.topic.split('|');
+      const r = await api('arenaBotStart', { level: S.level, subject_id: subjectId, grade: +grade, qcount: S.qcount }).catch(e => { toast(e.message, true); return null; });
+      if (!r) return;
+      S.match = r.match_id; S.st = null; S.sel = null; S.submitted = false;
+      try { sessionStorage.setItem(STORE_KEY, r.match_id); } catch { }
+      drawMatch(m); startPoll(m);
+    },
+    resume: () => { if (S.home.active) { S.match = S.home.active.id; S.st = null; drawMatch(m); startPoll(m); } },
+    opt: el => { if (S.submitted || S.st?.phase !== 'question') return; S.sel = +el.dataset.i; drawMatch(m); },
+    tf: el => {
+      if (S.submitted || S.st?.phase !== 'question') return;
+      const cur = Array.isArray(S.sel) ? [...S.sel] : [null, null, null, null];
+      cur[+el.dataset.j] = el.dataset.v === 'true';
+      S.sel = cur; drawMatch(m);
+    },
+    submit: async el => {
+      const q = S.st?.question;
+      if (!q || S.submitted || S.st?.phase !== 'question') return;
+      if (q.type === 'mc' && !Number.isInteger(S.sel)) { toast(tStr('arena.pick_option'), true); return; }
+      if (q.type === 'tf' && (!Array.isArray(S.sel) || S.sel.some(v => typeof v !== 'boolean'))) { toast(tStr('arena.pick_all'), true); return; }
+      S.submitted = true; drawMatch(m);
+      const r = await api('arenaBotAnswer', { match_id: S.match, value: S.sel }).catch(e => { toast(e.message, true); return null; });
+      if (r?.duplicate) S.submitted = true;
+      await pollOnce(m);
+    },
+    leave: () => confirm(tStr('arena.leave'), tStr('arena.leave_confirm'), tStr('arena.leave'), async () => {
+      stopTimers();
+      await api('arenaBotLeave', { match_id: S.match }).catch(() => null);
+      S.st = await api('arenaBotState', { match_id: S.match }).catch(() => null);
+      S.done = { forfeit: true };
+      drawResult(m);
+    }, true),
+    rematch: async () => {
+      S.sel = null; S.submitted = false; S.done = null;
+      const [subjectId, grade] = (S.topic || (S.st ? S.st.subject_id + '|' + S.st.grade : '')).split('|');
+      if (!subjectId) { drawLobby(m); return; }
+      const r = await api('arenaBotStart', { level: S.st?.level || S.level, subject_id: subjectId, grade: +grade, qcount: S.st?.qcount || S.qcount }).catch(e => { toast(e.message, true); return null; });
+      if (!r) { drawLobby(m); return; }
+      S.match = r.match_id; S.st = null;
+      try { sessionStorage.setItem(STORE_KEY, r.match_id); } catch { }
+      drawMatch(m); startPoll(m);
+    },
+    back: async () => { stopTimers(); S.match = null; S.st = null; S.done = null; S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); drawLobby(m); },
+  };
+}
+
+function rankBadge(p) {
+  const r = p.rank || { key: 'tap-boi', index: 0 };
+  return html`<span class="arena-rank" style="--rc:${RANK_COLOR[r.index] || '#5B7FA6'}">${rankLabel(r.key)}</span>`;
+}
+function topicOptions() {
+  const bySubj = new Map();
+  for (const tp of S.topics) {
+    if (!bySubj.has(tp.subject)) bySubj.set(tp.subject, []);
+    bySubj.get(tp.subject).push(tp);
+  }
+  return [...bySubj.entries()].map(([subj, list]) => html`<optgroup label="${subj}">${list.map(tp => {
+    const ok = tp.have >= 20, v = tp.subject_id + '|' + tp.grade;
+    return html`<option value="${v}" ${S.topic === v ? 'selected' : ''} ${ok ? '' : 'disabled'}>${subj} · Khối ${tp.grade} (${tp.have}/20${ok ? '' : ' — ' + tStr('arena.topic_too_few', { have: tp.have })})</option>`;
+  })}</optgroup>`);
+}
+function drawLobby(m) {
+  const h = S.home, rooms = S.rooms;
+  put(m, html`
+  ${head(t('arena.title'), t('arena.sub'))}
+  ${h.active ? html`<div class="note"><b>${t('arena.resume')}</b> <button class="btn min" data-a="resume">${t('arena.resume_btn')}</button></div>` : ''}
+  <div class="card arena-head">
+    <span class="gold-av-img">${avatarSvg('ca-heo', '#1D4E89')}</span>
+    <div class="grow"><b lang="vi">${h.name}</b><div class="mut sm">${t('arena.rank')} ${rankBadge(h)}</div></div>
+    <div class="arena-stats">
+      <span><b>${h.total}</b> ${t('arena.points')}</span>
+      <span><b>${h.wins}</b> ${t('arena.wins_label')}</span>
+      <span><b>${h.draws}</b> ${t('arena.draws_label')}</span>
+      <span><b>${h.losses}</b> ${t('arena.losses_label')}</span>
+      <span class="mut sm">${h.left_today > 0 ? tStr('arena.matches_left_today', { count: h.left_today }) : tStr('arena.no_matches_left')}</span>
+    </div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-a="tab" data-k="lobby" aria-selected="${S.tab === 'lobby'}">${t('arena.tab_lobby')} (${rooms.count})</button>
+    <button role="tab" data-a="tab" data-k="random" aria-selected="${S.tab === 'random'}">${t('arena.tab_random')}</button>
+  </div>
+  ${S.tab === 'random' ? html`<div class="card"><h2>${t('arena.tab_random')}</h2><p class="mut">${t('arena.random_soon')}</p><button class="btn pri" data-a="botSetup">${t('arena.bot')}</button></div>` : html`
+  <div class="row" style="flex-wrap:wrap;gap:8px">
+    <button class="btn pri" data-a="soonCreate">${t('arena.create_room')}</button>
+    <button class="btn" data-a="soonJoin">${t('arena.join_code')}</button>
+    <button class="btn" data-a="refresh">${t('arena.refresh')}</button>
+  </div>
+  ${rooms.count === 0 ? html`<div class="empty"><h3>${t('arena.empty_title')}</h3><p>${t('arena.empty_sub')}</p><div class="row" style="justify-content:center"><button class="btn" data-a="soonCreate">${t('arena.create_now')}</button><button class="btn pri" data-a="botSetup">${t('arena.bot')}</button></div></div>` : ''}
+  `}
+  <div class="card mt" id="arenaBotSetup">
+    <h2>${t('arena.bot')}</h2>
+    <p class="mut sm">${t('arena.bot_note')} · ${t('arena.bot_win_pts', { count: 5 })} · ${t('arena.bot_draw_pts', { count: 2 })} · ${t('arena.bot_loss_pts', { count: 1 })}</p>
+    <p class="lab">${t('arena.bot_pick_level')}</p>
+    <div class="arena-levels">
+      ${[1, 2, 3].map(l => html`<button type="button" class="arena-level ${S.level === l ? 'on' : ''}" data-a="level" data-k="${l}" aria-pressed="${S.level === l}"><b>${t('arena.bot_level_' + l)}</b><span>${t('arena.bot_level_' + l + '_desc')}</span></button>`)}
+    </div>
+    <div class="fg mt">
+      <label class="f"><span>${t('arena.topic')}</span><select data-change="topic">${html`<option value="">${t('arena.topic_ph')}</option>`}${topicOptions()}</select></label>
+      <label class="f"><span>${t('arena.qcount')}</span><span class="seg">${[5, 7, 10].map(n => html`<button type="button" data-a="qcount" data-k="${n}" aria-pressed="${S.qcount === n}">${n}</button>`)}</span></label>
+    </div>
+    <div class="row mt"><button class="btn pri" data-a="startBot">${t('arena.start')}</button></div>
+  </div>`);
+}
+
+/* ---------- Màn hình trận đấu ---------- */
+function scoreLine(st) {
+  return html`<div class="arena-score">
+    <span class="arena-me"><b>${esc(st.me?.name || '')}</b><b>${st.my.score}</b><small>${t('arena.correct_count')}: ${st.my.correct}</small></span>
+    <span class="arena-vs">–</span>
+    <span class="arena-bot"><img src="/logo.png" alt="" class="arena-bot-img"><span><b>${t('arena.bot_name')}</b><small>${t('arena.bot_note')}</small></span><b>${st.bot.score}</b><small>${t('arena.correct_count')}: ${st.bot.correct}</small></span>
+  </div>`;
+}
+function drawMatch(m) {
+  const st = S.st;
+  if (!st) { put(m, html`${head(t('arena.title'))}<div class="sk"></div><div class="sk"></div>`); return; }
+  if (st.status === 'finished') { drawResult(m); return; }
+  if (st.status === 'cancelled') {
+    put(m, html`${head(t('arena.title'))}<div class="note warn">${t('arena.cancelled_restart')}</div><div class="row"><button class="btn" data-a="back">${t('arena.back_arena')}</button></div>`);
+    return;
+  }
+  const q = st.question;
+  const total = st.qcount, idx = st.q_index;
+  let body = '';
+  if (st.phase === 'countdown') {
+    const left = Math.max(0, Math.ceil((st.starts_at - (Date.now() + S.skew)) / 1000));
+    body = html`<div class="arena-count"><b>${left}</b><p>${t('arena.countdown')}</p></div>`;
+  } else if (q) {
+    const answered = st.answered_mine || S.submitted;
+    const reveal = st.phase === 'reveal' ? st.reveal : null;
+    const left = st.phase === 'question' ? Math.max(0, Math.ceil((st.deadline - (Date.now() + S.skew)) / 1000)) : 0;
+    const opts = q.type === 'mc'
+      ? html`<div role="radiogroup" aria-label="${t('arena.question_of', { n: idx + 1, total })}">${q.options.map((o, j) => {
+          const isRight = reveal && reveal.answer === j;
+          const isMine = reveal && reveal.mine && reveal.mine.value === j;
+          const cls = reveal ? (isRight ? 'good' : isMine ? 'wrong' : '') : (S.sel === j ? 'sel' : '');
+          return html`<button type="button" class="an ${cls}" data-a="opt" data-i="${j}" ${answered && !reveal ? 'disabled' : ''} aria-pressed="${S.sel === j}"><span class="L">${AL[j]}</span>${rich(o)}${reveal && isRight ? html`<span class="tag ok">${t('arena.correct_answer')}</span>` : ''}${reveal && isMine && !isRight ? html`<span class="tag bad">${t('arena.your_answer')}</span>` : ''}</button>`;
+        })}</div>`
+      : html`<div>${q.options.map((o, j) => {
+          const mine = reveal?.mine?.value?.[j], ans = reveal?.answer?.[j];
+          const cls = reveal ? (mine === ans ? 'good' : typeof mine === 'boolean' ? 'wrong' : '') : '';
+          return html`<div class="an tfrow ${cls}"><b>${'abcd'[j]})</b><div class="tf-txt">${rich(o)}</div><span class="tfb" role="group" aria-label="${'abcd'[j]}">${[[true, tStr('arena.true')], [false, tStr('arena.false')]].map(([v, lbl]) => html`<button type="button" data-a="tf" data-j="${j}" data-v="${v}" aria-pressed="${S.sel?.[j] === v}" ${answered && !reveal ? 'disabled' : ''}>${lbl}</button>`)}</span><span class="sm">${reveal ? `${t('arena.your_answer')}: ${mine === true ? tStr('arena.true') : mine === false ? tStr('arena.false') : '—'} · ${t('arena.correct_answer')}: ${ans ? tStr('arena.true') : tStr('arena.false')}` : ''}</span></div>`;
+        })}</div>`;
+    body = html`
+    <div class="arena-progress"><span>${t('arena.question_of', { n: idx + 1, total })}</span><span class="arena-bar"><i style="width:${((idx + (reveal ? 1 : 0)) / total) * 100}%"></i></span><span id="arenaTimer" class="arena-timer">${st.phase === 'question' ? tStr('arena.time_left', { seconds: left }) : tStr('arena.time_up')}</span></div>
+    <section class="card qc"><div class="qh"><b>${t('arena.question_of', { n: idx + 1, total })}</b></div>${rich(q.text)}${qimg(q.image)}${opts}
+      ${st.phase === 'question' ? html`<div class="row mt"><button class="btn pri" data-a="submit" ${answered ? 'disabled' : ''}>${t('arena.submit')}</button><span class="mut sm">${answered ? tStr('arena.you_answered') : (st.bot_answered ? tStr('arena.bot_answered') : tStr('arena.bot_thinking'))}</span></div>` : ''}
+      ${reveal ? html`<div class="ex mt"><b>${t('arena.explain')}</b>${rich(reveal.explain || '')}</div>
+      <p class="mt">${reveal.mine ? html`${reveal.mine.pct === 100 ? tStr('arena.correct') : reveal.mine.pct ? tStr('arena.partial') : tStr('arena.wrong')} · +${reveal.mine.points} ${t('common.points', { count: reveal.mine.points })}` : tStr('arena.not_answered')} · ${t('arena.bot_points')}: +${reveal.bot?.points ?? 0}</p>` : ''}
+    </section>`;
+  }
+  put(m, html`
+  ${head(t('arena.title'))}
+  ${S.net ? html`<p class="note warn">${t('arena.reconnecting')}</p>` : ''}
+  <div class="card">${scoreLine({ ...st, me: { name: st.me?.name || S.home.first_name } })}</div>
+  ${body}
+  <div class="row mt"><button class="btn" data-a="leave">${t('arena.leave')}</button><button class="btn" data-a="back">${t('arena.back_arena')}</button></div>`);
+  if (st.phase === 'question') startTick(m);
+}
+function startTick(m) {
+  if (S.tick) clearInterval(S.tick);
+  S.tick = setInterval(() => {
+    const el = document.querySelector('#arenaTimer');
+    if (!el || !S.st || S.st.phase !== 'question') return;
+    const left = Math.max(0, Math.ceil((S.st.deadline - (Date.now() + S.skew)) / 1000));
+    el.textContent = tStr('arena.time_left', { seconds: left });
+    el.classList.toggle('urgent', left <= 5);
+  }, 250);
+}
+async function pollOnce(m) {
+  if (!S.match) return;
+  try {
+    const st = await api('arenaBotState', { match_id: S.match });
+    S.net = false;
+    S.skew = st.now - Date.now();
+    const changed = !S.st || S.st.phase !== st.phase || S.st.q_index !== st.q_index || S.st.status !== st.status || S.st.answered_mine !== st.answered_mine;
+    if (st.phase === 'question' && S.st?.phase === 'question' && S.st.q_index === st.q_index) {
+      // cùng câu: chỉ cập nhật điểm + trạng thái bot, giữ lựa chọn đang chọn
+      S.st = st;
+      const sc = document.querySelector('.arena-score');
+      if (sc) { const tmp = document.createElement('div'); put(tmp, scoreLine({ ...st, me: { name: S.home.first_name } })); sc.replaceWith(tmp.firstElementChild); }
+    } else {
+      if (st.phase === 'question' && (!S.st || S.st.q_index !== st.q_index)) { S.sel = null; S.submitted = false; }
+      S.st = st;
+      if (st.status === 'finished') { stopTimers(); drawResult(m); return; }
+      drawMatch(m);
+    }
+    if (st.phase === 'countdown') { const el = document.querySelector('.arena-count b'); if (el) el.textContent = Math.max(0, Math.ceil((st.starts_at - (Date.now() + S.skew)) / 1000)); }
+  } catch (e) {
+    S.net = true;
+    const note = document.querySelector('.note.warn');
+    if (!note) drawMatch(m);
+  }
+}
+function startPoll(m) {
+  if (S.poll) clearInterval(S.poll);
+  S.poll = setInterval(() => pollOnce(m), 1000);
+  pollOnce(m);
+}
+async function drawResult(m) {
+  stopTimers();
+  let r = null;
+  try { r = await api('arenaResult', { match_id: S.match }); } catch (e) { /* trận bị hủy thì không có kết quả */ }
+  try { sessionStorage.removeItem(STORE_KEY); } catch { }
+  if (!r) {
+    put(m, html`${head(t('arena.title'))}<div class="note warn">${t('arena.cancelled_restart')}</div><div class="row"><button class="btn" data-a="back">${t('arena.back_arena')}</button></div>`);
+    return;
+  }
+  S.st = { ...S.st, status: 'finished' };
+  const win = r.outcome === 'win', draw = r.outcome === 'draw';
+  const up = r.rank_after.index > r.rank_before.index;
+  put(m, html`
+  ${head(t('arena.results_title'))}
+  ${S.done?.forfeit ? html`<p class="note warn">${t('arena.forfeit_lose')}</p>` : ''}
+  <div class="card arena-result ${win ? 'win' : draw ? 'draw' : 'lose'}">
+    <h2>${win ? t('arena.you_win') : draw ? t('arena.you_draw') : t('arena.you_lose')}</h2>
+    <p><b>${r.my_score}</b> – <b>${r.bot_score}</b> · ${t('arena.correct_count')}: ${r.my_correct}/${r.questions.length} – ${r.bot_correct}/${r.questions.length}</p>
+    <p>${t('arena.points_awarded')}: <b>+${r.points_awarded}</b> ${t('arena.points')}${r.points_awarded === 0 ? html` · <span class="mut">${t('arena.no_points_today')}</span>` : ''}</p>
+    <p>${t('arena.rank')}: ${rankBadge(r.rank_after)}${up ? html` <span class="tag ok">${t('arena.rank_up', { rank: rankLabel(r.rank_after.key) })}</span>` : ''}</p>
+    <div class="row"><button class="btn pri" data-a="rematch">${t('arena.rematch')}</button><a class="btn" href="#/so-cau-sai">${t('arena.review_mistakes')}</a><button class="btn" data-a="back">${t('arena.back_arena')}</button></div>
+  </div>
+  <h2 class="mt">${t('arena.results_title')}</h2>
+  ${r.questions.map((it, i) => {
+    const q = it.question;
+    const mine = it.mine, ok = mine?.pct === 100;
+    return html`<div class="card" id="rq${i}"><div class="qh"><b>${t('arena.question_of', { n: i + 1, total: r.questions.length })}</b><span class="tag ${ok ? 'ok' : mine ? 'bad' : ''}">${mine ? (ok ? tStr('arena.correct') : mine.pct ? tStr('arena.partial') : tStr('arena.wrong')) : tStr('arena.not_answered')}</span><span class="mut sm">+${mine?.points ?? 0}</span></div>
+    ${rich(q.text)}${qimg(q.image)}
+    ${q.type === 'mc' ? html`${q.options.map((o, j) => html`<div class="an ${it.answer === j ? 'good' : mine?.value === j ? 'wrong' : ''}"><span class="L">${AL[j]}</span>${rich(o)}${it.answer === j ? html`<span class="tag ok">${t('arena.correct_answer')}</span>` : ''}${mine?.value === j && it.answer !== j ? html`<span class="tag bad">${t('arena.your_answer')}</span>` : ''}</div>`)}` : html`${q.options.map((o, j) => { const a = mine?.value?.[j]; return html`<div class="an ${a === it.answer[j] ? 'good' : typeof a === 'boolean' ? 'wrong' : ''}"><b>${'abcd'[j]})</b>${rich(o)}<span class="sm">${t('arena.your_answer')}: <b>${a === true ? tStr('arena.true') : a === false ? tStr('arena.false') : '—'}</b> · ${t('arena.correct_answer')}: <b>${it.answer[j] ? tStr('arena.true') : tStr('arena.false')}</b></span></div>`; })}`}
+    ${it.explain ? html`<div class="ex"><b>${t('arena.explain')}</b>${rich(it.explain)}</div>` : ''}</div>`;
+  })}`);
+}

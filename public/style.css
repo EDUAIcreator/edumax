@@ -837,3 +837,34 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 /* ================= Hôm nay — giáo viên + quản trị đề hôm nay (phần 5) — bắt đầu ================= */
 .t5-pool .grow b{overflow-wrap:anywhere}
 /* ================= Hôm nay — giáo viên + quản trị đề hôm nay (phần 5) — hết ================= */
+
+/* ================= Đấu trường — phần 1: Luyện với cá heo — bắt đầu ================= */
+.arena-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.arena-head .gold-av-img{width:56px;height:56px}
+.arena-stats{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.arena-stats b{font-size:18px}
+.arena-rank{display:inline-block;padding:2px 10px;border-radius:999px;background:color-mix(in srgb,var(--rc,#5B7FA6) 14%,transparent);color:var(--rc,#5B7FA6);border:1px solid var(--rc,#5B7FA6);font-weight:700;font-size:13px;white-space:nowrap}
+.arena-levels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.arena-level{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.arena-level span{color:var(--mut);font-size:13px}
+.arena-level.on{border-color:var(--p);box-shadow:0 0 0 2px var(--ps);background:var(--ps)}
+.arena-score{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.arena-score .arena-me,.arena-score .arena-bot{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.arena-score .arena-bot>span{display:flex;flex-direction:column;gap:0}
+.arena-score b{font-size:18px}
+.arena-score small{color:var(--mut)}
+.arena-vs{color:var(--mut);font-weight:700}
+.arena-bot-img{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--ps)}
+.arena-progress{display:flex;gap:10px;align-items:center;margin:14px 0}
+.arena-bar{flex:1;height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+.arena-bar i{display:block;height:100%;background:var(--p);transition:width .3s}
+.arena-timer{font-weight:700;white-space:nowrap}
+.arena-timer.urgent{color:var(--acc)}
+.arena-count{text-align:center;padding:48px 0}
+.arena-count b{font-size:64px;color:var(--p)}
+.arena-result.win{border-left:5px solid var(--ok)}
+.arena-result.draw{border-left:5px solid var(--warn)}
+.arena-result.lose{border-left:5px solid var(--bad)}
+.arena-result h2{margin-bottom:6px}
+@media(max-width:640px){.arena-levels{grid-template-columns:1fr}.arena-head .gold-av-img{width:44px;height:44px}.arena-count b{font-size:48px}}
+/* ================= Đấu trường — phần 1: Luyện với cá heo — hết ================= */
