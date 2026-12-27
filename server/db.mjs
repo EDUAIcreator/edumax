@@ -71,6 +71,14 @@ CREATE TABLE IF NOT EXISTS rubric_links(id TEXT PRIMARY KEY, rubric_id TEXT REFE
 CREATE TABLE IF NOT EXISTS rubric_scores(id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref_id TEXT NOT NULL, qid TEXT NOT NULL, rubric_id TEXT REFERENCES rubrics(id), levels TEXT NOT NULL, total_cents INTEGER NOT NULL, published INTEGER DEFAULT 0, by_id TEXT, updated INTEGER, UNIQUE(kind,ref_id,qid));
 CREATE TABLE IF NOT EXISTS rubric_marks(id TEXT PRIMARY KEY, score_id TEXT REFERENCES rubric_scores(id) ON DELETE CASCADE, type TEXT NOT NULL, anchor TEXT, text TEXT, x REAL, y REAL, w REAL, h REAL, created INTEGER);
 CREATE TABLE IF NOT EXISTS comment_bank(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), text TEXT NOT NULL, created INTEGER);
+/* --- Phòng chấm (phần B, 28/12): điểm NHÁP — học sinh chưa thấy cho tới khi
+ *  giáo viên duyệt (approveGrade ghi vào điểm thật) rồi công bố (publishGrades).
+ *  grade_drafts: một dòng cho mỗi (bài, câu) — bản nháp mới nhất; ver để hai
+ *  người cùng chấm một câu thì người lưu sau với ver cũ bị từ chối, không ghi
+ *  đè. grade_locks: khóa tư vấn (hết hạn sau 2 phút không có nhịp) để cảnh báo
+ *  khi hai người cùng mở một bài. --- */
+CREATE TABLE IF NOT EXISTS grade_drafts(kind TEXT NOT NULL, ref_id TEXT NOT NULL, qid TEXT NOT NULL, grader_id TEXT NOT NULL, points_cents INTEGER, levels TEXT, comment TEXT, ver INTEGER NOT NULL DEFAULT 1, updated INTEGER, PRIMARY KEY(kind, ref_id, qid));
+CREATE TABLE IF NOT EXISTS grade_locks(kind TEXT NOT NULL, ref_id TEXT NOT NULL, grader_id TEXT NOT NULL, name TEXT, updated INTEGER, PRIMARY KEY(kind, ref_id));
 CREATE TABLE IF NOT EXISTS resub_allowed(essay_id TEXT PRIMARY KEY REFERENCES essays(id) ON DELETE CASCADE, allowed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS essay_resubs(id TEXT PRIMARY KEY, sub_id TEXT REFERENCES essay_subs(id) ON DELETE CASCADE, round INTEGER NOT NULL, answers TEXT, submitted INTEGER, scores TEXT, comments TEXT, graded INTEGER DEFAULT 0, chosen INTEGER DEFAULT 0, created INTEGER, UNIQUE(sub_id, round));
 CREATE TABLE IF NOT EXISTS peer_reviews(id TEXT PRIMARY KEY, essay_id TEXT REFERENCES essays(id) ON DELETE CASCADE, sub_id TEXT REFERENCES essay_subs(id) ON DELETE CASCADE, qid TEXT, reviewer_id TEXT REFERENCES users(id), author_id TEXT REFERENCES users(id), kind TEXT NOT NULL, code TEXT, body TEXT, status TEXT DEFAULT 'open', note TEXT, created INTEGER, updated INTEGER);
@@ -123,3 +131,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS class_pins(user_id TEXT NOT NULL REFERENCES 
  *  để máy khác cũng đúng. Tài khoản cũ chưa có thì mặc định 'vi'.
  *  Sao lưu trước khi thêm cột: node scripts/backup.mjs --force. --- */
 if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='lang'").get()) db.exec("ALTER TABLE users ADD COLUMN lang TEXT DEFAULT 'vi'");
+/* --- Phòng chấm (phần B, 28/12): công bố điểm theo từng bài nộp (thay vì chỉ
+ *  cả bài tự luận). Bài chưa công bố theo từng em thì học sinh vẫn chưa thấy
+ *  điểm dù giáo viên đã duyệt. Mặc định 0 = hành vi cũ. Sao lưu trước khi
+ *  thêm cột: node scripts/backup.mjs --force. --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('essay_subs') WHERE name='published'").get()) db.exec("ALTER TABLE essay_subs ADD COLUMN published INTEGER DEFAULT 0");
+/* --- Phòng chấm (phần B, 28/12): bài thi — nhận xét từng câu tự luận của giáo
+ *  viên (JSON theo qid) + cờ đã công bố qua phòng chấm. Nhận xét chỉ hiện với
+ *  học sinh khi bài đã công bố (attempts.published=1) và kỳ thi đã mở xem điểm
+ *  (revealed). Mặc định '{}'/0 = hành vi cũ. --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='comments'").get()) db.exec("ALTER TABLE attempts ADD COLUMN comments TEXT DEFAULT '{}'");
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='published'").get()) db.exec("ALTER TABLE attempts ADD COLUMN published INTEGER DEFAULT 0");
+/* --- Phòng chấm (phần B, 28/12): bài thi do phòng chấm duyệt (room_graded=1)
+ *  thì điểm tổng cũng chưa hiện với học sinh cho tới khi công bố (published=1).
+ *  Bài chấm bằng đường cũ (gradeEssay) không đặt cờ này nên giữ nguyên hành vi
+ *  cũ. Mặc định 0. --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='room_graded'").get()) db.exec("ALTER TABLE attempts ADD COLUMN room_graded INTEGER DEFAULT 0");

@@ -935,4 +935,122 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
   .cc *{transition:none!important;animation:none!important}
   .cc-hero,.cc-card,.cc-stat{transition:none}
 }
+/* ================= Phòng chấm (phần B, 28/12) — bắt đầu =================
+ * Ba vùng: trái 220px (thu gọn được), giữa (đề + bài làm trên giấy trắng,
+ * chữ 17px), phải 340px đứng yên. Nền dịu, thẻ trắng bo 18px, viền mảnh,
+ * bóng rất nhẹ. Màu luôn kèm chữ. Chuyển động dưới 200ms; tắt khi máy giảm
+ * chuyển động. Giấy bài làm luôn trắng (kể cả chế độ tối) để đọc chữ viết tay. */
+.gr{font-size:16px}
+.gr-top{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);border-radius:0 0 18px 18px;padding:10px 14px;margin-bottom:14px}
+.gr-top-in{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gr-title{font-size:22px;line-height:1.25;margin:0;flex:1 1 200px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gr-pos{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.gr-prog{width:120px;flex:none}
+.gr-save{font-size:13.5px;color:var(--mut);white-space:nowrap}
+.gr-save.saving{color:var(--p)}
+.gr-save.offline{color:var(--warn)}
+.gr-save.conflict{color:#b34700;font-weight:700}
+.gr-lock{margin-top:8px;padding:8px 12px;border-radius:12px;background:#fdeede;color:#b34700;font-size:14.5px}
+[data-dark="1"] .gr-lock{background:#4a2c14;color:#ffb27a}
+.gr-body{display:grid;grid-template-columns:220px minmax(0,1fr) 340px;gap:14px;align-items:start}
+.gr-left{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;position:sticky;top:86px;max-height:calc(100vh - 100px);display:flex;flex-direction:column}
+.gr-left.closed{display:none}
+.gr-left-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.gr-queue{overflow-y:auto;display:flex;flex-direction:column;gap:6px;min-height:0}
+.gr-q{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 10px;cursor:pointer;width:100%;transition:border-color .15s,background .15s}
+.gr-q:hover{border-color:var(--p)}
+.gr-q.on{border-color:var(--p);background:var(--ps)}
+.gr-q .avt-cell{align-items:center}
+.gr-q-who{display:flex;flex-direction:column;min-width:0}
+.gr-q-who b,.gr-q-who small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gr-q-who small{color:var(--mut);font-size:13px}
+.gr-q-st{display:flex;flex-wrap:wrap;gap:4px}
+.gr-st{display:inline-flex;border-radius:6px;padding:2px 9px;font-size:13px;font-weight:600;background:var(--soft);color:var(--mut);white-space:nowrap}
+.gr-st.amber{background:#fdf3d7;color:#8a6100}
+.gr-st.blue{background:#e8eefc;color:#1d4e89}
+.gr-st.purple{background:#f3e8fd;color:#6b21a8}
+.gr-st.green{background:#e2f5e5;color:#1e7a2e}
+.gr-st.orange{background:#fdeede;color:#b34700}
+[data-dark="1"] .gr-st.amber{background:#4a3a10;color:#ffd479}
+[data-dark="1"] .gr-st.blue{background:#22344b;color:#a9cbf4}
+[data-dark="1"] .gr-st.purple{background:#3d2a5e;color:#d9bfff}
+[data-dark="1"] .gr-st.green{background:#173d22;color:#8fe0a4}
+[data-dark="1"] .gr-st.orange{background:#4a2c14;color:#ffb27a}
+.gr-openleft{position:sticky;top:86px;align-self:start}
+.gr-center{display:flex;flex-direction:column;gap:14px;min-width:0}
+.gr-qnav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-radius:18px}
+.gr-qcard{border-radius:18px}
+.gr-qcard h2{font-size:18px;margin:0}
+.gr-qtext{margin:10px 0}
+.gr-qtext summary{cursor:pointer;font-weight:700;color:var(--p)}
+.gr-paper{background:#fff;color:#1c2733;border:1px solid var(--line);border-radius:12px;padding:18px 20px;font-size:17px;line-height:1.65;overflow-wrap:anywhere}
+[data-gentle="1"]:not([data-dark="1"]) .gr-paper{background:#fffdf6}
+.gr-paper .q{font-size:17px}
+.gr-paper pre{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px;background:#f6f8fa;border-radius:8px;padding:10px 12px;overflow-x:auto;tab-size:4}
+.gr-paper code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15.5px}
+.gr-img{margin:12px 0}
+.gr-img img{max-width:100%;display:block;border-radius:8px;cursor:zoom-in}
+.gr-img figcaption{font-size:13.5px;color:var(--mut);margin-top:4px}
+.gr-tf{display:inline-block;margin:2px 8px 2px 0}
+.gr-right{position:sticky;top:86px}
+.gr-panel{border-radius:18px;display:flex;flex-direction:column;gap:10px}
+.gr-panel h2{font-size:20px;margin:0}
+.gr-panel h3{font-size:16px;margin:0}
+.gr-sugg{border-radius:18px;background:#f7f0fe;border:1px solid #e3d0fb}
+[data-dark="1"] .gr-sugg{background:#2c2140;border-color:#4a3670}
+.gr-sugg.none{background:var(--card)}
+.gr-sugg-n{font-size:20px;color:#6b21a8;font-variant-numeric:tabular-nums}
+[data-dark="1"] .gr-sugg-n{color:#d9bfff}
+.gr-quick{display:flex;flex-wrap:wrap;gap:6px}
+.gr-quick .btn{min-width:52px;font-variant-numeric:tabular-nums}
+.gr-rubric{display:flex;flex-direction:column;gap:10px}
+.gr-crit{border-top:1px solid var(--line);padding-top:8px}
+.gr-rubtot{font-size:16px;margin:0}
+.gr-total{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;background:var(--soft);border-radius:12px;padding:10px 12px;margin:0}
+.gr-bank{display:flex;flex-wrap:wrap;gap:6px}
+.gr-bank .btn{text-align:left;white-space:normal}
+.gr-next{width:100%;padding:12px;font-size:17px}
+.gr-conflict{margin:0 0 14px;padding:12px 14px;border-radius:18px;background:#fdeede;color:#7a2f00;border:1px solid #f5c9a8}
+[data-dark="1"] .gr-conflict{background:#4a2c14;color:#ffb27a;border-color:#6b4423}
+.gr-conflict p{margin:6px 0 10px}
+.gr-viewer{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column}
+.grv-back{position:absolute;inset:0;background:rgba(10,15,25,.72)}
+.grv-box{position:relative;margin:auto;width:min(1060px,96vw);max-height:94vh;background:var(--card);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.grv-stage{flex:1;min-height:280px;max-height:62vh;overflow:hidden;display:grid;place-items:center;background:#111;border-radius:12px;touch-action:none}
+.grv-stage img{max-width:100%;max-height:62vh;transition:transform .15s;transform-origin:center}
+.grv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grv-thumbs{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.grv-thumbs button{border:2px solid transparent;border-radius:8px;padding:0;background:none;cursor:pointer;flex:none}
+.grv-thumbs button.on{border-color:var(--p)}
+.grv-thumbs img{width:72px;height:54px;object-fit:cover;border-radius:6px;display:block}
+.gr-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.gr-done{font-size:18px;font-weight:700;color:var(--ok);text-align:center}
+.gr-publist{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;margin-top:8px}
+.gr-publist label{display:flex;gap:8px;align-items:center}
+.gr-bubbles{position:relative;height:34px;overflow:hidden;pointer-events:none}
+.gr-bubbles i{position:absolute;bottom:0;width:14px;height:14px;border-radius:50%;background:var(--p);opacity:.55;animation:gr-bub 1.2s ease-out forwards}
+.gr-bubbles i:nth-child(2n){background:var(--acc);width:10px;height:10px;animation-duration:1.1s}
+.gr-bubbles i:nth-child(3n){width:18px;height:18px;animation-duration:1.35s}
+.gr-bubbles i:nth-child(1){left:8%}.gr-bubbles i:nth-child(2){left:22%}.gr-bubbles i:nth-child(3){left:36%}.gr-bubbles i:nth-child(4){left:48%}.gr-bubbles i:nth-child(5){left:60%}.gr-bubbles i:nth-child(6){left:72%}.gr-bubbles i:nth-child(7){left:84%}.gr-bubbles i:nth-child(8){left:94%}
+@keyframes gr-bub{from{transform:translateY(0) scale(.6);opacity:.55}to{transform:translateY(-30px) scale(1.15);opacity:0}}
+@media(max-width:1100px){
+  .gr-body{grid-template-columns:minmax(0,1fr) 320px}
+  .gr-left{position:fixed;left:0;top:0;bottom:0;z-index:60;width:min(300px,86vw);max-height:none;border-radius:0 18px 18px 0;box-shadow:0 0 40px rgba(0,0,0,.25)}
+  .gr-left.closed{display:none}
+  .gr-openleft{position:fixed;left:10px;bottom:76px;top:auto;z-index:55}
+}
+@media(max-width:768px){
+  .gr-body{grid-template-columns:minmax(0,1fr)}
+  .gr-right{position:static}
+  .gr-top{top:0}
+  .gr-title{font-size:19px}
+  .gr-prog{width:90px}
+  .gr-sum{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gr-paper{padding:14px 14px;font-size:17px}
+}
+@media(prefers-reduced-motion:reduce){
+  .gr *,.grv-stage img{transition:none!important;animation:none!important}
+  .gr-bubbles{display:none}
+}
+/* ================= Phòng chấm (phần B, 28/12) — hết ================= */
 /* ================= Chờ chấm (phần A, 28/12) — hết ================= */

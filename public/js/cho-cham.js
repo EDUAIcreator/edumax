@@ -37,10 +37,13 @@ export async function refreshChoChamBadge(force = false) {
 }
 addEventListener('edumax-cho-cham', () => refreshChoChamBadge(true));
 
+/* --- Phòng chấm (phần B, 28/12): nút "Chấm" mở phòng chấm thay vì trang kết
+ *  quả / trang chấm cũ — cùng một luồng nháp → duyệt → công bố cho cả hai
+ *  loại bài. Trang chấm cũ (#/cham/…, #/tu-luan/…/cham/…) vẫn giữ nguyên
+ *  cho các đường khác (giám sát kỳ thi, trang tự luận). --- */
 const hrefOf = it => it.kind === 'attempt'
-  ? `#/ket-qua/${it.id}?focus=pending&from=cho-cham`
-  : it.round ? `#/tu-luan/${it.id}/cham/${it.first_qid}?vong=${it.round}&from=cho-cham`
-  : `#/tu-luan/${it.essay_id}?sub=${it.id}&from=cho-cham`;
+  ? `#/cho-cham/cham/attempt/${it.id}?from=cho-cham&qid=${it.first_qid}`
+  : `#/cho-cham/cham/essay/${it.id}?from=cho-cham&qid=${it.first_qid}${it.round ? `&vong=${it.round}` : ''}`;
 const subOf = it => it.kind === 'attempt'
   ? (it.set_title && it.set_title !== it.title ? it.set_title : it.exam_title || '')
   : it.round ? t('cho_cham.resub_round', { n: it.round }) : '';
