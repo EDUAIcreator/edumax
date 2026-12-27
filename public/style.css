@@ -708,3 +708,33 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 }
 @media(prefers-reduced-motion:reduce){.lh-page *{transition:none!important;animation:none!important}}
 /* ================= Lớp học — phần (a) — hết ================= */
+
+/* ================= Công thức (phần 3): ô làm bài tự luận ================= */
+.essaybox textarea{width:100%;min-height:150px;font-size:15.5px;line-height:1.6}
+.essaybox textarea:disabled{opacity:.65}
+.essay-kb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 4px}
+.essay-kb .kb-label{font-size:13px;font-weight:700;color:var(--mut);margin-right:2px}
+.essay-kb select{width:auto;min-height:34px}
+.kb-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.kb{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:5px 10px;font-weight:600;min-height:34px;cursor:pointer}
+.kb:hover{border-color:var(--p);background:var(--ps)}
+.kb:disabled{opacity:.45;cursor:not-allowed}
+.chem-sug{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:6px 10px;background:var(--ps);border-radius:8px;font-size:14px}
+.essay-prev{border:1px dashed var(--line);border-radius:10px;padding:10px 14px;margin:8px 0;min-height:44px;background:var(--soft)}
+.essay-prev:empty{display:none}
+.ph-strip{display:flex;gap:10px;overflow-x:auto;padding:6px 0;scrollbar-width:thin}
+.ph{position:relative;flex:none;width:118px}
+.ph img{width:118px;height:86px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.ph-st{display:block;font-size:12px;color:var(--mut);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-st.err{color:var(--bad)}
+.ph-btns{display:flex;gap:2px;margin-top:2px}
+.ph-btns .ic{width:26px;height:26px;font-size:13px}
+.ph-btns [data-ph=retry]{width:auto;padding:0 7px;font-size:12px;white-space:nowrap}
+.essay-note{font-size:13.5px;color:var(--mut);margin:4px 0 0}
+.essay-dlg{padding:0}
+.essay-dlg header{display:flex;justify-content:space-between;align-items:center;padding:16px 20px 0}
+.essay-dlg .bd{padding:12px 20px}
+.essay-dlg canvas{display:block;width:100%;border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none;cursor:crosshair}
+.draw-tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.draw-tools .btn[aria-pressed=true]{border-color:var(--p);background:var(--ps)}
+@media(max-width:520px){.essay-kb .kb-label{display:none}.kb{padding:5px 8px}.ph{width:100px}.ph img{width:100px;height:76px}}

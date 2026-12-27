@@ -54,12 +54,14 @@ export function formulaBad(s) {
   }
   return out;
 }
-
-/** Văn bản có $LaTeX$, `mã` và khối \`\`\`; mọi phần khác được thoát ký tự. */
+/** Văn bản có $LaTeX$, `mã` và khối \`\`\`; mọi phần khác được thoát ký tự.
+ * Ảnh bài làm `![chú thích](/file/<id>)` (Công thức phần 3) vẽ thành <img>;
+ * chỉ chấp nhận đường dẫn /file/ nội bộ, mọi thứ khác hiện nguyên dạng chữ. */
 export function rich(s, o = {}) {
   const teacher = o.teacher ?? (st.me?.role === 'teacher' || st.me?.role === 'admin');
-  const out = String(s ?? '').split(/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$)/).map(p => {
+  const out = String(s ?? '').split(/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$|!\[[^\]\n]*\]\(\/file\/[\w-]+\))/).map(p => {
     if (p.startsWith('```') && p.length > 5) return `<pre>${esc(p.slice(3, -3).replace(/^\w*\n/, '').replace(/\n$/, ''))}</pre>`; if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
+    if (p.startsWith('![')) { const im = /^!\[([^\]\n]*)\]\(\/file\/([\w-]+)\)$/.exec(p); return im ? `<img class="qimg" src="/file/${im[2]}" alt="${esc(im[1] || 'Ảnh bài làm')}" loading="lazy">` : esc(p); }
     const m = /^(\$\$?)([\s\S]+)\1$/.exec(p);
     if (m && window.katex) {
       try { return `<span class="fx${m[1] === '$$' ? ' fx-d' : ''}">${katex.renderToString(m[2], katexOpts(m[1] === '$$'))}</span>`; }

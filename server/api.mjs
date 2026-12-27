@@ -861,7 +861,7 @@ def('attempt', ANY, (u, d) => {
   const by = new Map(J(s.content).map(q => [q.id, q])), o = J(a.ord);
   // --- Làm đề (Phần 1): bản chụp cấu hình của lượt làm (đã khóa), hoặc cấu hình hiện tại của kỳ thi ---
   const cfg = a.config ? J(a.config) : (s.contest_id ? configOf({ id: s.contest_id, reveal: s.reveal, max_attempts: s.max_attempts }) : { ...DEFAULT_CONFIG, mode: 'practice' });
-  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : 'Luyện tập', now: now(), deadline: a.deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: typePartGroups(J(s.content), J(s.groups), a.branch), questions: o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })) }; }) };
+  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : a.kind === 'daily' ? 'Đề hôm nay' : 'Luyện tập' /* --- Đề hôm nay (phần 2) --- */, now: now(), subject: one('SELECT name FROM subjects WHERE id=?', s.subject_id)?.name || null, deadline: a.deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: typePartGroups(J(s.content), J(s.groups), a.branch), questions: o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })) }; }) };
 });
 def('saveAttempt', ANY, (u, d) => {
   const a = mine(u, d.id); if (a.submitted) return { submitted: true }; const qs = new Map(J(setOf(a.set_id).content).map(q => [q.id, q])), ok = new Set(J(a.ord).q), sv = J(a.saved), ts = J(a.times);
@@ -875,6 +875,23 @@ def('saveAttempt', ANY, (u, d) => {
   run('UPDATE attempts SET saved=?,times=?,flags=?,seen=? WHERE id=? AND submitted IS NULL', JSON.stringify(sv), JSON.stringify(ts), JSON.stringify(Array.isArray(d.flags) ? d.flags.filter(f => ok.has(f)) : J(a.flags)), JSON.stringify([...seen]), a.id); return { now: now(), deadline: a.deadline };
 });
 def('submitAttempt', ANY, (u, d) => { const a = mine(u, d.id); if (!a.submitted) finish(a, d.auto ? 'timeout' : 'user', Math.min(now(), a.deadline)); });
+/* --- Công thức (phần 3): hết giờ mà ảnh bài viết tay đang tải thì cho thêm
+ * 2 phút CHỈ để tải nốt ảnh đã chọn trước khi hết giờ. Chỉ gọi được trong
+ * 10 giây sau giờ hết, một lần duy nhất (cột attempts.photo_grace), bài phải
+ * có câu tự luận. Máy chủ gia hạn deadline thêm 120 giây để saveAttempt vẫn
+ * nhận dấu ảnh; quá 2 phút sweep/fresh chốt bài như hết giờ. Học sinh lạm
+ * dụng được tối đa +2 phút/lần thi — chấp nhận được theo đặc tả. */
+def('photoGrace', ANY, (u, d) => {
+  const a = one('SELECT * FROM attempts WHERE id=?', d.id);
+  if (!a || a.user_id !== u.id || a.submitted) deny();
+  if (a.photo_grace) throw new E('Đã dùng 2 phút tải ảnh rồi.');
+  if (!(now() >= a.deadline && now() <= a.deadline + 10000)) throw new E('Chỉ xin thêm 2 phút tải ảnh trong 10 giây sau khi hết giờ.');
+  const st = setOf(a.set_id); if (!st) deny();
+  if (!J(st.content).some(q => q.type === 'essay')) throw new E('Bài này không có câu tự luận.');
+  const dl = a.deadline + 120000;
+  run('UPDATE attempts SET deadline=?,photo_grace=1 WHERE id=? AND submitted IS NULL', dl, a.id);
+  return { deadline: dl };
+});
 def('logEvent', S, (u, d) => { const a = mine(u, d.id); if (a.submitted || !['leave', 'fullscreen'].includes(d.type) || one('SELECT count(*) n FROM events WHERE attempt_id=?', a.id).n > 500) return; run('INSERT INTO events(attempt_id,type,at,dur) VALUES(?,?,?,?)', a.id, d.type, now(), Math.max(0, Math.min(Number(d.dur) || 0, now() - a.started))); });
 // --- Giao cho nhiều lớp (Phần A): reveal='closed' chỉ công bố khi TẤT CẢ các lớp đã đóng ---
 const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.reveal === 'closed' && allClosed({ id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }));
@@ -978,6 +995,11 @@ export function canFile(u, f) {
     // trong bài nộp nên vẫn xem được như trước.
     const hit = one("SELECT essay_id FROM essay_subs WHERE answers LIKE ?", '%' + f.id + '%');
     if (hit) { const e = one('SELECT owner FROM essays WHERE id=?', hit.essay_id); return !!e && e.owner === u.id; }
+    /* --- Công thức (phần 3): ảnh bài làm trong phòng thi gắn vào bài làm
+     * (dấu ![...](/file/<id>) trong attempts.saved): chỉ chủ bài, giáo viên
+     * của lớp (người tạo đợt thi) và quản trị được xem. --- */
+    const at = one("SELECT user_id,set_id FROM attempts WHERE saved LIKE ?", '%' + f.id + '%');
+    if (at) { if (at.user_id === u.id) return true; const st2 = setOf(at.set_id); return !!st2 && st2.c_owner === u.id; }
     return true;
   }
   /* --- Nhạc nền: loại riêng 'music', quy tắc xem riêng trong
