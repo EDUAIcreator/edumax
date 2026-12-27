@@ -1,6 +1,7 @@
 // Làm đề — module dùng chung cho cấu hình, phòng thi, kết quả, phân tích, bộ đề.
 // Giữ đồng bộ với server/exam-config.mjs (mẫu, mặc định, chia phần).
-import { html, opts, num } from './core.js';
+import { html, opts, num, raw, esc } from './core.js';
+import { t, tHtml, tStr } from './i18n.js';
 
 export const DEFAULT_CONFIG = {
   template: 'custom', mode: 'exam', score_mode: 'best', max_attempts: 1,
@@ -21,53 +22,65 @@ export function applyTemplate(cfg, id) {
   if (!t) return cfg;
   return { ...cfg, ...t.config, template: id };
 }
-const REVEAL_OPT = [['', 'Theo công bố đáp án chung'], ['after', 'Ngay sau khi nộp'], ['closed', 'Sau khi kỳ thi kết thúc'], ['never', 'Không công bố']];
-const REVEAL_SCORE_OPT = [['', 'Theo công bố đáp án chung'], ['after', 'Ngay sau khi nộp'], ['closed', 'Sau khi kỳ thi kết thúc']];
 export const resolveReveal = (cfg, which, legacy) => cfg?.[which] || legacy || 'after';
 const RV_TXT = { after: 'ngay sau khi nộp', closed: 'sau khi kỳ thi kết thúc', never: 'không công bố' };
+/* Helper dịch lazy: dữ liệu gốc VI (TEMPLATES, PART_LABELS, TYPE_PARTS, RV_TXT)
+   giữ làm fallback khi từ điển chưa nạp; exam.js/teacher.js vẫn dùng dữ liệu VI gốc. */
+const branchName = b => (b === 'ICT' ? tStr('daily.tin_hoc_ung_dung') : b === 'CS' ? tStr('daily.khoa_hoc_may_tinh') : '') || b;
+const PART_LABEL_KEYS = { I: 'lamde.part.1', II: 'lamde.part.2.common', IIb: 'lamde.part.2.branch' };
+const partLbl = p => tStr(PART_LABEL_KEYS[p]) || PART_LABELS[p];
+const TYPE_PART_LABEL_KEYS = { I: 'lamde.part.1.label', II: 'lamde.part.2.label', III: 'lamde.part.3.label', IV: 'lamde.part.4.label' };
+const TYPE_PART_SHORT_KEYS = { I: 'lamde.part.1', II: 'lamde.part.2', III: 'lamde.part.3', IV: 'lamde.part.4' };
+const typePartLabel = p => tStr(TYPE_PART_LABEL_KEYS[p.key]) || p.label;
+const typePartShort = p => tStr(TYPE_PART_SHORT_KEYS[p.key]) || p.short;
+const tplName = t => tStr('lamde.tpl.' + t.id + '.name') || t.name;
+const tplDesc = t => tStr('lamde.tpl.' + t.id + '.desc') || t.desc;
+const RV_KEYS = { '': 'lamde.reveal_default', after: 'lamde.reveal_after_lc', closed: 'lamde.reveal_closed_lc', never: 'lamde.reveal_never_lc' };
+const rvTxt = k => tStr(RV_KEYS[k] ?? 'lamde.reveal_default') || RV_TXT[k] || '';
+const revealOpts = withNever => [['', tStr('lamde.reveal.default')], ['after', tStr('lamde.reveal.after')], ['closed', tStr('lamde.reveal.closed')], ...(withNever ? [['never', tStr('lamde.reveal.never')]] : [])];
 
 /** Nhóm form cấu hình (Phần 1). templates = mẫu riêng của giáo viên đã lưu. */
 export function configForm(cfg, templates = []) {
   const segBtn = (f, list, cur) => html`<div class="seg" role="group">${list.map(([v, t]) => html`<button type="button" data-a="cfgs" data-f="${f}" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`)}</div>`;
   const chk = (k, t, on, d) => html`<label class="chk"><input type="checkbox" data-change="cfgf" data-k="${k}" ${on ? 'checked' : ''}><span>${t}${d ? html`<small>${d}</small>` : ''}</span></label>`;
   return html`
-  <div class="mb"><label class="f" style="margin:0"><span>Mẫu có sẵn</span><select data-change="tpl" aria-label="Mẫu cấu hình có sẵn">${opts([...TEMPLATES.map(t => [t.id, `${t.name} — ${t.desc}`]), ...templates.map(t => ['own:' + t.id, `Mẫu của tôi: ${t.name}`])], cfg.template || 'custom')}</select></label>
-  <div class="row mt"><input id="tplName" placeholder="Tên mẫu riêng, ví dụ: Tin 12 — kiểm tra miệng" aria-label="Tên mẫu riêng" style="max-width:260px"><button class="btn min" data-a="saveTpl">Lưu mẫu riêng</button>${templates.length ? html`<button class="btn min dan" data-a="delTpl">Xóa mẫu đang chọn</button>` : ''}</div></div>
-  <h3>Chế độ</h3>${segBtn('mode', [['exam', 'Thi'], ['practice', 'Luyện tập']], cfg.mode)}
-  <p class="mut sm">Thi: không xem đáp án khi làm. Luyện tập: kiểm tra từng câu, có lời giải ngay.</p>
-  <h3>Lượt làm</h3><div class="fg"><label class="f"><span>Số lượt mỗi em</span><select data-change="cfgf" data-k="max_attempts">${opts([['1', '1 lượt'], ['2', '2 lượt'], ['3', '3 lượt'], ['', 'Không giới hạn']], cfg.max_attempts ?? '')}</select></label>
-  <label class="f"><span>Tính điểm</span><select data-change="cfgf" data-k="score_mode">${opts([['best', 'Cao nhất'], ['last', 'Lần cuối'], ['avg', 'Trung bình']], cfg.score_mode)}</select></label>
-  <label class="f"><span>Nghỉ giữa hai lượt (phút)</span><input type="number" min="0" max="1440" data-input="cfgf" data-k="wait_min" value="${cfg.wait_min}"></label></div>
-  <h3>Thời gian</h3><div class="fg"><label class="f"><span>Cho vào trễ (phút sau giờ mở)</span><input type="number" min="0" max="600" data-input="cfgf" data-k="late_min" value="${cfg.late_min ?? ''}" placeholder="Trống = không giới hạn"></label></div>
-  <p class="mut sm">Nhắc còn:</p><div class="row">${[10, 5, 1].map(m => html`<label class="chk"><input type="checkbox" data-change="cfgrem" data-m="${m}" ${cfg.remind_mins.includes(m) ? 'checked' : ''}><span>${m} phút</span></label>`)}</div>
-  <h3>Định hướng</h3>${segBtn('branch_mode', [['student', 'Học sinh tự chọn'], ['fixed', 'Giáo viên ấn định']], cfg.branch_mode)}
-  <div class="mt" ${cfg.branch_mode === 'fixed' ? '' : 'hidden'} id="cfgBranch">${segBtn('branch', [['ICT', 'Tin học ứng dụng'], ['CS', 'Khoa học máy tính']], cfg.branch || 'ICT')}
-  <p class="mut sm">Ấn định chung cho cả kỳ thi. Muốn ấn định riêng từng lớp, chọn lớp ở mục “Giao cho” rồi đặt ở bảng dưới.</p><div id="cfgBranchCls"></div></div>
-  <h3>Hiển thị</h3>${segBtn('display', [['all', 'Cả đề'], ['one', 'Từng câu một']], cfg.display)}
-  <div class="row mt">${chk('allow_back', 'Cho quay lại câu trước', cfg.allow_back)}</div>
-  <h3>Đảo câu hỏi và đáp án — theo từng phần</h3>
-  <p class="mut sm">Chỉ đảo trong phạm vi từng phần: câu hỏi không nhảy sang phần khác, đáp án đúng đi theo đáp án khi đảo. Mặc định: không đảo.</p>
-  <div class="tw"><table><thead><tr><th>Phần</th><th>Đảo câu hỏi</th><th>Đảo đáp án</th></tr></thead><tbody>${TYPE_PARTS.map(p => { const sp = shuffleParts(cfg)[p.key]; const hasOpts = p.type === 'mc' || p.type === 'tf'; return html`<tr><td>${p.label}</td><td><label class="chk"><input type="checkbox" data-change="cfgsp" data-p="${p.key}" data-k="q" ${sp.q ? 'checked' : ''}><span>Đảo thứ tự câu</span></label></td><td>${hasOpts ? html`<label class="chk"><input type="checkbox" data-change="cfgsp" data-p="${p.key}" data-k="o" ${sp.o ? 'checked' : ''}><span>${p.type === 'mc' ? 'Đảo các phương án' : 'Đảo thứ tự các ý'}</span></label>` : html`<span class="mut sm">Không có đáp án để đảo</span>`}</td></tr>`; })}</tbody></table></div>
-  <h3>Sau khi nộp — công bố riêng từng mục</h3>
-  <div class="fg"><label class="f"><span>Điểm</span><select data-change="cfgf" data-k="reveal_score">${opts(REVEAL_SCORE_OPT, cfg.reveal_score ?? '')}</select></label>
-  <label class="f"><span>Đáp án</span><select data-change="cfgf" data-k="reveal_answers">${opts(REVEAL_OPT, cfg.reveal_answers ?? '')}</select></label></div>
-  <div class="fg"><label class="f"><span>Lời giải</span><select data-change="cfgf" data-k="reveal_explain">${opts(REVEAL_OPT, cfg.reveal_explain ?? '')}</select></label>
-  <label class="f"><span>Phân tích “Mất điểm ở đâu”</span><select data-change="cfgf" data-k="reveal_analysis">${opts(REVEAL_OPT, cfg.reveal_analysis ?? '')}</select></label></div>
-  <h3>Tự kiểm trước khi giao</h3>
-  <div class="row"><button class="btn" data-a="checkCfg">Kiểm tra đề</button><button class="btn" data-a="previewStudent">Xem như học sinh</button></div>
+  <div class="mb"><label class="f" style="margin:0"><span>${t('lamde.tpl_available')}</span><select data-change="tpl" aria-label="${tStr('lamde.tpl_select_label')}">${opts([...TEMPLATES.map(t => [t.id, tplName(t) + ' — ' + tplDesc(t)]), ...templates.map(t => ['own:' + t.id, tStr('lamde.my_template') + ' ' + t.name])], cfg.template || 'custom')}</select></label>
+  <div class="row mt"><input id="tplName" placeholder="${tStr('lamde.tpl_name_ph')}" aria-label="${tStr('lamde.tpl_name_label')}" style="max-width:260px"><button class="btn min" data-a="saveTpl">${t('lamde.save_template')}</button>${templates.length ? html`<button class="btn min dan" data-a="delTpl">${t('lamde.delete_template')}</button>` : ''}</div></div>
+  <h3>${t('lamde.che_do')}</h3>${segBtn('mode', [['exam', tStr('lamde.mode_exam')], ['practice', tStr('student.kind_practice')]], cfg.mode)}
+  <p class="mut sm">${t('lamde.thi_khong_xem_dap_an_khi')}</p>
+  <h3>${t('lamde.luot_lam')}</h3><div class="fg"><label class="f"><span>${t('lamde.so_luot_moi_em')}</span><select data-change="cfgf" data-k="max_attempts">${opts([['1', tStr('lamde.1_luot')], ['2', tStr('lamde.2_luot')], ['3', tStr('lamde.3_luot')], ['', tStr('lamde.khong_gioi_han')]], cfg.max_attempts ?? '')}</select></label>
+  <label class="f"><span>${t('lamde.tinh_diem')}</span><select data-change="cfgf" data-k="score_mode">${opts([['best', tStr('lamde.cao_nhat')], ['last', tStr('teacher.lan_cuoi')], ['avg', tStr('lamde.trung_binh')]], cfg.score_mode)}</select></label>
+  <label class="f"><span>${t('lamde.nghi_giua_hai_luot_phut')}</span><input type="number" min="0" max="1440" data-input="cfgf" data-k="wait_min" value="${cfg.wait_min}"></label></div>
+  <h3>${t('lamde.thoi_gian')}</h3><div class="fg"><label class="f"><span>${t('lamde.late_label')}</span><input type="number" min="0" max="600" data-input="cfgf" data-k="late_min" value="${cfg.late_min ?? ''}" placeholder="${tStr('lamde.trong_khong_gioi_han')}"></label></div>
+  <p class="mut sm">${t('lamde.nhac_con')}</p><div class="row">${[10, 5, 1].map(m => html`<label class="chk"><input type="checkbox" data-change="cfgrem" data-m="${m}" ${cfg.remind_mins.includes(m) ? 'checked' : ''}><span>${t('lamde.remind_mins_n', { mins: m })}</span></label>`)}</div>
+  <h3>${t('lamde.dinh_huong')}</h3>${segBtn('branch_mode', [['student', tStr('lamde.hoc_sinh_tu_chon')], ['fixed', tStr('lamde.giao_vien_an_dinh')]], cfg.branch_mode)}
+  <div class="mt" ${cfg.branch_mode === 'fixed' ? '' : 'hidden'} id="cfgBranch">${segBtn('branch', [['ICT', branchName('ICT')], ['CS', branchName('CS')]], cfg.branch || 'ICT')}
+  <p class="mut sm">${t('lamde.an_dinh_chung_cho_ca_ky')}</p><div id="cfgBranchCls"></div></div>
+  <h3>${t('lamde.hien_thi')}</h3>${segBtn('display', [['all', tStr('lamde.ca_de')], ['one', tStr('lamde.tung_cau_mot')]], cfg.display)}
+  <div class="row mt">${chk('allow_back', tStr('lamde.cho_quay_lai_cau_truoc'), cfg.allow_back)}</div>
+  <h3>${t('lamde.dao_cau_hoi_va_dap_an')}</h3>
+  <p class="mut sm">${t('lamde.chi_dao_trong_pham_vi_tung')}</p>
+  <div class="tw"><table><thead><tr><th>${t('lamde.phan')}</th><th>${t('lamde.dao_cau_hoi')}</th><th>${t('lamde.dao_dap_an')}</th></tr></thead><tbody>${TYPE_PARTS.map(p => { const sp = shuffleParts(cfg)[p.key]; const hasOpts = p.type === 'mc' || p.type === 'tf'; return html`<tr><td>${typePartLabel(p)}</td><td><label class="chk"><input type="checkbox" data-change="cfgsp" data-p="${p.key}" data-k="q" ${sp.q ? 'checked' : ''}><span>${t('lamde.dao_thu_tu_cau')}</span></label></td><td>${hasOpts ? html`<label class="chk"><input type="checkbox" data-change="cfgsp" data-p="${p.key}" data-k="o" ${sp.o ? 'checked' : ''}><span>${p.type === 'mc' ? tStr('lamde.dao_cac_phuong_an') : tStr('lamde.dao_thu_tu_cac_y')}</span></label>` : html`<span class="mut sm">${t('lamde.no_answers_shuffle')}</span>`}</td></tr>`; })}</tbody></table></div>
+  <h3>${t('lamde.sau_khi_nop_cong_bo_rieng')}</h3>
+  <div class="fg"><label class="f"><span>${t('lamde.score_label')}</span><select data-change="cfgf" data-k="reveal_score">${opts(revealOpts(false), cfg.reveal_score ?? '')}</select></label>
+  <label class="f"><span>${t('lamde.dap_an')}</span><select data-change="cfgf" data-k="reveal_answers">${opts(revealOpts(true), cfg.reveal_answers ?? '')}</select></label></div>
+  <div class="fg"><label class="f"><span>${t('lamde.loi_giai')}</span><select data-change="cfgf" data-k="reveal_explain">${opts(revealOpts(true), cfg.reveal_explain ?? '')}</select></label>
+  <label class="f"><span>${t('lamde.phan_tich_mat_diem_o_dau')}</span><select data-change="cfgf" data-k="reveal_analysis">${opts(revealOpts(true), cfg.reveal_analysis ?? '')}</select></label></div>
+  <h3>${t('lamde.tu_kiem_truoc_khi_giao')}</h3>
+  <div class="row"><button class="btn" data-a="checkCfg">${t('lamde.kiem_tra_de')}</button><button class="btn" data-a="previewStudent">${t('lamde.xem_nhu_hoc_sinh')}</button></div>
   <div id="cfgCheck" class="mt"></div>`;
 }
 /** Bảng ấn định định hướng riêng từng lớp (hiện khi đã chọn lớp + chế độ ấn định). */
 export function branchClsHtml(cfg, classes) {
   if (!classes?.length) return '';
-  return html`<div class="tw mt"><table><thead><tr><th>Lớp</th><th>Định hướng</th></tr></thead><tbody>${classes.map(c => html`<tr><td><b>${c.name}</b></td><td><select data-change="cfgbr" data-c="${c.id}" aria-label="Định hướng của lớp ${c.name}">${opts([['', 'Theo chung (' + (cfg.branch || 'chưa chọn') + ')'], ['ICT', 'Tin học ứng dụng'], ['CS', 'Khoa học máy tính']], cfg.branch_by_class?.[c.id] || '')}</select></td></tr>`)}</tbody></table></div>`;
+  return html`<div class="tw mt"><table><thead><tr><th>${t('app.lop')}</th><th>${t('lamde.dinh_huong')}</th></tr></thead><tbody>${classes.map(c => html`<tr><td><b lang="vi" data-user-content>${c.name}</b></td><td><select data-change="cfgbr" data-c="${c.id}" aria-label="${tStr('lamde.branch_class_aria', { name: c.name })}">${opts([['', tStr('lamde.branch_follow', { branch: cfg.branch ? branchName(cfg.branch) : tStr('lamde.chua_chon') })], ['ICT', branchName('ICT')], ['CS', branchName('CS')]], cfg.branch_by_class?.[c.id] || '')}</select></td></tr>`)}</tbody></table></div>`;
 }
 /** Các dòng tóm tắt cấu hình, chèn vào cột Tóm tắt của trang Tổ chức thi. */
 export function configSummary(cfg, legacyReveal = 'after') {
-  const att = cfg.max_attempts == null ? 'Không giới hạn lượt' : `${cfg.max_attempts} lượt`;
-  const sc = { best: 'lấy điểm cao nhất', last: 'lấy lần cuối', avg: 'lấy trung bình' }[cfg.score_mode];
-  const br = cfg.branch_mode === 'fixed' ? `Định hướng: ${cfg.branch ? (cfg.branch === 'ICT' ? 'Tin học ứng dụng' : 'Khoa học máy tính') : 'chưa chọn'} (giáo viên ấn định)` : 'Định hướng: học sinh tự chọn';
-  return html`<br><b>Chế độ:</b> ${cfg.mode === 'practice' ? 'Luyện tập (kiểm tra từng câu)' : 'Thi (không xem đáp án khi làm)'}<br><b>Lượt làm:</b> ${att}, ${sc}${cfg.wait_min ? html`, nghỉ ${cfg.wait_min} phút giữa hai lượt` : ''}<br><b>Hiển thị:</b> ${cfg.display === 'one' ? 'từng câu một' : 'cả đề'}${shuffleSummary(cfg)}${cfg.allow_back ? '' : ', không cho quay lại'}<br><b>${br}</b><br><b>Công bố:</b> điểm ${RV_TXT[resolveReveal(cfg, 'reveal_score', legacyReveal)]}, đáp án ${RV_TXT[resolveReveal(cfg, 'reveal_answers', legacyReveal)]}, lời giải ${RV_TXT[resolveReveal(cfg, 'reveal_explain', legacyReveal)]}, phân tích ${RV_TXT[resolveReveal(cfg, 'reveal_analysis', legacyReveal)]}${cfg.remind_mins?.length ? html`<br><b>Nhắc còn:</b> ${cfg.remind_mins.join(', ')} phút` : ''}${cfg.late_min != null ? html`<br><b>Vào trễ:</b> trong ${cfg.late_min} phút sau giờ mở` : ''}`;
+  const att = cfg.max_attempts == null ? tStr('lamde.khong_gioi_han_luot') : tStr('lamde.attempts_n', { count: cfg.max_attempts });
+  const sc = { best: tStr('lamde.lay_diem_cao_nhat'), last: tStr('lamde.lay_lan_cuoi'), avg: tStr('lamde.lay_trung_binh') }[cfg.score_mode];
+  const br = cfg.branch_mode === 'fixed' ? t('lamde.summary_branch_fixed', { branch: cfg.branch ? branchName(cfg.branch) : tStr('lamde.chua_chon') }) : t('lamde.summary_branch_free');
+  return html`<br><b>${t('lamde.che_do_2')}</b> ${cfg.mode === 'practice' ? t('lamde.luyen_tap_kiem_tra_tung_cau') : t('lamde.thi_khong_xem_dap_an_khi_3')}<br><b>${t('lamde.luot_lam_2')}</b> ${att}, ${sc}${cfg.wait_min ? t('lamde.wait_between', { wait: cfg.wait_min }) : ''}<br><b>${t('lamde.hien_thi_2')}</b> ${cfg.display === 'one' ? tStr('lamde.tung_cau_mot_2') : tStr('lamde.ca_de_2')}${shuffleSummary(cfg)}${cfg.allow_back ? '' : t('lamde.khong_cho_quay_lai')}<br><b>${br}</b><br><b>${t('lamde.cong_bo')}</b> ${t('lamde.reveal_summary', { score: rvTxt(resolveReveal(cfg, 'reveal_score', legacyReveal)), answers: rvTxt(resolveReveal(cfg, 'reveal_answers', legacyReveal)), explain: rvTxt(resolveReveal(cfg, 'reveal_explain', legacyReveal)), analysis: rvTxt(resolveReveal(cfg, 'reveal_analysis', legacyReveal)) })}${cfg.remind_mins?.length ? html`<br><b>${t('lamde.nhac_con')}</b> ${t('lamde.remind_mins_n', { mins: cfg.remind_mins.join(', ') })}` : ''}${cfg.late_min != null ? html`<br><b>${t('lamde.vao_tre')}</b> ${t('lamde.late_within', { min: cfg.late_min })}` : ''}`;
 }
 
 /* ---------- Chia phần (dùng chung cho phòng thi, kết quả, phân tích) ---------- */
@@ -78,7 +91,7 @@ export function partOf(q, branch) {
 }
 export function partGroups(questions, branch) {
   const out = [];
-  for (const q of questions) { const p = partOf(q, branch); let g = out.find(x => x.part === p); if (!g) { g = { part: p, label: PART_LABELS[p], qs: [] }; out.push(g); } g.qs.push(q); }
+  for (const q of questions) { const p = partOf(q, branch); let g = out.find(x => x.part === p); if (!g) { g = { part: p, label: partLbl(p), qs: [] }; out.push(g); } g.qs.push(q); }
   return out;
 }
 /** Thang điểm viết bằng lời, ví dụ: "Thang điểm 10: mỗi câu trắc nghiệm 0,25 điểm, mỗi câu Đúng/Sai 1 điểm". */
@@ -90,24 +103,23 @@ export function scaleWords(questions, groups, branch) {
     const k = gkey(q); byType[k] = byType[k] || { type: q.type, branch: (q.branch && q.branch !== 'common') ? q.branch : null, n: 0, pts: Number(groups[k] || 0) };
     byType[k].n++;
   }
-  const TN = { mc: 'trắc nghiệm', tf: 'Đúng/Sai', short: 'trả lời ngắn', essay: 'tự luận' };
-  const parts = Object.values(byType).filter(x => x.n && x.pts > 0).map(x => `mỗi câu ${TN[x.type]}${x.branch ? ` (${x.branch === 'ICT' ? 'Tin học ứng dụng' : 'Khoa học máy tính'})` : ''} ${num(x.pts / x.n)} điểm`);
-  return `Thang điểm 10${parts.length ? ': ' + parts.join(', ') : ''}.`;
+  const parts = Object.values(byType).filter(x => x.n && x.pts > 0).map(x => tStr('lamde.scale_part', { type: tStr('lamde.type.' + x.type), branch: x.branch ? tStr('lamde.branch_paren', { branch: branchName(x.branch) }) : '', pts: num(x.pts / x.n) }));
+  return tStr('lamde.scale_total', { parts: parts.length ? ': ' + parts.join(', ') : '' });
 }
 
 /* ---------- Trang trước khi làm (Phần 2) ---------- */
 /** Hai thẻ lớn chọn định hướng — KHÔNG chọn sẵn. n = số thứ tự để tên radio không trùng khi nhiều đề trên trang. */
 export function branchCards(branches, n) {
   if (!branches?.length) return '';
-  const INFO = { ICT: ['ICT', 'Tin học ứng dụng', 'Ứng dụng tin học vào học tập và đời sống.'], CS: ['CS', 'Khoa học máy tính', 'Tư duy thuật toán, lập trình và hệ thống máy tính.'] };
-  return html`<fieldset class="brcards" style="border:0;padding:0;margin:14px 0"><legend class="lab">Chọn định hướng của bạn</legend><div class="brgrid">${branches.map(k => { const [c, t, d] = INFO[k] || [k, k, '']; return html`<label class="brcard"><input type="radio" name="br${n}" value="${k}" data-change="brpick" data-n="${n}"><b>${c}</b><span>${t}</span><small>${d}</small></label>`; })}</div><p class="mut sm">Sau khi bắt đầu, định hướng không đổi được.</p></fieldset>`;
+  const INFO = { ICT: ['ICT', tStr('daily.tin_hoc_ung_dung'), tStr('lamde.ung_dung_tin_hoc_vao_hoc_tap_va_doi_song')], CS: ['CS', tStr('daily.khoa_hoc_may_tinh'), tStr('lamde.tu_duy_thuat_toan_lap_trinh_va_he_thong_may_t')] };
+  return html`<fieldset class="brcards" style="border:0;padding:0;margin:14px 0"><legend class="lab">${t('lamde.chon_dinh_huong_cua_ban')}</legend><div class="brgrid">${branches.map(k => { const [c, t, d] = INFO[k] || [k, k, '']; return html`<label class="brcard"><input type="radio" name="br${n}" value="${k}" data-change="brpick" data-n="${n}"><b>${c}</b><span>${t}</span><small>${d}</small></label>`; })}</div><p class="mut sm">${t('lamde.sau_khi_bat_dau_dinh_huong')}</p></fieldset>`;
 }
 /** Dòng số câu thực làm: "Đề có 30 câu, em làm 28 câu theo định hướng đã chọn". */
 export function actualLine(counts, branch) {
   if (!counts) return '';
-  if (branch) return html`Đề có <b>${counts.total} câu</b>, em làm <b>${counts[branch]} câu</b> theo định hướng ${branch === 'ICT' ? 'Tin học ứng dụng' : 'Khoa học máy tính'} đã chọn.`;
-  if (counts.ICT && counts.CS) return html`Đề có <b>${counts.total} câu</b>. Chọn định hướng để biết số câu em làm (ICT: ${counts.ICT} câu · CS: ${counts.CS} câu).`;
-  return html`Đề có <b>${counts.total} câu</b>.`;
+  if (branch) return html`${t('lamde.actual_branch_full', { total: counts.total, mine: counts[branch], branch: branchName(branch) })}`;
+  if (counts.ICT && counts.CS) return html`${t('lamde.actual_branch_pick', { total: counts.total, ict: counts.ICT, cs: counts.CS })}`;
+  return html`${t('lamde.actual_total', { total: counts.total })}`;
 }
 
 /* ---------- Chia đề thành 4 phần theo LOẠI CÂU (Chloe 21:51) ----------
@@ -149,14 +161,14 @@ export function typePartGroups(questions, groups, branch = null) {
     const list = branch && branch !== 'max'
       ? qs.filter(q => q.type === p.type && (!q.branch || !['ICT', 'CS'].includes(q.branch) || q.branch === branch))
       : qs.filter(q => q.type === p.type);
-    out.push({ part: p.key, type: p.type, label: p.label, short: p.short, n, pts: partPoints(g, p.type, branch), qs: list });
+    out.push({ part: p.key, type: p.type, label: typePartLabel(p), short: typePartShort(p), n, pts: partPoints(g, p.type, branch), qs: list });
   }
   return out;
 }
 /** Các dòng liệt kê phần cho trang trước khi làm: tên phần + số câu + điểm phần. */
 export function partsHtml(parts) {
   if (!parts?.length) return '';
-  return parts.map(p => html`${p.label} — <b>${p.n} câu</b> · ${num(p.pts)} điểm`).join('<br>');
+  return parts.map(p => html`${p.label} — <b>${t('daily.questions_n', { count: p.n })}</b> · ${t('golden.school_total_points', { points: num(p.pts) })}`).join('<br>');
 }
 
 /* ---------- Đảo trong từng phần (Chloe 21:54) — bản phía client ----------

@@ -130,7 +130,7 @@ export function installBell() {
   const slot = $('#bellSlot'); if (!slot) return;
   if ($('#bellBtn')) { refreshBell(); return; }
   cache = null; lastFetch = 0;
-  put(slot, html`<button type="button" class="ic bell" id="bellBtn" aria-label="Thông báo" aria-haspopup="true" aria-expanded="false" aria-controls="bellPop">${raw(BELL)}<span class="bell-n" hidden></span></button>`);
+  put(slot, html`<button type="button" class="ic bell" id="bellBtn" aria-label="${tStr('bell.title')}" aria-haspopup="true" aria-expanded="false" aria-controls="bellPop">${raw(BELL)}<span class="bell-n" hidden style="display:none"></span></button>`);
   $('#bellBtn').addEventListener('click', () => { $('#bellPop') ? closeBell(true) : openBell(); });
   refreshBell();
 }

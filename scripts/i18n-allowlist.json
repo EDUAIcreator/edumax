@@ -233,5 +233,790 @@
   "file": "public/js/collab.js",
   "text": "Nhóm",
   "reason": "tên nhóm mặc định (fallback) lưu vào dữ liệu khi chia nhóm — dịch sẽ tạo tên nhóm không nhất quán theo ngôn ngữ giao diện"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Giá trị so khớp q.warn (không hiển thị); giữ nguyên để so sánh.",
+  "text": "Có công thức hoặc hình cần làm lại"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Tiêu đề cột CSV mẫu; tagImport so khớp nguyên văn khi gắn chủ đề hàng loạt.",
+  "text": "Đề;Câu;Ý;Chủ đề;Yêu cầu cần đạt;Mức độ"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Nội dung đề mẫu đúng định dạng parser (hàm SAMPLE); học sinh/giáo viên xem mẫu để nhập theo.",
+  "text": "Câu 1. Đạo hàm của y = x² là\nA. x\nB. 2x\nC. 2\nD. x²\nĐáp án: B\nLời giải: Áp dụng công thức đạo hàm của lũy thừa.\n\nCâu 2. Cho hàm số y = x³.\na) Hàm số đồng biến trên ℝ\nb) Đồ thị đi qua điểm (1; 2)\nc) Hàm số là hàm lẻ\nd) Đạo hàm là 2x\nĐáp án: Đ S Đ S\n\nCâu 3. Tính 1,5 + 1,64.\nĐáp án: 3,14"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Câu 1."
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Câu 1:"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Đáp án: B"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "ĐÁP ÁN"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Đ S Đ S"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Lời giải:"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Giải thích:"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "PHẦN II. TỰ LUẬN (4 điểm)"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Câu 1 (3,0 điểm)."
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "Hướng dẫn chấm:"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Mã định dạng bộ đọc Word (hướng dẫn/ví dụ định dạng file); giữ nguyên cả ở chế độ EN để người dùng nhập đúng định dạng máy đọc.",
+  "text": "HƯỚNG DẪN CHẤM"
+ },
+ {
+  "file": "public/js/exam.js",
+  "reason": "Ví dụ đề tự luận đúng định dạng bộ đọc Word (mẫu trong trang nhập đề); giữ nguyên để người dùng nhập theo.",
+  "text": "PHẦN II. TỰ LUẬN (4 điểm)\nCâu 1 (3,0 điểm). Cho hàm số y = x² – 2x.\na) Tính đạo hàm của hàm số.\nb) Tìm giá trị nhỏ nhất của hàm số.\nHướng dẫn chấm:\na) Tính đúng đạo hàm: 1,0 điểm\nb) Tìm đúng giá trị nhỏ nhất: 2,0 điểm\nCâu 2 (1,0 điểm). Nêu một ứng dụng của đạo hàm.\nHướng dẫn chấm: Nêu đúng và có giải thích: 1,0 điểm"
+ },
+ {
+  "file": "public/js/essay.js",
+  "reason": "Alt text của marker ảnh lưu trong dữ liệu bài làm (nội dung người dùng); không dịch.",
+  "text": "![ảnh bài làm](/file/"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Học sinh"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Giáo viên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Quản trị viên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đang dùng"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Chờ duyệt"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã khóa"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Sao lưu dữ liệu"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Sao lưu ngay"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tự động sao lưu mỗi ngày (cơ sở dữ liệu và tệp đính kèm), giữ 7 bản gần nhất. Khôi phục: dừng máy chủ rồi chạy"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "node scripts/restore.mjs &lt;ngày&gt; --i-stopped-the-server"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh đại diện"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh chờ duyệt ("
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh học sinh: Cần duyệt (mặc định), Không cần duyệt, hoặc Chỉ hình có sẵn. Ảnh giáo viên: Dùng ngay (mặc định), Cần quản trị duyệt, hoặc Chỉ hình có sẵn."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh học sinh"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh giáo viên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Lưu cài đặt"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Người dùng"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Vai trò"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Trạng thái"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ngày tạo"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Không có người dùng phù hợp"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Thử bỏ bớt bộ lọc."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên đăng nhập hàng loạt"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Xem trước toàn bộ"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên đăng nhập của các em đã có ngày sinh sang quy tắc mới (họ tên bỏ dấu + ngày/tháng sinh). Em nào chưa có ngày sinh thì giáo viên bổ sung ngày sinh trong danh sách lớp trước rồi mới đổi tên. Giữ nguyên lớp, bài làm, điểm và mật khẩu. Học sinh nhận thông báo tên mới. Chỉ chạy khi quản trị bấm xác nhận — không tự đổi khi cập nhật."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đóng"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đang tính tên mới…"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên đăng nhập"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Họ tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Lớp"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tên đăng nhập cũ"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tên đăng nhập mới"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ghi chú"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Cần bổ sung ngày sinh trước khi đổi tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên các tài khoản đã có ngày sinh?"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tài khoản sẽ đổi tên đăng nhập."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tài khoản thiếu ngày sinh chưa đổi — giáo viên bổ sung ngày sinh trong danh sách lớp rồi đổi sau. Lớp, bài làm, điểm và mật khẩu được giữ nguyên. Học sinh nhận thông báo tên mới."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên toàn bộ"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã đổi tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tài khoản."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Hoàn tác đợt đổi tên này?"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tên đăng nhập của các em sẽ trở lại như trước khi đổi."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Hoàn tác"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã khôi phục"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Không có em nào cần đổi tên."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên các tài khoản đã dán?"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tài khoản sẽ đổi tên đăng nhập. Lớp, bài làm, điểm và mật khẩu được giữ nguyên. Học sinh nhận thông báo tên mới."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Giữ nguyên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Chưa có em nào đổi tên để in phiếu."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Trình duyệt đã chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi bấm lại."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Các đợt đã đổi tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Dán 2 cột từ Excel:"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tên cũ"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "rồi"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tên mới"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": ", mỗi em một dòng (dán từ Excel sẽ tự tách cột bằng dấu tab). Còn lỗi thì không đổi em nào."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tên cũ → tên mới"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Xem trước"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Cách đổi tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": ">Tự tạo theo ngày sinh"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": ">Dán tên cũ → tên mới (từ Excel)"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tổng"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "tài khoản học sinh ·"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "em đổi tên ·"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "em thiếu ngày sinh — cần bổ sung ngày sinh trong danh sách lớp trước khi đổi tên."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Lọc theo lớp"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tải danh sách (.xlsx)"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi vai trò:"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đổi vai trò"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh đại diện: học sinh lên giáo viên thì ảnh đang chờ vẫn phải duyệt; giáo viên xuống học sinh thì ảnh đã duyệt chuyển về chờ duyệt."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Vai trò mới"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã đổi vai trò."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã duyệt tài khoản."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã sao lưu."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Cấp lại mật khẩu"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Mở khóa"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Khóa tài khoản"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Khóa tài khoản?"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "sẽ bị đăng xuất và không đăng nhập được."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Khóa"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tạo tài khoản"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tạo"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Họ và tên"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Tên đăng nhập"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã tạo tài khoản"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã lưu cài đặt ảnh."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Gỡ ảnh bị báo cáo"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Gỡ ảnh"
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Ảnh của tài khoản này sẽ bị xóa khỏi máy chủ."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã gỡ ảnh."
+ },
+ {
+  "file": "public/js/teacher.js",
+  "reason": "Trang quản trị (users/backup/đổi tên) trong teacher.js — nhóm quản trị dịch sau; ngoài phạm vi lượt giáo viên.",
+  "text": "Đã xử lý báo cáo."
+ },
+ {
+  "file": "public/js/music.js",
+  "reason": "Nhãn nhóm nhạc trong thẻ quản lý nhạc chỉ dành cho quản trị viên (musicAdminCard) — nhóm quản trị dịch sau.",
+  "text": "Tập trung"
+ },
+ {
+  "file": "public/js/music.js",
+  "reason": "Nhãn nhóm nhạc trong thẻ quản lý nhạc chỉ dành cho quản trị viên (musicAdminCard) — nhóm quản trị dịch sau.",
+  "text": "Thư giãn"
+ },
+ {
+  "file": "public/js/music.js",
+  "reason": "Nhãn nhóm nhạc trong thẻ quản lý nhạc chỉ dành cho quản trị viên (musicAdminCard) — nhóm quản trị dịch sau.",
+  "text": "Âm thanh thiên nhiên"
+ },
+ {
+  "file": "public/js/music.js",
+  "reason": "Nhãn nhóm nhạc trong thẻ quản lý nhạc chỉ dành cho quản trị viên (musicAdminCard) — nhóm quản trị dịch sau.",
+  "text": "Theo mùa"
+ },
+ {
+  "file": "public/js/mobile.js",
+  "reason": "Mục menu \"Thêm\" chỉ dành cho quản trị viên (MORE_A) — nhóm quản trị dịch sau.",
+  "text": "Người dùng"
+ },
+ {
+  "file": "public/js/mobile.js",
+  "reason": "Mục menu \"Thêm\" chỉ dành cho quản trị viên (MORE_A) — nhóm quản trị dịch sau.",
+  "text": "Tài khoản giáo viên, học sinh"
+ },
+ {
+  "file": "public/js/mobile.js",
+  "reason": "Mục menu \"Thêm\" chỉ dành cho quản trị viên (MORE_A) — nhóm quản trị dịch sau.",
+  "text": "Duyệt đề & báo lỗi"
+ },
+ {
+  "file": "public/js/mobile.js",
+  "reason": "Mục menu \"Thêm\" chỉ dành cho quản trị viên (MORE_A) — nhóm quản trị dịch sau.",
+  "text": "Đề chia sẻ chờ duyệt"
+ },
+ {
+  "file": "public/js/xlsx.js",
+  "reason": "Tên sheet mặc định khi server (Node) gọi xlsx.js mà từ điển i18n chưa tải — tStr() sẽ trả rỗng và hỏng file Excel; tên sheet thật do nơi gọi truyền vào và đã dịch ở teacher.js.",
+  "text": "Danh sách"
+ },
+ {
+  "file": "public/js/rubrics.js",
+  "reason": "Định dạng file CSV nhập bảng tiêu chí — parser server chỉ nhận tiêu đề tiếng Việt; không dịch.",
+  "text": "Tiêu chí,Mức,Mô tả mức,Điểm mức"
+ },
+ {
+  "file": "public/js/rubrics.js",
+  "reason": "Khối định dạng/ví dụ file CSV nhập bảng tiêu chí — parser server chỉ nhận tiêu đề tiếng Việt; không dịch. Phần văn xuôi đã dịch qua khóa rubrics.csv_help_prose.",
+  "text": "Tiêu chí,Mức,Mô tả mức,Điểm mức\\nTrình bày,Chưa đạt,Chưa có mở bài,0\\nTrình bày,Đạt,Có mở bài rõ ràng,1\\nTrình bày,Tốt,Mở bài gây ấn tượng,2"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level WK của student.js; hiển thị qua helper lazy wkLbl() (khóa streak.wk.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Đã học"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level WK của student.js; hiển thị qua helper lazy wkLbl() (khóa streak.wk.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Ngày nghỉ tự động"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level WK của student.js; hiển thị qua helper lazy wkLbl() (khóa streak.wk.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Nghỉ lễ"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level WK của student.js; hiển thị qua helper lazy wkLbl() (khóa streak.wk.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Bỏ lỡ"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level WK của student.js; hiển thị qua helper lazy wkLbl() (khóa streak.wk.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Hôm nay"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level WK của student.js; hiển thị qua helper lazy wkLbl() (khóa streak.wk.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Chưa tới"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level KIND của student.js; hiển thị qua helper lazy kindLbl() (khóa student.kind_*, daily.today_paper), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Bài được giao"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level KIND của student.js; hiển thị qua helper lazy kindLbl() (khóa student.kind_*, daily.today_paper), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Luyện tập"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level KIND của student.js; hiển thị qua helper lazy kindLbl() (khóa student.kind_*, daily.today_paper), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Làm thử"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level KIND của student.js; hiển thị qua helper lazy kindLbl() (khóa student.kind_*, daily.today_paper), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Đề hôm nay"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level NOTI của student.js; hiển thị qua helper lazy notiLbl() (khóa student.noti_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Bài mới"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level NOTI của student.js; hiển thị qua helper lazy notiLbl() (khóa student.noti_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Sắp hết hạn"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level NOTI của student.js; hiển thị qua helper lazy notiLbl() (khóa student.noti_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Có điểm"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level NOTI của student.js; hiển thị qua helper lazy notiLbl() (khóa student.noti_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Chờ duyệt"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level EST của student.js; hiển thị qua helper lazy estLbl() (khóa student.est_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Bản nháp"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level EST của student.js; hiển thị qua helper lazy estLbl() (khóa student.est_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Đang nhận bài"
+ },
+ {
+  "file": "public/js/student.js",
+  "reason": "Nhãn trong hằng top-level EST của student.js; hiển thị qua helper lazy estLbl() (khóa student.est_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Đã ngừng nhận"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tin học THPT 50 phút"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "24 câu trắc nghiệm × 0,25 + 4 câu Đúng/Sai × 1 = 10 điểm."
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Kiểm tra 15 phút"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Bài kiểm tra ngắn, 1 lượt, xem đáp án ngay sau khi nộp."
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Kiểm tra 45 phút"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Bài kiểm tra 1 tiết, 2 lượt, lấy điểm cao nhất."
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tùy chỉnh"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Tên/mô tả mẫu trong hằng top-level TEMPLATES của lamde.js; hiển thị qua helper lazy tplName()/tplDesc() (khóa lamde.tpl.*.name/desc), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tự đặt mọi mục."
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Nhãn trong hằng top-level RV_TXT của lamde.js; hiển thị qua helper lazy rvTxt() (khóa lamde.reveal.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "ngay sau khi nộp"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Nhãn trong hằng top-level RV_TXT của lamde.js; hiển thị qua helper lazy rvTxt() (khóa lamde.reveal.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "sau khi kỳ thi kết thúc"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Nhãn trong hằng top-level RV_TXT của lamde.js; hiển thị qua helper lazy rvTxt() (khóa lamde.reveal.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "không công bố"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Nhãn trong hằng top-level PART_LABELS của lamde.js; hiển thị qua helper lazy partLbl() (khóa lamde.part.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Phần II · chung"
+ },
+ {
+  "file": "public/js/lamde.js",
+  "reason": "Nhãn trong hằng top-level PART_LABELS của lamde.js; hiển thị qua helper lazy partLbl() (khóa lamde.part.*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Phần II · định hướng của em"
+ },
+ {
+  "file": "public/js/daily.js",
+  "reason": "Nhãn trong hằng top-level BRANCH_NAME của daily.js; hiển thị qua helper lazy branchName() (khóa daily.tin_hoc_ung_dung/khoa_hoc_may_tinh), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tin học ứng dụng"
+ },
+ {
+  "file": "public/js/daily.js",
+  "reason": "Nhãn trong hằng top-level BRANCH_NAME của daily.js; hiển thị qua helper lazy branchName() (khóa daily.tin_hoc_ung_dung/khoa_hoc_may_tinh), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Khoa học máy tính"
+ },
+ {
+  "file": "public/js/daily.js",
+  "reason": "Nhãn trong hằng top-level CAL_LBL của daily.js; hiển thị qua helper lazy calLbl() (khóa daily.cal_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Đã làm"
+ },
+ {
+  "file": "public/js/daily.js",
+  "reason": "Nhãn trong hằng top-level CAL_LBL của daily.js; hiển thị qua helper lazy calLbl() (khóa daily.cal_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Đang làm"
+ },
+ {
+  "file": "public/js/daily.js",
+  "reason": "Nhãn trong hằng top-level CAL_LBL của daily.js; hiển thị qua helper lazy calLbl() (khóa daily.cal_*), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Chưa có đề"
+ },
+ {
+  "file": "public/js/golden.js",
+  "reason": "Nhãn trong hằng top-level PERIODS của golden.js; hiển thị qua helper lazy periodLbl() (khóa daily.this_week/this_month, golden.period_all), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tuần này"
+ },
+ {
+  "file": "public/js/golden.js",
+  "reason": "Nhãn trong hằng top-level PERIODS của golden.js; hiển thị qua helper lazy periodLbl() (khóa daily.this_week/this_month, golden.period_all), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tháng này"
+ },
+ {
+  "file": "public/js/golden.js",
+  "reason": "Nhãn trong hằng top-level PERIODS của golden.js; hiển thị qua helper lazy periodLbl() (khóa daily.this_week/this_month, golden.period_all), giữ VI làm fallback khi từ điển chưa nạp.",
+  "text": "Tất cả"
  }
 ]

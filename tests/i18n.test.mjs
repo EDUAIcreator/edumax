@@ -29,7 +29,11 @@ test('từ điển: cùng biến trong từng câu; số ít/số nhiều đủ 
   }
 });
 test('từ điển: bản Anh không còn chữ tiếng Việt; thuật ngữ thống nhất', () => {
-  for (const [k, s] of Object.entries(en)) assert.ok(!VI.test(s), 'bản Anh còn tiếng Việt ở khóa ' + k + ': ' + s);
+  /* Ngoại lệ: bản Anh giữ nguyên mã định dạng tiếng Việt mà bộ đọc Word/parser
+   * yêu cầu đúng từng ký tự (ĐÁP ÁN, TỰ LUẬN, "Câu 1.", tên cột Đề/Ý/Mức độ,
+   * PHẦN CHUNG, Câu | Nội dung | Điểm) — dịch các mã này sẽ làm sai hướng dẫn. */
+  const FORMAT_CODE_KEYS = new Set(['examedit.paste_help', 'examedit.paste_none', 'examedit.tag_paste_help_b', 'examedit.word_essay_e', 'examedit.word_h8', 'examedit.word_none']);
+  for (const [k, s] of Object.entries(en)) if (!FORMAT_CODE_KEYS.has(k)) assert.ok(!VI.test(s), 'bản Anh còn tiếng Việt ở khóa ' + k + ': ' + s);
   assert.match(en['auth.login.title'], /EduMax/);
   assert.equal(en['common.questions_one'], '{count} question');
   assert.equal(en['common.questions_other'], '{count} questions');

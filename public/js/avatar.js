@@ -5,25 +5,34 @@
 // (xem fileToSquares; phần 2 thay bước cắt tự động bằng khung cắt tương tác).
 import { $, api, esc, html, modal, toast, st, confirm, reload, raw } from './core.js';
 import { avatarSvg, AVATARS } from './golden.js';
+import { t, tHtml, tStr } from './i18n.js';
 
 /* --- 10 hình mới: 4 hình chung + 6 hình giáo viên (SVG tự vẽ, nền xem
  * server/avatar.mjs STOCK_BG — giữ hai nơi giống nhau). --- */
 const NEW_AVATARS = [
-  { key: 'sach', label: 'Sách', bg: '#1D4E89', glyph: '<path d="M12 6C10 4.8 7 4.3 4 4.3v13.4c3 0 6 .5 8 1.8 2-1.3 5-1.8 8-1.8V4.3c-3 0-6 .5-8 1.7Z" fill="#fff"/><path d="M12 6v13.5" stroke="#1D4E89" stroke-width="1.3"/>' },
-  { key: 'but', label: 'Bút', bg: '#7C3AED', glyph: '<path d="M4 20l1.2-4.2L16.6 4.4a2.05 2.05 0 0 1 2.9 2.9L8.1 18.7 4 20Z" fill="#fff"/><path d="M14.5 6.5l3 3" stroke="#7C3AED" stroke-width="1.3"/>' },
-  { key: 'ten-lua', label: 'Tên lửa', bg: '#DC2626', glyph: '<path d="M12 2.5c2.8 1.8 4.3 5 4.3 8.6l2.2 2.6-3 .6c-.7 1.8-1.9 3.3-3.5 4.2-1.6-.9-2.8-2.4-3.5-4.2l-3-.6 2.2-2.6c0-3.6 1.5-6.8 4.3-8.6Z" fill="#fff"/><circle cx="12" cy="9.5" r="1.8" fill="#DC2626"/><path d="M12 18.5c1 1.2 1.2 2.2.5 3.5-.9-1-1.2-2.3-.5-3.5Z" fill="#fff"/>' },
-  { key: 'may-tinh', label: 'Máy tính', bg: '#0891B2', glyph: '<rect x="3" y="4.5" width="18" height="11" rx="1.5" fill="#fff"/><rect x="6" y="7.5" width="12" height="5" rx="1" fill="#0891B2"/><path d="M9.5 19.5h5M12 15.5v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
-  { key: 'bang', label: 'Bảng', bg: '#14532D', glyph: '<rect x="3" y="4" width="18" height="12" rx="1.5" fill="#fff"/><path d="M7 9.5h7M7 12.5h4" stroke="#14532D" stroke-width="1.4" stroke-linecap="round"/><path d="M8.5 20l1.5-4M15.5 20l-1.5-4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
-  { key: 'thuoc', label: 'Thước', bg: '#92400E', glyph: '<path d="M3.5 15.5L15.5 3.5l5 5L8.5 20.5l-5-5Z" fill="#fff"/><path d="M8 16l1.5 1.5M11 13l1.5 1.5M14 10l1.5 1.5" stroke="#92400E" stroke-width="1.3" stroke-linecap="round"/>' },
-  { key: 'cup', label: 'Cúp', bg: '#A16207', glyph: '<path d="M7 3.5h10V9a5 5 0 0 1-10 0V3.5Z" fill="#fff"/><path d="M7 5H4.5v1.5a3 3 0 0 0 3 3.5M17 5h2.5v1.5a3 3 0 0 1-3 3.5" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M12 14v3.5M8.5 20.5h7M10 17.5h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
-  { key: 'den', label: 'Đèn học', bg: '#BE185D', glyph: '<path d="M9 3.5h6l2 5.5H7l2-5.5Z" fill="#fff"/><path d="M12 9v5M8.5 17.5h7M9.5 14h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="M12 17.5v3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
-  { key: 'kinh-lup', label: 'Kính lúp', bg: '#1E40AF', glyph: '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="10.5" cy="10.5" r="3" fill="#fff" opacity=".35"/><path d="M15.3 15.3L20.5 20.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>' },
-  { key: 'mu-tot-nghiep', label: 'Mũ tốt nghiệp', bg: '#4C1D95', glyph: '<path d="M12 4L2.5 9 12 14l9.5-5L12 4Z" fill="#fff"/><path d="M6.5 11.5v4c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3v-4" fill="none" stroke="#fff" stroke-width="1.7"/><path d="M21.5 9.5v5" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>' },
+  { key: 'sach', labelKey: 'avatar.stock.sach', bg: '#1D4E89', glyph: '<path d="M12 6C10 4.8 7 4.3 4 4.3v13.4c3 0 6 .5 8 1.8 2-1.3 5-1.8 8-1.8V4.3c-3 0-6 .5-8 1.7Z" fill="#fff"/><path d="M12 6v13.5" stroke="#1D4E89" stroke-width="1.3"/>' },
+  { key: 'but', labelKey: 'avatar.stock.but', bg: '#7C3AED', glyph: '<path d="M4 20l1.2-4.2L16.6 4.4a2.05 2.05 0 0 1 2.9 2.9L8.1 18.7 4 20Z" fill="#fff"/><path d="M14.5 6.5l3 3" stroke="#7C3AED" stroke-width="1.3"/>' },
+  { key: 'ten-lua', labelKey: 'avatar.stock.ten_lua', bg: '#DC2626', glyph: '<path d="M12 2.5c2.8 1.8 4.3 5 4.3 8.6l2.2 2.6-3 .6c-.7 1.8-1.9 3.3-3.5 4.2-1.6-.9-2.8-2.4-3.5-4.2l-3-.6 2.2-2.6c0-3.6 1.5-6.8 4.3-8.6Z" fill="#fff"/><circle cx="12" cy="9.5" r="1.8" fill="#DC2626"/><path d="M12 18.5c1 1.2 1.2 2.2.5 3.5-.9-1-1.2-2.3-.5-3.5Z" fill="#fff"/>' },
+  { key: 'may-tinh', labelKey: 'avatar.stock.may_tinh', bg: '#0891B2', glyph: '<rect x="3" y="4.5" width="18" height="11" rx="1.5" fill="#fff"/><rect x="6" y="7.5" width="12" height="5" rx="1" fill="#0891B2"/><path d="M9.5 19.5h5M12 15.5v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
+  { key: 'bang', labelKey: 'avatar.stock.bang', bg: '#14532D', glyph: '<rect x="3" y="4" width="18" height="12" rx="1.5" fill="#fff"/><path d="M7 9.5h7M7 12.5h4" stroke="#14532D" stroke-width="1.4" stroke-linecap="round"/><path d="M8.5 20l1.5-4M15.5 20l-1.5-4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
+  { key: 'thuoc', labelKey: 'avatar.stock.thuoc', bg: '#92400E', glyph: '<path d="M3.5 15.5L15.5 3.5l5 5L8.5 20.5l-5-5Z" fill="#fff"/><path d="M8 16l1.5 1.5M11 13l1.5 1.5M14 10l1.5 1.5" stroke="#92400E" stroke-width="1.3" stroke-linecap="round"/>' },
+  { key: 'cup', labelKey: 'avatar.stock.cup', bg: '#A16207', glyph: '<path d="M7 3.5h10V9a5 5 0 0 1-10 0V3.5Z" fill="#fff"/><path d="M7 5H4.5v1.5a3 3 0 0 0 3 3.5M17 5h2.5v1.5a3 3 0 0 1-3 3.5" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M12 14v3.5M8.5 20.5h7M10 17.5h4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
+  { key: 'den', labelKey: 'avatar.stock.den', bg: '#BE185D', glyph: '<path d="M9 3.5h6l2 5.5H7l2-5.5Z" fill="#fff"/><path d="M12 9v5M8.5 17.5h7M9.5 14h5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="M12 17.5v3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>' },
+  { key: 'kinh-lup', labelKey: 'avatar.stock.kinh_lup', bg: '#1E40AF', glyph: '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="10.5" cy="10.5" r="3" fill="#fff" opacity=".35"/><path d="M15.3 15.3L20.5 20.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>' },
+  { key: 'mu-tot-nghiep', labelKey: 'avatar.stock.mu_tot_nghiep', bg: '#4C1D95', glyph: '<path d="M12 4L2.5 9 12 14l9.5-5L12 4Z" fill="#fff"/><path d="M6.5 11.5v4c0 1.6 2.5 3 5.5 3s5.5-1.4 5.5-3v-4" fill="none" stroke="#fff" stroke-width="1.7"/><path d="M21.5 9.5v5" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>' },
 ];
 export const STOCK_COMMON = [...AVATARS.map(a => a.key), 'sach', 'but', 'ten-lua', 'may-tinh'];
 export const STOCK_TEACHER = ['bang', 'thuoc', 'cup', 'den', 'kinh-lup', 'mu-tot-nghiep'];
 export const STOCK_ALL = [...STOCK_COMMON, ...STOCK_TEACHER];
-const STOCK_LABEL = Object.fromEntries([...AVATARS, ...NEW_AVATARS].map(a => [a.key, a.label]));
+/* Nhãn dịch lười: NEW_AVATARS/AVATARS chỉ lưu khóa ở cấp module (từ điển
+ * chưa tải lúc import — gọi tStr() ở đây sẽ ra chuỗi rỗng + lỗi console).
+ * Dịch khi mở hộp chọn ảnh, lúc đó từ điển đã sẵn sàng. */
+const STOCK_LABEL = k => {
+  const a = AVATARS.find(x => x.key === k);
+  if (a) return a.label;
+  const n = NEW_AVATARS.find(x => x.key === k);
+  return n ? tStr(n.labelKey) : '';
+};
 
 /** SVG hình có sẵn (8 hình Bảng vàng dùng lại avatarSvg, 10 hình mới vẽ cùng kiểu). */
 export function stockSvg(key, frameColor) {
@@ -45,12 +54,12 @@ export function avatarHtml(d, size = 40, o = {}) {
   if (d.kind === 'upload' && d.file) inner = `<span class="avt-ini" aria-hidden="true">${esc(d.initial)}</span><img src="/file/${d.file}" alt="" loading="lazy" decoding="async">`;
   else if (d.kind === 'stock' && d.stock) inner = str(stockSvg(d.stock, null));
   else inner = `<span class="avt-ini">${esc(d.initial)}</span>`;
-  const el = `<span class="avt" style="${style}" role="img" aria-label="Ảnh đại diện">${inner}</span>`;
+  const el = `<span class="avt" style="${style}" role="img" aria-label="${tHtml('avatar.anh_dai_dien')}">${inner}</span>`;
   return raw(o.frame ? `<span class="avt-frame" style="--fc:${o.frame}">${el}</span>` : el);
 }
 /** Nhãn "Giáo viên" cạnh tên — chỉ lấy từ vai trò máy chủ, học sinh không
  * thể có nhãn này dù đặt tên hay ảnh giống giáo viên. */
-export const teacherTag = role => role === 'teacher' ? raw(`<span class="tag">Giáo viên</span>`) : '';
+export const teacherTag = role => role === 'teacher' ? raw(`<span class="tag">${tHtml('mobile.giao_vien')}</span>`) : '';
 
 /** Ảnh tải lỗi thì gỡ thẻ img để lộ chữ cái đầu (sự kiện error không nổi bọt
  * nên bắt ở pha capture). Gọi một lần khi khởi động (xem WIRING.md). */
@@ -108,13 +117,13 @@ export function openCropper(bmp, keepPng) {
     const st = { zoom: 1, tx: 0, ty: 0, rot: 0, scale: cropBase(bmp.width, bmp.height, 0) };
     const rescale = () => { st.scale = cropBase(bmp.width, bmp.height, st.rot) * st.zoom; [st.tx, st.ty] = clampPan(st.tx, st.ty, st.scale, st.rot, bmp.width, bmp.height); };
     const d = modal({
-      title: 'Cắt ảnh tròn', wide: true, foot: false,
-      body: html`<p class="mut">Kéo để di chuyển, lăn chuột hoặc thanh trượt để phóng to, xoay 90° khi cần. Ảnh trong vòng tròn là phần sẽ dùng; phần ngoài bị mờ đi.</p>
-      <div class="avt-crop"><canvas id="avCrop" width="480" height="480" tabindex="0" role="application" aria-label="Khung cắt ảnh: phím mũi tên để di chuyển, cộng trừ để phóng to, R để xoay"></canvas></div>
-      <div class="row avt-zoom"><label class="f grow" style="margin:0"><span>Phóng to</span><input type="range" id="avZoom" min="1" max="8" step="0.01" value="1" aria-label="Phóng to"></label><button type="button" class="btn" data-a="rot">Xoay 90°</button><button type="button" class="btn" data-a="reset">Đặt lại</button></div>
-      <p class="lab">Xem trước</p>
+      title: tStr('avatar.cat_anh_tron'), wide: true, foot: false,
+      body: html`<p class="mut">${t('avatar.keo_de_di_chuyen_lan_chuot')}</p>
+      <div class="avt-crop"><canvas id="avCrop" width="480" height="480" tabindex="0" role="application" aria-label="${t('avatar.aria_label_khung_cat_anh')}"></canvas></div>
+      <div class="row avt-zoom"><label class="f grow" style="margin:0"><span>${t('avatar.phong_to')}</span><input type="range" id="avZoom" min="1" max="8" step="0.01" value="1" aria-label="${t('avatar.phong_to')}"></label><button type="button" class="btn" data-a="rot">${t('avatar.xoay_90')}</button><button type="button" class="btn" data-a="reset">${t('avatar.dat_lai')}</button></div>
+      <p class="lab">${t('avatar.xem_truoc')}</p>
       <div class="row avt-prev"><span><canvas id="avP96" width="96" height="96"></canvas><small>96 px</small></span><span><canvas id="avP40" width="40" height="40"></canvas><small>40 px</small></span><span><canvas id="avP28" width="28" height="28"></canvas><small>28 px</small></span></div>
-      <div class="row mt"><button type="button" class="btn pri" data-a="ok">Dùng ảnh này</button><button type="button" class="btn" data-a="cancel">Hủy</button></div>`,
+      <div class="row mt"><button type="button" class="btn pri" data-a="ok">${t('avatar.dung_anh_nay')}</button><button type="button" class="btn" data-a="cancel">${t('common.cancel')}</button></div>`,
       acts: {
         rot: () => { st.rot = (st.rot + 90) % 360; rescale(); render(); },
         reset: () => { st.zoom = 1; st.tx = 0; st.ty = 0; st.rot = 0; rescale(); $('#avZoom', d).value = '1'; render(); },
@@ -175,11 +184,11 @@ export function openCropper(bmp, keepPng) {
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_SRC = 10 * 1024 * 1024; // ảnh gốc tối đa 10 MB
 async function fileToSquares(file) {
-  if (!ACCEPT.includes(file.type)) throw new Error('Chỉ nhận ảnh JPG, PNG hoặc WebP. Ảnh HEIC hãy đổi sang JPG rồi tải lên.');
-  if (file.size > MAX_SRC) throw new Error('Ảnh tối đa 10 MB. Hãy nén ảnh nhỏ lại rồi tải lên.');
+  if (!ACCEPT.includes(file.type)) throw new Error(tStr('avatar.chi_nhan_anh_jpg_png_hoac_webp_anh_heic_hay_d'));
+  if (file.size > MAX_SRC) throw new Error(tStr('avatar.anh_toi_da_10_mb_hay_nen_anh_nho_lai_roi_tai_'));
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } // tự xoay đúng chiều theo EXIF
-  catch { throw new Error('Trình duyệt không đọc được ảnh này (ví dụ ảnh HEIC). Hãy đổi sang JPG rồi tải lên.'); }
+  catch { throw new Error(tStr('avatar.trinh_duyet_khong_doc_duoc_anh_nay_vi_du_anh_')); }
   try { return await openCropper(bmp, file.type === 'image/png'); } // hủy -> null, giữ ảnh cũ
   finally { bmp.close?.(); }
 }
@@ -189,9 +198,9 @@ function uploadAvatarBlob(blob, name, onProgress, signal) {
     xhr.open('POST', '/api/upload?kind=avatar&name=' + encodeURIComponent(name));
     xhr.setRequestHeader('X-EduMax', '1');
     xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-    xhr.onload = () => { try { const j = JSON.parse(xhr.responseText); xhr.status >= 200 && xhr.status < 300 ? res(j) : rej(new Error(j.error || 'Tải lên thất bại.')); } catch { rej(new Error('Tải lên thất bại.')); } };
-    xhr.onerror = () => rej(new Error('Mất mạng khi tải lên. Ảnh cũ vẫn giữ nguyên.'));
-    xhr.onabort = () => rej(new Error('Đã hủy tải lên. Ảnh cũ vẫn giữ nguyên.'));
+    xhr.onload = () => { try { const j = JSON.parse(xhr.responseText); xhr.status >= 200 && xhr.status < 300 ? res(j) : rej(new Error(j.error || tStr('avatar.tai_len_that_bai'))); } catch { rej(new Error(tStr('avatar.tai_len_that_bai'))); } };
+    xhr.onerror = () => rej(new Error(tStr('avatar.mat_mang_khi_tai_len_anh_cu_van_giu_nguyen')));
+    xhr.onabort = () => rej(new Error(tStr('avatar.da_huy_tai_len_anh_cu_van_giu_nguyen')));
     if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true });
     xhr.send(blob);
   });
@@ -208,7 +217,7 @@ async function sendSquares(blobs, keepPng, dlg) {
     fill.style.width = '0%';
     const f128 = await up(blobs[1], 'avatar-128.' + ext);
     const d = await api('avatarSetUpload', { f512: f512.id, f128: f128.id });
-    toast(d.status === 'pending' ? 'Đã gửi ảnh. Ảnh đang chờ thầy cô duyệt.' : 'Đã đổi ảnh đại diện.');
+    toast(d.status === 'pending' ? tStr('avatar.da_gui_anh_anh_dang_cho_thay_co_duyet') : tStr('avatar.da_doi_anh_dai_dien'));
     st.me = await api('me'); reload();
   } finally { bar.hidden = true; cancel.hidden = true; }
 }
@@ -221,31 +230,31 @@ export async function openAvatarDialog() {
   const isStudent = st.me.role === 'student';
   const keys = isStudent ? STOCK_COMMON : STOCK_ALL;
   const d = modal({
-    title: 'Ảnh đại diện', wide: true, foot: false,
-    body: html`<div class="avt-top">${avatarHtml(me, 128)}<div><b>${st.me.name}</b><p class="mut sm" style="margin:4px 0 0">${me.pending ? 'Ảnh tải lên đang chờ thầy cô duyệt. Người khác vẫn thấy ảnh cũ đã duyệt.' : me.kind === 'upload' ? 'Ảnh tải lên đã được duyệt.' : me.kind === 'stock' ? 'Đang dùng hình có sẵn.' : 'Chưa có ảnh — đang hiện chữ cái đầu của tên.'}</p>${me.locked ? html`<p class="mut sm" style="margin:4px 0 0">Thầy cô đã tạm khóa quyền đổi ảnh của bạn.</p>` : ''}</div></div>
-    <h3 class="mt">Chọn hình có sẵn</h3>
-    <div class="avt-grid" role="listbox" aria-label="Hình có sẵn">${keys.map(k => html`<button type="button" class="avt-opt ${me.stock === k ? 'sel' : ''}" data-a="pick" data-k="${k}" role="option" aria-selected="${me.stock === k}" aria-label="Chọn hình ${STOCK_LABEL[k]}"><span class="avt-svg">${stockSvg(k, null)}</span><span>${STOCK_LABEL[k]}</span></button>`)}</div>
-    <h3 class="mt">Tải ảnh lên</h3>
-    <div class="row"><button type="button" class="btn pri" data-a="upload">Chọn ảnh từ máy</button><button type="button" class="btn" data-a="camera">Chụp ảnh</button></div>
-    <input type="file" id="avFile" accept=".jpg,.jpeg,.png,.webp" hidden aria-label="Chọn ảnh từ máy">
-    <div class="avt-cam" hidden><video id="avVideo" autoplay playsinline muted></video><div class="row"><button type="button" class="btn pri" data-a="shoot">Chụp</button><button type="button" class="btn" data-a="camOff">Đóng máy ảnh</button></div></div>
-    <div class="avt-prog" hidden><i></i></div><button type="button" class="btn" data-a="cancelUp" hidden>Hủy tải lên</button>
-    ${isStudent ? html`<p class="mut sm avt-note">Ảnh sẽ được thầy cô duyệt. Không dùng ảnh người khác hoặc ảnh có địa chỉ, số điện thoại.</p>` : html`<p class="mut sm avt-note">Ảnh của giáo viên dùng ngay sau khi tải lên.</p>`}
-    <p class="mut sm">Nhận ảnh JPG, PNG, WebP tới 10 MB. Ảnh được cắt thành hình vuông 512×512 và 128×128 ngay trên trình duyệt rồi mới gửi; ảnh gốc không gửi lên máy chủ. Bạn kéo để chọn đúng phần muốn dùng, phóng to hoặc xoay khi cần.</p>
-    <div class="row mt"><button type="button" class="btn dan" data-a="del">Xóa ảnh</button></div>`,
+    title: tStr('avatar.anh_dai_dien'), wide: true, foot: false,
+    body: html`<div class="avt-top">${avatarHtml(me, 128)}<div><b lang="vi" data-user-content>${st.me.name}</b><p class="mut sm" style="margin:4px 0 0">${me.pending ? tStr('avatar.pending_note') : me.kind === 'upload' ? tStr('avatar.approved_note') : me.kind === 'stock' ? tStr('avatar.using_stock') : tStr('avatar.no_photo')}</p>${me.locked ? html`<p class="mut sm" style="margin:4px 0 0">${t('avatar.locked_note')}</p>` : ''}</div></div>
+    <h3 class="mt">${t('avatar.chon_hinh_co_san')}</h3>
+    <div class="avt-grid" role="listbox" aria-label="${t('avatar.hinh_co_san')}">${keys.map(k => html`<button type="button" class="avt-opt ${me.stock === k ? 'sel' : ''}" data-a="pick" data-k="${k}" role="option" aria-selected="${me.stock === k}" aria-label="${t('avatar.aria_label_chon_hinh')} ${STOCK_LABEL(k)}"><span class="avt-svg">${stockSvg(k, null)}</span><span>${STOCK_LABEL(k)}</span></button>`)}</div>
+    <h3 class="mt">${t('avatar.tai_anh_len')}</h3>
+    <div class="row"><button type="button" class="btn pri" data-a="upload">${t('avatar.chon_anh_tu_may')}</button><button type="button" class="btn" data-a="camera">${t('avatar.chup_anh')}</button></div>
+    <input type="file" id="avFile" accept=".jpg,.jpeg,.png,.webp" hidden aria-label="${t('avatar.chon_anh_tu_may')}">
+    <div class="avt-cam" hidden><video id="avVideo" autoplay playsinline muted></video><div class="row"><button type="button" class="btn pri" data-a="shoot">${t('avatar.chup')}</button><button type="button" class="btn" data-a="camOff">${t('avatar.dong_may_anh')}</button></div></div>
+    <div class="avt-prog" hidden><i></i></div><button type="button" class="btn" data-a="cancelUp" hidden>${t('avatar.huy_tai_len')}</button>
+    ${isStudent ? html`<p class="mut sm avt-note">${t('avatar.note_student')}</p>` : html`<p class="mut sm avt-note">${t('avatar.note_teacher')}</p>`}
+    <p class="mut sm">${t('avatar.nhan_anh_jpg_png_webp_toi')}</p>
+    <div class="row mt"><button type="button" class="btn dan" data-a="del">${t('avatar.xoa_anh')}</button></div>`,
     acts: {
-      pick: async b => { await api('avatarSetStock', { stock: b.dataset.k }); toast('Đã đổi ảnh đại diện.'); st.me = await api('me'); d.close(); reload(); },
+      pick: async b => { await api('avatarSetStock', { stock: b.dataset.k }); toast(tStr('avatar.da_doi_anh_dai_dien')); st.me = await api('me'); d.close(); reload(); },
       upload: () => $('#avFile', d).click(),
       camera: async () => {
         let stream;
         try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }); }
-        catch { toast('Không mở được máy ảnh. Hãy kiểm tra quyền máy ảnh của trình duyệt.', true); return; }
+        catch { toast(tStr('avatar.khong_mo_duoc_may_anh_hay_kiem_tra_quyen_may_'), true); return; }
         const box = $('.avt-cam', d), v = $('#avVideo', d); box.hidden = false; v.srcObject = stream; d._cam = stream;
         try { await v.play(); } catch { }
       },
       camOff: () => { d._cam?.getTracks().forEach(t => t.stop()); d._cam = null; $('.avt-cam', d).hidden = true; },
       shoot: async () => {
-        const v = $('#avVideo', d); if (!v.videoWidth) { toast('Máy ảnh chưa sẵn sàng, hãy thử lại.', true); return; }
+        const v = $('#avVideo', d); if (!v.videoWidth) { toast(tStr('avatar.may_anh_chua_san_sang_hay_thu_lai'), true); return; }
         try {
           const bmp = await createImageBitmap(v);
           let blobs = null;
@@ -253,10 +262,10 @@ export async function openAvatarDialog() {
           if (!blobs) return; // hủy cắt -> giữ ảnh cũ
           d._cam?.getTracks().forEach(t => t.stop()); d._cam = null; $('.avt-cam', d).hidden = true;
           await sendSquares(blobs, false, d); d.close();
-        } catch (e) { toast(e.message || 'Không chụp được ảnh.', true); }
+        } catch (e) { toast(e.message || tStr('avatar.khong_chup_duoc_anh'), true); }
       },
       cancelUp: () => { },
-      del: () => confirm('Xóa ảnh đại diện?', 'Ảnh sẽ về chữ cái đầu của tên. Tệp ảnh cũ bị xóa khỏi máy chủ.', 'Xóa ảnh', async () => { await api('avatarDelete'); toast('Đã xóa ảnh đại diện.'); st.me = await api('me'); d.close(); reload(); }),
+      del: () => confirm(tStr('avatar.xoa_anh_dai_dien'), tStr('avatar.anh_se_ve_chu_cai_dau_cua_ten_tep_anh_cu_bi_x'), tStr('avatar.xoa_anh'), async () => { await api('avatarDelete'); toast(tStr('avatar.da_xoa_anh_dai_dien')); st.me = await api('me'); d.close(); reload(); }),
     },
   });
   d.addEventListener('close', () => d._cam?.getTracks().forEach(t => t.stop()));
@@ -267,7 +276,7 @@ export async function openAvatarDialog() {
       if (!blobs) return; // hủy cắt -> giữ ảnh cũ
       await sendSquares(blobs, f.type === 'image/png', d); d.close();
     }
-    catch (err) { toast(err.message || 'Không tải được ảnh.', true); }
+    catch (err) { toast(err.message || tStr('avatar.khong_tai_duoc_anh'), true); }
     e.target.value = '';
   });
 }

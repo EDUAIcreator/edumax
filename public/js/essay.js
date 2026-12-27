@@ -93,39 +93,39 @@ export const KEYBOARDS = {
     B('essay.kb_frac', 'a⁄b', '$\\frac{|}{}$'), B('essay.kb_sqrt', '√', '$\\sqrt{|}$'),
     B('essay.kb_pow', 'x²', '$x^{|}$'), B('essay.kb_sub', 'x₁', '$x_{|}$'),
     B('essay.kb_int', '∫', '$\\int_{|}^{}$'), B('essay.kb_lim', 'lim', '$\\lim_{x \\to |}$'),
-    B('essay.kb_vec', 'véc-tơ', '$\\vec{|}$'), B('essay.kb_sys', 'hệ pt', '$\\left\\{\\begin{aligned}|\\\\ \\\\ \\end{aligned}\\right.$'),
+    B('essay.kb_vec', null, '$\\vec{|}$'), B('essay.kb_sys', null, '$\\left\\{\\begin{aligned}|\\\\ \\\\ \\end{aligned}\\right.$'),
     B('essay.kb_angle', '∠', '$\\angle$'),
     B(null, '≤', '≤'), B(null, '≥', '≥'), B(null, '≠', '≠'), B(null, '∈', '∈'), B(null, '⇒', '⇒'), B(null, '⇔', '⇔'),
   ],
   physics: [
-    B('essay.kb_vec', 'véc-tơ', '$\\vec{|}$'), B('essay.kb_sub', 'x₁', '$x_{|}$'),
+    B('essay.kb_vec', null, '$\\vec{|}$'), B('essay.kb_sub', 'x₁', '$x_{|}$'),
     B('essay.kb_pow10', '×10ⁿ', '$\\times 10^{|}$'),
     B(null, 'm/s', ' m/s'), B(null, 'm/s²', ' m/s²'), B(null, 'kg', ' kg'), B(null, 'N', ' N'),
     B(null, 'J', ' J'), B(null, 'W', ' W'), B(null, 'Pa', ' Pa'), B(null, 'Ω', ' Ω'),
     B(null, 'Δ', 'Δ'), B(null, 'λ', 'λ'), B(null, 'ω', 'ω'), B(null, 'μ', 'μ'), B(null, 'φ', 'φ'),
   ],
   chem: [
-    B('essay.kb_sub2', 'chỉ số dưới', { fn: 'sub' }),
+    B('essay.kb_sub2', null, { fn: 'sub' }),
     B(null, '²⁺', '²⁺'), B(null, '²⁻', '²⁻'), B(null, '⁺', '⁺'), B(null, '⁻', '⁻'),
     B(null, '→', '→'), B(null, '⇌', '⇌'), B(null, '↑', '↑'), B(null, '↓', '↓'),
-    B('essay.kb_arrow', 'mũi tên có đk', '$\\xrightarrow{|}$'),
+    B('essay.kb_arrow', null, '$\\xrightarrow{|}$'),
   ],
   bio: [
     B(null, '♂', '♂'), B(null, '♀', '♀'), B(null, '×', '×'),
     B(null, 'P', 'P '), B(null, 'F₁', 'F₁ '), B(null, 'F₂', 'F₂ '),
-    B('essay.kb_sub2', 'chỉ số dưới', { fn: 'sub' }),
-    B('essay.kb_punnett', 'bảng Punnett', { fn: 'punnett' }),
+    B('essay.kb_sub2', null, { fn: 'sub' }),
+    B('essay.kb_punnett', null, { fn: 'punnett' }),
   ],
   cs: [
-    B('essay.kb_code', 'khối mã', { fn: 'code' }),
+    B('essay.kb_code', null, { fn: 'code' }),
     B(null, '```', '```\n|\n```'),
     B(null, 'print()', 'print(|)'),
     B(null, 'for', 'for i in range(|):'),
     B(null, 'if', 'if |:'),
     B(null, 'def', 'def |():'),
-    B(null, 'thụt lề', '  '),
+    B('essay.kb_indent', null, '  '),
     B(null, '""', '"|"'),
-    B(null, '`mã`', '`|`'),
+    B('essay.kb_inline_code', null, '`|`'),
   ],
   general: [
     B('essay.kb_frac', 'a⁄b', '$\\frac{|}{}$'), B('essay.kb_sub', 'x₁', '$x_{|}$'),
@@ -162,16 +162,17 @@ export function graceDecision({ now, deadline, pending, graceUntil }) {
 
 /* ---------- Ảnh: giảm dung lượng, xoay, cắt (trình duyệt) ---------- */
 const MAX_DIM = 1600, JPEG_Q = 0.82;
+let T = k => k; // translator dùng chung cho lỗi ảnh; mountEssayBox đặt từ opts.t.
 function loadImage(blob) {
   return new Promise((ok, no) => {
     const url = URL.createObjectURL(blob), im = new Image();
     im.onload = () => { URL.revokeObjectURL(url); ok(im); };
-    im.onerror = () => { URL.revokeObjectURL(url); no(new Error('Không đọc được ảnh.')); };
+    im.onerror = () => { URL.revokeObjectURL(url); no(new Error(T('essay.img_unreadable'))); };
     im.src = url;
   });
 }
 function canvasBlob(cv, type = 'image/jpeg', q = JPEG_Q) {
-  return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('Không xử lý được ảnh.')), type, q));
+  return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error(T('essay.img_process_fail'))), type, q));
 }
 /** Thu nhỏ ảnh về tối đa 1600 px cạnh dài, chuyển sang JPEG. */
 export async function downscale(blob) {
@@ -247,6 +248,7 @@ export function mountEssayBox(el, opts) {
   const ta = el.querySelector('textarea');
   const ui = el.querySelector('.essay-ui');
   const t = opts.t || (k => k);
+  if (opts.t) T = opts.t; // lỗi ảnh ở module-level dùng chung T.
   const maxPhotos = opts.maxPhotos || 6;
   const mode = opts.mode || 'inline';
   let kb = opts.subject ? subjectFor(opts.subject) : 'general';

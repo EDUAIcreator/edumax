@@ -224,7 +224,7 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 
 /* ================= Bảng vàng người học — phần 3: bảng cá nhân ================= */
 .gold-list{list-style:none;margin:0;padding:0}
-.gold-row{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.gold-row{display:flex;gap:10px;align-items:center;padding:16px;border-radius:12px;border-bottom:1px solid var(--line)}
 .gold-row:last-child{border-bottom:0}
 .gold-rank{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;background:var(--soft);color:var(--mut);flex:none;font-size:14px}
 .gold-rank.r1{background:#D4A017;color:#fff}

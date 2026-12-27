@@ -4,6 +4,26 @@
 // module này KHÔNG tự tính chuỗi, chỉ trình bày. Không phụ thuộc DOM nên
 // test được bằng Node thuần.
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+import { tStr, tHtml, fmtDate, getLang } from './i18n.js';
+import frag from '../i18n/frag.student.js';
+/* Dịch qua từ điển; khi test Node chưa tải từ điển thì dùng lại câu tiếng
+ * Việt trong fragment làm dự phòng (không viết cứng câu VI trong code). */
+const sub = (s, vars = {}) => String(s).replace(/\{(\w+)\}/g, (_, n) => { const v = vars[n]; if (v === undefined) return _; return v && v.__edumax_raw === true ? v.s : String(v); });
+const pickVi = (k, vars = {}) => { const c = vars.count; if (c !== undefined) { const k1 = c === 1 ? k + '_one' : k + '_other'; if (frag.vi[k1] !== undefined) return frag.vi[k1]; } return frag.vi[k]; };
+const th = (k, vars = {}) => tHtml(k, vars) || sub(pickVi(k, vars)?? '', vars);
+const ts = (k, vars = {}) => tStr(k, vars) || sub(pickVi(k, vars)?? '', vars);
+/* Huy hiệu: nhãn/mô tả cố định theo key (server/streak.mjs BADGES).
+   Dịch theo key; chưa có khóa thì giữ nguyên chuỗi máy chủ. */
+const badgeLbl = b => ts('streak.badge.' + b.key + '.label') || b.label;
+const badgeDesc = b => ts('streak.badge.' + b.key + '.desc') || b.desc;
+const TIER_KEYS = ['wake', 'wake', 'swim', 'break', 'surf', 'king', 'legend'];
+const tierName = i => ts('streak.tier.' + TIER_KEYS[i]) || TIERS[i]?.name || '';
+const msName = n => tierName(tierOf(n));
+const wkLbl = s => ts('streak.wk.' + s) || (WK_META[s] || WK_META.future).lbl;
+const wdLbl = i => ts('streak.wd.' + i) || WD[i];
+const accLabel = k => ts('streak.acc.' + k) || ACCESSORIES.find(a => a.key === k)?.label || k;
+/* Ngày/tháng ngắn cho aria-label tuần: VI "21/12", EN "21 Dec". */
+const fmtDM = d => { const s = fmtDate(d); return getLang() === 'en' ? s.replace(/ \d{4}$/, '') : s.slice(0, 5); };
 
 /** 7 dạng cá heo theo số ngày liên tiếp. Tên mức: 6 tên cho 7 dạng —
  * 0 ngày và 1–2 ngày cùng tên "Thức giấc" (ngủ → thức dậy). */
@@ -80,19 +100,19 @@ export function dolphinSvg(tier, size, opts = {}) {
     tier === 6 ? `${STAR(80, 70, .9, '#FDE68A')}${STAR(120, 58, .7, '#FFF')}${STAR(140, 92, .8, '#FDE68A')}${STAR(95, 96, .6, '#FFF')}${STAR(162, 78, .6, '#FFF')}${STAR(30, 30, .8, '#FFF')}${STAR(178, 26, .7, '#FDE68A')}${STAR(186, 110, .6, '#FFF')}${STAR(14, 120, .7, '#FDE68A')}` : '',
   ].join('');
   const accBits = opts.acc && ACC_NATIVE[opts.acc] !== tier ? (ACC_BITS[opts.acc] || '') : '';
-  return `<svg class="stk-dol-svg" width="${size}" height="${Math.round(size * 0.75)}" viewBox="0 0 200 150" role="img" aria-label="Cá heo EduMax — ${esc(T.name)}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="dolg${uid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${b0}"/><stop offset="1" stop-color="${b1}"/></linearGradient></defs><g transform="rotate(${T.tilt} 100 85)"><path d="M42 82 L16 64 Q32 76 36 86 L14 98 Q30 96 44 90 Z" fill="url(#dolg${uid})"/><ellipse cx="108" cy="82" rx="62" ry="26" fill="url(#dolg${uid})"/><ellipse cx="112" cy="93" rx="50" ry="14" fill="#FFF" opacity=".35"/><ellipse cx="166" cy="70" rx="13" ry="7" fill="url(#dolg${uid})"/><path d="M98 60 Q104 36 124 30 Q116 50 120 62 Z" fill="${b1}"/>${wave ? `<path d="M100 100 Q112 76 128 72 Q122 92 112 104 Z" fill="url(#dolg${uid})"/>` : `<ellipse cx="102" cy="104" rx="15" ry="6" fill="url(#dolg${uid})" transform="rotate(25 102 104)"/>`}<path d="M120 58 Q124 54 128 58" stroke="#0F172A" stroke-width="2" fill="none" opacity=".6" stroke-linecap="round"/>${eye}<path d="M160 78 Q168 82 175 75" stroke="#0F172A" stroke-width="2.5" fill="none" stroke-linecap="round"/>${tier === 6 ? `${STAR(80, 70, .9, '#FDE68A')}${STAR(120, 58, .7, '#FFF')}${STAR(140, 92, .8, '#FDE68A')}${STAR(95, 96, .6, '#FFF')}${STAR(162, 78, .6, '#FFF')}` : ''}</g>${extras}${accBits}</svg>`;
+  return `<svg class="stk-dol-svg" width="${size}" height="${Math.round(size * 0.75)}" viewBox="0 0 200 150" role="img" aria-label="${esc(ts('streak.dolphin_aria', { tier: tierName(tier) }))}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="dolg${uid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${b0}"/><stop offset="1" stop-color="${b1}"/></linearGradient></defs><g transform="rotate(${T.tilt} 100 85)"><path d="M42 82 L16 64 Q32 76 36 86 L14 98 Q30 96 44 90 Z" fill="url(#dolg${uid})"/><ellipse cx="108" cy="82" rx="62" ry="26" fill="url(#dolg${uid})"/><ellipse cx="112" cy="93" rx="50" ry="14" fill="#FFF" opacity=".35"/><ellipse cx="166" cy="70" rx="13" ry="7" fill="url(#dolg${uid})"/><path d="M98 60 Q104 36 124 30 Q116 50 120 62 Z" fill="${b1}"/>${wave ? `<path d="M100 100 Q112 76 128 72 Q122 92 112 104 Z" fill="url(#dolg${uid})"/>` : `<ellipse cx="102" cy="104" rx="15" ry="6" fill="url(#dolg${uid})" transform="rotate(25 102 104)"/>`}<path d="M120 58 Q124 54 128 58" stroke="#0F172A" stroke-width="2" fill="none" opacity=".6" stroke-linecap="round"/>${eye}<path d="M160 78 Q168 82 175 75" stroke="#0F172A" stroke-width="2.5" fill="none" stroke-linecap="round"/>${tier === 6 ? `${STAR(80, 70, .9, '#FDE68A')}${STAR(120, 58, .7, '#FFF')}${STAR(140, 92, .8, '#FDE68A')}${STAR(95, 96, .6, '#FFF')}${STAR(162, 78, .6, '#FFF')}` : ''}</g>${extras}${accBits}</svg>`;
 }
 
 /** Bản nhỏ cho thanh trên cùng: cá heo + số ngày. Chưa học hôm nay thì mờ. */
 export function streakChipHtml(s) {
   if (!s) return '';
   const t = tierOf(s.current), T = TIERS[t];
-  return `<a class="stk-chip${s.studied ? ' done' : ' todo'}" href="#/hom-nay" aria-label="Chuỗi ${s.current} ngày, đạt mốc ${esc(T.name)}${s.studied ? '' : ', hôm nay chưa học'}">${dolphinSvg(t, 30, { uid: 'chip' })}<b>${s.current}</b><span>ngày</span></a>`;
+  return `<a class="stk-chip${s.studied ? ' done' : ' todo'}" href="#/hom-nay" aria-label="${esc(ts('streak.aria_days_milestone', { count: s.current, tier: tierName(t) }))}${s.studied ? '' : esc(ts('streak.chip_not_studied'))}">${dolphinSvg(t, 30, { uid: 'chip' })}<b>${s.current}</b><span>${th('streak.days_n', { count: s.current })}</span></a>`;
 }
 
 function badgesHtml(s) {
   if (!s.badges?.length) return '';
-  return `<div class="badge-row" aria-label="Huy hiệu đã đạt">${s.badges.map(b => `<span class="badge" style="--ring:${esc(b.ring)}" title="${esc(b.desc)}"><img src="/logo.png" alt=""><b>${esc(b.label)}</b></span>`).join('')}</div><p class="stk-note">Các mốc huy hiệu: 3 · 7 · 14 · 30 · 60 · 100 ngày · Thuộc 50 câu sai · Tiến bộ theo tuần.</p>`;
+  return `<div class="badge-row" aria-label="${esc(ts('streak.badges_earned'))}">${s.badges.map(b => `<span class="badge" style="--ring:${esc(b.ring)}" title="${esc(badgeDesc(b))}"><img src="/logo.png" alt=""><b>${esc(badgeLbl(b))}</b></span>`).join('')}</div><p class="stk-note">${th('streak.badge_milestones_note')}</p>`;
 }
 
 /** Thẻ chuỗi đầy đủ. `s` là kết quả action `streak` của máy chủ.
@@ -106,26 +126,26 @@ export function streakCardHtml(s, extraCls = '') {
   const acc = typeof s.prefs?.acc === 'string' ? s.prefs.acc : null;
   const week = (s.week || []).map((c, i) => {
     const m = WK_META[c.status] || WK_META.future;
-    return `<div class="stk-wc ${m.cls}" title="${esc(c.day.split('-').reverse().join('/'))}: ${m.lbl}"><b>${WD[i]}</b><span>${m.sym}</span></div>`;
+    return `<div class="stk-wc ${m.cls}" title="${esc(fmtDM(c.day))}: ${esc(wkLbl(c.status))}"><b>${wdLbl(i)}</b><span>${m.sym}</span></div>`;
   }).join('');
-  const weekAria = (s.week || []).map((c, i) => `${WD[i]} ${c.day.slice(8)}/${c.day.slice(5, 7)}: ${(WK_META[c.status] || WK_META.future).lbl}`).join(', ');
-  const progTxt = ms.next ? `Còn ${ms.next.n - s.current} ngày tới ${ms.next.name}` : 'Bạn đã đạt mốc cao nhất: 100 ngày.';
+  const weekAria = (s.week || []).map((c, i) => `${wdLbl(i)} ${fmtDM(c.day)}: ${wkLbl(c.status)}`).join(', ');
+  const progTxt = ms.next ? th('streak.days_to_milestone', { count: ms.next.n - s.current, milestone: msName(ms.next.n) }) : th('streak.top_milestone');
   /* --- Chuỗi học tập (phần 5): dòng khiên bảo vệ (chỉ hiện khi máy chủ
      trả shields) + sau 22:00 chưa học thì nhắc đi ngủ thay nút giữ chuỗi. --- */
   const shieldLine = Number.isInteger(s.shields)
-    ? `<p class="stk-shield" title="Mỗi tuần có 1 khiên, tự dùng khi lỡ một ngày; giữ tối đa 2.">${M_SHIELD}<span>Khiên bảo vệ: <b>${s.shields}</b></span></p>`
+    ? `<p class="stk-shield" title="${esc(ts('streak.shield_title'))}">${M_SHIELD}<span>${th('streak.shield_label')} <b>${s.shields}</b></span></p>`
     : '';
   const cta = s.studied
-    ? `<p class="stk-done" role="status">Hôm nay xong rồi, giỏi lắm!</p>`
+    ? `<p class="stk-done" role="status">${th('streak.done_today')}</p>`
     : s.hour >= 22
-      ? `<p class="stk-sleep" role="status">Đi ngủ thôi, mai học tiếp nhé.</p>`
-      : `<a class="btn pri stk-cta-btn" href="${esc(s.next?.href || '#/luyen-de')}">Học 5 phút để giữ chuỗi</a>`;
+      ? `<p class="stk-sleep" role="status">${th('streak.go_to_bed')}</p>`
+      : `<a class="btn pri stk-cta-btn" href="${esc(s.next?.href || '#/luyen-de')}">${th('streak.cta_keep_streak')}</a>`;
   const stateLine = s.state === 'broken'
-    ? `<p class="stk-note"><b>Mình bắt đầu lại nhé!</b> ${esc(s.brokenMsg || '')}</p>`
+    ? `<p class="stk-note"><b>${th('streak.restart')}</b> <span lang="vi" data-user-content>${esc(s.brokenMsg || '')}</span></p>`
     : s.state === 'none'
-      ? `<p class="stk-note">Học một việc nhỏ hôm nay để bắt đầu chuỗi nhé.</p>`
-      : s.studied ? '' : `<p class="stk-note">Hôm nay chưa học. Chuỗi vẫn còn đến hết ngày.</p>`;
-  return `<article class="stk stk-t${cardTier}${extraCls ? ' ' + esc(extraCls) : ''}" role="img" aria-label="Chuỗi ${s.current} ngày, đạt mốc ${esc(T.name)}"><div class="stk-top"><h2><a href="#/chuoi">Chuỗi học tập</a></h2><span class="stk-tier">${esc(T.name)}</span><button class="ic" data-a="hideStreak" aria-label="Ẩn thẻ chuỗi học tập">✕</button></div>${s.newBadges?.length ? `<div class="note ok" role="status"><b>Chúc mừng!</b> Bạn vừa đạt huy hiệu: ${s.newBadges.map(b => esc(b.label)).join(', ')}.</div>` : ''}<div class="stk-main"><div class="stk-num"><b>${s.current}</b><span>ngày liên tiếp</span><p class="stk-sub">Kỷ lục: ${s.longest} ngày · Tổng ${s.total} ngày học</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(s.state === 'broken' ? 1 : t, TIERS[s.state === 'broken' ? 1 : t].size, { uid: 'card', wave: s.state === 'broken', acc })}</div></div><div class="stk-week" role="img" aria-label="${esc(weekAria)}">${week}</div><p class="stk-prog-lbl">${progTxt}</p><div class="stk-prog" role="progressbar" aria-valuenow="${ms.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Tiến độ tới mốc ${ms.next ? esc(ms.next.name) : 'cao nhất'}"><div class="stk-fill" style="width:${ms.pct}%"><svg class="stk-wave" viewBox="0 0 120 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 Q15 0 30 6 T60 6 T90 6 T120 6 V10 H0 Z" fill="#FFF" opacity=".55"/><path d="M60 6 Q75 0 90 6 T120 6 T150 6 T180 6 V10 H60 Z" fill="#FFF" opacity=".55"/></svg></div></div>${stateLine}${shieldLine}${cta}${badgesHtml(s)}</article>`;
+      ? `<p class="stk-note">${th('streak.start_small')}</p>`
+      : s.studied ? '' : `<p class="stk-note">${th('streak.not_studied_yet')}</p>`;
+  return `<article class="stk stk-t${cardTier}${extraCls ? ' ' + esc(extraCls) : ''}" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: s.current, tier: tierName(t) }))}"><div class="stk-top"><h2><a href="#/chuoi">${th('streak.streak_title')}</a></h2><span class="stk-tier">${esc(tierName(t))}</span><button class="ic" data-a="hideStreak" aria-label="${esc(ts('streak.hide_card'))}">✕</button></div>${s.newBadges?.length ? `<div class="note ok" role="status"><b>${th('streak.congrats')}</b> ${th('streak.new_badge_earned', { labels: s.newBadges.map(b => badgeLbl(b)).join(', ') })}</div>` : ''}<div class="stk-main"><div class="stk-num"><b>${s.current}</b><span>${th('streak.days_in_a_row', { count: s.current })}</span><p class="stk-sub">${th('streak.record_longest', { count: s.longest })} · ${th('streak.record_total', { count: s.total })}</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(s.state === 'broken' ? 1 : t, TIERS[s.state === 'broken' ? 1 : t].size, { uid: 'card', wave: s.state === 'broken', acc })}</div></div><div class="stk-week" role="img" aria-label="${esc(weekAria)}">${week}</div><p class="stk-prog-lbl">${progTxt}</p><div class="stk-prog" role="progressbar" aria-valuenow="${ms.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(ts('streak.progress_to_milestone', { milestone: ms.next ? msName(ms.next.n) : ts('streak.highest') }))}"><div class="stk-fill" style="width:${ms.pct}%"><svg class="stk-wave" viewBox="0 0 120 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 6 Q15 0 30 6 T60 6 T90 6 T120 6 V10 H0 Z" fill="#FFF" opacity=".55"/><path d="M60 6 Q75 0 90 6 T120 6 T150 6 T180 6 V10 H60 Z" fill="#FFF" opacity=".55"/></svg></div></div>${stateLine}${shieldLine}${cta}${badgesHtml(s)}</article>`;
 }
 
 /* ================= Hiệu ứng ăn mừng khi vừa hoàn thành (phần 3) =================
@@ -143,7 +163,7 @@ const PRAISE = [
   'Một ngày học nữa — chuỗi vẫn đang lớn lên.',
   'Tuyệt vời! Hôm nay bạn đã học xong.',
 ];
-export const praiseFor = n => PRAISE[Math.max(0, n || 0) % PRAISE.length];
+export const praiseFor = n => { const i = Math.max(0, n || 0) % PRAISE.length; return ts('streak.praise.' + i) || PRAISE[i]; };
 
 /** 7 ô thứ Hai–Chủ nhật của tuần này (chỉ để hiển thị trong hiệu ứng:
  * hôm nay đã học xong nên sáng lên, các ngày khác để mờ). */
@@ -152,7 +172,7 @@ function celWeek() {
   const dow = (d.getUTCDay() + 6) % 7, mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow));
   return Array.from({ length: 7 }, (_, i) => {
     const day = new Date(mon.getTime() + i * 864e5);
-    return { lbl: WD[i], num: day.getUTCDate(), today: i === dow };
+    return { lbl: wdLbl(i), num: day.getUTCDate(), today: i === dow };
   });
 }
 
@@ -193,13 +213,13 @@ export async function achievementImage(c) {
   x.drawImage(img, 190, 120, 700, 525);
   x.fillStyle = T.ink; x.textAlign = 'center';
   x.font = '700 84px system-ui, sans-serif';
-  x.fillText(String(c.name || 'Bạn').slice(0, 30), 540, 750);
+  x.fillText(String(c.name || ts('streak.you')).slice(0, 30), 540, 750);
   x.font = '700 140px system-ui, sans-serif';
-  x.fillText(`${c.current} ngày liên tiếp`, 540, 900);
+  x.fillText(ts('streak.canvas_days', { count: c.current }), 540, 900);
   x.font = '600 52px system-ui, sans-serif';
-  x.fillText(c.badge ? `Huy hiệu: ${c.badge.label}` : `Mốc: ${T.name}`, 540, 985);
+  x.fillText(c.badge ? th('streak.badge_label', { label: badgeLbl(c.badge) }) : th('streak.milestone_label', { tier: tierName(t) }), 540, 985);
   x.font = '500 40px system-ui, sans-serif'; x.fillStyle = T.sub;
-  x.fillText('EduMax — Chuỗi học tập', 540, 1052);
+  x.fillText(ts('streak.edumax_streak'), 540, 1052);
   return cv.toDataURL('image/png');
 }
 
@@ -211,10 +231,10 @@ export function celebrationHtml(c) {
   const t = tierOf(c.current), T = TIERS[t], ms = c.milestone || null;
   const week = celWeek().map(w => `<div class="stk-cel-wc${w.today ? ' today' : ''}"><b>${w.lbl}</b><span>${w.today ? '✓' : w.num}</span></div>`).join('');
   const badgeLine = !ms ? '' : c.badge
-    ? `<p class="stk-cel-badge" role="status">Huy hiệu mới: <b>${esc(c.badge.label)}</b> — ${esc(c.badge.desc)}</p>`
-    : `<p class="stk-cel-badge" role="status">Đạt mốc <b>${ms} ngày liên tiếp</b> — giữ vững ngôi ${esc(T.name)}!</p>`;
-  const dl = ms ? `<button class="btn stk-cel-dl" data-dl type="button">Tải ảnh thành tích</button>` : '';
-  return `<div class="stk-cel" role="dialog" aria-modal="true" aria-label="Chúc mừng chuỗi học tập"><div class="stk-cel-dim"></div><div class="stk-cel-card stk-t${t}" role="img" aria-label="Chuỗi ${c.current} ngày, đạt mốc ${esc(T.name)}"><div class="stk-cel-dol" aria-hidden="true">${dolphinSvg(t, 176, { uid: 'cel', acc: c.acc || null })}</div><p class="stk-cel-flip" aria-live="polite"><span class="stk-cel-old">${c.prev}</span><span class="stk-cel-arrow" aria-hidden="true">→</span><span class="stk-cel-new">${c.current}</span><span class="stk-cel-unit">ngày liên tiếp</span></p><div class="stk-cel-week" aria-label="Tuần này, hôm nay đã học xong">${week}</div><div class="stk-cel-bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="stk-cel-praise">${esc(praiseFor(c.current))}</p>${badgeLine}${dl}<p class="stk-cel-hint">Bấm bất kỳ đâu hoặc Esc để tiếp tục xem điểm</p><button class="stk-cel-sound" data-sound type="button" aria-pressed="${c.soundOn ? 'true' : 'false'}">Âm thanh: ${c.soundOn ? 'Bật' : 'Tắt'}</button></div><canvas class="stk-cel-conf" aria-hidden="true"></canvas></div>`;
+    ? `<p class="stk-cel-badge" role="status">${th('streak.new_badge')} <b>${esc(badgeLbl(c.badge))}</b> — ${esc(badgeDesc(c.badge))}</p>`
+    : `<p class="stk-cel-badge" role="status">${th('streak.reached_milestone')} <b>${th('streak.canvas_days', { count: ms })}</b> ${th('streak.keep_place')} ${esc(tierName(t))}!</p>`;
+  const dl = ms ? `<button class="btn stk-cel-dl" data-dl type="button">${th('streak.download_image')}</button>` : '';
+  return `<div class="stk-cel" role="dialog" aria-modal="true" aria-label="${esc(ts('streak.celebrate_title'))}"><div class="stk-cel-dim"></div><div class="stk-cel-card stk-t${t}" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: c.current, tier: tierName(t) }))}"><div class="stk-cel-dol" aria-hidden="true">${dolphinSvg(t, 176, { uid: 'cel', acc: c.acc || null })}</div><p class="stk-cel-flip" aria-live="polite"><span class="stk-cel-old">${c.prev}</span><span class="stk-cel-arrow" aria-hidden="true">→</span><span class="stk-cel-new">${c.current}</span><span class="stk-cel-unit">${th('streak.days_in_a_row', { count: c.current })}</span></p><div class="stk-cel-week" aria-label="${esc(ts('streak.cel_week_aria'))}">${week}</div><div class="stk-cel-bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="stk-cel-praise">${esc(praiseFor(c.current))}</p>${badgeLine}${dl}<p class="stk-cel-hint">${th('streak.tap_anywhere')}</p><button class="stk-cel-sound" data-sound type="button" aria-pressed="${c.soundOn ? 'true' : 'false'}">${th('streak.sound_label')} ${c.soundOn ? th('streak.sound_on') : th('streak.sound_off')}</button></div><canvas class="stk-cel-conf" aria-hidden="true"></canvas></div>`;
 }
 
 /** Pháo giấy trên canvas: tối đa 80 hạt, chạy `ms` mili-giây rồi xóa canvas.
@@ -280,14 +300,14 @@ export function showCelebration(c, opts = {}) {
       const b = e.target.closest('[data-sound]');
       const on = b.getAttribute('aria-pressed') !== 'true';
       b.setAttribute('aria-pressed', String(on));
-      b.textContent = `Âm thanh: ${on ? 'Bật' : 'Tắt'}`;
+      b.textContent = ts('streak.sound_toggle', { state: on ? ts('streak.sound_on') : ts('streak.sound_off') });
       if (on) playCheer();
       opts.onSound?.(on);
       return;
     }
     if (e.target.closest('[data-dl]')) {
       const b = e.target.closest('[data-dl]');
-      b.disabled = true; b.textContent = 'Đang tạo ảnh…';
+      b.disabled = true; b.textContent = ts('streak.creating_image');
       try {
         const url = await achievementImage(c);
         const a = document.createElement('a');
@@ -321,12 +341,12 @@ const ymShift = (ym, k) => { const [y, m] = ym.split('-').map(Number); const dt 
 const LV = n => n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : 3;
 const M_SHIELD = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z" fill="currentColor"/></svg>';
 const M_STATUS = {
-  studied: c => `đã học, ${c.count} việc`,
-  rest: () => 'ngày nghỉ tự động',
-  break: () => 'ngày nghỉ chung',
-  missed: () => 'bỏ lỡ',
-  today: () => 'hôm nay, chưa học',
-  future: () => 'chưa tới',
+  studied: c => th('streak.studied_tasks', { count: c.count }),
+  rest: () => th('streak.status_rest'),
+  break: () => th('streak.status_break'),
+  missed: () => th('streak.status_missed'),
+  today: () => th('streak.status_today'),
+  future: () => th('streak.status_future'),
 };
 export function streakPageHtml(d) {
   const t = tierOf(d.current), T = TIERS[t], maxTier = tierOf(d.longest);
@@ -338,20 +358,20 @@ export function streakPageHtml(d) {
   const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
   const cells = Array.from({ length: firstDow }, () => '<div class="stk-mc empty" aria-hidden="true"></div>').join('') + d.month.days.map(c => {
     const n = +c.day.slice(8);
-    const lbl = `${n}/${m}/${y}: ${(M_STATUS[c.status] || M_STATUS.future)(c)}`;
-    const inner = c.status === 'studied' ? `<b>${n}</b><span>${c.count} việc</span>`
+    const lbl = `${fmtDate(c.day)}: ${(M_STATUS[c.status] || M_STATUS.future)(c)}`;
+    const inner = c.status === 'studied' ? `<b>${n}</b><span>${c.count} ${th('streak.tasks_n', { count: c.count })}</span>`
       : c.status === 'rest' || c.status === 'break' ? `<b>${n}</b><span class="stk-mc-sh">${M_SHIELD}</span>`
       : `<b>${n}</b><span>${c.status === 'missed' ? '✕' : c.status === 'today' ? '•' : '·'}</span>`;
     return `<div class="stk-mc lv${LV(c.count)} st-${c.status}" title="${esc(lbl)}">${inner}</div>`;
   }).join('');
-  const badges = d.badgesAll.map(b => `<button type="button" class="stk-badge${b.earned ? ' earned' : ' locked'}" style="--ring:${esc(b.ring)}" title="${esc(b.desc)}${b.earned && b.at ? ` · đạt ngày ${esc(new Date(b.at + 7 * 36e5).toISOString().slice(0, 10).split('-').reverse().join('/'))}` : ''}" aria-label="${esc(b.label)}: ${b.earned ? 'đã đạt' : 'chưa đạt — ' + esc(b.desc)}"><img src="/logo.png" alt=""><b>${esc(b.label)}</b><span>${b.earned ? 'Đã đạt' : esc(b.desc)}</span></button>`).join('');
-  const cardPick = `<button type="button" class="stk-pick-opt${d.prefs?.card == null ? ' sel' : ''}" data-a="stkCard" data-tier="null" aria-pressed="${d.prefs?.card == null}">Mặc định (${esc(T.name)})</button>` + TIERS.map((tier, i) => {
+  const badges = d.badgesAll.map(b => `<button type="button" class="stk-badge${b.earned ? ' earned' : ' locked'}" style="--ring:${esc(b.ring)}" title="${esc(badgeDesc(b))}${b.earned && b.at ? esc(ts('streak.earned_on', { date: fmtDate(new Date(b.at + 7 * 36e5).toISOString().slice(0, 10)) })) : ''}" aria-label="${esc(badgeLbl(b))}: ${b.earned ? ts('streak.earned') : ts('streak.not_earned') + ' — ' + esc(badgeDesc(b))}"><img src="/logo.png" alt=""><b>${esc(badgeLbl(b))}</b><span>${b.earned ? ts('streak.earned') : esc(badgeDesc(b))}</span></button>`).join('');
+  const cardPick = `<button type="button" class="stk-pick-opt${d.prefs?.card == null ? ' sel' : ''}" data-a="stkCard" data-tier="null" aria-pressed="${d.prefs?.card == null}">${th('streak.card_default', { tier: tierName(t) })}</button>` + TIERS.map((tier, i) => {
     const open = i <= maxTier;
-    return `<span class="stk-swatch-wrap"><button type="button" class="stk-swatch${open ? '' : ' locked'}${d.prefs?.card === i ? ' sel' : ''}" style="background:linear-gradient(135deg, ${tier.grad[0]}, ${tier.grad[1]})" data-a="stkCard" data-tier="${i}" ${open ? '' : 'disabled'} aria-pressed="${d.prefs?.card === i}" aria-label="Màu thẻ: ${esc(tier.name)}${open ? '' : ' — chưa mở khóa'}"></button><span>${esc(tier.name)}</span></span>`;
+    return `<span class="stk-swatch-wrap"><button type="button" class="stk-swatch${open ? '' : ' locked'}${d.prefs?.card === i ? ' sel' : ''}" style="background:linear-gradient(135deg, ${tier.grad[0]}, ${tier.grad[1]})" data-a="stkCard" data-tier="${i}" ${open ? '' : 'disabled'} aria-pressed="${d.prefs?.card === i}" aria-label="${esc(ts('streak.card_color_label', { tier: tierName(i) }))}${open ? '' : esc(ts('streak.not_unlocked'))}"></button><span>${esc(tierName(i))}</span></span>`;
   }).join('');
-  const accPick = `<button type="button" class="stk-pick-opt${!acc ? ' sel' : ''}" data-a="stkAcc" data-acc="null" aria-pressed="${!acc}">Không dùng</button>` + ACCESSORIES.map(a => {
+  const accPick = `<button type="button" class="stk-pick-opt${!acc ? ' sel' : ''}" data-a="stkAcc" data-acc="null" aria-pressed="${!acc}">${th('streak.acc_none')}</button>` + ACCESSORIES.map(a => {
     const open = unlocked.includes(a.key);
-    return `<button type="button" class="stk-pick-opt${acc === a.key ? ' sel' : ''}${open ? '' : ' locked'}" data-a="stkAcc" data-acc="${a.key}" ${open ? '' : 'disabled'} aria-pressed="${acc === a.key}">${esc(a.label)}${open ? '' : ` · cần ${a.need} ngày`}</button>`;
+    return `<button type="button" class="stk-pick-opt${acc === a.key ? ' sel' : ''}${open ? '' : ' locked'}" data-a="stkAcc" data-acc="${a.key}" ${open ? '' : 'disabled'} aria-pressed="${acc === a.key}">${esc(accLabel(a.key))}${open ? '' : ' ' + th('streak.acc_need_days', { count: a.need })}</button>`;
   }).join('');
-  return `<div class="stk-page"><article class="stk stk-t${cardTier} stk-page-head" role="img" aria-label="Chuỗi ${d.current} ngày, đạt mốc ${esc(T.name)}"><div class="stk-main"><div class="stk-num"><b>${d.current}</b><span>ngày liên tiếp</span><p class="stk-sub">Kỷ lục: ${d.longest} ngày · Tổng ${d.total} ngày học</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(d.state === 'broken' ? 1 : t, TIERS[d.state === 'broken' ? 1 : t].size, { uid: 'page', wave: d.state === 'broken', acc })}</div></div>${/* --- Chuỗi học tập (phần 5): dòng khiên bảo vệ --- */ Number.isInteger(d.shields) ? `<p class="stk-shield" title="Mỗi tuần có 1 khiên, tự dùng khi lỡ một ngày; giữ tối đa 2.">${M_SHIELD}<span>Khiên bảo vệ: <b>${d.shields}</b></span></p>` : ''}${d.state === 'broken' ? `<p class="stk-note"><b>Mình bắt đầu lại nhé!</b> ${esc(d.brokenMsg || '')}</p>` : ''}</article><div class="card"><div class="row sp"><h2>Tháng ${m}/${y}</h2><div class="row"><a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, -1)}">‹ Tháng trước</a>${d.month.ym >= curYm ? '<span class="btn min" aria-disabled="true">Tháng sau ›</span>' : `<a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, 1)}">Tháng sau ›</a>`}</div></div><div class="stk-month" role="img" aria-label="Lịch tháng ${m}/${y}, màu đậm dần theo số việc đã làm">${WD.map(w => `<div class="stk-mc-h">${w}</div>`).join('')}${cells}</div><p class="mut sm" style="margin:10px 0 0">Màu đậm dần theo số việc đã làm · khiên là ngày nghỉ · ✕ bỏ lỡ · • hôm nay · · chưa tới.</p></div><div class="card"><h2>Bộ sưu tập huy hiệu</h2><div class="stk-badges">${badges}</div><p class="mut sm" style="margin:10px 0 0">Huy hiệu đã đạt rực màu và nghiêng nhẹ theo chuột. Chưa đạt thì màu xám, ghi điều kiện.</p></div><div class="card"><h2>Đổi màu thẻ và phụ kiện</h2><p class="mut sm">Chỉ đổi được màu và phụ kiện đã mở khóa theo chuỗi dài nhất của bạn. Không bán, không quay thưởng.</p><h3 class="mt">Màu thẻ</h3><div class="stk-pick-row">${cardPick}</div><h3 class="mt">Phụ kiện cá heo</h3><div class="stk-pick-row">${accPick}</div><h3 class="mt">Âm thanh và nhắc</h3><div class="stk-pick-row"><button type="button" class="btn stk-toggle" data-a="stkSound" aria-pressed="${d.prefs?.sound ? 'true' : 'false'}">Âm thanh ăn mừng: ${d.prefs?.sound ? 'Bật' : 'Tắt'}</button><button type="button" class="btn stk-toggle" data-a="stkRemind" aria-pressed="${d.prefs?.remind !== false ? 'true' : 'false'}">Nhắc giữ chuỗi: ${d.prefs?.remind !== false ? 'Bật' : 'Tắt'}</button></div></div></div>`;
+  return `<div class="stk-page"><article class="stk stk-t${cardTier} stk-page-head" role="img" aria-label="${esc(ts('streak.aria_days_milestone', { count: d.current, tier: tierName(t) }))}"><div class="stk-main"><div class="stk-num"><b>${d.current}</b><span>${th('streak.days_in_a_row', { count: d.current })}</span><p class="stk-sub">${th('streak.record_longest', { count: d.longest })} · ${th('streak.record_total', { count: d.total })}</p></div><div class="stk-dol" aria-hidden="true">${dolphinSvg(d.state === 'broken' ? 1 : t, TIERS[d.state === 'broken' ? 1 : t].size, { uid: 'page', wave: d.state === 'broken', acc })}</div></div>${/* --- Chuỗi học tập (phần 5): dòng khiên bảo vệ --- */ Number.isInteger(d.shields) ? `<p class="stk-shield" title="${esc(ts('streak.shield_title'))}">${M_SHIELD}<span>${th('streak.shield_label')} <b>${d.shields}</b></span></p>` : ''}${d.state === 'broken' ? `<p class="stk-note"><b>${th('streak.restart')}</b> <span lang="vi" data-user-content>${esc(d.brokenMsg || '')}</span></p>` : ''}</article><div class="card"><div class="row sp"><h2>${th('streak.month_title', { m, y })}</h2><div class="row"><a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, -1)}">${th('streak.prev_month')}</a>${d.month.ym >= curYm ? `<span class="btn min" aria-disabled="true">${th('streak.next_month')}</span>` : `<a class="btn min" href="#/chuoi?thang=${ymShift(d.month.ym, 1)}">${th('streak.next_month')}</a>`}</div></div><div class="stk-month" role="img" aria-label="${esc(ts('streak.month_cal_aria', { m, y }))}">${WD.map((w, i) => `<div class="stk-mc-h">${wdLbl(i)}</div>`).join('')}${cells}</div><p class="mut sm" style="margin:10px 0 0">${th('streak.month_legend')}</p></div><div class="card"><h2>${th('streak.badge_collection')}</h2><div class="stk-badges">${badges}</div><p class="mut sm" style="margin:10px 0 0">${th('streak.badge_collection_note')}</p></div><div class="card"><h2>${th('streak.change_colors')}</h2><p class="mut sm">${th('streak.change_colors_note')}</p><h3 class="mt">${th('streak.card_color')}</h3><div class="stk-pick-row">${cardPick}</div><h3 class="mt">${th('streak.dolphin_acc')}</h3><div class="stk-pick-row">${accPick}</div><h3 class="mt">${th('streak.sound_remind')}</h3><div class="stk-pick-row"><button type="button" class="btn stk-toggle" data-a="stkSound" aria-pressed="${d.prefs?.sound ? 'true' : 'false'}">${th('streak.sound_celebration', { state: d.prefs?.sound ? th('streak.sound_on') : th('streak.sound_off') })}</button><button type="button" class="btn stk-toggle" data-a="stkRemind" aria-pressed="${d.prefs?.remind !== false ? 'true' : 'false'}">${th('streak.remind_toggle', { state: d.prefs?.remind !== false ? th('streak.sound_on') : th('streak.sound_off') })}</button></div></div></div>`;
 }

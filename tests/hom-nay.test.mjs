@@ -507,6 +507,13 @@ const setNick = (username, nickname) => {
 // gieo điểm thẳng qua DB sau lần đọc đầu phải bỏ đệm trước khi đọc lại.
 const bustRank = async () => { await S.hr1('rankOptOut', { hidden: false }); };
 const monday = addDays(today, -((new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10))).getUTCDay() + 6) % 7));
+// Ngày gieo điểm trong mục xếp hạng: sd1/sd2/sd3 là 3 ngày trong tuần này, khác
+// hôm nay và khác nhau. Dùng monday/monday+1/monday+2 trực tiếp sẽ sai khi
+// hôm nay là thứ Hai/Ba/Tư (trùng hôm nay → số ngày bị tính gộp, hạng đồng
+// điểm đổi chỗ, test rớt dù máy chủ đúng). `today` vẫn giữ nguyên cho các
+// lượt cần điểm "hôm nay" (bảng ngày); monday gốc vẫn dùng cho nhãn kỳ/tuần trước.
+const weekDays = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(monday, i)).filter(d => d !== today);
+const [sd1, sd2, sd3] = weekDays;
 let clsR, clsR2, clsR3, clsB, clsG;
 const rowKeys = r => Object.keys(r).sort();
 
@@ -523,9 +530,9 @@ test('xếp hạng: bục 3 hạng đầu, đồng hạng, điểm/ngày, không
   seedDailyOn('hg1', today, 10); seedDailyOn('hg2', today, 6); // khối 11 chỉ có 2 em có điểm — để kiểm tra biệt danh ngoài lớp
   // Tuần này (lớp 10A9): hr1 30đ/3 ngày, hr2 20đ/2 ngày, hr6 10đ/1 ngày,
   // hr3 = hr4 8đ/1 ngày (đồng hạng), hr5 6đ/1 ngày (đứng cuối duy nhất).
-  seedDailyOn('hr1', today, 10); seedDailyOn('hr1', monday, 10); seedDailyOn('hr1', addDays(monday, 1), 10);
-  seedDailyOn('hr2', today, 10); seedDailyOn('hr2', monday, 10);
-  seedDailyOn('hr6', monday, 10);
+  seedDailyOn('hr1', today, 10); seedDailyOn('hr1', sd1, 10); seedDailyOn('hr1', sd2, 10);
+  seedDailyOn('hr2', today, 10); seedDailyOn('hr2', sd1, 10);
+  seedDailyOn('hr6', sd1, 10);
   seedDailyOn('hr3', today, 8); seedDailyOn('hr4', today, 8); seedDailyOn('hr5', today, 6);
   const w = await S.hr1('rankData', { board: 'daily', period: 'week', scope: 'class' });
   assert.equal(w.period, 'week'); assert.equal(w.scope, 'class'); assert.equal(w.classId, clsR); assert.equal(w.total, 6);
@@ -554,10 +561,10 @@ test('xếp hạng: bục 3 hạng đầu, đồng hạng, điểm/ngày, không
 
 test('xếp hạng: bằng điểm thì nhiều ngày hơn đứng trên; tăng/giảm hạng so với kỳ trước', async () => {
   // hr6 thêm 1 ngày → 20đ/2 ngày, đồng hạng 2 với hr2. hr4 thêm 3 ngày → 30đ/4 ngày, vượt hr1.
-  seedDailyOn('hr6', addDays(monday, 1), 10);
-  seedDailyOn('hr4', monday, 10); seedDailyOn('hr4', addDays(monday, 1), 10); seedDailyOn('hr4', addDays(monday, 2), 2);
+  seedDailyOn('hr6', sd2, 10);
+  seedDailyOn('hr4', sd1, 10); seedDailyOn('hr4', sd2, 10); seedDailyOn('hr4', sd3, 2);
   // hr5 thêm 1 ngày → 8đ/2 ngày, đứng trên hr3 (8đ/1 ngày).
-  seedDailyOn('hr5', monday, 2);
+  seedDailyOn('hr5', sd1, 2);
   // Tuần trước: hr5 20đ/2 ngày (hạng 1), hr3 10đ/1 ngày (hạng 2); hr1/hr2/hr4/hr6 không có điểm tuần trước.
   const pm = addDays(monday, -7);
   seedDailyOn('hr5', pm, 10); seedDailyOn('hr5', addDays(pm, 1), 10);
@@ -710,7 +717,7 @@ test('xếp hạng: bảng Chăm học ẩn khi sổ điểm trống, hiện khi
   // Bảng Làm đề không bị ảnh hưởng khi sổ điểm trống.
   const d = await S.hr1('rankData', { board: 'daily', period: 'week', scope: 'class' });
   assert.ok(d.total > 0);
-  seedGolden('hr1', today, 5); seedGolden('hr1', monday, 3); seedGolden('hr2', today, 4); seedGolden('hr3', today, 4);
+  seedGolden('hr1', today, 5); seedGolden('hr1', sd1, 3); seedGolden('hr2', today, 4); seedGolden('hr3', today, 4);
   const g = await S.hr1('rankData', { board: 'golden', period: 'week', scope: 'class' });
   assert.equal(g.goldenAvailable, true); assert.equal(g.total, 3);
   assert.deepEqual([g.podium[0].name, g.podium[0].points, g.podium[0].days], ['Hạng Một', 8, 2]);
@@ -732,8 +739,11 @@ test('xếp hạng: nộp sau nửa đêm vẫn tính cho ngày bắt đầu (ng
   await bustRank();
   const dy = await S.hr10('rankData', { board: 'daily', period: 'day', scope: 'class' });
   assert.equal(dy.me.rank, null); // hôm nay em chưa có điểm
-  const wk = await S.hr10('rankData', { board: 'daily', period: 'week', scope: 'class' });
-  assert.equal(wk.me.points, 8); assert.equal(wk.me.days, 1); // tuần này tính cho ngày hôm qua
+  // Hôm qua có thể thuộc tuần trước (khi hôm nay là thứ Hai): kiểm tra bảng
+  // của kỳ chứa ngày bộ đề (tuần này, cùng tháng thì bảng tháng, không thì bảng học kỳ).
+  const period = yday >= monday ? 'week' : (yday.slice(0, 7) === today.slice(0, 7) ? 'month' : 'semester');
+  const wk = await S.hr10('rankData', { board: 'daily', period, scope: 'class' });
+  assert.equal(wk.me.points, 8); assert.equal(wk.me.days, 1); // tính cho ngày hôm qua (ngày của bộ đề), không phải ngày nộp
 });
 
 test('xếp hạng: đệm 60 giây + nộp đề hôm nay thì bỏ đệm', async () => {
@@ -837,11 +847,11 @@ test('trang hôm nay giáo viên: kỳ thi đang mở, bài chờ chấm, chờ 
   db.prepare('UPDATE members SET joined=? WHERE class_id=? AND user_id=?').run(Date.now() - 10 * 864e5, clsT5B, uidOf('t5d'));
   const { pass: pC } = await admin('createUser', { username: 't5c', name: 'Em C Năm', role: 'student' });
   db.prepare("INSERT INTO members VALUES(?,?,'pending',?)").run(clsT5, uidOf('t5c'), Date.now());
-  const contestId = (await A('createContest', { title: 'Kiểm tra 15 phút', sets: [{ exam_id: toanId, duration: 15 }], class_ids: [clsT5], open_at: Date.now() - 3600e3, close_at: Date.now() + 3 * 3600e3, max_attempts: 1, monitor: 'log', reveal: 'after' })).id;
+  const contestId = (await A('createContest', { title: 'Kiểm tra 15 phút', sets: [{ exam_id: toanId, duration: 15 }], class_ids: [clsT5], open_at: Date.now() - 3600e3, close_at: Math.min(Date.now() + 3 * 3600e3, Date.parse(today + 'T16:59:00Z')), max_attempts: 1, monitor: 'log', reveal: 'after' })).id;
   await A('createContest', { title: 'Kiểm tra ngày mai', sets: [{ exam_id: toanId, duration: 15 }], class_ids: [clsT5], open_at: Date.now() - 3600e3, close_at: Date.parse(addDays(today, 1) + 'T16:00:00Z'), max_attempts: 1, monitor: 'log', reveal: 'after' });
   const cSet = db.prepare('SELECT id FROM sets WHERE contest_id=?').get(contestId).id;
   db.prepare("INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,submitted,saved,ord,score,correct,total,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)").run(randomUUID(), cSet, uidOf('t5a'), 'contest', Date.now() - 600000, Date.now() - 540000, Date.now(), '{}', '{"q":[],"o":{}}', 8, 4, 5);
-  essayId = (await A('saveEssay', { class_id: clsT5, title: 'Viết đoạn văn', due: Date.now() + 2 * 3600e3, questions: [{ text: 'Viết đoạn văn 200 chữ.', max: 10 }] })).id;
+  essayId = (await A('saveEssay', { class_id: clsT5, title: 'Viết đoạn văn', due: Math.min(Date.now() + 2 * 3600e3, Date.parse(today + 'T16:59:00Z')), questions: [{ text: 'Viết đoạn văn 200 chữ.', max: 10 }] })).id;
   await A('essayAction', { id: essayId, do: 'open' });
   essayQid = (await A('essay', { id: essayId })).questions[0].id;
   await S.t5a('saveEssaySub', { id: essayId, answers: { [essayQid]: { text: 'Bài làm của em A.' } }, submit: true });

@@ -2,13 +2,13 @@
 // Chỉ kích hoạt dưới 900px; không đổi API, phân quyền hay cách tính điểm.
 // Nạp qua <script type="module" src="/js/mobile.js"> (xem .preview/mobile/WIRING.md).
 import { $, $$, api, html, put, raw, st, ic, PATHS } from './core.js';
-import { tStr } from './i18n.js'; /* --- Sửa iPhone 27/12 (R-024): nhãn "Hôm nay" qua tStr() — t() trả Raw object, gán vào template literal thường sẽ thành "[object Object]". --- */
+import { t, tHtml, tStr } from './i18n.js';
 import { BELL, notifPageHtml, createPager } from './bell.js'; /* --- Sửa thông báo 27/12: dòng thông báo + chia trang dùng chung với bản desktop; icon chuông dùng chung với sidebar từ lần sửa iPhone (R-024). --- */
 
 const MQ = matchMedia('(max-width: 900px)');
 /* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
    đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
-const APP_VERSION = '2026.12.27-notif.1';
+const APP_VERSION = '2026.12.27-i18n.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
@@ -16,33 +16,33 @@ const isTake = () => pathOf().startsWith('/lam-bai/');
 const sleep0 = () => new Promise(r => requestAnimationFrame(r));
 
 /* ---------- Thanh dưới ---------- */
-const NAV_S = [
-  { h: PATHS.today, icon: 'home', label: 'Hôm nay', i18n: 'mobile.today', match: p => p === '/' || p === '/hom-nay' },
-  { h: '/ky-thi', icon: 'cal', label: 'Bài tập', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') || p.startsWith('/vao-thi') },
-  { h: '/luyen-de', icon: 'bank', label: 'Luyện tập', match: p => p === '/luyen-de' || p.startsWith('/luyen/') || p.startsWith('/ngan-hang/') },
-  { h: '/tai-lieu', icon: 'book', label: 'Học liệu', match: p => p === '/tai-lieu' || p.startsWith('/tai-lieu/') },
+const NAV_S = () => [
+  { h: PATHS.today, icon: 'home', label: tStr('mobile.today'), match: p => p === '/' || p === '/hom-nay' },
+  { h: '/ky-thi', icon: 'cal', label: tStr('mobile.bai_tap'), match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') || p.startsWith('/vao-thi') },
+  { h: '/luyen-de', icon: 'bank', label: tStr('mobile.luyen_tap'), match: p => p === '/luyen-de' || p.startsWith('/luyen/') || p.startsWith('/ngan-hang/') },
+  { h: '/tai-lieu', icon: 'book', label: tStr('material.hoc_lieu'), match: p => p === '/tai-lieu' || p.startsWith('/tai-lieu/') },
 ];
-const NAV_T = [
-  { h: PATHS.today, icon: 'home', label: 'Hôm nay', i18n: 'mobile.today', match: p => p === '/' || p === '/hom-nay' },
-  { h: '/lop-hoc', icon: 'cls', label: 'Lớp', match: p => p === '/lop-hoc' || p.startsWith('/lop-hoc/') },
+const NAV_T = () => [
+  { h: PATHS.today, icon: 'home', label: tStr('mobile.today'), match: p => p === '/' || p === '/hom-nay' },
+  { h: '/lop-hoc', icon: 'cls', label: tStr('mobile.lop'), match: p => p === '/lop-hoc' || p.startsWith('/lop-hoc/') },
   { plus: true },
-  { h: '/ky-thi', icon: 'cal', label: 'Kỳ thi', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') },
+  { h: '/ky-thi', icon: 'cal', label: tStr('mobile.ky_thi'), match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') },
 ];
-const MORE_S = [
-  ['/lop-hoc', 'cls', 'Lớp của tôi', 'Mã lớp và bài được giao'], ['/vao-thi', 'key', 'Vào thi bằng mã', 'Nhập mã 6 ký tự giáo viên gửi'],
-  ['/so-cau-sai', 'redo', 'Sổ câu sai', 'Ôn lại câu đã làm sai'], ['/tu-luan', 'pen', 'Tự luận', 'Bài tự luận cần nộp'],
-  ['/ket-qua', 'check', 'Kết quả', 'Điểm và lời giải các bài đã nộp'], ['/gop-y', 'chat', 'Góp ý phần mềm', 'Gửi góp ý cho EduMax'],
+const MORE_S = () => [
+  ['/lop-hoc', 'cls', tStr('mobile.lop_cua_toi'), tStr('mobile.ma_lop_va_bai_duoc_giao')], ['/vao-thi', 'key', tStr('mobile.vao_thi_bang_ma'), tStr('mobile.nhap_ma_6_ky_tu_giao_vien_gui')],
+  ['/so-cau-sai', 'redo', tStr('mobile.so_cau_sai'), tStr('mobile.on_lai_cau_da_lam_sai')], ['/tu-luan', 'pen', tStr('mobile.tu_luan'), tStr('mobile.bai_tu_luan_can_nop')],
+  ['/ket-qua', 'check', tStr('mobile.ket_qua'), tStr('mobile.diem_va_loi_giai_cac_bai_da_nop')], ['/gop-y', 'chat', tStr('mobile.gop_y_phan_mem'), tStr('mobile.gui_gop_y_cho_edumax')],
 ];
-const MORE_T = [
-  ['/thu-vien', 'folder', 'Đề của tôi', 'Đề thi và file Word'], ['/tu-luan', 'pen', 'Tự luận', 'Bài tự luận của lớp'],
-  ['/tai-lieu', 'book', 'Học liệu', 'Tài liệu cho học sinh'], ['/luyen-de', 'bank', 'Ngân hàng đề chung', 'Đề chia sẻ đã duyệt'],
-  ['/gop-y', 'chat', 'Góp ý phần mềm', 'Gửi góp ý cho EduMax'],
-  ['/mon-hoc', 'tag', 'Môn học', 'Môn, cây kiến thức, bảng tiêu chí'], ['/thung-rac', 'trash', 'Thùng rác', 'Khôi phục mục đã xóa'],
+const MORE_T = () => [
+  ['/thu-vien', 'folder', tStr('mobile.de_cua_toi'), tStr('mobile.de_thi_va_file_word')], ['/tu-luan', 'pen', tStr('mobile.tu_luan'), tStr('mobile.bai_tu_luan_cua_lop')],
+  ['/tai-lieu', 'book', tStr('material.hoc_lieu'), tStr('mobile.tai_lieu_cho_hoc_sinh')], ['/luyen-de', 'bank', tStr('material.ngan_hang_de_chung'), tStr('mobile.de_chia_se_da_duyet')],
+  ['/gop-y', 'chat', tStr('mobile.gop_y_phan_mem'), tStr('mobile.gui_gop_y_cho_edumax')],
+  ['/mon-hoc', 'tag', tStr('material.mon_hoc'), tStr('mobile.mon_cay_kien_thuc_bang_tieu_chi')], ['/thung-rac', 'trash', tStr('mobile.thung_rac'), tStr('mobile.khoi_phuc_muc_da_xoa')],
 ];
-const MORE_A = [...MORE_T, ['/nguoi-dung', 'users', 'Người dùng', 'Tài khoản giáo viên, học sinh'], ['/duyet-de', 'check', 'Duyệt đề & báo lỗi', 'Đề chia sẻ chờ duyệt']];
-const CREATE = [
-  ['/ky-thi/moi', 'cal', 'Giao bài', 'Tổ chức thi hoặc giao bài tập'], ['/de/moi', 'pen', 'Soạn đề', 'Soạn đề mới từ đầu'],
-  ['/nhap-word', 'img', 'Nhập Word', 'Tải file Word để tách câu hỏi'], ['/lop-hoc?tao=1', 'cls', 'Tạo lớp', 'Tạo lớp rồi gửi mã cho học sinh'],
+const MORE_A = () => [...MORE_T(), ['/nguoi-dung', 'users', 'Người dùng', 'Tài khoản giáo viên, học sinh'], ['/duyet-de', 'check', 'Duyệt đề & báo lỗi', 'Đề chia sẻ chờ duyệt']];
+const CREATE = () => [
+  ['/ky-thi/moi', 'cal', tStr('mobile.giao_bai'), tStr('mobile.to_chuc_thi_hoac_giao_bai_tap')], ['/de/moi', 'pen', tStr('mobile.soan_de'), tStr('mobile.soan_de_moi_tu_dau')],
+  ['/nhap-word', 'img', tStr('mobile.nhap_word'), tStr('mobile.tai_file_word_de_tach_cau_hoi')], ['/lop-hoc?tao=1', 'cls', tStr('class.create'), tStr('mobile.tao_lop_roi_gui_ma_cho_hoc_sinh')],
 ];
 let builtRole = null;
 
@@ -52,13 +52,13 @@ function ensureNav() {
   const role = st.me.role;
   if (nav && builtRole === role) { updateActive(); return; }
   nav?.remove();
-  const items = role === 'student' ? NAV_S : NAV_T;
+  const items = role === 'student' ? NAV_S() : NAV_T();
   const el = document.createElement('nav');
-  el.className = 'mnav'; el.setAttribute('aria-label', 'Điều hướng chính trên điện thoại');
+  el.className = 'mnav'; el.setAttribute('aria-label', tStr('mobile.dieu_huong_chinh_tren_dien_thoai'));
   el.innerHTML = items.map(it => it.plus
-    ? `<span class="mnav-plus"><button type="button" data-m="plus" aria-label="Tạo mới: giao bài, soạn đề, nhập Word, tạo lớp">${ic('plus')}</button></span>`
-    : `<a href="#${it.h}" data-mnav="${it.h}">${ic(it.icon)}<span>${it.i18n ? tStr(it.i18n) : it.label}</span></a>`).join('')
-    + `<button type="button" class="mnav-it" data-m="more" aria-label="Thêm">${ic('dots')}<span>Thêm</span></button>`;
+    ? `<span class="mnav-plus"><button type="button" data-m="plus" aria-label="${tHtml('mobile.tao_moi_aria')}">${ic('plus')}</button></span>`
+    : `<a href="#${it.h}" data-mnav="${it.h}">${ic(it.icon)}<span>${it.label}</span></a>`).join('')
+    + `<button type="button" class="mnav-it" data-m="more" aria-label="${tHtml('mobile.them')}">${ic('dots')}<span>${tHtml('mobile.them')}</span></button>`;
   document.body.append(el);
   builtRole = role;
   updateActive();
@@ -66,11 +66,11 @@ function ensureNav() {
 function updateActive() {
   const p = pathOf(); let any = false;
   $$('.mnav a[data-mnav]').forEach(a => {
-    const it = (st.me?.role === 'student' ? NAV_S : NAV_T).find(x => x.h === a.dataset.mnav);
+    const it = (st.me?.role === 'student' ? NAV_S() : NAV_T()).find(x => x.h === a.dataset.mnav);
     const on = !!it && !it.plus && it.match(p); a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); any = any || on;
   });
   const more = $('.mnav [data-m="more"]');
-  if (more) { const moreItems = st.me?.role === 'student' ? MORE_S : st.me?.role === 'admin' ? MORE_A : MORE_T; const on = !any && moreItems.some(([h]) => p === h || p.startsWith(h + '/') || (h === '/thu-vien' && /^\/(de|nhap-word)/.test(p)) || (h === '/luyen-de' && /^\/(luyen|ngan-hang)\//.test(p))); more.classList.toggle('on', on); }
+  if (more) { const moreItems = st.me?.role === 'student' ? MORE_S() : st.me?.role === 'admin' ? MORE_A() : MORE_T(); const on = !any && moreItems.some(([h]) => p === h || p.startsWith(h + '/') || (h === '/thu-vien' && /^\/(de|nhap-word)/.test(p)) || (h === '/luyen-de' && /^\/(luyen|ngan-hang)\//.test(p))); more.classList.toggle('on', on); }
   document.body.classList.toggle('m-home', p === '/');
   document.body.classList.toggle('mnav-off', isTake());
 }
@@ -83,7 +83,7 @@ function openSheet({ title, body, foot, actions }) {
   const opener = document.activeElement;
   const back = document.createElement('div'); back.className = 'msheet-back';
   const el = document.createElement('div'); el.className = 'msheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title);
-  put(el, html`<div class="grab" aria-hidden="true"></div><div class="sh-hd"><h2>${title}</h2><span class="sh-hd-act">${actions || ''}<button type="button" class="ic" data-sh-close aria-label="Đóng">${ic('x')}</button></span></div><div class="sh-bd">${body}</div>${foot ? html`<div class="sh-foot">${foot}</div>` : ''}`);
+  put(el, html`<div class="grab" aria-hidden="true"></div><div class="sh-hd"><h2>${title}</h2><span class="sh-hd-act">${actions || ''}<button type="button" class="ic" data-sh-close aria-label="${t('common.close')}">${ic('x')}</button></span></div><div class="sh-bd">${body}</div>${foot ? html`<div class="sh-foot">${foot}</div>` : ''}`);
   document.body.append(back, el);
   if (prevOverflow === null) { prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'; }
   const keyH = e => {
@@ -145,7 +145,7 @@ function ensureTop() {
   if (topOrig === null) topOrig = top.innerHTML;
   if (top.dataset.mob) { updateTitle(); return; }
   top.dataset.mob = '1';
-  put(top, html`<button type="button" class="ic mt-back" data-m="back" aria-label="Quay lại"><span style="display:inline-flex;transform:rotate(-90deg)">${ic('up')}</span></button><div class="mt-title"><b></b><small></small></div><button type="button" class="ic" data-g="find" aria-label="Tìm kiếm">${ic('find')}</button><button type="button" class="ic mbell" data-m="bell" aria-label="Thông báo"><span class="bell-ic">${raw(BELL)}</span><span class="bdg" hidden></span></button>`);
+put(top, html`<button type="button" class="ic mt-back" data-m="back" aria-label="${t('mobile.quay_lai')}"><span style="display:inline-flex;transform:rotate(-90deg)">${ic('up')}</span></button><div class="mt-title"><b></b><small></small></div><button type="button" class="ic" data-g="find" aria-label="${t('mobile.tim_kiem')}">${ic('find')}</button><button type="button" class="ic mbell" data-m="bell" aria-label="${t('mobile.thong_bao')}"><span class="bell-ic">${raw(BELL)}</span><span class="bdg" hidden></span></button>`);
   updateTitle(); updateBadge();
 }
 function updateTitle() {
@@ -154,7 +154,7 @@ function updateTitle() {
   const b = $('b', t), s = $('small', t);
   const bt = (document.title || 'EduMax').replace(/ · EduMax$/, '');
   if (b.textContent !== bt) b.textContent = bt;
-  const roleLabel = st.me ? { s: 'Học sinh', t: 'Giáo viên', a: 'Quản trị viên' }[st.me.role[0]] || '' : '';
+  const roleLabel = st.me ? { s: tStr('mobile.hoc_sinh'), t: tStr('mobile.giao_vien'), a: tStr('mobile.quan_tri_vien') }[st.me.role[0]] || '' : '';
   if (s.textContent !== roleLabel) s.textContent = roleLabel;
 }
 async function updateBadge() {
@@ -278,15 +278,15 @@ function init() {
     const m = b.dataset.m;
     if (m === 'back') { if (history.length > 1) history.back(); else location.hash = '#/'; }
     else if (m === 'bell') openNotices();
-    else if (m === 'plus') openSheet({ title: 'Tạo mới', body: sheetItems(CREATE) });
+    else if (m === 'plus') openSheet({ title: tStr('mobile.tao_moi'), body: sheetItems(CREATE()) });
     else if (m === 'more') {
-      const items = st.me?.role === 'student' ? MORE_S : st.me?.role === 'admin' ? MORE_A : MORE_T;
+      const items = st.me?.role === 'student' ? MORE_S() : st.me?.role === 'admin' ? MORE_A() : MORE_T();
       openSheet({
-        title: 'Thêm', body: html`${sheetItems(items)}
-        <button type="button" class="mi" data-g="nav"><span class="mi-ic">${ic('menu')}</span><span class="grow"><b>Menu bên</b><small>Toàn bộ mục và tài khoản</small></span></button>
-        <button type="button" class="mi" data-g="account"><span class="mi-ic">${ic('user')}</span><span class="grow"><b>Tài khoản của tôi</b><small>Đổi mật khẩu, bảng màu</small></span></button>
-        <button type="button" class="mi" data-g="dark"><span class="mi-ic">${ic('moon')}</span><span class="grow"><b>Sáng / tối</b><small>Đổi giao diện</small></span></button>
-        <button type="button" class="mi dan" data-g="logout"><span class="mi-ic">${ic('out')}</span><span class="grow"><b>Đăng xuất</b></span></button>
+title: tStr('mobile.them'), body: html`${sheetItems(items)}
+        <button type="button" class="mi" data-g="nav"><span class="mi-ic">${ic('menu')}</span><span class="grow"><b>${t('mobile.menu_ben')}</b><small>${t('mobile.toan_bo_muc_va_tai_khoan')}</small></span></button>
+        <button type="button" class="mi" data-g="account"><span class="mi-ic">${ic('user')}</span><span class="grow"><b>${t('mobile.tai_khoan_cua_toi')}</b><small>${t('mobile.doi_mat_khau_bang_mau')}</small></span></button>
+        <button type="button" class="mi" data-g="dark"><span class="mi-ic">${ic('moon')}</span><span class="grow"><b>${t('mobile.sang_toi')}</b><small>${t('mobile.doi_giao_dien')}</small></span></button>
+        <button type="button" class="mi dan" data-g="logout"><span class="mi-ic">${ic('out')}</span><span class="grow"><b>${t('auth.wait.logout')}</b></span></button>
         <p class="mut sm" style="text-align:center;padding:12px 0 2px">EduMax · phiên bản ${APP_VERSION}</p>` });
     }
   });

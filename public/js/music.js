@@ -4,6 +4,7 @@
  * vào file này sau; khởi tạo một lần qua <script type="module"> trong
  * index.html — xem .preview/music/WIRING.md (không sửa public/js/app.js). */
 import { $, api, upload, html, confirm, toast, reload, st } from './core.js';
+import { t, tHtml, tStr, setLang, getLang } from './i18n.js';
 
 const GROUP_LABEL = { focus: 'Tập trung', relax: 'Thư giãn', nature: 'Âm thanh thiên nhiên', season: 'Theo mùa' };
 const day = s => (s || '').split('-').reverse().join('/');
@@ -13,37 +14,37 @@ const day = s => (s || '').split('-').reverse().join('/');
  * chưa bấm phát thì không tải byte nhạc nào. */
 export function musicAdminCard(MU) {
   if (!MU) return '';
-  return html`<div class="card" id="musicAdmin"><div class="row sp"><h2>Quản lý nhạc nền</h2><label class="chk" style="margin:0"><input type="checkbox" data-change="muToggle" ${MU.enabled ? 'checked' : ''}><span>Bật nhạc nền cho mọi người</span></label></div>
-  <p class="mut sm">Chỉ quản trị viên tải nhạc lên. Mỗi bài bắt buộc có “Nguồn và giấy phép” kèm liên kết thì mới đăng được. Không tải nhạc từ YouTube, Spotify, Zing MP3 hay trang khác — bài thử tự tạo bằng mã: chạy <code>node scripts/make-sample-music.mjs</code> rồi tải file lên đây.</p>
-  ${MU.tracks.length ? html`<div class="tw"><table><thead><tr><th>Bài</th><th>Nhóm</th><th>Trạng thái</th><th>Nghe thử</th><th></th></tr></thead><tbody>${MU.tracks.map((t, i) => html`<tr><td class="t0"><b>${t.title}</b><small>${t.artist} · Nguồn: <a href="${t.license_url}" target="_blank" rel="noopener">${t.source}</a></small></td><td>${GROUP_LABEL[t.grp] || t.grp}${t.grp === 'season' && t.season_label ? html`<small> · ${t.season_label}</small>` : ''}</td><td>${t.hidden ? 'Đã ẩn' : 'Đang hiện'}</td><td><audio controls preload="none" src="/file/${t.file_id}" style="width:180px;height:32px" aria-label="Nghe thử ${t.title}"></audio></td><td><div class="row"><button class="btn min" data-a="muUp" data-i="${t.id}" ${i === 0 ? 'disabled' : ''} aria-label="Đưa ${t.title} lên trên">↑</button><button class="btn min" data-a="muDown" data-i="${t.id}" ${i === MU.tracks.length - 1 ? 'disabled' : ''} aria-label="Đưa ${t.title} xuống dưới">↓</button><button class="btn min" data-a="muHide" data-i="${t.id}">${t.hidden ? 'Hiện lại' : 'Ẩn'}</button><button class="btn min dan" data-a="muDel" data-i="${t.id}">Xóa</button></div></td></tr>`)}</tbody></table></div>` : html`<p class="mut">Chưa có bài nhạc nào. Tải bài đầu tiên ở dưới.</p>`}
-  <h3 class="mt">Đăng bài nhạc mới</h3>
-  <div class="row" style="align-items:flex-end"><label class="f grow" style="margin:0"><span>Tệp MP3 hoặc M4A (tối đa 10 MB)</span><input type="file" id="muFile" accept=".mp3,.m4a,audio/mpeg,audio/mp4"></label><label class="f" style="margin:0"><span>Tên bài</span><input id="muTitle" maxlength="200" placeholder="Bài thử — tự tạo bằng mã"></label><label class="f" style="margin:0"><span>Tác giả</span><input id="muArtist" maxlength="200" placeholder="EduMax (bản im lặng để thử)"></label></div>
-  <div class="row mt" style="align-items:flex-end"><label class="f" style="margin:0"><span>Nhóm</span><select id="muGrp" data-change="muGrp">${Object.entries(GROUP_LABEL).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label><label class="f" id="muSeasonWrap" style="margin:0" hidden><span>Mùa</span><select id="muSeason">${MU.seasons.map(s => html`<option value="${s.id}">${s.label} · ${day(s.start_day)} – ${day(s.end_day)}</option>`)}</select></label><label class="f grow" style="margin:0"><span>Nguồn và giấy phép (bắt buộc)</span><input id="muSource" maxlength="500" placeholder="Ví dụ: Tự tạo bằng mã — khung MP3 im lặng"></label><label class="f grow" style="margin:0"><span>Liên kết giấy phép (bắt buộc, http/https)</span><input id="muLicense" maxlength="500" placeholder="https://…"></label><button class="btn pri" data-a="muSave">Đăng bài</button></div>
-  <h3 class="mt">Nhạc theo mùa</h3>
-  ${MU.seasons.length ? html`<ul class="list">${MU.seasons.map(s => html`<li><div class="grow"><b>${s.label}</b><span class="sub">${day(s.start_day)} – ${day(s.end_day)}</span></div><button class="btn min dan" data-a="muSeasonDel" data-i="${s.id}">Xóa mùa</button></li>`)}</ul>` : html`<p class="mut">Chưa đặt mùa nào. Đúng dịp, nhóm Theo mùa sẽ lên đầu danh sách nhạc; hết ngày tự ẩn.</p>`}
-  <div class="row" style="align-items:flex-end"><label class="f" style="margin:0"><span>Mùa</span><select id="muSeasonLabel">${MU.seasonsAllowed.map(s => html`<option>${s}</option>`)}</select></label><label class="f" style="margin:0"><span>Từ ngày</span><input type="date" id="muSeasonStart"></label><label class="f" style="margin:0"><span>Đến ngày</span><input type="date" id="muSeasonEnd"></label><button class="btn" data-a="muSeasonSave">Đặt mùa</button></div>
-  <p class="mut sm">Mục Ghi công: bảng nhạc của học sinh/giáo viên hiện nguồn và giấy phép của từng bài đang nghe.</p></div>`;
+  return html`<div class="card" id="musicAdmin"><div class="row sp"><h2>${t('music.quan_ly_nhac_nen')}</h2><label class="chk" style="margin:0"><input type="checkbox" data-change="muToggle" ${MU.enabled ? 'checked' : ''}><span>${t('music.bat_nhac_nen_cho_moi_nguoi')}</span></label></div>
+  <p class="mut sm">${t('music.chi_quan_tri_vien_tai_nhac')} <code>node scripts/make-sample-music.mjs</code> ${t('music.roi_tai_file_len_day')}</p>
+  ${MU.tracks.length ? html`<div class="tw"><table><thead><tr><th>${t('music.bai')}</th><th>${t('music.nhom')}</th><th>${t('music.trang_thai')}</th><th>${t('music.nghe_thu')}</th><th></th></tr></thead><tbody>${MU.tracks.map((t, i) => html`<tr><td class="t0"><b lang="vi" data-user-content>${t.title}</b><small>${t.artist} ${t('music.nguon_a_href')} <a href="${t.license_url}" target="_blank" rel="noopener">${t.source}</a></small></td><td>${GROUP_LABEL[t.grp] || t.grp}${t.grp === 'season' && t.season_label ? html`<small> · ${t.season_label}</small>` : ''}</td><td>${t.hidden ? tStr('music.da_an') : tStr('music.dang_hien')}</td><td><audio controls preload="none" src="/file/${t.file_id}" style="width:180px;height:32px" aria-label="${t('music.nghe_thu')} ${t.title}"></audio></td><td><div class="row"><button class="btn min" data-a="muUp" data-i="${t.id}" ${i === 0 ? 'disabled' : ''} aria-label="${t('music.dua_len_tren', { title: esc(t.title) })}">↑</button><button class="btn min" data-a="muDown" data-i="${t.id}" ${i === MU.tracks.length - 1 ? 'disabled' : ''} aria-label="${t('music.dua_xuong_duoi', { title: esc(t.title) })}">↓</button><button class="btn min" data-a="muHide" data-i="${t.id}">${t.hidden ? tStr('music.hien_lai') : tStr('music.an')}</button><button class="btn min dan" data-a="muDel" data-i="${t.id}">${t('music.xoa')}</button></div></td></tr>`)}</tbody></table></div>` : html`<p class="mut">${t('music.chua_co_bai_nhac_nao')}</p>`}
+  <h3 class="mt">${t('music.dang_bai_nhac_moi')}</h3>
+  <div class="row" style="align-items:flex-end"><label class="f grow" style="margin:0"><span>${t('music.tep_mp3_hoac_m4a_toi_da')}</span><input type="file" id="muFile" accept=".mp3,.m4a,audio/mpeg,audio/mp4"></label><label class="f" style="margin:0"><span>${t('music.ten_bai')}</span><input id="muTitle" maxlength="200" placeholder="${t('music.placeholder_bai_thu')}"></label><label class="f" style="margin:0"><span>${t('music.tac_gia')}</span><input id="muArtist" maxlength="200" placeholder="${t('music.placeholder_tac_gia_thu')}"></label></div>
+  <div class="row mt" style="align-items:flex-end"><label class="f" style="margin:0"><span>${t('music.nhom')}</span><select id="muGrp" data-change="muGrp">${Object.entries(GROUP_LABEL).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label><label class="f" id="muSeasonWrap" style="margin:0" hidden><span>${t('music.mua')}</span><select id="muSeason">${MU.seasons.map(s => html`<option value="${s.id}">${s.label} · ${day(s.start_day)} – ${day(s.end_day)}</option>`)}</select></label><label class="f grow" style="margin:0"><span>${t('music.nguon_va_giay_phep_bat_buoc')}</span><input id="muSource" maxlength="500" placeholder="${t('music.placeholder_nguon_thu')}"></label><label class="f grow" style="margin:0"><span>${t('music.lien_ket_giay_phep_bat_buoc')}</span><input id="muLicense" maxlength="500" placeholder="https://…"></label><button class="btn pri" data-a="muSave">${t('music.dang_bai')}</button></div>
+  <h3 class="mt">${t('music.nhac_theo_mua')}</h3>
+  ${MU.seasons.length ? html`<ul class="list">${MU.seasons.map(s => html`<li><div class="grow"><b>${s.label}</b><span class="sub">${day(s.start_day)} – ${day(s.end_day)}</span></div><button class="btn min dan" data-a="muSeasonDel" data-i="${s.id}">${t('music.xoa_mua')}</button></li>`)}</ul>` : html`<p class="mut">${t('music.chua_dat_mua_nao')}</p>`}
+  <div class="row" style="align-items:flex-end"><label class="f" style="margin:0"><span>${t('music.mua')}</span><select id="muSeasonLabel">${MU.seasonsAllowed.map(s => html`<option>${s}</option>`)}</select></label><label class="f" style="margin:0"><span>${t('music.tu_ngay')}</span><input type="date" id="muSeasonStart"></label><label class="f" style="margin:0"><span>${t('music.den_ngay')}</span><input type="date" id="muSeasonEnd"></label><button class="btn" data-a="muSeasonSave">${t('music.dat_mua')}</button></div>
+  <p class="mut sm">${t('music.muc_ghi_cong_bang_nhac_cua')}</p></div>`;
 }
 
 const list = () => api('musicList');
 export function musicAdminActions() {
   return {
-    muToggle: async b => { await api('musicEnabled', { enabled: b.checked }); toast(b.checked ? 'Đã bật nhạc nền.' : 'Đã tắt nhạc nền.'); reload(); },
+    muToggle: async b => { await api('musicEnabled', { enabled: b.checked }); toast(b.checked ? tStr('music.da_bat_nhac_nen') : tStr('music.da_tat_nhac_nen')); reload(); },
     muGrp: b => { const w = $('#muSeasonWrap'); if (w) w.hidden = b.value !== 'season'; },
     muSave: async () => {
       const f = $('#muFile')?.files?.[0];
-      if (!f) throw new Error('Hãy chọn tệp MP3 hoặc M4A trước.');
+      if (!f) throw new Error(tStr('music.hay_chon_tep_mp3_hoac_m4a_truoc'));
       const grp = $('#muGrp').value;
       const up = await upload('music', f);
       await api('musicSave', { file_id: up.id, title: $('#muTitle').value, artist: $('#muArtist').value, grp, season_id: grp === 'season' ? $('#muSeason').value : '', source: $('#muSource').value, license_url: $('#muLicense').value });
-      toast('Đã đăng bài nhạc.'); reload();
+      toast(tStr('music.da_dang_bai_nhac')); reload();
     },
-    muHide: async b => { const r = await api('musicList'); const t = r.tracks.find(x => x.id === b.dataset.i); await api('musicToggle', { id: b.dataset.i, hidden: !t?.hidden }); toast(t?.hidden ? 'Đã hiện lại bài.' : 'Đã ẩn bài.'); reload(); },
-    muDel: b => confirm('Xóa bài nhạc này?', 'Tệp nhạc trên đĩa cũng bị xóa và không khôi phục được.', 'Xóa bài', async () => { await api('musicDelete', { id: b.dataset.i }); toast('Đã xóa bài nhạc.'); reload(); }),
+    muHide: async b => { const r = await api('musicList'); const t = r.tracks.find(x => x.id === b.dataset.i); await api('musicToggle', { id: b.dataset.i, hidden: !t?.hidden }); toast(t?.hidden ? tStr('music.da_hien_lai_bai') : tStr('music.da_an_bai')); reload(); },
+    muDel: b => confirm(tStr('music.xoa_bai_nhac_nay'), tStr('music.tep_nhac_tren_dia_cung_bi_xoa_va_khong_khoi_p'), tStr('music.xoa_bai'), async () => { await api('musicDelete', { id: b.dataset.i }); toast(tStr('music.da_xoa_bai_nhac')); reload(); }),
     muUp: async b => { const r = await list(), ids = r.tracks.map(x => x.id), i = ids.indexOf(b.dataset.i); if (i > 0) { [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; await api('musicReorder', { ids }); reload(); } },
     muDown: async b => { const r = await list(), ids = r.tracks.map(x => x.id), i = ids.indexOf(b.dataset.i); if (i >= 0 && i < ids.length - 1) { [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]]; await api('musicReorder', { ids }); reload(); } },
-    muSeasonSave: async () => { await api('musicSeasonSave', { label: $('#muSeasonLabel').value, start_day: $('#muSeasonStart').value, end_day: $('#muSeasonEnd').value }); toast('Đã đặt mùa.'); reload(); },
-    muSeasonDel: b => confirm('Xóa mùa này?', 'Chỉ xóa được khi không còn bài nhạc nào thuộc mùa này.', 'Xóa mùa', async () => { await api('musicSeasonDelete', { id: b.dataset.i }); toast('Đã xóa mùa.'); reload(); }),
+    muSeasonSave: async () => { await api('musicSeasonSave', { label: $('#muSeasonLabel').value, start_day: $('#muSeasonStart').value, end_day: $('#muSeasonEnd').value }); toast(tStr('music.da_dat_mua')); reload(); },
+    muSeasonDel: b => confirm(tStr('music.xoa_mua_nay'), tStr('music.chi_xoa_duoc_khi_khong_con_bai_nhac_nao_thuoc'), tStr('music.xoa_mua'), async () => { await api('musicSeasonDelete', { id: b.dataset.i }); toast(tStr('music.da_xoa_mua')); reload(); }),
   };
 }
 
@@ -73,7 +74,7 @@ const PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l1
 const PAUSE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
 const PREV_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>';
 const NEXT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>';
-const REPEAT_LABEL = { off: 'Tắt', all: 'Tất cả', one: 'Một bài' };
+const REPEAT_LABEL = { get off() { return tStr('music.tat'); }, get all() { return tStr('music.repeat_all'); }, get one() { return tStr('music.mot_bai'); } };
 
 let audio = null, fab = null, panel = null, mini = null, inited = false;
 /* Phần 2: lượt làm bài đang ở trong phòng thi (null = không ở trong phòng thi),
@@ -132,11 +133,11 @@ export function stopAll() { clearTimeout(sleepTimer); sleepTimer = null; showRes
 async function playTrack(t) {
   if (!t) return;
   const p = await ensurePlayer();
-  if (!p?.enabled) { toast('Nhạc nền đang tắt.'); return; }
-  if (!store.enabled) { toast('Bạn đã tắt nhạc nền. Bật lại ở công tắc trong bảng nhạc nhé.'); return; }
+  if (!p?.enabled) { toast(tStr('music.nhac_nen_dang_tat')); return; }
+  if (!store.enabled) { toast(tStr('music.ban_da_tat_nhac_nen_bat')); return; }
   if (current?.id !== t.id || !audio.getAttribute('src')) { audio.src = '/file/' + t.file_id; current = t; }
   try { await audio.play(); }
-  catch { if (Date.now() - lastAudioErr > 2000) toast('Không phát được bài này. Thử bài khác nhé.'); return; }
+  catch { if (Date.now() - lastAudioErr > 2000) toast(tStr('music.khong_phat_duoc_bai_nay_thu')); return; }
   playing = true; showResume = false;
   store.trackId = t.id; saveStore();
   bc?.postMessage({ t: 'play', tab: TAB });
@@ -165,10 +166,10 @@ function renderPanel() {
   panel.querySelector('.music-groups').innerHTML = player.groups.map(g => `<button type="button" role="tab" aria-selected="${g.key === cur}" data-g="${g.key}">${esc(g.label)}</button>`).join('');
   const list = player.groups.find(g => g.key === cur)?.tracks || [];
   panel.querySelector('.music-tracks').innerHTML = list.length
-    ? list.map(t => `<button type="button" class="music-track${current?.id === t.id ? ' on' : ''}" data-tid="${t.id}"${current?.id === t.id ? ' aria-current="true"' : ''}><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></button>`).join('')
-    : '<p class="mut">Nhóm này chưa có bài nào.</p>';
+    ? list.map(t => `<button type="button" class="music-track${current?.id === t.id ? ' on' : ''}" data-tid="${t.id}"${current?.id === t.id ? ' aria-current="true"' : ''}><b lang="vi" data-user-content>${esc(t.title)}</b><span>${esc(t.artist)}</span></button>`).join('')
+    : `<p class="mut">${tStr('music.nhom_nay_chua_co_bai_nao')}</p>`;
   const cr = panel.querySelector('[data-f=credits]');
-  if (cr) cr.innerHTML = (player.credits || []).map(c => `<li><b>${esc(c.title)}</b> — ${esc(c.artist)} · Nguồn: <a href="${esc(c.license_url)}" target="_blank" rel="noopener">${esc(c.source)}</a></li>`).join('') || '<li>Chưa có bài nào.</li>';
+  if (cr) cr.innerHTML = (player.credits || []).map(c => `<li><b lang="vi" data-user-content>${esc(c.title)}</b> — ${esc(c.artist)} ${tHtml('music.nguon_a_href_2')} <a href="${esc(c.license_url)}" target="_blank" rel="noopener">${esc(c.source)}</a></li>`).join('') || `<li>${tStr('music.chua_co_bai_nao')}</li>`;
 }
 function paint() {
   if (!fab) return;
@@ -176,14 +177,14 @@ function paint() {
   fab.hidden = !logged || examHidden || player?.enabled === false;
   fab.classList.toggle('playing', playing);
   fab.setAttribute('aria-pressed', String(playing));
-  fab.setAttribute('aria-label', playing ? `Nhạc nền: đang phát ${current?.title || ''}. Bấm để mở bảng nhạc.` : 'Nhạc nền');
+  fab.setAttribute('aria-label', playing ? tStr('music.nhac_nen_dang_phat', { title: current?.title || '' }) : tStr('music.nhac_nen'));
   if (panel) {
     const title = panel.querySelector('[data-f=title]');
-    if (title) title.textContent = current ? current.title : 'Chưa chọn bài';
+    if (title) title.textContent = current ? current.title : tStr('music.chua_chon_bai');
     const artist = panel.querySelector('[data-f=artist]');
     if (artist) artist.textContent = current ? current.artist : '';
     const playBtn = panel.querySelector('[data-m=play]');
-    if (playBtn) { playBtn.innerHTML = playing ? PAUSE_SVG : PLAY_SVG; playBtn.setAttribute('aria-label', playing ? 'Tạm dừng' : 'Phát'); }
+    if (playBtn) { playBtn.innerHTML = playing ? PAUSE_SVG : PLAY_SVG; playBtn.setAttribute('aria-label', playing ? tStr('music.tam_dung') : tStr('music.phat')); }
     const rep = panel.querySelector('[data-f=repeat]');
     if (rep) rep.textContent = REPEAT_LABEL[store.repeat];
     const tog = panel.querySelector('[data-m=enable]');
@@ -197,7 +198,7 @@ function paint() {
     const mt = mini.querySelector('[data-f=mini-title]');
     if (mt) mt.textContent = current?.title || '';
     const mp = mini.querySelector('[data-m=play]');
-    if (mp) { mp.innerHTML = playing ? PAUSE_SVG : PLAY_SVG; mp.setAttribute('aria-label', playing ? 'Tạm dừng' : (showResume ? 'Phát tiếp' : 'Phát')); }
+    if (mp) { mp.innerHTML = playing ? PAUSE_SVG : PLAY_SVG; mp.setAttribute('aria-label', playing ? tStr('music.tam_dung') : (showResume ? tStr('music.phat_tiep') : tStr('music.phat'))); }
   }
   /* Phần 6: bài đang phát được tô sáng + aria-current ngay khi đổi bài,
    * không chờ bảng vẽ lại (renderPanel chỉ chạy khi mở/đổi nhóm). */
@@ -259,7 +260,7 @@ function buildDom() {
   audio.addEventListener('error', () => {
     if (!audio.getAttribute('src')) return;
     lastAudioErr = Date.now(); /* phần 7: để playTrack khỏi báo trùng */
-    playing = false; toast('Không tải được bài nhạc này. Thử bài khác nhé.'); paint();
+    playing = false; toast(tStr('music.khong_tai_duoc_bai_nhac_nay')); paint();
   });
   if (bc) bc.onmessage = e => {
     const m = e.data || {}; if (m.tab === TAB) return;
@@ -269,7 +270,7 @@ function buildDom() {
 
   fab = document.createElement('button');
   fab.id = 'musicFab'; fab.className = 'music-fab'; fab.type = 'button';
-  fab.setAttribute('aria-label', 'Nhạc nền'); fab.setAttribute('aria-pressed', 'false');
+  fab.setAttribute('aria-label', tStr('music.nhac_nen')); fab.setAttribute('aria-pressed', 'false');
   fab.innerHTML = NOTE_SVG + '<span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span>';
   fab.hidden = true;
   fab.addEventListener('click', () => togglePanel());
@@ -277,7 +278,7 @@ function buildDom() {
 
   mini = document.createElement('div');
   mini.id = 'musicMini'; mini.className = 'music-mini'; mini.hidden = true;
-  mini.innerHTML = `<span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="grow" data-f="mini-title"></span><button type="button" data-m="play" aria-label="Phát">${PLAY_SVG}</button><button type="button" data-m="open" aria-label="Mở bảng nhạc">Bảng nhạc</button>`;
+  mini.innerHTML = `<span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="grow" data-f="mini-title"></span><button type="button" data-m="play" aria-label="${tHtml('music.phat')}">${PLAY_SVG}</button><button type="button" data-m="open" aria-label="${tHtml('music.mo_bang_nhac')}">${tHtml('music.bang_nhac')}</button>`;
   mini.addEventListener('click', e => {
     const b = e.target.closest('[data-m]'); if (!b) return;
     if (b.dataset.m === 'play') togglePlay();
@@ -287,22 +288,22 @@ function buildDom() {
 
   panel = document.createElement('div');
   panel.id = 'musicPanel'; panel.className = 'music-panel'; panel.hidden = true;
-  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Nhạc nền');
-  panel.innerHTML = `<div class="music-head"><h2>Nhạc nền</h2><button type="button" class="music-x" data-m="close" aria-label="Đóng bảng nhạc">✕</button></div>
-  <label class="music-switch"><span>Bật nhạc nền</span><button type="button" class="music-toggle" data-m="enable" role="switch" aria-checked="true" aria-label="Bật hoặc tắt nhạc nền"><i></i></button></label>
-  <div class="music-now" aria-live="polite"><b data-f="title">Chưa chọn bài</b><span data-f="artist"></span></div>
+  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', tStr('music.nhac_nen'));
+  panel.innerHTML = `<div class="music-head"><h2>${tHtml('music.nhac_nen')}</h2><button type="button" class="music-x" data-m="close" aria-label="${tHtml('music.dong_bang_nhac')}">✕</button></div>
+  <label class="music-switch"><span>${tHtml('music.bat_nhac_nen')}</span><button type="button" class="music-toggle" data-m="enable" role="switch" aria-checked="true" aria-label="${tHtml('music.bat_hoac_tat_nhac_nen')}"><i></i></button></label>
+  <div class="music-now" aria-live="polite"><b data-f="title">${tHtml('music.chua_chon_bai')}</b><span data-f="artist"></span></div>
   <div class="music-transport">
-    <button type="button" data-m="prev" aria-label="Bài trước">${PREV_SVG}</button>
-    <button type="button" data-m="play" class="music-play" aria-label="Phát">${PLAY_SVG}</button>
-    <button type="button" data-m="next" aria-label="Bài sau">${NEXT_SVG}</button>
-    <button type="button" data-m="repeat" aria-label="Lặp lại">↻ <span data-f="repeat">Tắt</span></button>
+    <button type="button" data-m="prev" aria-label="${tHtml('music.bai_truoc')}">${PREV_SVG}</button>
+    <button type="button" data-m="play" class="music-play" aria-label="${tHtml('music.phat')}">${PLAY_SVG}</button>
+    <button type="button" data-m="next" aria-label="${tHtml('music.bai_sau')}">${NEXT_SVG}</button>
+    <button type="button" data-m="repeat" aria-label="${tHtml('music.lap_lai')}">↻ <span data-f="repeat">${tHtml('music.tat')}</span></button>
   </div>
-  <div class="music-vol"><label for="musicVol">Âm lượng</label><input id="musicVol" type="range" min="0" max="100" value="${Math.round(store.volume * 100)}" aria-label="Âm lượng"><span class="music-ios-note" hidden>Dùng nút âm lượng trên máy</span></div>
-  <div class="music-sleep" role="group" aria-label="Hẹn giờ tắt"><span>Hẹn giờ tắt</span><button type="button" data-m="sleep" data-v="0" aria-pressed="true">Tắt</button><button type="button" data-m="sleep" data-v="15">15 phút</button><button type="button" data-m="sleep" data-v="30">30 phút</button><button type="button" data-m="sleep" data-v="60">60 phút</button></div>
-  <div class="music-groups" role="tablist" aria-label="Nhóm nhạc"></div>
+  <div class="music-vol"><label for="musicVol">${tHtml('music.am_luong')}</label><input id="musicVol" type="range" min="0" max="100" value="${Math.round(store.volume * 100)}" aria-label="${tHtml('music.am_luong')}"><span class="music-ios-note" hidden>${tHtml('music.dung_nut_am_luong_tren_may')}</span></div>
+  <div class="music-sleep" role="group" aria-label="${tHtml('music.hen_gio_tat')}"><span>${tHtml('music.hen_gio_tat')}</span><button type="button" data-m="sleep" data-v="0" aria-pressed="true">${tHtml('music.tat')}</button><button type="button" data-m="sleep" data-v="15">${tHtml('music.15_phut')}</button><button type="button" data-m="sleep" data-v="30">${tHtml('music.30_phut')}</button><button type="button" data-m="sleep" data-v="60">${tHtml('music.60_phut')}</button></div>
+  <div class="music-groups" role="tablist" aria-label="${tHtml('music.nhom_nhac')}"></div>
   <div class="music-tracks"></div>
-  <button type="button" class="music-resume" data-m="resume" hidden>Tiếp tục nghe: <b data-f="resume"></b></button>
-  <div class="music-credits"><h3>Ghi công</h3><ul data-f="credits"></ul></div>`;
+  <button type="button" class="music-resume" data-m="resume" hidden>${tHtml('music.tiep_tuc_nghe')} <b data-f="resume"></b></button>
+  <div class="music-credits"><h3>${tHtml('music.ghi_cong')}</h3><ul data-f="credits"></ul></div>`;
   panel.addEventListener('click', e => {
     const b = e.target.closest('[data-m],[data-g],[data-tid]'); if (!b) return;
     if (b.dataset.g) { store.group = b.dataset.g; saveStore(); renderPanel(); return; }
@@ -352,8 +353,12 @@ function buildDom() {
 
 /* Khởi tạo một lần khi module được nạp (script tag ở index.html hoặc
  * import từ trang quản trị). Gọi lại cũng không tạo thêm thẻ audio. */
-export function initMusic() {
+export async function initMusic() {
   if (inited || typeof document === 'undefined') return; inited = true;
+  /* Chờ từ điển tải xong mới vẽ: buildDom/paint gọi tStr() — chạy trước
+   * initLang sẽ ra nhãn rỗng + lỗi console 'missing key'. persist:false để
+   * không ghi đè lựa chọn EN đã lưu (giai đoạn A ép VI tạm thời). */
+  await setLang(getLang(), { persist: false });
   buildDom();
   addEventListener('hashchange', sync);
   setInterval(sync, 2000);
