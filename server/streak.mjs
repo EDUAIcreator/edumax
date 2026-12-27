@@ -94,9 +94,11 @@ export function calendarWeeks(days, breaks, today, coveredAll, n = 12) {
 const J = s => JSON.parse(s || 'null');
 function attemptDays(userId) {
   const out = new Map();
-  // --- Đề hôm nay (phần 2): lượt 'daily' tính chuỗi; lượt 'practice' trên bộ đề hôm nay (làm lại đề cũ) thì không. ---
+  // --- Bỏ "Đề hôm nay" (28/12): lượt 'daily' KHÔNG còn tính chuỗi (ngày chuỗi
+  // đã ghi từ trước vẫn giữ nguyên — bảng streak_days chỉ thêm, không xóa);
+  // lượt 'practice' trên bộ đề hôm nay cũ (làm lại đề cũ) thì không tính. ---
   const hasDaily = !!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_sets'");
-  for (const a of all(`SELECT a.set_id,a.kind,a.submitted,a.saved,a.ord,s.content FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.user_id=? AND a.submitted IS NOT NULL AND a.kind IN('contest','practice','trial','daily')`, userId)) {
+  for (const a of all(`SELECT a.set_id,a.kind,a.submitted,a.saved,a.ord,s.content FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.user_id=? AND a.submitted IS NOT NULL AND a.kind IN('contest','practice','trial')`, userId)) {
     if (a.kind === 'practice' && hasDaily && one('SELECT 1 FROM daily_sets WHERE set_id=?', a.set_id)) continue;
     const ord = J(a.ord)?.q || [], by = new Map(J(a.content).map(q => [q.id, q])), sv = J(a.saved) || {};
     if (!ord.length) continue;
