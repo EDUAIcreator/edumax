@@ -9,7 +9,7 @@ import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đ�
 import { scanText } from './formula.mjs';
 import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
-import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity } from './activity.mjs';
+import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity, everLoggedIn } from './activity.mjs';
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
@@ -20,7 +20,7 @@ import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from '
 import { saveBuffer } from './files.mjs';
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
  * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
-import { xlsx } from '../public/js/xlsx.js';
+import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
 /* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
 import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
 
@@ -1153,6 +1153,146 @@ export function xlsxExport(u, kind, id, classId) {
   const columns = head.map((t, i) => ({ title: t, width: i === 0 ? 30 : i === 1 ? 18 : 22, type: numType(i) || (i === 1 ? 'mono' : undefined), center: numType(i) ? true : undefined }));
   return Buffer.from(xlsx({ sheet: d.name, columns, rows: body }));
 }
+
+/* ---------- Xuất danh sách tài khoản theo lớp (tính năng 4) ----------
+ * Mẫu 8 cột nhập hàng loạt (Họ tên | Ngày sinh | Giới tính | Lớp | Trường
+ * học | Email/tên đăng nhập | SĐT hoặc Email phụ huynh | Mật khẩu tạm).
+ * Giới tính và SĐT phụ huynh KHÔNG lưu trong hệ thống (quy tắc nhập 8 cột:
+ * chỉ lưu họ tên, ngày sinh, lớp, trường, tên đăng nhập) nên hai cột đó
+ * luôn để trống khi xuất. Cột Mật khẩu tạm cũng để TRỐNG khi xuất thường —
+ * hệ thống chỉ lưu mật khẩu đã băm; muốn có mật khẩu thì dùng nút riêng
+ * "Cấp lại mật khẩu và xuất" (exportAccountsReissue).
+ * Quyền: quản trị viên xuất mọi lớp; giáo viên chỉ xuất lớp mình (kiểm tra
+ * ở đây, không chỉ ẩn nút). "Chưa từng đăng nhập" dùng everLoggedIn() —
+ * bảng activity_logins ghi từ lần đăng nhập đầu tiên. Mọi lần xuất đều ghi
+ * nhật ký audit (ai, lớp nào, lúc nào, bao nhiêu tài khoản). */
+const ACCOUNT_COLS = [
+  { title: 'Họ tên', width: 30 },
+  { title: 'Ngày sinh', width: 14, type: 'date', center: true },
+  { title: 'Giới tính', width: 10, center: true },
+  { title: 'Lớp', width: 14 },
+  { title: 'Trường học', width: 28 },
+  { title: 'Email / tên đăng nhập', width: 20, type: 'mono' },
+  { title: 'SĐT hoặc Email phụ huynh', width: 22 },
+  { title: 'Mật khẩu tạm', width: 18, type: 'mono' },
+];
+const accountRow = (x, clsName, school, pass = '') => [x.name, x.dob || '', '', clsName, school || '', x.username, '', pass || ''];
+function accountExportData(u, d, opts = {}) {
+  const grade = d.grade === undefined || d.grade === null || d.grade === '' ? null : grd(d.grade);
+  const ids = Array.isArray(d.class_ids) ? [...new Set(d.class_ids.map(String).filter(Boolean))].slice(0, 50) : [];
+  if (d.role !== undefined && d.role !== '' && !['student', 'teacher', 'admin'].includes(d.role)) throw new E('Vai trò không hợp lệ.');
+  if (d.status !== undefined && d.status !== '' && !['active', 'pending', 'locked'].includes(d.status)) throw new E('Trạng thái không hợp lệ.');
+  const role = d.role || '', status = d.status || '', never = !!d.never;
+  // Lớp xin xuất nhưng không thấy (không tồn tại, đã lưu trữ, hoặc của giáo
+  // viên khác): lớp của giáo viên khác → 403; lớp không tồn tại → 404.
+  const allVisible = adm(u)
+    ? all(`SELECT id,name,school,grade,teacher_id FROM classes WHERE archived=0 ORDER BY grade,name`)
+    : all(`SELECT id,name,school,grade,teacher_id FROM classes WHERE archived=0 AND teacher_id=? ORDER BY grade,name`, u.id);
+  for (const id of ids) {
+    if (!allVisible.some(c => c.id === id)) {
+      if (one('SELECT 1 FROM classes WHERE id=? AND archived=0', id)) throw new E('Bạn không có quyền xuất lớp này.', 403);
+      deny();
+    }
+  }
+  let classes = allVisible.filter(c => (!ids.length || ids.includes(c.id)) && (grade === null || c.grade === grade));
+  // Giáo viên luôn giới hạn trong lớp mình; quản trị không chọn lớp/khối
+  // thì xuất mọi tài khoản khớp bộ lọc (kể cả em chưa vào lớp nào).
+  const classMode = adm(u) ? (ids.length > 0 || grade !== null) : true;
+  const match = x => (!role || x.role === role) && (!status || x.status === status) && (!never || !everLoggedIn(x.id)) && (!opts.studentsOnly || x.role === 'student');
+  if (!classMode) {
+    const rows = all('SELECT * FROM users ORDER BY name').filter(match).map(x => {
+      const cls = all('SELECT c.name,c.school FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND c.archived=0 ORDER BY c.name', x.id);
+      return accountRow(x, cls.map(c => c.name).join(', '), cls[0]?.school || '');
+    });
+    return { classes: [], rowsByClass: new Map(), mergedRows: rows, perClass: [], total: rows.length };
+  }
+  const rowsByClass = new Map(), perUser = new Map();
+  for (const c of classes) {
+    const mem = all('SELECT u.* FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=?', c.id).filter(match);
+    const rows = mem.map(x => ({ id: x.id, user: x, row: accountRow(x, c.name, c.school) }));
+    const t = one('SELECT * FROM users WHERE id=?', c.teacher_id);
+    if (t && (!role || role === 'teacher') && match(t)) rows.push({ id: t.id, user: t, row: accountRow(t, c.name, c.school) });
+    rows.sort((a, b) => a.row[0].localeCompare(b.row[0], 'vi'));
+    rowsByClass.set(c.id, rows.map(r => r.row));
+    for (const r of rows) {
+      const p = perUser.get(r.id) || { user: r.user, names: [], school: c.school };
+      if (!p.names.includes(c.name)) p.names.push(c.name);
+      perUser.set(r.id, p);
+    }
+  }
+  const mergedRows = [...perUser.values()].sort((a, b) => a.user.name.localeCompare(b.user.name, 'vi'))
+    .map(p => accountRow(p.user, p.names.join(', '), p.school));
+  return { classes, rowsByClass, mergedRows, perClass: classes.map(c => ({ id: c.id, name: c.name, count: rowsByClass.get(c.id).length })), total: perUser.size };
+}
+const accountFile = (data, split) => {
+  const sheets = split && data.classes.length
+    ? data.classes.map(c => ({ sheet: c.name, columns: ACCOUNT_COLS, rows: data.rowsByClass.get(c.id) }))
+    : [{ sheet: data.classes.length === 1 ? data.classes[0].name : 'Danh sách tài khoản', columns: ACCOUNT_COLS, rows: data.mergedRows }];
+  return { sheets, bytes: Buffer.from(xlsxSheets({ sheets })) };
+};
+def('exportAccounts', 'ta', (u, d) => {
+  limit('xuatk' + u.id, 20, 6e5);
+  const data = accountExportData(u, d), split = !!d.split && data.classes.length > 1;
+  const { sheets, bytes } = accountFile(data, split);
+  log(u, 'xuất danh sách tài khoản', `${data.classes.map(c => c.name).join(', ') || 'mọi lớp'} (${data.total} tài khoản)`);
+  return { filename: `danh-sach-tai-khoan-${vnDate()}.xlsx`, xlsx: bytes.toString('base64'), sheets: sheetNames(sheets.map(s => s.sheet)), total: data.total, per_class: data.perClass };
+});
+/* --- Cấp lại mật khẩu và xuất: mật khẩu cũ mất tác dụng ngay (đăng xuất
+ * mọi phiên của em đó, bắt đổi mật khẩu ở lần đăng nhập sau). Mặc định chỉ
+ * cấp lại cho em chưa từng đăng nhập (only_never=true); bỏ chọn thì cấp
+ * lại cho mọi học sinh trong bộ lọc. Chỉ áp dụng cho học sinh — giáo viên
+ * và quản trị dùng "Cấp lại mật khẩu" từng người. Bắt buộc confirm:true. --- */
+function reissueTargets(u, d, onlyNever) {
+  const data = accountExportData(u, d, { studentsOnly: true });
+  // Đối tượng cấp lại: học sinh trong bộ lọc (kèm lớp để xếp sheet). Lọc
+  // trạng thái/chưa-từng-đăng-nhập áp lại ở đây như accountExportData.
+  const targets = new Map();
+  const addTarget = (x, c) => {
+    if (d.role && d.role !== 'student') return;
+    if (d.status && x.status !== d.status) return;
+    if (d.never && everLoggedIn(x.id)) return;
+    const t = targets.get(x.id) || { user: x, classes: [] };
+    if (c && !t.classes.some(k => k.id === c.id)) t.classes.push(c);
+    targets.set(x.id, t);
+  };
+  if (data.classes.length) {
+    for (const c of data.classes) for (const x of all(`SELECT u.* FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND u.role='student'`, c.id)) addTarget(x, c);
+  } else {
+    for (const x of all(`SELECT * FROM users WHERE role='student' ORDER BY name`)) addTarget(x, null);
+  }
+  const list = [...targets.values()];
+  return { data, list, reissue: list.filter(t => !onlyNever || !everLoggedIn(t.user.id)) };
+}
+def('exportAccountsReissuePreview', 'ta', (u, d) => {
+  limit('xuatk-re' + u.id, 20, 6e5);
+  const { list, reissue } = reissueTargets(u, d, d.only_never !== false);
+  return { total: list.length, reissue: reissue.length, kept: list.length - reissue.length };
+});
+def('exportAccountsReissue', 'ta', (u, d) => {
+  limit('xuatk-re' + u.id, 5, 6e5);
+  if (d.confirm !== true) throw new E('Hãy xác nhận cấp lại mật khẩu trước khi xuất.');
+  const onlyNever = d.only_never !== false;
+  const { data, list, reissue } = reissueTargets(u, d, onlyNever);
+  const passes = new Map();
+  tx(() => {
+    for (const t of reissue) {
+      const p = tempPass();
+      run('UPDATE users SET pass=?,must_change=1 WHERE id=?', hash(p), t.user.id);
+      run('DELETE FROM sessions WHERE user_id=?', t.user.id);
+      passes.set(t.user.id, p);
+    }
+  });
+  // File: mọi học sinh trong bộ lọc đều có mặt; cột mật khẩu chỉ điền cho
+  // em vừa được cấp lại (em đã từng đăng nhập thì mật khẩu cũ vẫn dùng được).
+  const split = !!d.split && data.classes.length > 1;
+  const rowOf = (t, clsName, school) => accountRow(t.user, clsName, school, passes.get(t.user.id) || '');
+  const sheets = split
+    ? data.classes.map(c => ({ sheet: c.name, columns: ACCOUNT_COLS, rows: list.filter(t => t.classes.some(k => k.id === c.id)).sort((a, b) => a.user.name.localeCompare(b.user.name, 'vi')).map(t => rowOf(t, c.name, c.school)) }))
+    : [{ sheet: data.classes.length === 1 ? data.classes[0].name : 'Danh sách tài khoản', columns: ACCOUNT_COLS, rows: list.sort((a, b) => a.user.name.localeCompare(b.user.name, 'vi')).map(t => rowOf(t, t.classes.map(k => k.name).join(', '), t.classes[0]?.school || '')) }];
+  const bytes = Buffer.from(xlsxSheets({ sheets }));
+  log(u, 'cấp lại mật khẩu và xuất danh sách tài khoản', `${data.classes.map(c => c.name).join(', ') || 'mọi lớp'} (${reissue.length} em cấp lại, ${list.length - reissue.length} em giữ mật khẩu cũ)`);
+  return { filename: `danh-sach-tai-khoan-cap-lai-mk-${vnDate()}.xlsx`, xlsx: bytes.toString('base64'), sheets: sheetNames(sheets.map(s => s.sheet)), total: list.length, reissued: reissue.length, kept: list.length - reissue.length, per_class: data.perClass };
+});
 
 
 /* --- Công thức (phần 2): xuất đề thi ra file Word, công thức LaTeX đổi sang
