@@ -31,7 +31,7 @@ import { deleteUsersCore, restoreUserCore, purgeUserCore, sweepTrashUsers, listT
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
  * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
 import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
-import { isClassTeacher, projectOf, groupOf, projectTeacher, canGroup, requireGroup, myGroup, groupMembers, logContrib, saveNote, isMuted, canPost, qaAuthor, qaThreadOf, canQa, qaAnswerView, regroupLock } from './collab.mjs';
+import { isClassTeacher, projectOf, groupOf, projectTeacher, canGroup, requireGroup, myGroup, groupMembers, logContrib, saveNote, isMuted, canPost, qaAuthor, qaThreadOf, canQa, qaAnswerView, regroupLock, regroupInfo, createSnapshot, listSnapshots, restoreSnapshot, sweepCollabSnapshots } from './collab.mjs';
 /* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
 import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, nameKey, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
 
@@ -1105,7 +1105,7 @@ export function finish(a, reason, at) {
   /* ---- Bảng Chăm học (phần 4): nộp đề hôm nay thì bỏ đệm bảng Chăm học ---- */
   if (a.kind === 'daily') { try { bustRankCache(); } catch (e) { console.error('rank cache bust', e); } }
 }
-export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Bỏ "Đề hôm nay" (28/12): không còn tự tạo bộ đề lúc nửa đêm — ensureDailySets() đã gỡ khỏi sweep; bộ đề cũ vẫn giữ trong DB, chỉ không tạo thêm. --- */ for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
+export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Bản lưu chia lại nhóm Collab (mục 1, 28/12): tự xóa bản lưu quá 30 ngày (lỗi không chặn sweep) --- */ try { sweepCollabSnapshots(); } catch (e) { console.error('collab snapshot sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Bỏ "Đề hôm nay" (28/12): không còn tự tạo bộ đề lúc nửa đêm — ensureDailySets() đã gỡ khỏi sweep; bộ đề cũ vẫn giữ trong DB, chỉ không tạo thêm. --- */ for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];
@@ -2812,8 +2812,14 @@ def('collabProject', ANY, (u, d) => {
   if (u.role === 'student' && !member(u, p.class_id)) deny();
   if (u.role !== 'student') projectTeacher(u, p);
   const groups = all('SELECT * FROM collab_groups WHERE project_id=? ORDER BY created', p.id).map(g => ({ ...g, members: groupMembers(g.id), tasks: one('SELECT count(*) n FROM collab_tasks WHERE group_id=?', g.id).n, done: one("SELECT count(*) n FROM collab_tasks WHERE group_id=? AND status='done'", g.id).n }));
-  return { ...p, criteria: J(p.criteria), class_name: one('SELECT name FROM classes WHERE id=?', p.class_id)?.name, milestones: all('SELECT * FROM collab_milestones WHERE project_id=? ORDER BY created', p.id), groups, regroup_locked: !!regroupLock(p.id), myGroup: u.role === 'student' ? myGroup(u, p.id)?.id || null : null };
+  return { ...p, criteria: J(p.criteria), class_name: one('SELECT name FROM classes WHERE id=?', p.class_id)?.name, milestones: all('SELECT * FROM collab_milestones WHERE project_id=? ORDER BY created', p.id), groups, regroup: regroupInfo(p.id), myGroup: u.role === 'student' ? myGroup(u, p.id)?.id || null : null };
 });
+/** Bản lưu nhóm cũ của dự án (chỉ giáo viên dạy lớp + quản trị): liệt kê
+ * các bản lưu còn trong 30 ngày, mới nhất trước. Học sinh không thấy. */
+def('collabSnapshots', T, (u, d) => { const p = projectTeacher(u, projectOf(d.project_id)); return listSnapshots(p.id); });
+/** Khôi phục một bản lưu — xem restoreSnapshot() trong server/collab.mjs
+ * (thay nhóm hiện tại, nhưng cất nhóm hiện tại vào bản lưu mới trước). */
+def('restoreSnapshot', T, (u, d) => restoreSnapshot(u, d.snapshot_id));
 def('saveMilestone', T, (u, d) => {
   const p = projectTeacher(u, projectOf(d.project_id));
   const title = str(d.title, 200, 'tên mốc');
@@ -2823,17 +2829,17 @@ def('saveMilestone', T, (u, d) => {
 def('toggleMilestone', T, (u, d) => { const m = one('SELECT * FROM collab_milestones WHERE id=?', d.id); if (!m) deny(); projectTeacher(u, projectOf(m.project_id)); run('UPDATE collab_milestones SET done=1-done WHERE id=?', m.id); });
 def('deleteMilestone', T, (u, d) => { const m = one('SELECT * FROM collab_milestones WHERE id=?', d.id); if (!m) deny(); projectTeacher(u, projectOf(m.project_id)); run('DELETE FROM collab_milestones WHERE id=?', m.id); });
 /** Chia nhóm: tay (danh sách nhóm + thành viên) hoặc ngẫu nhiên (số nhóm).
- * Chia lại (replace) sẽ xóa nhóm cũ kèm việc/ghi chú/tệp của nhóm đó. */
+ * Chia lại (replace) CẤT nhóm cũ vào bản lưu trước khi xóa (mục 1, 28/12)
+ * nên nhóm/việc/ghi chú/tệp/điểm cũ khôi phục được trong 30 ngày. Khi dự
+ * án đã có điểm hoặc bài nộp (regroupLock) thì giao diện bắt tick xác
+ * nhận — máy chủ kiểm tra lại d.ack, kể cả khi gọi thẳng API. */
 def('groupize', T, (u, d) => {
   const p = projectTeacher(u, projectOf(d.project_id));
   const students = all("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' AND u.role='student' ORDER BY u.name", p.class_id);
   const has = one('SELECT count(*) n FROM collab_groups WHERE project_id=?', p.id).n;
-  if (has && !d.replace) throw new E('Dự án đã chia nhóm. Chọn chia lại để tạo nhóm mới (việc và ghi chú của nhóm cũ sẽ mất).');
-  /* --- Khóa tạm chia lại nhóm (chờ mục 1: lưu bản cũ/khôi phục): dự án đã
-   * có điểm hoặc bài nộp thì groupize replace bị từ chối ở máy chủ, kể cả
-   * khi gọi thẳng API — không chỉ khóa nút ở giao diện. --- */
-  if (has && d.replace && regroupLock(p.id)) throw new E('Dự án đã có điểm hoặc bài nộp nên tạm thời không chia lại nhóm được. Chức năng lưu bản cũ và khôi phục đang được làm, xong sẽ mở lại.', 403, 'collab_regroup_locked');
-  let groups;
+  if (has && !d.replace) throw new E('Dự án đã chia nhóm. Chọn chia lại để tạo nhóm mới (nhóm cũ sẽ được cất vào bản lưu, khôi phục được trong 30 ngày).');
+  if (has && d.replace && regroupLock(p.id) && !d.ack) throw new E('Dự án đã có điểm hoặc bài nộp. Hãy tick xác nhận trước khi chia lại nhóm.', 400, 'collab_regroup_ack_required');
+  let groups, snap = null;
   if (d.mode === 'random') {
     const n = int(d.count, 2, 20, 'Số nhóm'); const pool = [...students];
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
@@ -2846,10 +2852,14 @@ def('groupize', T, (u, d) => {
     if (new Set(groups.flatMap(g => g.members)).size !== groups.flatMap(g => g.members).length) throw new E('Một học sinh chỉ được ở một nhóm.');
   }
   tx(() => {
+    /* Cất nhóm cũ vào bản lưu TRƯỚC khi xóa, trong cùng transaction với
+     * lần chia lại — chia lại thất bại thì bản lưu cũng không tạo, không
+     * bao giờ có bản lưu của trạng thái chưa từng bị thay. */
+    if (has) snap = createSnapshot(u, p);
     if (has) run('DELETE FROM collab_groups WHERE project_id=?', p.id);
     for (const g of groups) { const gid = uid(); run('INSERT INTO collab_groups(id,project_id,name,created) VALUES(?,?,?,?)', gid, p.id, g.name, now()); for (const m of g.members) run('INSERT INTO collab_members VALUES(?,?)', gid, m); }
   });
-  log(u, 'chia nhóm dự án', p.id); return { groups: groups.length };
+  log(u, 'chia nhóm dự án', p.id); return { groups: groups.length, snapshot: snap };
 });
 /** Chuyển một em sang nhóm khác (hoặc gỡ khỏi nhóm với to_group_id rỗng).
  * Quyền xem tệp/ghi chú của nhóm cũ mất ngay vì mọi kiểm tra đều theo

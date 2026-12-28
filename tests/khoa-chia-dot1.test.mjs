@@ -1,10 +1,14 @@
-// Khóa tạm nút chia lại nhóm Collab (chờ mục 1: lưu bản cũ/khôi phục).
-// Quy tắc khóa (xem MANIFEST.md trong .deploy-khoachia/): dự án đã có ĐIỂM
-// (collab_scores có group_score) hoặc BÀI NỘP — việc đã xong
-// (collab_tasks status='done') hoặc tệp đã nộp (collab_files) — thì chia
-// lại nhóm bị chặn cả ở máy chủ (kể cả gọi thẳng API) lẫn ở giao diện
-// (nút disabled + dòng giải thích). Dự án chưa có điểm/bài nộp (kể cả chỉ
-// có việc Cần làm) vẫn chia lại như cũ.
+// Khóa tạm nút chia lại nhóm Collab — ĐÃ ĐƯỢC THAY BẰNG MỤC 1 (28/12):
+// nút chia lại MỞ LẠI cho dự án có điểm/bài nộp vì đã có bản lưu/khôi phục.
+// File này viết lại theo hành vi mới (ghi rõ test nào đổi và vì sao):
+// - 3 test "chặn 403 collab_regroup_locked" cũ → nay assert: không tick thì
+//   400 mã collab_regroup_ack_required; có tick thì chia lại được VÀ tạo
+//   bản lưu đúng số lượng (chi tiết bản lưu/khôi phục ở chia-luu-dot1).
+// - Test "vẫn cho phép khi chưa có điểm/bài nộp" giữ nguyên ý (không bắt
+//   tick), thêm assert bản lưu vẫn được tạo.
+// - Test giao diện: nút KHÔNG còn disabled, không còn dòng "Tạm khóa…",
+//   thay bằng mục "Bản lưu" liệt kê bản lưu + nút Khôi phục (xem
+//   tests/khoa-chia-dot1-check.mjs); học sinh không thấy mục Bản lưu.
 // Chạy trên máy chủ thật với DATA_DIR tạm; không chạm dữ liệu thật.
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { spawn, spawnSync } from 'node:child_process'; import { mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 const PORT = 4480 + Math.floor(Math.random() * 40), B = `http://localhost:${PORT}`, dir = mkdtempSync(join(tmpdir(), 'edumax-khoachia-')); let srv;
@@ -44,47 +48,58 @@ before(async () => {
 });
 after(() => { srv?.kill(); rmSync(dir, { recursive: true, force: true }); });
 
-test('chặn khi có điểm nhóm: cờ khóa + API trả 403 mã collab_regroup_locked', async () => {
-  assert.equal((await T('collabProject', { id: pDiem })).regroup_locked, true);
+test('dự án có điểm nhóm: không còn chặn 403; không tick thì 400 mã collab_regroup_ack_required; có tick thì chia lại được + tạo bản lưu', async () => {
+  const p = await T('collabProject', { id: pDiem });
+  assert.equal('regroup_locked' in p, false, 'trường regroup_locked của khóa tạm đã gỡ');
+  assert.equal(p.regroup.lock, 'graded', 'hàm kiểm tra đã có điểm/bài nộp vẫn giữ lại để dùng cho cảnh báo + tick');
   const { body, status } = await T.no('groupize', { project_id: pDiem, mode: 'random', count: 2, replace: true });
-  assert.equal(status, 403);
-  assert.equal(body.code, 'collab_regroup_locked');
-  assert.match(body.error, /tạm thời không chia lại/);
+  assert.equal(status, 400);
+  assert.equal(body.code, 'collab_regroup_ack_required');
   // Nhóm cũ còn nguyên sau lần chặn.
-  assert.equal((await T('collabProject', { id: pDiem })).groups.length, 1);
   assert.equal((await T('collabProject', { id: pDiem })).groups[0].id, gDiem);
+  const r = await T('groupize', { project_id: pDiem, mode: 'random', count: 2, replace: true, ack: true });
+  assert.equal(r.groups, 2);
+  assert.ok(r.snapshot);
+  assert.deepEqual(r.snapshot.summary, { groups: 1, tasks: 0, files: 0, scores: 1, notes: 0 });
 });
 
-test('chặn khi có việc đã xong (bài nộp): chia lại tay cũng bị từ chối', async () => {
-  assert.equal((await T('collabProject', { id: pViec })).regroup_locked, true);
+test('dự án có việc đã xong (bài nộp): không tick thì bị từ chối; có tick thì chia lại tay được + tạo bản lưu', async () => {
+  assert.equal((await T('collabProject', { id: pViec })).regroup.lock, 'submitted');
   const { body, status } = await T.no('groupize', { project_id: pViec, mode: 'manual', groups: [{ name: 'Nhóm mới', members: [u1, u2] }], replace: true });
-  assert.equal(status, 403);
-  assert.equal(body.code, 'collab_regroup_locked');
+  assert.equal(status, 400);
+  assert.equal(body.code, 'collab_regroup_ack_required');
   assert.equal((await T('collabProject', { id: pViec })).groups[0].id, gViec);
+  const r = await T('groupize', { project_id: pViec, mode: 'manual', groups: [{ name: 'Nhóm mới', members: [u1, u2] }], replace: true, ack: true });
+  assert.equal(r.groups, 1);
+  assert.deepEqual(r.snapshot.summary, { groups: 1, tasks: 1, files: 0, scores: 0, notes: 0 });
 });
 
-test('chặn khi có tệp đã nộp: gọi thẳng API cũng không qua được', async () => {
-  assert.equal((await T('collabProject', { id: pTep })).regroup_locked, true);
+test('dự án có tệp đã nộp: không tick thì bị từ chối; có tick thì chia lại được + tạo bản lưu', async () => {
+  assert.equal((await T('collabProject', { id: pTep })).regroup.lock, 'submitted');
   const { body, status } = await T.no('groupize', { project_id: pTep, mode: 'random', count: 2, replace: true });
-  assert.equal(status, 403);
-  assert.equal(body.code, 'collab_regroup_locked');
+  assert.equal(status, 400);
+  assert.equal(body.code, 'collab_regroup_ack_required');
   assert.equal((await T('collabProject', { id: pTep })).groups[0].id, gTep);
+  const r = await T('groupize', { project_id: pTep, mode: 'random', count: 2, replace: true, ack: true });
+  assert.equal(r.groups, 2);
+  assert.deepEqual(r.snapshot.summary, { groups: 1, tasks: 0, files: 1, scores: 0, notes: 0 });
 });
 
-test('vẫn cho phép khi chưa có điểm/bài nộp: việc Cần làm không khóa', async () => {
-  assert.equal((await T('collabProject', { id: pSach })).regroup_locked, false);
-  assert.equal((await T('collabProject', { id: pTrong })).regroup_locked, false);
+test('vẫn cho phép khi chưa có điểm/bài nộp: việc Cần làm không khóa, không bắt tick; vẫn tạo bản lưu', async () => {
+  assert.equal((await T('collabProject', { id: pSach })).regroup.lock, null);
+  assert.equal((await T('collabProject', { id: pTrong })).regroup.lock, null);
   const r = await T('groupize', { project_id: pSach, mode: 'manual', groups: [{ name: 'Nhóm A', members: [u1] }, { name: 'Nhóm B', members: [u2] }], replace: true });
   assert.equal(r.groups, 2);
+  assert.ok(r.snapshot, 'dự án sạch chia lại cũng phải có bản lưu');
   const r2 = await T('groupize', { project_id: pTrong, mode: 'random', count: 3, replace: true });
   assert.equal(r2.groups, 3);
   assert.equal((await T('collabProject', { id: pTrong })).groups.length, 3);
 });
 
-test('giao diện: nút khóa disabled + đúng chữ giải thích (VI+EN); nút mở vẫn thường', async () => {
+test('giao diện: nút chia lại mở lại cho dự án có điểm, không còn dòng "Tạm khóa…"; mục Bản lưu liệt kê bản lưu + nút Khôi phục (VI+EN); học sinh không thấy mục Bản lưu', async () => {
   // Kiểm tra hiển thị chạy trong tiến trình riêng (xem tests/khoa-chia-dot1-check.mjs):
   // nó mở trang dự án thật bằng public/js/collab.js, không qua trình duyệt.
-  const chk = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', new URL('./khoa-chia-dot1-check.mjs', import.meta.url).pathname], { encoding: 'utf8', env: { ...process.env, KHOA_BASE: B, KHOA_LOCKED: pDiem, KHOA_OPEN: pTrong, KHOA_USER: 'gv.khoa', KHOA_PASS: P } });
+  const chk = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', new URL('./khoa-chia-dot1-check.mjs', import.meta.url).pathname], { encoding: 'utf8', env: { ...process.env, KHOA_BASE: B, KHOA_LOCKED: pDiem, KHOA_OPEN: pTrong, KHOA_USER: 'gv.khoa', KHOA_PASS: P, KHOA_S1_USER: 'hs.mot', KHOA_S1_PASS: P } });
   assert.equal(chk.status, 0, (chk.stderr || '') + (chk.stdout || ''));
   assert.match(chk.stdout, /KHOACHIA-OK/);
 });

@@ -50,17 +50,21 @@ export async function projectEdit(m, [id]) {
 export async function project(m, [id]) {
   let p = await api('collabProject', { id });
   const teacher = T();
-  let openGid = p.myGroup || null, g = null, myScore = null, gmode = 'random';
+  let openGid = p.myGroup || null, g = null, myScore = null, gmode = 'random', snaps = [];
+  /* Bản lưu nhóm cũ (mục 1, 28/12): chỉ giáo viên dạy lớp + quản trị thấy. */
+  const loadSnaps = async () => { if (!teacher) return; try { snaps = await api('collabSnapshots', { project_id: id }); } catch { snaps = []; } };
+  const rg = () => p.regroup || { groups: 0, tasks: 0, files: 0, scores: 0, lock: null };
   const draw = () => put(m, html`${head(p.title, `${p.class_name}${p.due ? ' · ' + tStr('collab.han_nop_dt', { date: dt(p.due) }) : ''}`, html`<a class="btn" href="#/du-an">${tr('collab.tat_ca_du_an')}</a><a class="btn" href="#/hoi-dap/${p.class_id}">${tr('collab.hoi_dap_cua_lop')}</a>${teacher ? html`<a class="btn" href="#/du-an/moi/${p.id}">${tr('material.sua')}</a><button class="btn dan" data-a="del">${tr('collab.xoa_du_an')}</button>` : ''}`, [[tr('collab.du_an_nhom'), '#/du-an'], [p.title]])}
   <div class="cols"><div>
   <div class="card"><h2>${tr('collab.muc_tieu')}</h2><p>${rich(p.goal || tStr('collab.chua_ghi_muc_tieu'))}</p><h2>${tr('collab.san_pham_nop')}</h2><p>${rich(p.product || tStr('collab.chua_ghi_san_pham'))}</p>${p.criteria?.length ? html`<h2>${tr('collab.tieu_chi_cham')}</h2><ul>${sepRows(p.criteria.map(c => html`<li>${c}</li>`))}</ul>` : ''}</div>
   <div class="card"><div class="row sp"><h2>${tr('collab.cac_moc')}</h2>${teacher ? html`<button class="btn min" data-a="msAdd">${tr('collab.them_moc')}</button>` : ''}</div>${p.milestones.length ? html`<ul class="list">${sepRows(p.milestones.map(x => html`<li><div class="grow"><b style="${x.done ? 'text-decoration:line-through' : ''}">${x.title}</b><span class="sub">${x.due ? tStr('collab.han', { date: dt(x.due) }) : tStr('collab.khong_dat_han')}${x.done ? ' · ' + tStr('collab.da_xong') : ''}</span></div>${teacher ? html`<button class="btn min" data-a="msT" data-i="${x.id}">${x.done ? tr('collab.mo_lai') : tr('collab.danh_dau_xong')}</button><button class="btn min dan" data-a="msD" data-i="${x.id}">${tr('music.xoa')}</button>` : ''}</li>`))}</ul>` : html`<p class="mut">${tr('collab.chua_co_moc_nao')}</p>`}</div>
   ${myScore !== null ? html`<div class="card"><h2>${tr('collab.diem_cua_ban')}</h2>${myScore.final === null ? html`<p class="mut">${tr('collab.giao_vien_chua_cham')}</p>` : html`<p>${tr('collab.diem_nhom_label')} <b>${num(myScore.group_score)}</b> · ${tr('collab.dieu_chinh_label')} <b>${myScore.adj > 0 ? '+' : ''}${num(myScore.adj)}</b>${myScore.reason ? html` <span class="mut">(${myScore.reason})</span>` : ''}<br>${tr('collab.diem_cuoi_label')} <b>${num(myScore.final)}</b> / 10</p>`}</div>` : ''}
-  <div class="card"><div class="row sp"><h2>${tr('collab.nhom_count', { count: p.groups.length })}</h2>${teacher ? html`<button class="btn min" data-a="grp"${p.regroup_locked ? ' disabled' : ''}>${tr('collab.chia_nhom')}</button>` : ''}</div>${teacher && p.regroup_locked ? html`<p class="mut sm">${tr('collab.chia_lai_tam_khoa')}</p>` : ''}${p.groups.length ? html`<ul class="list">${sepRows(p.groups.map(x => html`<li><div class="grow"><b>${x.name}</b><span class="sub">${x.members.map(y => y.name).join(', ') || tStr('collab.chua_co_thanh_vien')} · ${tStr('collab.viec_xong', { done: x.done, total: x.tasks })}</span></div>${teacher || x.id === p.myGroup ? html`<button class="btn min pri" data-a="open" data-i="${x.id}">${openGid === x.id ? tr('collab.dang_mo') : tr('collab.mo_khong_gian_nhom')}</button>` : tag(tStr('collab.chi_thanh_vien'))}</li>`))}</ul>` : html`<p class="mut">${tr('collab.chua_chia_nhom')}${teacher ? ' ' + tStr('collab.bam_chia_nhom') : ''}</p>`}</div>
+  <div class="card"><div class="row sp"><h2>${tr('collab.nhom_count', { count: p.groups.length })}</h2>${teacher ? html`<button class="btn min" data-a="grp">${tr('collab.chia_nhom')}</button>` : ''}</div>${p.groups.length ? html`<ul class="list">${sepRows(p.groups.map(x => html`<li><div class="grow"><b>${x.name}</b><span class="sub">${x.members.map(y => y.name).join(', ') || tStr('collab.chua_co_thanh_vien')} · ${tStr('collab.viec_xong', { done: x.done, total: x.tasks })}</span></div>${teacher || x.id === p.myGroup ? html`<button class="btn min pri" data-a="open" data-i="${x.id}">${openGid === x.id ? tr('collab.dang_mo') : tr('collab.mo_khong_gian_nhom')}</button>` : tag(tStr('collab.chi_thanh_vien'))}</li>`))}</ul>` : html`<p class="mut">${tr('collab.chua_chia_nhom')}${teacher ? ' ' + tStr('collab.bam_chia_nhom') : ''}</p>`}</div>
   <div id="gs">${g ? groupHtml(g) : openGid ? html`<div class="card"><p class="mut">${tr('collab.dang_tai_khong_gian')}</p></div>` : ''}</div>
   </div><aside>
   <div class="card"><h2>${tr('collab.luu_y')}</h2><p class="sm">${tr('collab.moi_trao_doi_trong_nhom_deu')} <b>${tr('collab.khong_co_tin_nhan_rieng_giua')}</b></p><p class="sm">${tr('collab.ghi_chu_chung_co_so_phien')}</p></div>
   ${teacher ? html`<div class="card"><h2>${tr('collab.danh_gia_trong_nhom')}</h2><p class="mut sm">${tr('collab.hoc_sinh_tu_danh_gia')}</p><button class="btn" data-a="reviews">${tr('collab.xem_tat_ca_danh_gia')}</button></div>` : ''}
+  ${teacher ? html`<div class="card"><h2>${tr('collab.ban_luu')}</h2><p class="mut sm">${tr('collab.ban_luu_giu_30_ngay')}</p>${snaps.length ? html`<ul class="list">${sepRows(snaps.map(s => html`<li><div class="grow"><b>${tStr('collab.ban_luu_tom_tat', { groups: s.summary.groups || 0, tasks: s.summary.tasks || 0, files: s.summary.files || 0, scores: s.summary.scores || 0 })}</b><span class="sub">${tStr('collab.ban_luu_tao_luc', { date: dt(s.created), name: s.by_name })} · ${tStr('collab.ban_luu_het_han', { date: dt(s.expires) })}</span></div><button class="btn min" data-a="restoreSnap" data-i="${s.id}">${tr('collab.khoi_phuc')}</button></li>`))}</ul>` : html`<p class="mut">${tr('collab.ban_luu_khong_co')}</p>`}</div>` : ''}
   </aside></div>`);
   const groupHtml = gd => {
     const mine = gd.group.members.some(x => x.id === st.me.id);
@@ -82,9 +86,10 @@ export async function project(m, [id]) {
     </div>`;
   };
   const loadGroup = async gid => { openGid = gid; g = null; draw(); try { g = await api('groupDetail', { group_id: gid }); } catch (e) { toast(e.message, true); g = null; openGid = null; } /* Số đếm việc trong danh sách nhóm (x.done/x.tasks) lấy từ collabProject: trước đây chỉ tải lại groupDetail nên draw() vẽ lại bằng dữ liệu dự án cũ, số đếm giữ 0/0 tới khi tải lại trang. */ if (g) { try { p = await api('collabProject', { id }); } catch { /* giữ số đếm cũ nếu tải lại dự án lỗi */ } } draw(); };
-  const reloadProject = async () => { p = await api('collabProject', { id }); if (openGid) { try { g = await api('groupDetail', { group_id: openGid }); } catch { g = null; } } draw(); };
+  const reloadProject = async () => { p = await api('collabProject', { id }); await loadSnaps(); if (openGid) { try { g = await api('groupDetail', { group_id: openGid }); } catch { g = null; } } draw(); };
   if (!teacher && p.myGroup) { try { myScore = await api('myGroupScore', { project_id: id }); } catch { /* chưa chấm */ } }
   if (openGid) { try { g = await api('groupDetail', { group_id: openGid }); } catch { openGid = null; } }
+  await loadSnaps();
   draw();
   return {
     del: () => confirm(tStr('collab.xoa_du_an_nhom'), tStr('collab.viec_ghi_chu_tep_va_diem_cua_cac_nhom_trong_d'), tStr('collab.xoa_du_an'), async () => { await api('deleteProject', { id }); toast(tStr('collab.da_xoa_du_an')); GO('#/du-an'); }),
@@ -92,33 +97,41 @@ export async function project(m, [id]) {
     msT: async el => { await api('toggleMilestone', { id: el.dataset.i }); await reloadProject(); },
     msD: async el => { await api('deleteMilestone', { id: el.dataset.i }); await reloadProject(); },
     grp: async () => {
-      /* --- Khóa tạm chia lại nhóm (chờ mục 1): nút đã disabled ở giao
-       * diện, nhưng chặn lại ở đây phòng khi dữ liệu đổi sau khi trang mở
-       * (máy chủ chặn lần nữa khi gọi groupize). --- */
-      if (p.regroup_locked) { toast(tStr('collab.chia_lai_tam_khoa'), true); return; }
       const c = await api('classDetail', { id: p.class_id });
       const students = c.students || [];
       let groups = [{ name: 'Nhóm 1', members: [] }, { name: 'Nhóm 2', members: [] }];
       const has = p.groups.length > 0;
-      modal({ title: has ? tStr('collab.chia_lai_nhom') : tStr('collab.chia_nhom'), wide: true, body: html`${has ? html`<p class="note"><b>${tr('collab.chia_lai_se_xoa')}</b> ${tr('collab.hoc_sinh_se_mat')}</p>` : ''}
+      const locked = has && !!rg().lock;
+      const dlg = modal({ title: has ? tStr('collab.chia_lai_nhom') : tStr('collab.chia_nhom'), wide: true, body: html`${has ? html`<p class="note">${tStr('collab.chia_lai_bao_luu', { groups: rg().groups, tasks: rg().tasks, files: rg().files, scores: rg().scores })} ${tr('collab.ban_luu_giu_30_ngay')} ${tr('collab.hoc_sinh_se_mat')}</p>${locked ? html`<p class="note" style="border-color:#c0392b"><b>${tr('collab.chia_lai_canh_bao')}</b></p><label class="sm"><input type="checkbox" id="rgAck"> ${tr('collab.chia_lai_tick')}</label>` : ''}` : ''}
       <div class="row" style="align-items:flex-end"><label class="f" style="margin:0"><span>${tr('collab.cach_chia')}</span><select id="gm">${opts([['random', tStr('collab.ngau_nhien')], ['manual', tStr('collab.chia_tay')]], gmode)}</select></label><label class="f" style="margin:0"><span>${tr('collab.so_nhom_ngau_nhien')}</span><input type="number" id="gn" min="2" max="20" value="4" style="width:90px"></label></div>
       <div id="gman" style="display:none"><p class="mut sm">${tr('collab.moi_em_chi_o_mot_nhom')}</p><div id="grows"></div><button type="button" class="btn min" data-a="gAdd">${tr('collab.them_nhom')}</button></div>`,
         okText: has ? tStr('collab.chia_lai_nhom') : tStr('collab.chia_nhom'),
         ok: async () => {
-          if ($('#gm').value === 'random') { const r = await api('groupize', { project_id: id, mode: 'random', count: +$('#gn').value || 4, replace: has }); toast(`${tStr('collab.da_chia_thanh_nhom', { count: r.groups })}`); }
+          /* Khi đã có điểm/bài nộp thì ô tick là cửa bắt buộc — không tick
+           * thì không gửi groupize (máy chủ kiểm tra lại d.ack). */
+          const ack = !!$('#rgAck')?.checked;
+          if (locked && !ack) { toast(tStr('collab.chia_lai_khong_tick'), true); return false; }
+          if ($('#gm').value === 'random') { const r = await api('groupize', { project_id: id, mode: 'random', count: +$('#gn').value || 4, replace: has, ack }); toast(r.snapshot ? tStr('collab.da_chia_lai_va_luu') : `${tStr('collab.da_chia_thanh_nhom', { count: r.groups })}`); }
           else {
             const rows = $$('#grows .grow2'); const gs = rows.map(r => ({ name: $('input', r).value.trim() || 'Nhóm', members: $$('input[type=checkbox]:checked', r).map(x => x.value) }));
-            await api('groupize', { project_id: id, mode: 'manual', groups: gs, replace: has }); toast(tStr('collab.da_chia_nhom_theo_tay'));
+            const r = await api('groupize', { project_id: id, mode: 'manual', groups: gs, replace: has, ack }); toast(r.snapshot ? tStr('collab.da_chia_lai_va_luu') : tStr('collab.da_chia_nhom_theo_tay'));
           }
-          await reloadProject();
+          openGid = null; g = null; await reloadProject();
         }, acts: {
           gAdd: () => { const d = document.createElement('div'); d.className = 'grow2 card flat'; d.style.margin = '8px 0'; d.innerHTML = `<div class="row"><input placeholder="${tHtml('collab.ten_nhom')}" maxlength="80" style="flex:1"><button type="button" class="btn min dan" onclick="this.closest('.grow2').remove()">${tHtml('collab.xoa_nhom')}</button></div><div class="row" style="flex-wrap:wrap">${students.map(s => `<label class="sm" style="margin-right:10px"><input type="checkbox" value="${s.id}"> ${esc0(s.name)}</label>`).join('')}</div>`; $('#grows').append(d); },
         } });
+      /* Ô tick bắt buộc: chưa tick thì nút "Chia lại" không bấm được. */
+      if (locked) { const ack = $('#rgAck', dlg), okBtn = $('footer .pri', dlg); const syncAck = () => { if (okBtn) okBtn.disabled = !ack.checked; }; ack.addEventListener('change', syncAck); syncAck(); }
       const syncMode = () => { $('#gman').style.display = $('#gm').value === 'manual' ? '' : 'none'; if ($('#gm').value === 'manual' && !$('#grows').children.length) { $('#grows').innerHTML = ''; groups.forEach(() => document.querySelector('[data-a="gAdd"]')?.click()); } };
       $('#gm').addEventListener('change', syncMode); syncMode();
       // Một em chỉ tick ở một nhóm: bỏ tick ở nhóm khác khi tick mới.
       $('#grows').addEventListener('change', e => { if (e.target.type === 'checkbox' && e.target.checked) $$('#grows input[type=checkbox]:checked').forEach(x => { if (x !== e.target && x.value === e.target.value) x.checked = false; }); });
     },
+    restoreSnap: el => confirm(tStr('collab.khoi_phuc_ban_luu'), tStr('collab.khoi_phuc_xac_nhan'), tStr('collab.khoi_phuc'), async () => {
+      const r = await api('restoreSnapshot', { snapshot_id: el.dataset.i });
+      toast(tStr('collab.da_khoi_phuc_ban_luu') + (r.skipped_files ? ' ' + tStr('collab.khoi_phuc_bo_tep', { count: r.skipped_files }) : ''));
+      openGid = null; g = null; await reloadProject();
+    }),
     open: el => loadGroup(el.dataset.i),
     addT: async () => { const t = $('#nt').value.trim(); if (!t) return toast(tStr('collab.nhap_ten_viec'), true); await api('saveTask', { group_id: openGid, title: t, assignee: $('#na').value || null }); await loadGroup(openGid); },
     mvT: async el => { await api('moveTask', { id: el.dataset.i, status: el.dataset.k }); await loadGroup(openGid); },

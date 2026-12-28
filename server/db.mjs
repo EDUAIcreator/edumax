@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS collab_answers(id TEXT PRIMARY KEY, thread_id TEXT NO
 CREATE TABLE IF NOT EXISTS collab_votes(user_id TEXT NOT NULL, target TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY(user_id,target,target_id));
 CREATE TABLE IF NOT EXISTS collab_reports(id TEXT PRIMARY KEY, target TEXT NOT NULL, target_id TEXT NOT NULL, user_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT DEFAULT 'open', created INTEGER);
 CREATE TABLE IF NOT EXISTS collab_mutes(id TEXT PRIMARY KEY, class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL, by_id TEXT, created INTEGER, UNIQUE(class_id,user_id));
+/* --- Chia lại nhóm (mục 1, 28/12): bản lưu trạng thái nhóm cũ trước khi
+ * chia lại, khôi phục được trong 30 ngày. data = JSON {groups:[{id,name,
+ * created,members:[user_id],tasks:[...],note:{body,ver,updated_by,updated},
+ * note_revs:[...],files:[{id,file_id,user_id,created}],scores:[...],
+ * log:[...]}]}; tệp trên đĩa KHÔNG sao chép — bản lưu chỉ giữ file_id,
+ * vì xóa nhóm không xóa dòng files cũng không xóa tệp trên đĩa (chỉ xóa
+ * dòng nối collab_files), nên khôi phục chỉ cần nối lại file_id. Nếu tệp
+ * gốc đã mất (bị xóa vĩnh viễn ở nơi khác) thì khôi phục bỏ qua tệp đó
+ * và báo số tệp bỏ qua. Hết hạn: sweepCollabSnapshots() trong sweep(). */
+CREATE TABLE IF NOT EXISTS collab_snapshots(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES collab_projects(id) ON DELETE CASCADE, by_id TEXT REFERENCES users(id), created INTEGER, expires INTEGER, summary TEXT DEFAULT '{}', data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS i_csnap_proj ON collab_snapshots(project_id, expires);
 
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày. Tài khoản bị
  *  xóa mềm giữ nguyên dòng users (trạng thái 'deleted') nên tên đăng nhập
