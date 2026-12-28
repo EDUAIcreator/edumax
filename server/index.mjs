@@ -17,6 +17,14 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 /* CSP chính: img-src thêm blob: CHỈ để xem trước ảnh đại diện khi cắt ở trình
  * duyệt (phần 2); không nới quyền nào khác. */
 const CSP = "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+/** CSP riêng cho Phòng code (/code/): chỉ nới quyền WebAssembly để chạy Pyodide/SQLite,
+ * không thêm unsafe-eval cho toàn trang. Trang chính vẫn dùng CSP ở trên. */
+const CSP_CODE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; worker-src 'self'; child-src 'self'; frame-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+/** CSP riêng cho khung xem trước HTML/CSS/JS (/code/preview.html): tài liệu này
+ * CHẠY mã người dùng nên cần script/style nội tuyến, nhưng iframe có
+ * sandbox="allow-scripts" (không allow-same-origin) và connect-src 'none'
+ * nên mã trong khung vẫn không đọc được cookie/DOM/API hay gọi mạng. */
+const CSP_PREVIEW = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; media-src 'none'; font-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 const cache = new Map();
 /* --- Đợt 1 mục 4: đường không có # (vd /dang-nhap, /lop-hoc/abc) chuyển 302
  * về địa chỉ hash chuẩn; địa chỉ lạ KHÔNG chuyển — statics trả 404 thật.
