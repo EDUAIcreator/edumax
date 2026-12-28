@@ -522,7 +522,7 @@ export function todayData(u, h) {
   };
 }
 
-/* ================= Trang Xếp hạng (phần 4) =================
+/* ================= Bảng Chăm học (phần 4) =================
  * Hai bảng, tính trên máy chủ từ dữ liệu gốc, đệm 60 giây (RANK_CACHE):
  *  - "Làm đề": tổng điểm Đề hôm nay (kind 'daily') theo ngày của bộ đề
  *    (daily_sets.day — nộp sau nửa đêm vẫn tính cho ngày bắt đầu).
@@ -583,10 +583,18 @@ function rankRows(rows) {
   return sorted.map(r => ({ ...r, rank: 1 + sorted.filter(x => rankBetter(x, r)).length }));
 }
 
-/** Phạm vi xem: giáo viên chỉ xem lớp mình phụ trách (chỉ phạm vi lớp). */
+/** Phạm vi xem: giáo viên chỉ xem lớp mình phụ trách (chỉ phạm vi lớp);
+ * quản trị xem mọi lớp (chỉ xem, không vào bảng) — bảng Chăm học là tab
+ * trong #/bang-vang cho cả 3 vai trò (ĐỢT 1 lỗi 2, 28/12). */
 function scopeOf(u, scope, classId) {
   if (u.role === 'teacher') {
     const mine = all('SELECT id, name, grade FROM classes WHERE teacher_id=? AND archived=0 ORDER BY created', u.id);
+    if (!mine.length) return { scope: 'class', classes: [], classId: null };
+    const sel = mine.find(c => c.id === classId) || mine[0];
+    return { scope: 'class', classes: mine, classId: sel.id, className: sel.name, grade: sel.grade, label: 'Lớp ' + sel.name };
+  }
+  if (u.role === 'admin') {
+    const mine = all('SELECT id, name, grade FROM classes WHERE archived=0 ORDER BY created');
     if (!mine.length) return { scope: 'class', classes: [], classId: null };
     const sel = mine.find(c => c.id === classId) || mine[0];
     return { scope: 'class', classes: mine, classId: sel.id, className: sel.name, grade: sel.grade, label: 'Lớp ' + sel.name };
@@ -653,9 +661,9 @@ function profileOf(userId) {
   return one('SELECT nickname, avatar FROM golden_profiles WHERE user_id=?', userId) || {};
 }
 
-/** Toàn bộ dữ liệu trang Xếp hạng cho người xem u. */
+/** Toàn bộ dữ liệu bảng Chăm học cho người xem u (tab trong #/bang-vang). */
 export function rankData(u, d = {}) {
-  if (u.role !== 'student' && u.role !== 'teacher') throw new E('Trang xếp hạng dành cho học sinh và giáo viên.', 403);
+  if (u.role !== 'student' && u.role !== 'teacher' && u.role !== 'admin') throw new E('Bảng Chăm học dành cho học sinh, giáo viên và quản trị.', 403);
   const board = d.board === 'golden' ? 'golden' : 'daily';
   const range = periodRange(d.period);
   const sc = scopeOf(u, d.scope, d.class_id);
@@ -668,7 +676,7 @@ export function rankData(u, d = {}) {
     optOut: !!one('SELECT 1 FROM rank_hidden WHERE user_id=?', u.id),
     notice: null, total: 0, podium: [], list: [], me: null, above: [],
   };
-  if (u.role === 'teacher' && !sc.classId) return { ...base, notice: 'Thầy/cô chưa có lớp nào để xem bảng xếp hạng.' };
+  if ((u.role === 'teacher' || u.role === 'admin') && !sc.classId) return { ...base, notice: u.role === 'admin' ? 'Chưa có lớp nào để xem bảng xếp hạng.' : 'Thầy/cô chưa có lớp nào để xem bảng xếp hạng.' };
   if (u.role === 'student' && sc.noClass && sc.scope !== 'school') return { ...base, notice: 'Em chưa vào lớp nào nên chưa có bảng lớp/khối. Vào lớp bằng mã lớp rồi quay lại nhé.' };
   if (board === 'golden' && !goldenAvailable) return { ...base, notice: goldenReady ? 'Bảng vàng đang tắt công khai nên bảng Chăm học tạm ẩn.' : 'Bảng vàng chưa sẵn sàng nên bảng Chăm học tạm ẩn.' };
 

@@ -208,7 +208,7 @@ export async function gradeEssaySub(m, [subId, qid], qs) {
   bindBank();
   $('#cmBox').value = d.comment || '';
   /* --- Bài chờ chấm (27/12): mở từ trang Chờ chấm thì nút lưu thành "Lưu và chấm bài tiếp theo". --- */
-  if (qs?.get('from') === 'cho-cham') { const sb = document.querySelector('button[data-a="save"]'); if (sb) sb.textContent = t('cho_cham.save_next'); }
+  if (qs?.get('from') === 'cho-cham') { const sb = document.querySelector('button[data-a="save"]'); if (sb) sb.textContent = tStr('cho_cham.save_next'); }
   keys(() => guard(save), dir => { const n = d.queue[d.queueIndex + dir]; if (n) location.hash = `#/tu-luan/${n.sub_id}/cham/${qid}`; });
   const rerender = () => { put($('#rpanel'), rubricPanel(d, state)); put($('#marks'), marksHTML(state.marks)); };
   return {

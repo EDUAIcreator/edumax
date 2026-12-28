@@ -537,23 +537,28 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 @media(max-width:900px){.setcol{position:static}}
 /* ================= Hết Làm đề — Phần 6 ================= */
 /* ================= Nhạc nền — bắt đầu =================
- * Nút nhạc góc dưới phải (máy tính), bảng nhạc, thanh nhỏ trên điện thoại.
+ * Đợt 1 lỗi 7: nút nhạc KHÔNG còn nổi fixed góc dưới phải (từng đè lên
+ * nút "Lưu để giao bài" ở màn hình soạn đề: 238 px² ở 1440×900, và
+ * bảng nhạc mở ra thì che kín nút). Nút nhạc duy nhất (#musicBtn) nằm
+ * TRONG thanh chrome — cạnh chuông ở sidebar (desktop) / thanh trên
+ * (điện thoại) — nên không đè được bất kỳ nút nội dung nào. Bảng nhạc
+ * vẫn là hộp thoại fixed (đóng bằng ✕ / Escape / bấm lại nút nhạc).
  * [hidden] phải thắng display của các luật dưới (trình duyệt mặc định
  * display:none cho [hidden] bị luật display:grid/flex ghi đè). */
-.music-fab{position:fixed;right:20px;bottom:20px;z-index:60;width:52px;height:52px;border-radius:50%;border:0;background:var(--p);color:var(--on);display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 20px rgba(16,33,54,.3)}
-.music-fab[hidden]{display:none}
-.music-fab svg{width:26px;height:26px;fill:currentColor}
-.music-fab:hover{background:var(--pd)}
-.music-fab:focus-visible{outline:3px solid var(--p);outline-offset:2px}
-/* Phần 6: viền tiêu điểm bàn phím thấy rõ trên mọi nút của bảng nhạc/thanh nhỏ. */
-.music-panel button:focus-visible,.music-mini button:focus-visible{outline:3px solid var(--p);outline-offset:2px}
-.music-fab .music-eq{display:none;position:absolute;left:50%;bottom:6px;transform:translateX(-50%);gap:2px;align-items:flex-end;height:10px}
-.music-fab.playing svg{transform:translateY(-3px)}
-.music-fab.playing .music-eq{display:flex}
+.music-btn{position:relative;flex:none}
+.music-btn[hidden]{display:none}
+.music-btn svg{width:22px;height:22px;fill:currentColor}
+.music-btn:focus-visible{outline:3px solid var(--p);outline-offset:2px}
+.music-btn.playing{color:var(--acc)}
+.music-btn .music-eq{display:none;position:absolute;left:50%;bottom:1px;transform:translateX(-50%);gap:2px;align-items:flex-end;height:8px}
+.music-btn.playing svg{transform:translateY(-2px)}
+.music-btn.playing .music-eq{display:flex}
+/* Phần 6: viền tiêu điểm bàn phím thấy rõ trên mọi nút của bảng nhạc. */
+.music-panel button:focus-visible{outline:3px solid var(--p);outline-offset:2px}
 .music-eq i{display:block;width:3px;background:currentColor;border-radius:2px;animation:music-eq 1s ease-in-out infinite}
-.music-eq i:nth-child(1){height:6px}
-.music-eq i:nth-child(2){height:10px;animation-delay:.2s}
-.music-eq i:nth-child(3){height:7px;animation-delay:.4s}
+.music-eq i:nth-child(1){height:5px}
+.music-eq i:nth-child(2){height:8px;animation-delay:.2s}
+.music-eq i:nth-child(3){height:6px;animation-delay:.4s}
 @keyframes music-eq{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
 .music-panel{position:fixed;right:20px;bottom:84px;z-index:61;width:min(360px,calc(100vw - 32px));max-height:min(560px,calc(100dvh - 120px));overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px rgba(16,33,54,.25);padding:16px}
 .music-panel[hidden]{display:none}
@@ -593,15 +598,7 @@ html[data-dark="1"] .nums.res button.rs-pending{background:#2e1065;border-color:
 .music-credits{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 .music-credits h3{font-size:14px;margin:0 0 6px}
 .music-credits ul{margin:0;padding-left:18px;font-size:13px;color:var(--mut)}
-.music-mini{position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:59;display:none;align-items:center;gap:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px rgba(16,33,54,.2);padding:8px 12px}
-.music-mini:not([hidden]){display:flex}
-.music-mini .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.music-mini button{min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:grid;place-items:center;padding:0 10px}
-.music-mini button svg{width:22px;height:22px;fill:currentColor}
-.music-mini .music-eq{display:flex;gap:2px;align-items:flex-end;height:12px;color:var(--p)}
-.music-mini .music-eq i{width:3px}
-@media(max-width:900px){.music-fab{display:none}.music-panel{right:12px;left:12px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
-@media(min-width:901px){.music-mini{display:none!important}}
+@media(max-width:900px){.music-panel{right:12px;left:12px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
 @media(prefers-reduced-motion:reduce){.music-eq i{animation:none}}
 /* ================= Nhạc nền — kết thúc ================= */
 /* ================= Song ngữ — nút chuyển VI | EN (phần a) — bắt đầu ================= */

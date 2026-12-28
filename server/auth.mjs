@@ -50,6 +50,17 @@ export function login(username, pass, ip) {
   return u;
 }
 export const nameOk = s => /^[a-z0-9._-]{3,40}$/.test(s);
+/* --- Đăng ký trùng (đợt 1, lỗi 6, 28/12): họ tên hợp lệ = ít nhất 2 từ,
+ *  không chứa chữ số. Dùng cho tự đăng ký (client báo ngay + máy chủ chặn).
+ *  Trả chuỗi lỗi tiếng Việt hoặc '' khi hợp lệ. --- */
+export const validFullName = name => {
+  const words = String(name || '').normalize('NFC').trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return 'Họ tên cần ít nhất 2 từ (ví dụ: Nguyễn Văn An).';
+  if (/\d/.test(String(name))) return 'Họ tên không được chứa chữ số.';
+  return '';
+};
+/** Gộp khoảng trắng thừa trong họ tên để lưu + so trùng ('  Nguyễn   Văn An ' → 'Nguyễn Văn An'). */
+export const foldName = name => String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ');
 export function makeUser({ username, name, role, status = 'active', pass, must = 0, dob = null }) {
   username = String(username || '').trim().toLowerCase(); name = String(name || '').normalize('NFC').trim().slice(0, 80);
   if (!nameOk(username)) throw new E('Tên đăng nhập gồm 3–40 ký tự: chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới.');

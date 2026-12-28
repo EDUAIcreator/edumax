@@ -678,8 +678,13 @@ test('xếp hạng: riêng tư — tên thật trong lớp, biệt danh ngoài l
   const C = client(); await loginAs(C, 'gv.c', pC);
   const tNone = await C('rankData', { board: 'daily', period: 'week', scope: 'class', class_id: clsR });
   assert.match(tNone.notice, /chưa có lớp/);
-  // Quản trị viên không xem được trang xếp hạng.
-  await admin.no('rankData', { board: 'daily', period: 'week', scope: 'school' });
+  // Quản trị viên XEM ĐƯỢC bảng Chăm học (gộp vào Bảng vàng, ĐỢT 1 lỗi 2,
+  // 28/12): chỉ xem như giáo viên, không vào bảng; xin phạm vi trường thì
+  // vẫn về phạm vi lớp (chọn lớp trong mọi lớp).
+  const adm = await admin('rankData', { board: 'daily', period: 'week', scope: 'school' });
+  assert.equal(adm.scope, 'class'); assert.equal(adm.me, null);
+  assert.ok(adm.total > 0, 'quản trị xem được bảng lớp');
+  assert.ok(adm.classes.length >= 2, 'quản trị thấy mọi lớp, không chỉ lớp mình phụ trách');
   // Bài làm thử không vào bảng: gieo lượt trial 10đ cho hr5, điểm Làm đề tuần của hr5 không đổi.
   // (Đọc qua hạng của chính em vì hạng 24 không nằm trong top 20 hiển thị; bỏ đệm trước lần đọc sau.)
   const before = (await S.hr5('rankData', { board: 'daily', period: 'week', scope: 'class' })).me.points;

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { all, one, run, uid, now, tx, FILES } from './db.mjs';
-import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log } from './auth.mjs';
+import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log, validFullName, foldName } from './auth.mjs';
 import { avatarDescriptor } from './avatar.mjs'; /* --- Lớp học (a): chỉ avatarDescriptor, chưa triển khai toàn bộ Ảnh đại diện --- */
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { suggestEssay, validPoints, scoreRubricPartial } from './grade-room.mjs'; /* --- Phòng chấm (phần B, 28/12): gợi ý máy + kiểm tra điểm nháp --- */
@@ -31,14 +31,14 @@ import { deleteUsersCore, restoreUserCore, purgeUserCore, sweepTrashUsers, listT
 import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
 import { isClassTeacher, projectOf, groupOf, projectTeacher, canGroup, requireGroup, myGroup, groupMembers, logContrib, saveNote, isMuted, canPost, qaAuthor, qaThreadOf, canQa, qaAnswerView } from './collab.mjs';
 /* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
-import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
+import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, nameKey, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
 
 migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu trước nếu có dữ liệu cũ)
 // --- Làm đề (Phần 1): cấu hình kỳ thi (mẫu, lượt, định hướng, công bố riêng) ---
 import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shufflePartsOf } from './exam-config.mjs';
 import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
-import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Trang Xếp hạng (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
+import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Bảng Chăm học (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
 migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
 
 export const API = {};
@@ -85,6 +85,11 @@ def('changePassword', ANY, (u, d) => {
 export function register(d, ip) {
   limit('reg' + ip, 500, 36e5);
   if (String(d.pass || '').length < 10) throw new E('Mật khẩu cần từ 10 ký tự.', 400, 'auth_pass_short');
+  /* --- Đăng ký trùng (đợt 1, lỗi 6, 28/12): họ tên ít nhất 2 từ, không
+     chữ số — chặn ở máy chủ (client báo ngay ở trang đăng ký). --- */
+  const nameErr = validFullName(d.name);
+  if (nameErr) throw new E(nameErr, 400, 'auth_name_invalid');
+  const cleanName = foldName(d.name);
   let c = null; if (String(d.code || '').trim()) { limit('code' + ip, 300, 6e5); c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code).trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.', 400, 'auth_bad_code'); }
   /* --- Tự đăng ký (delta 22:11): học sinh nhập họ tên + ngày sinh, tên
      đăng nhập tạo tự động theo quy tắc (họ tên + ngày/tháng sinh) và lưu
@@ -96,27 +101,106 @@ export function register(d, ip) {
     if (p.error) throw new E(p.error, 400, 'auth_bad_dob');
     if (!p.dob) throw new E('Thiếu ngày sinh — hãy nhập ngày sinh để tạo tên đăng nhập.', 400, 'auth_dob_required');
     dob = p.dob;
-    if (!baseFromName(d.name, dob)) throw new E('Thiếu họ tên', 400, 'auth_name_required');
+    if (!baseFromName(cleanName, dob)) throw new E('Thiếu họ tên', 400, 'auth_name_required');
   }
   let nid = null;
   tx(() => {
+    /* --- Đăng ký trùng (đợt 1, lỗi 6): cùng họ tên + ngày sinh + lớp thì
+       KHÔNG tạo tài khoản mới — chỉ báo chung, không tiết lộ tài khoản nào
+       đã có (không trả tên đăng nhập hay chi tiết của tài khoản trùng).
+       Kiểm tra TRONG transaction BEGIN IMMEDIATE nên hai yêu cầu giống hệt
+       đến cùng lúc cũng chỉ tạo tối đa 1 tài khoản: yêu cầu sau chờ yêu cầu
+       trước commit rồi mới đọc, thấy tài khoản vừa tạo và bị chặn. --- */
     if (autoName) {
-      const a = allocateUsername({ base: baseFromName(d.name, dob), dob, isTaken: isUsernameTaken });
+      if (dupOf(cleanName, dobIso(dob), c?.id || null)) throw new E('Có thể em đã có tài khoản, hãy hỏi thầy cô.', 400, 'auth_already_registered');
+      const a = allocateUsername({ base: baseFromName(cleanName, dob), dob, isTaken: isUsernameTaken });
       if (a.error) throw new E(a.error);
       finalUsername = a.username;
     }
-    nid = makeUser({ username: finalUsername, name: d.name, role: 'student', status: 'pending', pass: d.pass, dob: dob ? dobIso(dob) : null });
+    nid = makeUser({ username: finalUsername, name: cleanName, role: 'student', status: 'pending', pass: d.pass, dob: dob ? dobIso(dob) : null });
     if (c) run("INSERT INTO members VALUES(?,?,'pending',?)", c.id, nid, now());
   });
-  notifyAdmins('pending', 'Tài khoản mới chờ duyệt', `${d.name} (${finalUsername}) vừa đăng ký và đang chờ duyệt.`, nid);
-  if (c) notify(c.teacher_id, 'pending', `Học sinh xin vào lớp ${c.name}`, `${d.name} vừa gửi yêu cầu vào lớp. Mở tab Học sinh của lớp để duyệt.`, `join:${c.id}:${nid}`);
+  notifyAdmins('pending', 'Tài khoản mới chờ duyệt', `${cleanName} (${finalUsername}) vừa đăng ký và đang chờ duyệt.`, nid);
+  if (c) notify(c.teacher_id, 'pending', `Học sinh xin vào lớp ${c.name}`, `${cleanName} vừa gửi yêu cầu vào lớp. Mở tab Học sinh của lớp để duyệt.`, `join:${c.id}:${nid}`);
   return { username: finalUsername };
 }
+/* --- Đăng ký trùng (đợt 1, lỗi 6): tài khoản học sinh đã có (chưa xóa)
+ *  trùng họ tên + ngày sinh + lớp với người đang đăng ký thì trả tài khoản
+ *  đó, ngược lại null. So trùng bằng khóa chuẩn hóa (bỏ dấu, thường hết,
+ *  gộp khoảng trắng) nên '  Nguyễn   Văn An ' trùng 'nguyen van an'.
+ *  Lớp: chặn khi cùng lớp, hoặc khi một trong hai bên chưa rõ lớp (đăng ký
+ *  không kèm mã lớp / tài khoản cũ chưa vào lớp nào) — người đó đã có tài
+ *  khoản, hỏi thầy cô để được thêm vào lớp thay vì tạo tài khoản mới.
+ *  Chỉ khi cả hai bên đều rõ lớp mà khác lớp thì mới cho tạo (hai em khác
+ *  nhau trùng tên + trùng ngày sinh ở hai lớp). --- */
+const dupOf = (name, dobIsoStr, classId) => {
+  const key = nameKey(name);
+  for (const x of all("SELECT id, name FROM users WHERE role='student' AND status<>'deleted' AND dob=?", dobIsoStr)) {
+    if (nameKey(x.name) !== key) continue;
+    const cl = all("SELECT class_id FROM members WHERE user_id=?", x.id).map(r => r.class_id);
+    if (!classId || !cl.length || cl.includes(classId)) return x;
+  }
+  return null;
+};
+/* --- Đăng ký trùng (đợt 1, lỗi 6): danh sách tài khoản NGHI TRÙNG cho quản
+ *  trị viên quyết — CHỈ LIỆT KÊ, không có nút xóa/sửa/gộp, không tự động
+ *  làm gì với các tài khoản này. Tiêu chí:
+ *  (A) 'same': cùng họ tên chuẩn hóa + cùng ngày sinh (ngày sinh phải có).
+ *  (B) 'similar': cùng ngày sinh + chung ít nhất một lớp + cùng họ và cùng
+ *      tên gọi (từ đầu và từ cuối sau khi bỏ dấu), chỉ khác chữ đệm —
+ *      vd 'Nguyễn Văn An' với 'Nguyễn Minh An' cùng ngày sinh, cùng lớp.
+ *  Nhóm (A) không liệt kê lại ở (B). Tài khoản thiếu ngày sinh không vào
+ *  danh sách (không đủ căn cứ so trùng). --- */
+def('listSuspectedDuplicates', 'a', () => {
+  const students = all("SELECT id, username, name, status, dob, created FROM users WHERE role='student' AND status<>'deleted' AND dob IS NOT NULL AND dob<>'' ORDER BY dob, name");
+  const withClasses = students.map(s => ({ ...s, key: nameKey(s.name), classes: all('SELECT c.id, c.name FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=?', s.id) }));
+  const pub = s => ({ id: s.id, username: s.username, name: s.name, status: s.status, dob: s.dob, classes: s.classes.map(c => c.name), created: s.created });
+  const groups = [], sameIds = new Set();
+  const byKeyDob = new Map();
+  for (const s of withClasses) {
+    const k = s.key + '|' + s.dob;
+    if (!byKeyDob.has(k)) byKeyDob.set(k, []);
+    byKeyDob.get(k).push(s);
+  }
+  for (const [k, ms] of byKeyDob) {
+    if (ms.length < 2) continue;
+    ms.forEach(s => sameIds.add(s.id));
+    groups.push({ reason: 'same', dob: ms[0].dob, members: ms.map(pub) });
+  }
+  /* (B): gom theo ngày sinh + họ + tên gọi, rồi nối các cặp chung lớp. */
+  const buckets = new Map();
+  for (const s of withClasses) {
+    const w = s.key.split(' ').filter(Boolean);
+    if (w.length < 2) continue;
+    const k = s.dob + '|' + w[0] + '|' + w[w.length - 1];
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(s);
+  }
+  for (const ms of buckets.values()) {
+    const cands = ms.filter(s => !sameIds.has(s.id));
+    if (cands.length < 2) continue;
+    const parent = new Map(cands.map(s => [s.id, s.id]));
+    const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+    for (let i = 0; i < cands.length; i++) for (let j = i + 1; j < cands.length; j++) {
+      const a = cands[i], b = cands[j];
+      if (a.key === b.key) continue; // cùng khóa đầy đủ đã ở nhóm (A)
+      const shared = a.classes.some(c => b.classes.some(d => d.id === c.id));
+      if (shared) { const ra = find(a.id), rb = find(b.id); if (ra !== rb) parent.set(ra, rb); }
+    }
+    const parts = new Map();
+    for (const s of cands) { const r = find(s.id); if (!parts.has(r)) parts.set(r, []); parts.get(r).push(s); }
+    for (const part of parts.values()) if (part.length >= 2) groups.push({ reason: 'similar', dob: part[0].dob, members: part.map(pub) });
+  }
+  groups.sort((a, b) => (a.dob < b.dob ? -1 : a.dob > b.dob ? 1 : a.members[0].name.localeCompare(b.members[0].name, 'vi')));
+  return { groups };
+});
 /* --- Tự đăng ký (delta 22:11): xem trước tên đăng nhập tự tạo từ họ tên +
  * ngày sinh, để học sinh lưu lại trước khi đăng ký. Công khai, giới hạn
  * theo IP để không bị dò. --- */
 export function registerPreview(d, ip) {
   limit('regprev' + ip, 100, 6e5);
+  const nameErr = validFullName(d.name);
+  if (nameErr) throw new E(nameErr, 400, 'auth_name_invalid');
   const p = parseDob(d.dob);
   if (p.error) throw new E(p.error, 400, 'auth_bad_dob');
   if (!p.dob) throw new E('Thiếu ngày sinh.', 400, 'auth_dob_required');
@@ -248,9 +332,15 @@ function pendingGrading(u, opts = {}) {
   const onlyClass = opts.class_id || null;
   const scopeClasses = all(isAdmin ? 'SELECT id,name FROM classes ORDER BY name' : 'SELECT id,name FROM classes WHERE teacher_id=? ORDER BY name', ...(isAdmin ? [] : [u.id]));
   const classById = new Map(scopeClasses.map(c => [c.id, c]));
-  const classIds = onlyClass ? (classById.has(onlyClass) ? [onlyClass] : []) : [...classById.keys()];
+  /* --- Sửa lỗi 5 đợt 1 (28/12): phân loại "đã rời lớp" luôn xét trên TOÀN
+   * BỘ lớp trong phạm vi — không thu hẹp theo class_id. Trước đây gọi kèm
+   * class_id thì hàm chỉ thấy lớp đó nên em còn ở lớp khác vẫn bị tính là
+   * đã rời lớp đó (Tổng quan lớp B báo pendingLeft=1 trong khi danh sách
+   * chung leftTotal=0). Lọc theo lớp chỉ diễn ra ở cuối (nhánh onlyClass),
+   * trên danh sách đã phân loại xong. --- */
+  const classIds = [...classById.keys()];
   const empty = { total: 0, byClass: {}, leftTotal: 0, leftByClass: {}, items: [], left: [], groups: [], stats: null };
-  if (!classIds.length) return empty;
+  if ((onlyClass && !classById.has(onlyClass)) || !classIds.length) return empty;
   const inScope = new Set(classIds);
   const memberSet = new Set(all(`SELECT class_id,user_id FROM members WHERE status='active'`).map(r => r.class_id + ':' + r.user_id));
   /* --- Chờ chấm (phần A): bảng tiêu chí đã gắn (kind:set/essay) để tính cờ
@@ -270,7 +360,11 @@ function pendingGrading(u, opts = {}) {
     const active = [], left = [];
     for (const cid of attributed) { if (!inScope.has(cid)) continue; (memberSet.has(cid + ':' + it.student.id) ? active : left).push(cid); }
     if (active.length) { if (!items.has(it.kind + ':' + it.id)) items.set(it.kind + ':' + it.id, { ...it, classes: active.map(id => ({ id, name: classById.get(id).name })) }); for (const cid of active) byClass[cid] = (byClass[cid] || 0) + 1; }
-    if (left.length) { if (!leftItems.has(it.kind + ':' + it.id)) leftItems.set(it.kind + ':' + it.id, { ...it, left: true, classes: left.map(id => ({ id, name: classById.get(id).name })), current_classes: userClasses.get(it.student.id) || [] }); for (const cid of left) leftByClass[cid] = (leftByClass[cid] || 0) + 1; }
+    /* --- Sửa lỗi 5 đợt 1 (28/12): chỉ tính "đã rời lớp" khi học sinh
+     * KHÔNG CÒN ở bất kỳ lớp nào được giao bài (active rỗng). Trước đây
+     * bài giao 2 lớp mà em rời 1 lớp còn 1 lớp vẫn rơi vào cả hai nơi
+     * (items + left) nên số đếm lệch và em bị xếp nhầm vào nhóm rời lớp. --- */
+    if (!active.length && left.length) { if (!leftItems.has(it.kind + ':' + it.id)) leftItems.set(it.kind + ':' + it.id, { ...it, left: true, classes: left.map(id => ({ id, name: classById.get(id).name })), current_classes: userClasses.get(it.student.id) || [] }); for (const cid of left) leftByClass[cid] = (leftByClass[cid] || 0) + 1; }
   };
   // Bài làm kỳ thi: grade() là nguồn đúng duy nhất (câu tự luận đã trả
   // lời mà chưa có điểm tay → pending; bỏ trống → 0 điểm, không chờ).
@@ -990,7 +1084,7 @@ export function finish(a, reason, at) {
   run('UPDATE attempts SET submitted=?,reason=?,score=?,auto=?,correct=?,total=? WHERE id=? AND submitted IS NULL', at, reason, r.score, r.auto, r.correct, r.total, a.id);
   /* ---- Bảng vàng (phần 2): cộng điểm làm đề nghiêm túc, không chặn nộp bài ---- */
   try { maybeAwardExam({ ...a, submitted: at }, s, r); } catch (e) { console.error('golden exam award', e); }
-  /* ---- Xếp hạng (phần 4): nộp đề hôm nay thì bỏ đệm bảng xếp hạng ---- */
+  /* ---- Bảng Chăm học (phần 4): nộp đề hôm nay thì bỏ đệm bảng Chăm học ---- */
   if (a.kind === 'daily') { try { bustRankCache(); } catch (e) { console.error('rank cache bust', e); } }
 }
 export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Bỏ "Đề hôm nay" (28/12): không còn tự tạo bộ đề lúc nửa đêm — ensureDailySets() đã gỡ khỏi sweep; bộ đề cũ vẫn giữ trong DB, chỉ không tạo thêm. --- */ for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
@@ -2492,8 +2586,10 @@ def('setDailyReveal', 'a', (u, d) => { setSetting('daily_reveal_after_21', d.aft
 /* --- Trang Hôm nay (phần 3): dữ liệu trang hôm nay (trừ số chuỗi — client gọi action `streak` riêng) + luyện 10 câu theo chủ đề yếu --- */
 def('todayData', S, u => todayData(u, API.home.fn(u)));
 def('practiceReq', S, (u, d) => { const s = practiceSetForReq(u.id, String(d.req_id || '')); const a = begin(u, setOf(s.set_id), 'practice', null, now() + DAILY_PRACTICE_MIN * 6e4); return { id: a.id, set_id: s.set_id, count: s.count, title: s.title }; });
-/* --- Trang Xếp hạng (phần 4): bảng Làm đề / Chăm học, tính trên máy chủ, đệm 60 giây --- */
-def('rankData', 'st', (u, d) => rankData(u, d || {}));
+/* --- Bảng Chăm học (phần 4, nay là tab trong #/bang-vang): bảng Làm đề /
+ * Chăm học, tính trên máy chủ, đệm 60 giây; quản trị xem như giáo viên
+ * (chỉ xem lớp, không vào bảng) — xem rankData trong server/daily.mjs. --- */
+def('rankData', 'sta', (u, d) => rankData(u, d || {}));
 def('rankOptOut', S, (u, d) => rankOptOut(u, !!d.hidden));
 /* --- Đấu trường (phần 1): Luyện với cá heo (chơi với máy). Phòng
  * người–người, mã phòng, ghép ngẫu nhiên, phòng nhóm/đấu lớp thuộc phần

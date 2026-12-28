@@ -18,6 +18,27 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
  * duyệt (phần 2); không nới quyền nào khác. */
 const CSP = "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
 const cache = new Map();
+/* --- Đợt 1 mục 4: đường không có # (vd /dang-nhap, /lop-hoc/abc) chuyển 302
+ * về địa chỉ hash chuẩn; địa chỉ lạ KHÔNG chuyển — statics trả 404 thật.
+ * Đầu mục = các route hash của app (bảng R trong public/js/app.js); thêm
+ * route mới ở R thì thêm đầu mục vào đây. NEED_ID: đầu mục chỉ hợp lệ khi
+ * có đủ tham số (vd /de phải có id: /de/moi hoặc /de/<id>). --- */
+const HASH_TOP = new Set('hom-nay lop-hoc thu-vien de nhap-word ky-thi vao-thi luyen lam-bai ket-qua chuoi luyen-de bo-de ngan-hang tai-lieu so-cau-sai bang-vang dau-truong tu-luan cho-cham mon-hoc thung-rac gop-y nguoi-dung xem-thu-chuoi duyet-de anh-cho-duyet lich-thi tieu-chi cham danh-gia ho-so nop-lai nop-lai-xem du-an hoi-dap dang-nhap dang-ky'.split(' '));
+const HASH_NEED = { de: 2, luyen: 2, 'bo-de': 2, 'ngan-hang': 2, 'nop-lai': 2, 'nop-lai-xem': 2, 'hoi-dap': 2, cham: 3 };
+/* --- Gộp Xếp hạng vào Bảng vàng (ĐỢT 1 lỗi 2, 28/12): /xep-hang không
+ * còn là route (đã gỡ khỏi HASH_TOP) mà là alias sang tab Chăm học của
+ * #/bang-vang. File này = bản mục 4 + delta 2 dòng này (xem MANIFEST mục 2
+ * — bước gộp lấy bản này, KHÔNG lấy bản mục 4 đè lên). --- */
+const HASH_ALIAS = { 'tong-quan': '#/', 'trang-chu': '#/', 'home': '#/', 'de-hom-nay': '#/hom-nay', 'xep-hang': '#/bang-vang?tab=cham-hoc' };
+function serverTarget(pathname) {
+  const p = '/' + String(pathname || '').replace(/^\/+/, '');
+  if (p === '/' || p === '/code' || p === '/code/') return null;
+  const segs = p.slice(1).split('/');
+  if (segs.length === 1 && Object.hasOwn(HASH_ALIAS, segs[0])) return HASH_ALIAS[segs[0]];
+  if (!HASH_TOP.has(segs[0])) return null;
+  if ((HASH_NEED[segs[0]] || 1) > segs.length) return null;
+  return '#' + p;
+}
 function statics(req, res, path) {
   let p = normalize(path === '/' ? '/index.html' : path === '/code' || path === '/code/' ? '/code/index.html' : path), f = join(PUB, p); if (!f.startsWith(PUB) || !existsSync(f) || !extname(f)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Không tìm thấy trang.'); return; }
   let c = cache.get(f); if (!c || process.env.DEV) { const b = readFileSync(f); cache.set(f, c = { b, z: /\.(js|css|html|svg)$/.test(f) ? gzipSync(b) : null }); }
@@ -28,7 +49,7 @@ const server = createServer(async (req, res) => {
   const json = (s, d, h = {}) => { if (!res.headersSent) res.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h }).end(JSON.stringify(d ?? {})); };
   try {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
-    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); return statics(req, res, path); }
+    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); const tgt = serverTarget(path); if (tgt) { res.writeHead(302, { Location: '/' + tgt + (url.search ? (tgt.includes('?') ? '&' : '?') + url.search.slice(1) : '') }).end(); return; } return statics(req, res, path); }
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
     if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/') || path.startsWith('/word/')) {

@@ -1,4 +1,5 @@
 import { t, tStr, fmtNum, fmtDate, fmtTime, errText } from './i18n.js'; // song ngữ: t() trong html``; tStr() cho chuỗi thường; fmt* cho ngày/giờ/số theo ngôn ngữ
+import { saveNext } from './redirect.js'; // Đợt 1 mục 4: mất phiên giữa chừng (401) thì lưu đích rồi mới về Đăng nhập.
 export const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = s => new Raw(s);
@@ -17,7 +18,7 @@ export const PATHS = { home: '/', today: '/hom-nay', classes: '/lop-hoc', klass:
 export const link = p => '#' + p;
 export async function api(name, d = {}) {
   let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; /* --- Song ngữ (phần a): mã lỗi để giao diện dịch. --- */ e.errCode = 'common_no_network'; throw e; }
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; /* --- Song ngữ (phần a): giữ mã lỗi + biến để giao diện tự dịch. --- */ e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; location.hash = '#/dang-nhap'; } throw e; } return j;
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; /* --- Song ngữ (phần a): giữ mã lỗi + biến để giao diện tự dịch. --- */ e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; saveNext(location.hash); location.hash = '#/dang-nhap'; } throw e; } return j;
 }
 export async function upload(kind, file) { const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'X-EduMax': '1' }, body: file }).catch(() => { throw new Error(tStr('core.upload_failed')); }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || tStr('core.upload_failed_short')); return j; }
 export function toast(m, bad) { const e = document.createElement('div'); e.className = 'toast' + (bad ? ' bad' : ''); e.textContent = m; $('#toasts').append(e); setTimeout(() => e.remove(), bad ? 7000 : 3200); }

@@ -21,6 +21,11 @@ export function slugWords(name) {
     .replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
 }
 
+/** Khóa chuẩn hóa họ tên để so trùng: bỏ dấu, thường hết, gộp khoảng
+ *  trắng ('  Nguyễn   Văn An ' và 'nguyen van an' → cùng khóa
+ *  'nguyen van an'). Dùng hàm bỏ dấu sẵn có slugWords, không tự chế. */
+export const nameKey = name => slugWords(name).join(' ');
+
 /** Hiểu ngày sinh: '11/04/2011', '11/4/2011', '1/2/2011' (luôn ngày
  * trước, tháng sau) và ô ngày của Excel (số serial, vd 44914).
  * Ngày sai như 31/02 thì trả { error } — không tự đoán. */

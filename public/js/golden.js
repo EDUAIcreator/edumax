@@ -152,7 +152,7 @@ function schoolDetailHtml(d, period) {
   ${d.grades.length ? html`<ul class="list">${d.grades.map(g => html`<li><div class="grow"><b>${g.grade ? t('daily.grade_n', { grade: g.grade }) : t('golden.grade_unknown')}</b><span class="sub">${t('golden.grade_meta', { students: g.students, avg: g.avg })}</span></div><b>${t('golden.school_total_points', { points: g.total })}</b></li>`)}</ul>` : html`<p class="mut">${t('golden.no_points_period')}</p>`}
   </div>
   ${d.classes === null ? html`<p class="mut sm">${t('golden.only_school_members')}</p>`
-    : d.classes.length ? html`<div class="card"><h2>${t('golden.classes_in_school')}</h2><ul class="list">${d.classes.map(c => html`<li><div class="grow"><b lang="vi" data-user-content>${c.name}</b><span class="sub">${c.grade ? t('daily.grade_n', { grade: c.grade }) + ' · ' : ''}${t('golden.class_meta', { students: c.students, total: c.total })}</span>${c.top ? html`<span class="sub">${t('golden.top_class')}</span><span class="gold-top">${c.top.map(tp => html`<span class="gold-top-one"><span class="gold-av-img">${avatarSvg(tp.avatar, tp.frame.color)}</span><span lang="vi" data-user-content>${tp.nickname}</span> · ${t('golden.school_total_points', { points: tp.points })}</span>`)}</span>` : html`<span class="sub">${t('golden.no_top_class')}</span>`}</div></li>`)}</ul></div>`
+    : d.classes.length ? html`<div class="card"><h2>${t('golden.classes_in_school')}</h2><ul class="list">${d.classes.map(c => html`<li><div class="grow"><b lang="vi" data-user-content>${c.name}</b><span class="sub">${c.grade ? tStr('daily.grade_n', { grade: c.grade }) + ' · ' : ''}${t('golden.class_meta', { students: c.students, total: c.total })}</span>${c.top ? html`<span class="sub">${t('golden.top_class')}</span><span class="gold-top">${c.top.map(tp => html`<span class="gold-top-one"><span class="gold-av-img">${avatarSvg(tp.avatar, tp.frame.color)}</span><span lang="vi" data-user-content>${tp.nickname}</span> · ${t('golden.school_total_points', { points: tp.points })}</span>`)}</span>` : html`<span class="sub">${t('golden.no_top_class')}</span>`}</div></li>`)}</ul></div>`
     : html`<p class="mut">${t('golden.no_classes_points')}</p>`}`;
 }
 function schoolAdminSection(req, sug, list, merges) {
@@ -228,6 +228,10 @@ const PERIOD_KEYS = { week: 'daily.this_week', month: 'daily.this_month', all: '
 const periodLbl = k => tStr(PERIOD_KEYS[k]) || PERIODS.find(p => p[0] === k)?.[1] || k;
 const GOLD_TABS = role => [
   ['bang', tStr('daily.rank_board')],
+  /* --- Gộp Xếp hạng vào Bảng vàng (ĐỢT 1 lỗi 2, 28/12): bảng Chăm học
+     cũ (chỉ còn sau khi bỏ "Đề hôm nay") thành tab riêng trong trang này,
+     cho cả 3 vai trò — quản trị xem như giáo viên. --- */
+  ['cham-hoc', tStr('daily.cham_hoc_tab')],
   ...(role !== 'a' ? [['arena', tStr('arena.board_tab')]] : []),
   ['lich-su', tStr('golden.history')],
   ...(role === 's' ? [['rieng-tu', tStr('golden.privacy_settings')]] : []),
@@ -306,6 +310,7 @@ export async function board(m, a, qs) {
         ? html`<ol class="gold-list">${b.top.map(boardRow)}</ol><p class="mut sm">${t('golden.top_count', { top: b.top.length, total: b.total })}</p>`
         : html`<p class="mut">${t('golden.no_public_period')}</p>`}`;
   const tabBody = tab === 'bang' ? boardTab
+    : tab === 'cham-hoc' ? html`<div id="chamHocBox"></div>`
     : tab === 'arena' ? arenaTabHtml(arenaData, qs)
     : tab === 'lich-su' ? html`<div class="card"><h2>${t('golden.why_points')}</h2>${historyHtml(hist.list, hist.total)}</div>`
     : tab === 'rieng-tu' ? privacySection(prof)
@@ -330,12 +335,23 @@ export async function board(m, a, qs) {
     ${tab === 'bang'
       ? html`<div class="gold-layout">${leftCol}<div class="gold-main"><div class="seg" role="group" aria-label="${tStr('golden.period_aria')}">${PERIODS.map(([k]) => html`<button data-a="per" data-k="${k}" aria-pressed="${period === k}">${periodLbl(k)}</button>`)}</div>${boardTab}</div></div>`
       : tabBody}`);
+  /* --- Gộp Xếp hạng vào Bảng vàng (ĐỢT 1 lỗi 2, 28/12): tab Chăm học
+     vẽ đúng bảng Chăm học cũ (daily.js rankSection — cùng API rankData,
+     cùng cách tính điểm, không đụng logic điểm Bảng vàng) trong khung tab;
+     các handler của nó (period/scope/classSel/optOut/practice/retry) gộp
+     vào H của trang này, không trùng tên handler sẵn có. --- */
+  let rankH = {};
+  if (tab === 'cham-hoc') {
+    const box = document.querySelector('#chamHocBox');
+    if (box) { const { rankSection } = await import('./daily.js'); rankH = await rankSection(box); }
+  }
   /* --- Bảng vàng (phần 6): khách bấm "Điểm danh hôm nay" rồi đăng nhập
      xong (student.js home() đưa về đây) thì điểm danh ngay một lần. --- */
   let afterLogin = false;
   try { afterLogin = sessionStorage.getItem(ATTEND_FLAG) === '1'; sessionStorage.removeItem(ATTEND_FLAG); } catch { }
   if (afterLogin && role === 's' && mine && !mine.attended) attend();
   return {
+    ...rankH,
     per: b2 => { location.hash = '#/bang-vang?ky=' + b2.dataset.k + '&tab=' + tab + (tab === 'bang' && view === 'truong' ? '&xem=truong' : ''); },
     tab: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=' + b2.dataset.k; },
     arenaScope: b2 => { location.hash = '#/bang-vang?ky=' + period + '&tab=arena&pham-vi=' + b2.dataset.k; },

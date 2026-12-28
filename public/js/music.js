@@ -6,18 +6,31 @@
 import { $, api, upload, html, confirm, toast, reload, st } from './core.js';
 import { t, tHtml, tStr, setLang, getLang } from './i18n.js';
 
+/* Đợt 1 lỗi 7 — nút nhạc từng được nạp 2 lần: index.html nạp
+ * /js/music.js?v=… còn teacher.js import ./music.js không có ?v=…
+ * (trình duyệt coi là 2 module khác nhau) nên buildDom chạy 2 lần:
+ * 2 nút nhạc, 2 thanh mini, 2 bảng, 2 thẻ <audio>. Cờ trên window
+ * (dùng chung cho cả 2 thực thể module) để chỉ thực thể đầu tiên
+ * khởi tạo trình phát; thực thể còn lại chỉ xuất các hàm thuần
+ * (musicAdminCard/musicAdminActions) cho teacher.js dùng. */
+const CLAIMED = (() => { if (window.__edumaxMusicClaimed) return false; window.__edumaxMusicClaimed = true; return true; })();
+
 const GROUP_LABEL = { focus: 'Tập trung', relax: 'Thư giãn', nature: 'Âm thanh thiên nhiên', season: 'Theo mùa' };
 const day = s => (s || '').split('-').reverse().join('/');
 
 /* Thẻ quản lý nhạc trong trang Người dùng (chỉ quản trị viên; MU lấy từ
  * api('musicList')). Nghe thử dùng <audio controls preload="none"> nên
- * chưa bấm phát thì không tải byte nhạc nào. */
+ * chưa bấm phát thì không tải byte nhạc nào.
+ * Đợt 1 lỗi 1 (28/12): tham số map của hàng bài nhạc từng tên là `t` nên che
+ * hàm dịch `t()` import từ i18n.js — `t('music.nguon_a_href')` ném
+ * "t is not a function" ngay khi có ≥1 bài nhạc, cả trang #/nguoi-dung rơi
+ * vào "Không tải được nội dung". Đổi tham số thành `tr`, giữ nguyên các
+ * lệnh gọi t('...') cho hàm dịch. */
 export function musicAdminCard(MU) {
   if (!MU) return '';
   return html`<div class="card" id="musicAdmin"><div class="row sp"><h2>${t('music.quan_ly_nhac_nen')}</h2><label class="chk" style="margin:0"><input type="checkbox" data-change="muToggle" ${MU.enabled ? 'checked' : ''}><span>${t('music.bat_nhac_nen_cho_moi_nguoi')}</span></label></div>
   <p class="mut sm">${t('music.chi_quan_tri_vien_tai_nhac')} <code>node scripts/make-sample-music.mjs</code> ${t('music.roi_tai_file_len_day')}</p>
-  ${MU.tracks.length ? html`<div class="tw"><table><thead><tr><th>${t('music.bai')}</th><th>${t('music.nhom')}</th><th>${t('music.trang_thai')}</th><th>${t('music.nghe_thu')}</th><th></th></tr></thead><tbody>${MU.tracks.map((t, i) => html`<tr><td class="t0"><b lang="vi" data-user-content>${t.title}</b><small>${t.artist} ${t('music.nguon_a_href')} <a href="${t.license_url}" target="_blank" rel="noopener">${t.source}</a></small></td><td>${GROUP_LABEL[t.grp] || t.grp}${t.grp === 'season' && t.season_label ? html`<small> · ${t.season_label}</small>` : ''}</td><td>${t.hidden ? tStr('music.da_an') : tStr('music.dang_hien')}</td><td><audio controls preload="none" src="/file/${t.file_id}" style="width:180px;height:32px" aria-label="${t('music.nghe_thu')} ${t.title}"></audio></td><td><div class="row"><button class="btn min" data-a="muUp" data-i="${t.id}" ${i === 0 ? 'disabled' : ''} aria-label="${t('music.dua_len_tren', { title: esc(t.title) })}">↑</button><button class="btn min" data-a="muDown" data-i="${t.id}" ${i === MU.tracks.length - 1 ? 'disabled' : ''} aria-label="${t('music.dua_xuong_duoi', { title: esc(t.title) })}">↓</button><button class="btn min" data-a="muHide" data-i="${t.id}">${t.hidden ? tStr('music.hien_lai') : tStr('music.an')}</button><button class="btn min dan" data-a="muDel" data-i="${t.id}">${t('music.xoa')}</button></div></td></tr>`)}</tbody></table></div>` : html`<p class="mut">${t('music.chua_co_bai_nhac_nao')}</p>`}
-  <h3 class="mt">${t('music.dang_bai_nhac_moi')}</h3>
+  ${MU.tracks.length ? html`<div class="tw"><table><thead><tr><th>${t('music.bai')}</th><th>${t('music.nhom')}</th><th>${t('music.trang_thai')}</th><th>${t('music.nghe_thu')}</th><th></th></tr></thead><tbody>${MU.tracks.map((tr, i) => html`<tr><td class="t0"><b lang="vi" data-user-content>${tr.title}</b><small>${tr.artist} ${t('music.nguon_a_href')} <a href="${tr.license_url}" target="_blank" rel="noopener">${tr.source}</a></small></td><td>${GROUP_LABEL[tr.grp] || tr.grp}${tr.grp === 'season' && tr.season_label ? html`<small> · ${tr.season_label}</small>` : ''}</td><td>${tr.hidden ? tStr('music.da_an') : tStr('music.dang_hien')}</td><td><audio controls preload="none" src="/file/${tr.file_id}" style="width:180px;height:32px" aria-label="${t('music.nghe_thu')} ${tr.title}"></audio></td><td><div class="row"><button class="btn min" data-a="muUp" data-i="${tr.id}" ${i === 0 ? 'disabled' : ''} aria-label="${t('music.dua_len_tren', { title: esc(tr.title) })}">↑</button><button class="btn min" data-a="muDown" data-i="${tr.id}" ${i === MU.tracks.length - 1 ? 'disabled' : ''} aria-label="${t('music.dua_xuong_duoi', { title: esc(tr.title) })}">↓</button><button class="btn min" data-a="muHide" data-i="${tr.id}">${tr.hidden ? tStr('music.hien_lai') : tStr('music.an')}</button><button class="btn min dan" data-a="muDel" data-i="${tr.id}">${t('music.xoa')}</button></div></td></tr>`)}</tbody></table></div>` : html`<p class="mut">${t('music.chua_co_bai_nhac_nao')}</p>`}  <h3 class="mt">${t('music.dang_bai_nhac_moi')}</h3>
   <div class="row" style="align-items:flex-end"><label class="f grow" style="margin:0"><span>${t('music.tep_mp3_hoac_m4a_toi_da')}</span><input type="file" id="muFile" accept=".mp3,.m4a,audio/mpeg,audio/mp4"></label><label class="f" style="margin:0"><span>${t('music.ten_bai')}</span><input id="muTitle" maxlength="200" placeholder="${t('music.placeholder_bai_thu')}"></label><label class="f" style="margin:0"><span>${t('music.tac_gia')}</span><input id="muArtist" maxlength="200" placeholder="${t('music.placeholder_tac_gia_thu')}"></label></div>
   <div class="row mt" style="align-items:flex-end"><label class="f" style="margin:0"><span>${t('music.nhom')}</span><select id="muGrp" data-change="muGrp">${Object.entries(GROUP_LABEL).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label><label class="f" id="muSeasonWrap" style="margin:0" hidden><span>${t('music.mua')}</span><select id="muSeason">${MU.seasons.map(s => html`<option value="${s.id}">${s.label} · ${day(s.start_day)} – ${day(s.end_day)}</option>`)}</select></label><label class="f grow" style="margin:0"><span>${t('music.nguon_va_giay_phep_bat_buoc')}</span><input id="muSource" maxlength="500" placeholder="${t('music.placeholder_nguon_thu')}"></label><label class="f grow" style="margin:0"><span>${t('music.lien_ket_giay_phep_bat_buoc')}</span><input id="muLicense" maxlength="500" placeholder="https://…"></label><button class="btn pri" data-a="muSave">${t('music.dang_bai')}</button></div>
   <h3 class="mt">${t('music.nhac_theo_mua')}</h3>
@@ -55,7 +68,14 @@ export function musicAdminActions() {
  * (không tự phát): chỉ phát khi người dùng bấm; mở lại trang thì hiện
  * "Tiếp tục nghe". Nhiều tab: BroadcastChannel — tab nào phát thì các
  * tab khác dừng. Khởi tạo một lần qua <script type="module"> trong
- * index.html — xem .preview/music/WIRING.md (không sửa public/js/app.js). */
+ * index.html — xem .preview/music/WIRING.md (không sửa public/js/app.js).
+ * Đợt 1 lỗi 7: CHỈ MỘT nút nhạc duy nhất trong toàn app (#musicBtn),
+ * nằm TRONG thanh chrome (không nổi đè nội dung): desktop thì cạnh
+ * chuông trong sidebar, điện thoại thì cạnh chuông trên thanh trên
+ * (placeBtn dời nút khi đổi cỡ màn hình). Thanh mini cũ đã bỏ: khi
+ * đang phát, chính nút nhạc hiện sóng nhạc + bảng nhạc có nút phát/
+ * tạm dừng và "Tiếp tục nghe", nên mini không còn cần và từng đè
+ * lên thanh nút dính đáy ở màn hình soạn đề trên điện thoại. */
 
 const LS = 'edumax-music';
 const TAB = Math.random().toString(36).slice(2);
@@ -76,9 +96,10 @@ const PREV_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12
 const NEXT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>';
 const REPEAT_LABEL = { get off() { return tStr('music.tat'); }, get all() { return tStr('music.repeat_all'); }, get one() { return tStr('music.mot_bai'); } };
 
-let audio = null, fab = null, panel = null, mini = null, inited = false;
+let audio = null, btn = null, panel = null, inited = false;
 /* Phần 2: lượt làm bài đang ở trong phòng thi (null = không ở trong phòng thi),
- * showResume = nhạc đang tạm dừng vì âm thanh khác, hiện nút "Phát tiếp". */
+ * showResume = nhạc đang tạm dừng vì âm thanh khác (video/tệp nghe);
+ * bảng nhạc hiện nút "Tiếp tục nghe" để phát lại (không tự phát lại). */
 let inExamId = null, showResume = false, lastAudioErr = 0;
 let player = null, playerLoaded = false, current = null, playing = false, panelOpen = false;
 let lastMe = null, sleepTimer = null;
@@ -172,12 +193,14 @@ function renderPanel() {
   if (cr) cr.innerHTML = (player.credits || []).map(c => `<li><b lang="vi" data-user-content>${esc(c.title)}</b> — ${esc(c.artist)} ${tHtml('music.nguon_a_href_2')} <a href="${esc(c.license_url)}" target="_blank" rel="noopener">${esc(c.source)}</a></li>`).join('') || `<li>${tStr('music.chua_co_bai_nao')}</li>`;
 }
 function paint() {
-  if (!fab) return;
+  if (!btn) return;
   const logged = !!st.me;
-  fab.hidden = !logged || examHidden || player?.enabled === false;
-  fab.classList.toggle('playing', playing);
-  fab.setAttribute('aria-pressed', String(playing));
-  fab.setAttribute('aria-label', playing ? tStr('music.nhac_nen_dang_phat', { title: current?.title || '' }) : tStr('music.nhac_nen'));
+  /* Nút nhạc duy nhất: ẩn khi chưa đăng nhập, khi đang thi, hoặc khi
+   * quản trị đã tắt nhạc nền cho mọi người. */
+  btn.hidden = !logged || examHidden || player?.enabled === false;
+  btn.classList.toggle('playing', playing);
+  btn.setAttribute('aria-pressed', String(playing));
+  btn.setAttribute('aria-label', playing ? tStr('music.nhac_nen_dang_phat', { title: current?.title || '' }) : tStr('music.nhac_nen'));
   if (panel) {
     const title = panel.querySelector('[data-f=title]');
     if (title) title.textContent = current ? current.title : tStr('music.chua_chon_bai');
@@ -193,15 +216,6 @@ function paint() {
     const resume = panel.querySelector('[data-m=resume]');
     if (resume) { const rt = resumeTrack(); resume.hidden = !(rt && !playing && panelOpen); const b = resume.querySelector('[data-f=resume]'); if (b && rt) b.textContent = rt.title; }
   }
-  if (mini) {
-    mini.hidden = (!playing && !showResume) || !logged || examHidden;
-    const mt = mini.querySelector('[data-f=mini-title]');
-    if (mt) mt.textContent = current?.title || '';
-    const mp = mini.querySelector('[data-m=play]');
-    if (mp) { mp.innerHTML = playing ? PAUSE_SVG : PLAY_SVG; mp.setAttribute('aria-label', playing ? tStr('music.tam_dung') : (showResume ? tStr('music.phat_tiep') : tStr('music.phat'))); }
-  }
-  /* Phần 6: bài đang phát được tô sáng + aria-current ngay khi đổi bài,
-   * không chờ bảng vẽ lại (renderPanel chỉ chạy khi mở/đổi nhóm). */
   if (panel) panel.querySelectorAll('.music-track').forEach(b => {
     const on = b.dataset.tid === current?.id;
     b.classList.toggle('on', on);
@@ -209,10 +223,24 @@ function paint() {
   });
   try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'; } catch { }
 }
+/* Đợt 1 lỗi 7: đặt MỘT nút nhạc duy nhất vào đúng chỗ trong thanh
+ * chrome — desktop: ngay sau chuông trong sidebar (.me .row);
+ * điện thoại (≤900px): ngay sau chuông trên thanh trên (.top).
+ * Nút là phần tử duy nhất nên chỉ "dời" chứ không tạo thêm; chrome
+ * dựng lại (mobile.js vẽ lại .top khi đổi cỡ màn hình) thì nút bị
+ * gỡ khỏi cây — sync() chạy mỗi 2 giây nên tự gắn lại. */
+function placeBtn() {
+  if (!btn) return;
+  const mob = matchMedia('(max-width: 900px)').matches;
+  const host = mob ? document.querySelector('.top .mbell') : document.querySelector('#bellSlot');
+  const parent = host?.parentElement;
+  if (!parent) return;
+  if (btn.parentElement !== parent || btn.previousElementSibling !== host) parent.insertBefore(btn, host.nextSibling);
+}
 async function togglePanel(force) {
   panelOpen = force !== undefined ? force : !panelOpen;
   if (panelOpen) { await ensurePlayer(); renderPanel(); panel.hidden = false; paint(); panel.querySelector('.music-x')?.focus(); /* phần 6: mở bảng thì đưa tiêu điểm vào trong bảng */ }
-  else { const inside = panel.contains(document.activeElement); panel.hidden = true; paint(); if (inside) fab?.focus(); /* phần 6: đóng bảng thì trả tiêu điểm về nút nhạc */ }
+  else { const inside = panel.contains(document.activeElement); panel.hidden = true; paint(); if (inside) btn?.focus(); /* phần 6: đóng bảng thì trả tiêu điểm về nút nhạc */ }
 }
 async function sync() {
   const me = st.me?.id || null;
@@ -226,6 +254,7 @@ async function sync() {
     if (m) checkExam(m[1]);
     else if (inExamId) { inExamId = null; setExamHidden(false); /* ra khỏi phòng thi: không tự phát lại */ }
   }
+  placeBtn(); /* chrome có thể đã dựng lại: gắn lại nút nhạc nếu bị gỡ */
   paint();
 }
 /* Phần 2: vào phòng thi — hỏi máy chủ xem lượt làm này có phải chế độ Thi
@@ -268,23 +297,19 @@ function buildDom() {
     if (m.t === 'stop') stopAll();
   };
 
-  fab = document.createElement('button');
-  fab.id = 'musicFab'; fab.className = 'music-fab'; fab.type = 'button';
-  fab.setAttribute('aria-label', tStr('music.nhac_nen')); fab.setAttribute('aria-pressed', 'false');
-  fab.innerHTML = NOTE_SVG + '<span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span>';
-  fab.hidden = true;
-  fab.addEventListener('click', () => togglePanel());
-  document.body.appendChild(fab);
-
-  mini = document.createElement('div');
-  mini.id = 'musicMini'; mini.className = 'music-mini'; mini.hidden = true;
-  mini.innerHTML = `<span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="grow" data-f="mini-title"></span><button type="button" data-m="play" aria-label="${tHtml('music.phat')}">${PLAY_SVG}</button><button type="button" data-m="open" aria-label="${tHtml('music.mo_bang_nhac')}">${tHtml('music.bang_nhac')}</button>`;
-  mini.addEventListener('click', e => {
-    const b = e.target.closest('[data-m]'); if (!b) return;
-    if (b.dataset.m === 'play') togglePlay();
-    else if (b.dataset.m === 'open') togglePanel(true);
-  });
-  document.body.appendChild(mini);
+  /* Đợt 1 lỗi 7: nút nhạc DUY NHẤT (#musicBtn), dạng nút biểu tượng
+   * trong thanh chrome (class .ic như chuông), KHÔNG nổi fixed nên
+   * không đè được bất kỳ nút nào. Tạo xong thì placeBtn() dời vào
+   * đúng chỗ (sidebar desktop / thanh trên điện thoại); chưa có chỗ
+   * (chưa đăng nhập, chrome chưa dựng) thì nằm ở body và đang ẩn. */
+  btn = document.createElement('button');
+  btn.id = 'musicBtn'; btn.className = 'music-btn ic'; btn.type = 'button';
+  btn.setAttribute('aria-label', tStr('music.nhac_nen')); btn.setAttribute('aria-pressed', 'false');
+  btn.innerHTML = NOTE_SVG + '<span class="music-eq" aria-hidden="true"><i></i><i></i><i></i></span>';
+  btn.hidden = true;
+  btn.addEventListener('click', () => togglePanel());
+  document.body.appendChild(btn);
+  placeBtn();
 
   panel = document.createElement('div');
   panel.id = 'musicPanel'; panel.className = 'music-panel'; panel.hidden = true;
@@ -354,13 +379,14 @@ function buildDom() {
 /* Khởi tạo một lần khi module được nạp (script tag ở index.html hoặc
  * import từ trang quản trị). Gọi lại cũng không tạo thêm thẻ audio. */
 export async function initMusic() {
-  if (inited || typeof document === 'undefined') return; inited = true;
+  if (!CLAIMED || inited || typeof document === 'undefined') return; inited = true;
   /* Chờ từ điển tải xong mới vẽ: buildDom/paint gọi tStr() — chạy trước
    * initLang sẽ ra nhãn rỗng + lỗi console 'missing key'. persist:false để
    * không ghi đè lựa chọn EN đã lưu (giai đoạn A ép VI tạm thời). */
   await setLang(getLang(), { persist: false });
   buildDom();
   addEventListener('hashchange', sync);
+  matchMedia('(max-width: 900px)').addEventListener('change', placeBtn);
   setInterval(sync, 2000);
   sync();
 }

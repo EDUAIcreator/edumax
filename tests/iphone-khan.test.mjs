@@ -39,7 +39,12 @@ const can = (p, role) => { const r = hit(p); return !!r && r.roles.includes(role
 test('route: mọi đường trong luồng đề của GV đều khớp route', () => {
   for (const p of ['/thu-vien', '/de/abc-123', '/de/abc-123/sua', '/de/moi', '/luyen/abc-123', '/ky-thi/moi', '/ky-thi/abc-123', '/bo-de/abc-123', '/ngan-hang/abc-123', '/nhap-word/abc-123', '/ket-qua/abc-123', '/lam-bai/abc-123', '/vao-thi/ABC123', '/tu-luan/abc-123/cham/xyz', '/cham/abc-123/xyz', '/lop-hoc/abc-123'])
     assert.ok(hit(p), p + ' không khớp route nào');
-  for (const p of ['/hom-nay', '/xep-hang']) assert.ok(hit(p), p + ' không khớp route (mục 2 đợt 10)');
+  for (const p of ['/hom-nay']) assert.ok(hit(p), p + ' không khớp route (mục 2 đợt 10)');
+  // Gộp Xếp hạng vào Bảng vàng (ĐỢT 1 lỗi 2, 28/12): /xep-hang không còn
+  // route — go() chuyển sang tab Chăm học của #/bang-vang.
+  assert.ok(!hit('/xep-hang'), '/xep-hang vẫn khớp route — phải gỡ route');
+  assert.ok(appJs.includes("'/xep-hang': '/bang-vang?tab=cham-hoc'"), '/xep-hang phải là alias trong ALIASES của go() (mẫu mục 4)');
+  assert.ok(!appJs.includes("location.hash = '#/bang-vang?tab=cham-hoc'"), 'alias /xep-hang không được gán location.hash (kẹt nút Quay lại) — phải dùng replaceState');
   // Bỏ "Đề hôm nay" (28/12): /de-hom-nay không còn route — go() chuyển về /hom-nay.
   assert.ok(!hit('/de-hom-nay'), '/de-hom-nay vẫn khớp route — phải gỡ route');
   assert.ok(appJs.includes("if (path === '/de-hom-nay')") && appJs.includes('link(PATHS.today)'), '/de-hom-nay phải redirect về Hôm nay trong go()');
@@ -172,7 +177,7 @@ test('banner trang chủ GV: link /nguoi-dung và /duyet-de chỉ admin thấy',
 test('index.html gắn ?v= vào file app để chẩn đoán cache', () => {
   for (const f of ['/style.css', '/mobile.css', '/theme.js', '/js/app.js', '/js/music.js'])
     assert.ok(indexHtml.includes(`${f}?v=`), 'thiếu ?v= ở ' + f);
-  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-collab.1'"), 'thiếu APP_VERSION trong mobile.js');
+  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-dot1.1'"), 'thiếu APP_VERSION trong mobile.js');
   assert.ok(mobJs.includes('phiên bản ${APP_VERSION}'), 'mục Thêm chưa hiện số phiên bản');
 });
 test('khóa dịch mới có đủ cả hai ngôn ngữ', async () => {

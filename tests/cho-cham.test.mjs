@@ -198,7 +198,11 @@ test('đề đã xóa, đề không tự luận, bài làm thử của giáo vi�
   assert.equal((await pg(A, cls)).items.length, 0);
 });
 
-test('giao nhiều lớp: em hai lớp đếm 1 trong tổng; em lớp khác không vào thẻ lớp này (vào mục rời lớp)', async () => {
+/* --- Sửa lỗi 5 đợt 1 (28/12): bài của b1 (chỉ ở lớp B) và a1 (chỉ ở lớp
+ * A) KHÔNG vào mục rời lớp — cả hai em đều còn ở một lớp được giao bài.
+ * Trước đây mỗi lớp tính "rời lớp" theo lớp mình nên b1 bị xếp vào mục rời
+ * lớp của lớp A (và ngược lại), dù em vẫn đang học lớp kia. --- */
+test('giao nhiều lớp: em hai lớp đếm 1 trong tổng; em chỉ ở lớp kia không vào mục rời lớp', async () => {
   const clsA = await mkClass(A, 'Lớp Đa A'); enroll(clsA, ['hs-a2', 'hs-a1']);
   const clsB = await mkClass(A, 'Lớp Đa B'); enroll(clsB, ['hs-a2', 'hs-b1']);
   const ex = await mkExam(A, 'Đề đa lớp', [eq('da-e01', 'Viết.')], { essay: 10 });
@@ -213,10 +217,12 @@ test('giao nhiều lớp: em hai lớp đếm 1 trong tổng; em lớp khác kh�
   const total = await pg(A);
   const mine = total.items.filter(i => i.contest_id === ct);
   assert.equal(mine.length, 3); // a2 chỉ 1 lần trong tổng
-  assert.equal((await pg(A, clsA)).leftTotal, 1); // bài của b1 (chỉ ở lớp B)
-  assert.equal((await pg(A, clsA)).left[0].student.username, 'hs-b1');
-  assert.ok((await pg(A, clsA)).left[0].current_classes.includes('Lớp Đa B')); // b1 đang ở lớp B
-  assert.equal((await pg(A, clsB)).leftTotal, 1); // bài của a1 (chỉ ở lớp A)
+  assert.equal(total.leftTotal, 0); // không em nào rời hết các lớp được giao
+  assert.equal(total.left.filter(i => i.contest_id === ct).length, 0);
+  assert.equal((await pg(A, clsA)).leftTotal, 0); // b1 còn ở lớp B nên không rời lớp
+  assert.equal((await pg(A, clsB)).leftTotal, 0); // a1 còn ở lớp A nên không rời lớp
+  assert.equal((await ovCount(A, clsA)).pendingLeft, 0);
+  assert.equal((await ovCount(A, clsB)).pendingLeft, 0);
 });
 
 test('giáo viên khác không thấy bài chờ chấm của lớp mình không dạy', async () => {
