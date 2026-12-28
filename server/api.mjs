@@ -29,7 +29,7 @@ import { deleteUsersCore, restoreUserCore, purgeUserCore, sweepTrashUsers, listT
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
  * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
 import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
-import { isClassTeacher, projectOf, groupOf, projectTeacher, canGroup, requireGroup, myGroup, groupMembers, logContrib, saveNote, isMuted, canPost, qaAuthor, qaThreadOf, canQa, qaAnswerView } from './collab.mjs';
+import { isClassTeacher, projectOf, groupOf, projectTeacher, canGroup, requireGroup, myGroup, groupMembers, logContrib, saveNote, isMuted, canPost, qaAuthor, qaThreadOf, canQa, qaAnswerView, regroupLock } from './collab.mjs';
 /* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
 import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, nameKey, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
 
@@ -2702,7 +2702,7 @@ def('collabProject', ANY, (u, d) => {
   if (u.role === 'student' && !member(u, p.class_id)) deny();
   if (u.role !== 'student') projectTeacher(u, p);
   const groups = all('SELECT * FROM collab_groups WHERE project_id=? ORDER BY created', p.id).map(g => ({ ...g, members: groupMembers(g.id), tasks: one('SELECT count(*) n FROM collab_tasks WHERE group_id=?', g.id).n, done: one("SELECT count(*) n FROM collab_tasks WHERE group_id=? AND status='done'", g.id).n }));
-  return { ...p, criteria: J(p.criteria), class_name: one('SELECT name FROM classes WHERE id=?', p.class_id)?.name, milestones: all('SELECT * FROM collab_milestones WHERE project_id=? ORDER BY created', p.id), groups, myGroup: u.role === 'student' ? myGroup(u, p.id)?.id || null : null };
+  return { ...p, criteria: J(p.criteria), class_name: one('SELECT name FROM classes WHERE id=?', p.class_id)?.name, milestones: all('SELECT * FROM collab_milestones WHERE project_id=? ORDER BY created', p.id), groups, regroup_locked: !!regroupLock(p.id), myGroup: u.role === 'student' ? myGroup(u, p.id)?.id || null : null };
 });
 def('saveMilestone', T, (u, d) => {
   const p = projectTeacher(u, projectOf(d.project_id));
@@ -2719,6 +2719,10 @@ def('groupize', T, (u, d) => {
   const students = all("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' AND u.role='student' ORDER BY u.name", p.class_id);
   const has = one('SELECT count(*) n FROM collab_groups WHERE project_id=?', p.id).n;
   if (has && !d.replace) throw new E('Dự án đã chia nhóm. Chọn chia lại để tạo nhóm mới (việc và ghi chú của nhóm cũ sẽ mất).');
+  /* --- Khóa tạm chia lại nhóm (chờ mục 1: lưu bản cũ/khôi phục): dự án đã
+   * có điểm hoặc bài nộp thì groupize replace bị từ chối ở máy chủ, kể cả
+   * khi gọi thẳng API — không chỉ khóa nút ở giao diện. --- */
+  if (has && d.replace && regroupLock(p.id)) throw new E('Dự án đã có điểm hoặc bài nộp nên tạm thời không chia lại nhóm được. Chức năng lưu bản cũ và khôi phục đang được làm, xong sẽ mở lại.', 403, 'collab_regroup_locked');
   let groups;
   if (d.mode === 'random') {
     const n = int(d.count, 2, 20, 'Số nhóm'); const pool = [...students];

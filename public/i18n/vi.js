@@ -193,6 +193,7 @@ const base = {
   'err.auth_name_required': 'Thiếu họ tên',
   'err.auth_name_invalid': 'Họ tên cần ít nhất 2 từ và không chứa chữ số.',
   'err.auth_already_registered': 'Có thể em đã có tài khoản, hãy hỏi thầy cô.',
+  'err.collab_regroup_locked': 'Dự án đã có điểm hoặc bài nộp nên tạm thời không chia lại nhóm được. Chức năng lưu bản cũ và khôi phục đang được làm, xong sẽ mở lại.',
   'err.auth_username_taken': 'Tên đăng nhập "{username}" đã có người dùng.',
   'err.auth_username_held': 'Tên đăng nhập "{username}" đang được giữ cho học sinh vừa đổi tên (30 ngày).',
   'err.auth_wrong_current': 'Mật khẩu hiện tại không đúng.',

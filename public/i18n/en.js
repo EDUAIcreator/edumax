@@ -193,6 +193,7 @@ const base = {
   'err.auth_name_required': 'Full name is missing.',
   'err.auth_name_invalid': 'Full name needs at least 2 words and no numbers.',
   'err.auth_already_registered': 'You may already have an account — please ask your teacher.',
+  'err.collab_regroup_locked': 'This project already has grades or submissions, so regrouping is temporarily locked. Saving and restoring old groups is being built — regrouping will reopen when it is ready.',
   'err.auth_username_taken': 'Username "{username}" is already taken.',
   'err.auth_username_held': 'Username "{username}" is reserved for a student who just renamed (30 days).',
   'err.auth_wrong_current': 'Current password is incorrect.',

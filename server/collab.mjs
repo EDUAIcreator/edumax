@@ -18,6 +18,20 @@ export const projectOf = id => { const p = one('SELECT * FROM collab_projects WH
 export const groupOf = id => { const g = one('SELECT * FROM collab_groups WHERE id=?', id); if (!g) deny(); return g; };
 /** Giáo viên của lớp (hoặc quản trị viên) mới quản lý được dự án. */
 export const projectTeacher = (u, p) => { if (!isClassTeacher(u, p.class_id)) deny(); return p; };
+/** Khóa tạm chia lại nhóm (chờ mục 1: lưu bản cũ/khôi phục khi chia lại).
+ * Dự án bị khóa khi đã có ĐIỂM — một dòng collab_scores với group_score đã
+ * lưu cho dự án — hoặc BÀI NỘP: việc đã xong (collab_tasks status='done'
+ * trong một nhóm của dự án) hoặc tệp đã nộp (collab_files trong một nhóm
+ * của dự án). Chia lại xóa nhóm cũ kèm điểm/việc/tệp nên phải chờ bản
+ * lưu/khôi phục xong mới mở lại. Việc chưa xong (todo/doing), ghi chú,
+ * mốc, đánh giá chéo và hỏi đáp KHÔNG khóa — chia lại các dự án đó vẫn
+ * chạy như cũ. Trả về 'graded' / 'submitted' hoặc null khi chưa khóa. */
+export function regroupLock(pid) {
+  if (one('SELECT 1 FROM collab_scores WHERE project_id=? AND group_score IS NOT NULL LIMIT 1', pid)) return 'graded';
+  if (one("SELECT 1 FROM collab_tasks t JOIN collab_groups g ON g.id=t.group_id WHERE g.project_id=? AND t.status='done' LIMIT 1", pid)) return 'submitted';
+  if (one('SELECT 1 FROM collab_files f JOIN collab_groups g ON g.id=f.group_id WHERE g.project_id=? LIMIT 1', pid)) return 'submitted';
+  return null;
+}
 /** Ai được xem một nhóm: giáo viên của lớp, quản trị viên, hoặc học sinh
  * đang là thành viên của nhóm đó (và vẫn đang trong lớp). */
 export function canGroup(u, g) {
