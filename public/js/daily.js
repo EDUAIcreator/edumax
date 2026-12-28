@@ -51,6 +51,9 @@ const top5Card = d => {
   return html`<section class="card span-r"><div class="row sp"><h2>${t('daily.top5_title')}</h2><a href="#/xep-hang">${t('daily.leaderboard')}</a></div><p class="mut sm">${t('daily.class_total', { name: esc(d.class_name), total: d.total, count: d.total })}</p>${any ? html`<ol class="rank-mini">${d.top.map(r => html`<li><span class="rank-n">${r.rank}</span><span class="grow"><span lang="vi" data-user-content>${r.name}</span></span><b>${t('golden.school_total_points', { points: num(r.points) })}</b></li>`)}</ol>${d.selfRank !== null ? html`<p class="mut mt">${t('daily.my_rank_label')} <b>${d.selfRank}</b> · ${t('golden.school_total_points', { points: num(d.selfPoints) })}</p>` : ''}` : html`<p class="mut">${t('daily.no_top_yet')}</p>`}<a class="btn" href="#/xep-hang">${t('daily.view_leaderboard')}</a></section>`;
 };
 
+/* Học tập hợp tác: lối vào dự án nhóm + hỏi đáp từng lớp. */
+const collabCard = classes => html`<section class="card span-l"><div class="row sp"><h2>${t('teacher.du_an_hoi_dap')}</h2><a href="#/du-an">${t('collab.tat_ca_du_an')}</a></div><p class="mut sm">${t('collab.du_an_sub')}</p><div class="row" style="flex-wrap:wrap"><a class="btn" href="#/du-an">${t('collab.mo_du_an_nhom')}</a>${(classes || []).filter(c => c.id).map(c => html`<a class="btn min" href="#/hoi-dap/${c.id}">${tStr('collab.hoi_dap_title', { name: c.name })}</a>`)}</div></section>`;
+
 export async function today(m) {
   const [d, s] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null)]);
   if (!d) {
@@ -69,6 +72,7 @@ export async function today(m) {
     ${weakCard(d.weakTopics)}
     ${contCard(d.continueLearning)}
     ${top5Card(d.classTop5)}
+    ${collabCard(d.classes)}
   </div>`);
   return {
     retry: () => reload(),

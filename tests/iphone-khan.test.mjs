@@ -45,9 +45,14 @@ test('route: mọi đường trong luồng đề của GV đều khớp route', 
   assert.ok(appJs.includes("if (path === '/de-hom-nay')") && appJs.includes('link(PATHS.today)'), '/de-hom-nay phải redirect về Hôm nay trong go()');
 });
 
-test('route: các hash chết KHÔNG có route — vì thế mới cần redirect/ẩn', () => {
-  for (const p of ['/du-an', '/du-an/moi', '/du-an/abc-123', '/hoi-dap/abc-123']) // /anh-cho-duyet da co route that (Anh dai dien) tu 28/12
-    assert.ok(!hit(p), p + ' lại khớp route — kiểm tra lại bảng route');
+test('route: Học tập hợp tác đã nối route — /du-an và /hoi-dap mở được (28/12)', () => {
+  // Trước collab: 4 hash này chết, phải redirect/ẩn tab. Nay đã có route thật.
+  for (const p of ['/du-an', '/du-an/moi', '/du-an/abc-123', '/hoi-dap/abc-123'])
+    assert.ok(hit(p), p + ' không khớp route nào');
+  // Quyền: xem dự án + hỏi đáp cho cả 3 vai trò; tạo/sửa dự án chỉ GV + quản trị.
+  assert.ok(can('/du-an', 's') && can('/du-an', 't') && can('/du-an', 'a'), '/du-an phải cho cả 3 vai trò');
+  assert.ok(can('/du-an/moi', 't') && can('/du-an/moi', 'a') && !can('/du-an/moi', 's'), '/du-an/moi chỉ GV + quản trị');
+  assert.ok(can('/hoi-dap/abc-123', 's') && can('/hoi-dap/abc-123', 't'), '/hoi-dap/:id phải cho HS + GV');
 });
 
 test('route: /nguoi-dung và /duyet-de chỉ cho admin (ROLE-BLOCK với GV)', () => {
@@ -58,10 +63,12 @@ test('route: /nguoi-dung và /duyet-de chỉ cho admin (ROLE-BLOCK với GV)', (
   }
 });
 
-test('redirect: hash collab cũ chuyển về trang lớp / Hôm nay, không rơi vào trang lỗi', () => {
-  assert.ok(/du-an\|hoi-dap/.test(appJs), 'app.js thiếu redirect cho /du-an|/hoi-dap');
-  assert.ok(appJs.includes("link(PATHS.klass(m2[1]))"), 'redirect /hoi-dap/:id phải giữ id lớp');
-  assert.ok(appJs.includes('link(PATHS.today)'), 'redirect /du-an* phải về Hôm nay');
+test('redirect: hash collab cũ KHÔNG còn redirect — đã có route thật (28/12)', () => {
+  // Lệnh redirect R-024 đã gỡ khi nối route collab; /du-an và /hoi-dap không
+  // được chuyển về trang lớp / Hôm nay nữa.
+  assert.ok(!/\/\^\\\/(du-an\|hoi-dap)/.test(appJs), 'app.js vẫn còn redirect cũ cho /du-an|/hoi-dap');
+  assert.ok(appJs.includes("import * as C from './collab.js'"), 'app.js chưa import collab.js');
+  assert.ok(appJs.includes("['/du-an', 'users', 'collab.du_an_nhom']"), 'menu chưa có mục Dự án nhóm');
 });
 
 /* ---------- Tiêu đề trang lỗi ---------- */
@@ -151,12 +158,10 @@ test('trang đề: view() tải đề trước khi vẽ (lỗi "e is not defined
   assert.ok(v.includes("const e = await api('exam', { id }), ks ="), 'view() thiếu dòng tải đề');
   assert.ok(v.indexOf("const e = await api('exam'") < v.indexOf('const fb = e.questions'), 'phải tải đề trước khi dùng e.questions');
 });
-test('trang lớp: tab Dự án & Hỏi đáp đã ẩn, ?tab=duan về Tổng quan', () => {
-  assert.ok(!teaJs.includes("['duan', 'Dự án & Hỏi đáp']"), 'tab duan vẫn còn trong danh sách tab');
-  assert.ok(teaJs.includes("k === 'duan'"), 'thiếu guard ?tab=duan về Tổng quan');
-  // views.duan + loadProj còn nằm trong teacher.js làm code chết chờ collab nối
-  // route (mục 6 đợt 10) — không tới được từ tab hay ?tab= nữa; khi collab lên
-  // thì nối lại, nếu không thì xóa hẳn.
+test('trang lớp: tab Dự án & Hỏi đáp đã mở lại khi collab nối route (28/12)', () => {
+  assert.ok(teaJs.includes("['duan', t('teacher.du_an_hoi_dap')]"), 'tab duan chưa có trong danh sách tab');
+  assert.ok(!teaJs.includes("k === 'duan' ||"), 'guard vẫn ép ?tab=duan về Tổng quan');
+  // views.duan + loadProj đã nối lại: tab mở được, ?tab=duan ở lại tab.
 });
 test('banner trang chủ GV: link /nguoi-dung và /duyet-de chỉ admin thấy', () => {
   assert.ok(teaJs.includes("st.me.role === 'admin' && (h.pendingUsers || h.pendingExams)"), 'banner chưa khóa link chờ duyệt cho admin');
@@ -167,7 +172,7 @@ test('banner trang chủ GV: link /nguoi-dung và /duyet-de chỉ admin thấy',
 test('index.html gắn ?v= vào file app để chẩn đoán cache', () => {
   for (const f of ['/style.css', '/mobile.css', '/theme.js', '/js/app.js', '/js/music.js'])
     assert.ok(indexHtml.includes(`${f}?v=`), 'thiếu ?v= ở ' + f);
-  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-avatar.1'"), 'thiếu APP_VERSION trong mobile.js');
+  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-collab.1'"), 'thiếu APP_VERSION trong mobile.js');
   assert.ok(mobJs.includes('phiên bản ${APP_VERSION}'), 'mục Thêm chưa hiện số phiên bản');
 });
 test('khóa dịch mới có đủ cả hai ngôn ngữ', async () => {

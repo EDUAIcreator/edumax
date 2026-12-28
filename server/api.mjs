@@ -29,6 +29,7 @@ import { deleteUsersCore, restoreUserCore, purgeUserCore, sweepTrashUsers, listT
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
  * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
 import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
+import { isClassTeacher, projectOf, groupOf, projectTeacher, canGroup, requireGroup, myGroup, groupMembers, logContrib, saveNote, isMuted, canPost, qaAuthor, qaThreadOf, canQa, qaAnswerView } from './collab.mjs';
 /* --- Tên đăng nhập hàng loạt (quy tắc mới): họ tên + ngày sinh --- */
 import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, migrateRenames, computeRenameAll, isUsernameTaken, isAliasActive, ALIAS_MS, dobFromStored } from './username.mjs';
 
@@ -1207,7 +1208,13 @@ export function canFile(u, f) {
   /* --- Nhạc nền: loại riêng 'music', quy tắc xem riêng trong
    * server/music.mjs canMusic. KHÔNG sửa nhánh 'img'/'avatar' bên trên. --- */
   if (f.kind === 'music') return canMusic(u, f);
-  return f.kind === 'mat' && all("SELECT attachments FROM materials WHERE public=1 AND deleted IS NULL AND attachments LIKE ?", `%${f.id}%`).length > 0;
+  if (f.kind === 'mat') {
+    // Tệp của nhóm dự án: chỉ thành viên nhóm, giáo viên của lớp, quản trị viên.
+    const g = one('SELECT group_id FROM collab_files WHERE file_id=?', f.id);
+    if (g) return canGroup(u, groupOf(g.group_id));
+    return all("SELECT attachments FROM materials WHERE public=1 AND deleted IS NULL AND attachments LIKE ?", `%${f.id}%`).length > 0;
+  }
+  return false;
 }
 
 /* ---------- Tự luận ---------- */
@@ -2575,3 +2582,243 @@ def('codeSolved', ANY, (u, d) => { limit('codesolved' + u.id, 30, 6e4); recordAc
 def('pushStatus', ANY, (u, d) => pushStatusFor(u, d));
 def('pushSubscribe', ANY, (u, d) => savePushSub(u, d));
 def('pushUnsubscribe', ANY, (u, d) => { run('DELETE FROM push_subs WHERE user_id=? AND endpoint=?', u.id, String(d.endpoint || '')); return { ok: true }; });
+
+/* ---------- Học tập hợp tác ----------
+ * Dự án nhóm + hỏi đáp của lớp. Không có tin nhắn riêng giữa học sinh.
+ * Mọi kiểm tra quyền đều theo yêu cầu nên học sinh rời lớp hoặc chuyển nhóm
+ * thì mất quyền ngay. Logic nằm ở server/collab.mjs. */
+const projVisible = u => u.role === 'student'
+  ? all(`SELECT p.*,c.name class_name FROM collab_projects p JOIN classes c ON c.id=p.class_id JOIN members m ON m.class_id=c.id AND m.user_id=? AND m.status='active' ORDER BY p.created DESC`, u.id)
+  : adm(u)
+    ? all(`SELECT p.*,c.name class_name FROM collab_projects p JOIN classes c ON c.id=p.class_id ORDER BY p.created DESC`)
+    : all(`SELECT p.*,c.name class_name FROM collab_projects p JOIN classes c ON c.id=p.class_id WHERE p.owner=? OR c.teacher_id=? ORDER BY p.created DESC`, u.id, u.id);
+def('collabProjects', ANY, u => projVisible(u).map(p => ({ ...p, criteria: J(p.criteria), groups: one('SELECT count(*) n FROM collab_groups WHERE project_id=?', p.id).n, myGroup: u.role === 'student' ? myGroup(u, p.id)?.id || null : null })));
+def('saveProject', T, (u, d) => {
+  cls(u, d.class_id);
+  const crit = (Array.isArray(d.criteria) ? d.criteria : []).slice(0, 20).map(x => String(x || '').normalize('NFC').trim().slice(0, 200)).filter(Boolean);
+  const v = [d.class_id, str(d.title, 200, 'tên dự án'), str(d.goal, 2000), str(d.product, 2000), JSON.stringify(crit), when(d.due)];
+  if (d.id) { const p = projectTeacher(u, projectOf(d.id)); run('UPDATE collab_projects SET class_id=?,title=?,goal=?,product=?,criteria=?,due=? WHERE id=?', ...v, p.id); return { id: p.id }; }
+  const id = uid(); run('INSERT INTO collab_projects(id,class_id,owner,title,goal,product,criteria,due,created) VALUES(?,?,?,?,?,?,?,?,?)', id, v[0], u.id, v[1], v[2], v[3], v[4], v[5], now()); log(u, 'tạo dự án nhóm', id); return { id };
+});
+def('deleteProject', T, (u, d) => { const p = projectTeacher(u, projectOf(d.id)); run('DELETE FROM collab_projects WHERE id=?', p.id); log(u, 'xóa dự án nhóm', p.id); });
+def('collabProject', ANY, (u, d) => {
+  const p = projectOf(d.id);
+  if (u.role === 'student' && !member(u, p.class_id)) deny();
+  if (u.role !== 'student') projectTeacher(u, p);
+  const groups = all('SELECT * FROM collab_groups WHERE project_id=? ORDER BY created', p.id).map(g => ({ ...g, members: groupMembers(g.id), tasks: one('SELECT count(*) n FROM collab_tasks WHERE group_id=?', g.id).n, done: one("SELECT count(*) n FROM collab_tasks WHERE group_id=? AND status='done'", g.id).n }));
+  return { ...p, criteria: J(p.criteria), class_name: one('SELECT name FROM classes WHERE id=?', p.class_id)?.name, milestones: all('SELECT * FROM collab_milestones WHERE project_id=? ORDER BY created', p.id), groups, myGroup: u.role === 'student' ? myGroup(u, p.id)?.id || null : null };
+});
+def('saveMilestone', T, (u, d) => {
+  const p = projectTeacher(u, projectOf(d.project_id));
+  const title = str(d.title, 200, 'tên mốc');
+  if (d.id) { const m = one('SELECT * FROM collab_milestones WHERE id=? AND project_id=?', d.id, p.id); if (!m) deny(); run('UPDATE collab_milestones SET title=?,due=? WHERE id=?', title, when(d.due), m.id); return { id: m.id }; }
+  const id = uid(); run('INSERT INTO collab_milestones(id,project_id,title,due,created) VALUES(?,?,?,?,?)', id, p.id, title, when(d.due), now()); return { id };
+});
+def('toggleMilestone', T, (u, d) => { const m = one('SELECT * FROM collab_milestones WHERE id=?', d.id); if (!m) deny(); projectTeacher(u, projectOf(m.project_id)); run('UPDATE collab_milestones SET done=1-done WHERE id=?', m.id); });
+def('deleteMilestone', T, (u, d) => { const m = one('SELECT * FROM collab_milestones WHERE id=?', d.id); if (!m) deny(); projectTeacher(u, projectOf(m.project_id)); run('DELETE FROM collab_milestones WHERE id=?', m.id); });
+/** Chia nhóm: tay (danh sách nhóm + thành viên) hoặc ngẫu nhiên (số nhóm).
+ * Chia lại (replace) sẽ xóa nhóm cũ kèm việc/ghi chú/tệp của nhóm đó. */
+def('groupize', T, (u, d) => {
+  const p = projectTeacher(u, projectOf(d.project_id));
+  const students = all("SELECT u.id,u.name FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' AND u.role='student' ORDER BY u.name", p.class_id);
+  const has = one('SELECT count(*) n FROM collab_groups WHERE project_id=?', p.id).n;
+  if (has && !d.replace) throw new E('Dự án đã chia nhóm. Chọn chia lại để tạo nhóm mới (việc và ghi chú của nhóm cũ sẽ mất).');
+  let groups;
+  if (d.mode === 'random') {
+    const n = int(d.count, 2, 20, 'Số nhóm'); const pool = [...students];
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    groups = Array.from({ length: n }, (_, i) => ({ name: `Nhóm ${i + 1}`, members: pool.filter((_, j) => j % n === i).map(x => x.id) }));
+  } else {
+    groups = (Array.isArray(d.groups) ? d.groups : []).slice(0, 20).map((g, i) => ({ name: str(g.name, 80) || `Nhóm ${i + 1}`, members: [...new Set((g.members || []).filter(Boolean))] }));
+    if (!groups.length) throw new E('Hãy nhập ít nhất một nhóm.');
+    const ok = new Set(students.map(s => s.id));
+    for (const g of groups) for (const m of g.members) if (!ok.has(m)) throw new E('Danh sách có học sinh không thuộc lớp này.');
+    if (new Set(groups.flatMap(g => g.members)).size !== groups.flatMap(g => g.members).length) throw new E('Một học sinh chỉ được ở một nhóm.');
+  }
+  tx(() => {
+    if (has) run('DELETE FROM collab_groups WHERE project_id=?', p.id);
+    for (const g of groups) { const gid = uid(); run('INSERT INTO collab_groups(id,project_id,name,created) VALUES(?,?,?,?)', gid, p.id, g.name, now()); for (const m of g.members) run('INSERT INTO collab_members VALUES(?,?)', gid, m); }
+  });
+  log(u, 'chia nhóm dự án', p.id); return { groups: groups.length };
+});
+/** Chuyển một em sang nhóm khác (hoặc gỡ khỏi nhóm với to_group_id rỗng).
+ * Quyền xem tệp/ghi chú của nhóm cũ mất ngay vì mọi kiểm tra đều theo
+ * thành viên hiện tại của nhóm. */
+def('moveMember', T, (u, d) => {
+  const g = groupOf(d.group_id), p = projectTeacher(u, projectOf(g.project_id));
+  const x = one("SELECT * FROM users WHERE id=? AND role='student'", d.user_id); if (!x || !member(x, p.class_id)) deny();
+  if (!one('SELECT 1 FROM collab_members WHERE group_id=? AND user_id=?', g.id, x.id)) deny();
+  tx(() => {
+    run('DELETE FROM collab_members WHERE group_id=? AND user_id=?', g.id, x.id);
+    logContrib(g.id, u.id, 'chuyển nhóm', `${x.name} rời nhóm ${g.name}`);
+    if (d.to_group_id) { const t = groupOf(d.to_group_id); if (t.project_id !== p.id) deny(); run('INSERT INTO collab_members VALUES(?,?)', t.id, x.id); logContrib(t.id, u.id, 'chuyển nhóm', `${x.name} vào nhóm ${t.name}`); }
+  });
+  log(u, 'chuyển nhóm học sinh', x.id); return {};
+});
+def('groupDetail', ANY, (u, d) => {
+  const g = requireGroup(u, d.group_id), p = projectOf(g.project_id), teacher = isClassTeacher(u, p.class_id);
+  const scores = all('SELECT s.*,x.name FROM collab_scores s JOIN users x ON x.id=s.user_id WHERE s.group_id=? ORDER BY x.name', g.id);
+  return {
+    group: { ...g, members: groupMembers(g.id) }, project: { id: p.id, title: p.title, goal: p.goal, product: p.product, criteria: J(p.criteria), due: p.due },
+    tasks: all('SELECT t.*,x.name assignee_name,y.name by_name FROM collab_tasks t LEFT JOIN users x ON x.id=t.assignee LEFT JOIN users y ON y.id=t.created_by WHERE t.group_id=? ORDER BY t.created', g.id),
+    note: one('SELECT n.*,x.name by_name FROM collab_notes n LEFT JOIN users x ON x.id=n.updated_by WHERE n.group_id=?', g.id) || { body: '', ver: 0 },
+    files: all('SELECT f.id,f.group_id,f.file_id,f.user_id,f.created,fl.name,fl.size,fl.mime,x.name by_name FROM collab_files f JOIN files fl ON fl.id=f.file_id JOIN users x ON x.id=f.user_id WHERE f.group_id=? ORDER BY f.created DESC', g.id),
+    log: all('SELECT l.*,x.name FROM collab_log l LEFT JOIN users x ON x.id=l.user_id WHERE l.group_id=? ORDER BY l.at DESC LIMIT 50', g.id),
+    scores: teacher ? scores : scores.filter(s => s.user_id === u.id),
+    teacher,
+  };
+});
+def('saveTask', ANY, (u, d) => {
+  const g = requireGroup(u, d.group_id);
+  const title = str(d.title, 200, 'tên việc');
+  const assignee = d.assignee || null;
+  if (assignee && !one('SELECT 1 FROM collab_members WHERE group_id=? AND user_id=?', g.id, assignee)) throw new E('Người được giao phải là thành viên nhóm.');
+  if (d.id) { const t = one('SELECT * FROM collab_tasks WHERE id=? AND group_id=?', d.id, g.id); if (!t) deny(); run('UPDATE collab_tasks SET title=?,assignee=?,updated=? WHERE id=?', title, assignee, now(), t.id); return { id: t.id }; }
+  const id = uid(); run('INSERT INTO collab_tasks(id,group_id,title,status,assignee,created_by,created,updated) VALUES(?,?,?,?,?,?,?,?)', id, g.id, title, 'todo', assignee, u.id, now(), now()); logContrib(g.id, u.id, 'tạo việc', title); return { id };
+});
+def('moveTask', ANY, (u, d) => {
+  const t = one('SELECT * FROM collab_tasks WHERE id=?', d.id); if (!t) deny(); const g = requireGroup(u, t.group_id);
+  if (!['todo', 'doing', 'done'].includes(d.status)) throw new E('Trạng thái không hợp lệ.');
+  run('UPDATE collab_tasks SET status=?,updated=? WHERE id=?', d.status, now(), t.id); logContrib(g.id, u.id, 'chuyển việc', `${t.title} → ${{ todo: 'Cần làm', doing: 'Đang làm', done: 'Xong' }[d.status]}`);
+});
+def('deleteTask', ANY, (u, d) => {
+  const t = one('SELECT * FROM collab_tasks WHERE id=?', d.id); if (!t) deny(); const g = requireGroup(u, t.group_id);
+  if (t.created_by !== u.id && !isClassTeacher(u, projectOf(g.project_id).class_id)) deny();
+  run('DELETE FROM collab_tasks WHERE id=?', t.id); logContrib(g.id, u.id, 'xóa việc', t.title);
+});
+def('groupNote', ANY, (u, d) => { const g = requireGroup(u, d.group_id); const n = one('SELECT n.*,x.name by_name FROM collab_notes n LEFT JOIN users x ON x.id=n.updated_by WHERE n.group_id=?', g.id); return n || { body: '', ver: 0 }; });
+/** Lưu ghi chú chung. Trả về {conflict:true, current} khi bản nền đã cũ —
+ * giao diện hiện cả hai bản để người lưu chọn, không ghi đè lặng lẽ. */
+def('saveGroupNote', ANY, (u, d) => {
+  const body = String(d.body ?? '').normalize('NFC').slice(0, 20000);
+  return saveNote(u, d.group_id, Number(d.base_ver), body);
+});
+/** Tải tệp lên nhóm: nội dung base64 trong JSON (không sửa được đường
+ * /api/upload vì học sinh chỉ được tải ảnh ở đó). Tối đa 8 MB; chỉ nhận
+ * định dạng mà files.mjs hỗ trợ (pdf/docx/pptx/xlsx/zip/ảnh...). */
+def('collabUpload', ANY, (u, d) => {
+  const g = requireGroup(u, d.group_id);
+  const name = String(d.name || '').normalize('NFC').replace(/[\\/\u0000-\u001f]/g, '_').slice(-180);
+  const raw = String(d.data || '').replace(/^data:[^;]+;base64,/, '');
+  let buf; try { buf = Buffer.from(raw, 'base64'); } catch { throw new E('Tệp không hợp lệ.'); }
+  if (!buf.length || buf.length > 8 * 1048576) throw new E('Tệp tối đa 8 MB.');
+  const id = saveBuffer(u, 'mat', name, buf);
+  if (!id) throw new E('Định dạng tệp chưa được hỗ trợ (nhận pdf, docx, pptx, xlsx, zip, ảnh).');
+  const link = uid(); run('INSERT INTO collab_files(id,group_id,file_id,user_id,created) VALUES(?,?,?,?,?)', link, g.id, id, u.id, now());
+  logContrib(g.id, u.id, 'tải tệp', name); return { id: link, file_id: id, name };
+});
+def('deleteGroupFile', ANY, (u, d) => {
+  const f = one('SELECT * FROM collab_files WHERE id=?', d.id); if (!f) deny(); const g = requireGroup(u, f.group_id);
+  if (f.user_id !== u.id && !isClassTeacher(u, projectOf(g.project_id).class_id)) deny();
+  run('DELETE FROM collab_files WHERE id=?', f.id); logContrib(g.id, u.id, 'xóa tệp', f.id);
+});
+/** Chấm dự án: điểm nhóm + điều chỉnh từng em kèm lý do. Điểm cuối của một
+ * em = điểm nhóm + điều chỉnh, kẹp trong 0–10. */
+def('gradeGroup', T, (u, d) => {
+  const g = groupOf(d.group_id), p = projectTeacher(u, projectOf(g.project_id));
+  const gs = Number(d.group_score); if (!Number.isFinite(gs) || gs < 0 || gs > 10) throw new E('Điểm nhóm phải từ 0 đến 10.');
+  const members = new Set(groupMembers(g.id).map(m => m.id));
+  tx(() => {
+    for (const a of (d.adjustments || [])) {
+      if (!members.has(a.user_id)) throw new E('Danh sách có học sinh không thuộc nhóm.');
+      const adj = Math.round(Number(a.adj || 0) * 100) / 100; if (!Number.isFinite(adj) || adj < -10 || adj > 10) throw new E('Điểm điều chỉnh phải từ -10 đến 10.');
+      run(`INSERT INTO collab_scores(project_id,group_id,user_id,group_score,adj,reason,by_id,updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project_id,user_id) DO UPDATE SET group_score=excluded.group_score,adj=excluded.adj,reason=excluded.reason,by_id=excluded.by_id,updated=excluded.updated`, p.id, g.id, a.user_id, Math.round(gs * 100) / 100, adj, str(a.reason, 500), u.id, now());
+    }
+  });
+  log(u, 'chấm dự án nhóm', p.id); return {};
+});
+def('myGroupScore', S, (u, d) => {
+  const p = projectOf(d.project_id), g = myGroup(u, p.id); if (!g) return null;
+  const s = one('SELECT * FROM collab_scores WHERE project_id=? AND user_id=?', p.id, u.id);
+  return s ? { group_score: s.group_score, adj: s.adj, reason: s.reason, final: Math.max(0, Math.min(10, Math.round((s.group_score + s.adj) * 100) / 100)) } : { group_score: null, adj: null, reason: null, final: null }; // chưa chấm: final null (dispatch biến null trần thành {})
+});
+/** Tự đánh giá / đánh giá chéo trong nhóm: chỉ giáo viên xem được. */
+def('peerReview', S, (u, d) => {
+  const p = projectOf(d.project_id), g = myGroup(u, p.id); if (!g) deny();
+  const to = one('SELECT * FROM users WHERE id=?', d.to_id); if (!to || !one('SELECT 1 FROM collab_members WHERE group_id=? AND user_id=?', g.id, to.id)) throw new E('Chỉ đánh giá thành viên trong nhóm của mình.');
+  const body = str(d.body, 2000, 'nhận xét');
+  run(`INSERT INTO collab_reviews(id,project_id,from_id,to_id,body,created) VALUES(?,?,?,?,?,?) ON CONFLICT(project_id,from_id,to_id) DO UPDATE SET body=excluded.body,created=excluded.created`, uid(), p.id, u.id, to.id, body, now());
+});
+def('peerReviews', T, (u, d) => {
+  const p = projectTeacher(u, projectOf(d.project_id));
+  return all('SELECT r.*,f.name from_name,t.name to_name FROM collab_reviews r JOIN users f ON f.id=r.from_id JOIN users t ON t.id=r.to_id WHERE r.project_id=? ORDER BY t.name,f.name', p.id);
+});
+
+/* ---------- Hỏi đáp của lớp ---------- */
+const qaVisible = (u, cid) => { if (u.role === 'student' && !member(u, cid)) deny(); if (u.role !== 'student' && !isClassTeacher(u, cid)) deny(); };
+const qaCounts = id => ({ answers: one('SELECT count(*) n FROM collab_answers WHERE thread_id=?', id).n, votes: one("SELECT count(*) n FROM collab_votes WHERE target='thread' AND target_id=?", id).n, correct: !!one('SELECT 1 FROM collab_answers WHERE thread_id=? AND correct=1', id) });
+def('qaList', ANY, (u, d) => {
+  qaVisible(u, d.class_id);
+  const teacher = u.role !== 'student';
+  const rows = all('SELECT q.*,x.name author_name FROM collab_qa q JOIN users x ON x.id=q.author_id WHERE q.class_id=? ORDER BY q.created DESC LIMIT 100', d.class_id);
+  return {
+    muted: u.role === 'student' && isMuted(u, d.class_id),
+    /* --- Ảnh đại diện (phần 3): bài ẩn tên thì học sinh không thấy avatar người viết (tránh lộ danh tính); giáo viên vẫn thấy. --- */
+    list: rows.filter(t => teacher || !t.hidden || t.author_id === u.id).map(t => ({ ...t, author: qaAuthor(u, t.author_id, t.anon), avatar: (t.anon && u.role === 'student') ? null : avatarDescriptor(u, t.author_id), author_name: undefined, ...qaCounts(t.id), voted: !!one("SELECT 1 FROM collab_votes WHERE user_id=? AND target='thread' AND target_id=?", u.id, t.id) })),
+  };
+});
+def('qaThread', ANY, (u, d) => {
+  const t = qaThreadOf(d.id); canQa(u, t);
+  const answers = all('SELECT a.*,x.name author_name FROM collab_answers a JOIN users x ON x.id=a.author_id WHERE a.thread_id=? ORDER BY a.correct DESC,a.created', t.id)
+    .map(a => qaAnswerView(u, a)).filter(Boolean)
+    /* --- Ảnh đại diện (phần 3): câu trả lời không có chế độ ẩn tên nên luôn kèm avatar người viết. --- */
+    .map(a => ({ ...a, author: a.author_name, avatar: avatarDescriptor(u, a.author_id), author_name: undefined, votes: one("SELECT count(*) n FROM collab_votes WHERE target='answer' AND target_id=?", a.id).n, voted: !!one("SELECT 1 FROM collab_votes WHERE user_id=? AND target='answer' AND target_id=?", u.id, a.id) }));
+  return { ...t, author: qaAuthor(u, t.author_id, t.anon), avatar: (t.anon && u.role === 'student') ? null : avatarDescriptor(u, t.author_id), author_name: undefined, ...qaCounts(t.id), voted: !!one("SELECT 1 FROM collab_votes WHERE user_id=? AND target='thread' AND target_id=?", u.id, t.id), answers, muted: u.role === 'student' && isMuted(u, t.class_id) };
+});
+def('qaAsk', ANY, (u, d) => {
+  qaVisible(u, d.class_id); canPost(u, d.class_id);
+  const id = uid();
+  run('INSERT INTO collab_qa(id,class_id,author_id,lesson,title,body,anon,created) VALUES(?,?,?,?,?,?,?,?)', id, d.class_id, u.id, str(d.lesson, 200), str(d.title, 200, 'tiêu đề câu hỏi'), str(d.body, 5000), u.role === 'student' && !!d.anon ? 1 : 0, now());
+  if (u.role === 'student') { const c = one('SELECT teacher_id FROM classes WHERE id=?', d.class_id); if (c) notify(c.teacher_id, 'pending', 'Câu hỏi mới trong lớp', `${u.name} vừa đặt câu hỏi trong mục Hỏi đáp.`, 'qa:' + id); }
+  return { id };
+});
+def('qaAnswer', ANY, (u, d) => {
+  const t = qaThreadOf(d.thread_id); canQa(u, t); canPost(u, t.class_id);
+  if (t.locked) throw new E('Chủ đề này đã bị khóa bình luận.');
+  const id = uid(); run('INSERT INTO collab_answers(id,thread_id,author_id,body,created) VALUES(?,?,?,?,?)', id, t.id, u.id, str(d.body, 5000, 'câu trả lời'), now()); return { id };
+});
+def('qaVote', ANY, (u, d) => {
+  if (!['thread', 'answer'].includes(d.target)) deny();
+  const row = d.target === 'thread' ? qaThreadOf(d.id) : one('SELECT * FROM collab_answers WHERE id=?', d.id);
+  if (!row) deny();
+  if (d.target === 'thread') canQa(u, row); else canQa(u, qaThreadOf(row.thread_id));
+  if (!run('DELETE FROM collab_votes WHERE user_id=? AND target=? AND target_id=?', u.id, d.target, d.id).changes)
+    run('INSERT INTO collab_votes VALUES(?,?,?)', u.id, d.target, d.id);
+  return { votes: one('SELECT count(*) n FROM collab_votes WHERE target=? AND target_id=?', d.target, d.id).n };
+});
+def('qaCorrect', T, (u, d) => {
+  const a = one('SELECT * FROM collab_answers WHERE id=?', d.id); if (!a) deny(); const t = qaThreadOf(a.thread_id);
+  if (!isClassTeacher(u, t.class_id)) deny();
+  tx(() => { run('UPDATE collab_answers SET correct=0 WHERE thread_id=?', t.id); run('UPDATE collab_answers SET correct=1 WHERE id=?', a.id); });
+});
+def('qaReport', ANY, (u, d) => {
+  if (!['thread', 'answer'].includes(d.target)) deny();
+  const row = d.target === 'thread' ? qaThreadOf(d.id) : one('SELECT * FROM collab_answers WHERE id=?', d.id);
+  if (!row) deny();
+  if (d.target === 'thread') canQa(u, row); else canQa(u, qaThreadOf(row.thread_id));
+  const reason = str(d.reason, 500, 'lý do báo cáo');
+  run('INSERT INTO collab_reports(id,target,target_id,user_id,reason,created) VALUES(?,?,?,?,?,?)', uid(), d.target, d.id, u.id, reason, now());
+  const t = d.target === 'thread' ? row : qaThreadOf(row.thread_id);
+  const c = one('SELECT teacher_id FROM classes WHERE id=?', t.class_id); if (c) notify(c.teacher_id, 'pending', 'Nội dung bị báo cáo trong lớp', `Có nội dung trong mục Hỏi đáp bị báo cáo: ${reason}`, 'qarep:' + t.id);
+});
+def('qaReports', T, (u, d) => {
+  qaVisible(u, d.class_id);
+  return all(`SELECT r.*,x.name reporter FROM collab_reports r JOIN users x ON x.id=r.user_id WHERE r.status='open' AND r.target_id IN (SELECT id FROM collab_qa WHERE class_id=? UNION ALL SELECT id FROM collab_answers WHERE thread_id IN (SELECT id FROM collab_qa WHERE class_id=?)) ORDER BY r.created DESC`, d.class_id, d.class_id)
+    .map(r => ({ ...r, title: r.target === 'thread' ? one('SELECT title FROM collab_qa WHERE id=?', r.target_id)?.title : one('SELECT body FROM collab_answers WHERE id=?', r.target_id)?.body?.slice(0, 120) }));
+});
+def('qaHide', T, (u, d) => {
+  const table = d.target === 'thread' ? 'collab_qa' : d.target === 'answer' ? 'collab_answers' : null; if (!table) deny();
+  const row = one(`SELECT * FROM ${table} WHERE id=?`, d.id); if (!row) deny();
+  const t = d.target === 'thread' ? row : qaThreadOf(row.thread_id);
+  if (!isClassTeacher(u, t.class_id)) deny();
+  run(`UPDATE ${table} SET hidden=? WHERE id=?`, d.hidden ? 1 : 0, d.id);
+});
+def('qaLock', T, (u, d) => { const t = qaThreadOf(d.thread_id); if (!isClassTeacher(u, t.class_id)) deny(); run('UPDATE collab_qa SET locked=? WHERE id=?', d.locked ? 1 : 0, t.id); });
+def('qaMute', T, (u, d) => {
+  qaVisible(u, d.class_id);
+  const x = one("SELECT * FROM users WHERE id=? AND role='student'", d.user_id); if (!x || !member(x, d.class_id)) deny();
+  run(`INSERT INTO collab_mutes(id,class_id,user_id,reason,by_id,created) VALUES(?,?,?,?,?,?) ON CONFLICT(class_id,user_id) DO UPDATE SET reason=excluded.reason,by_id=excluded.by_id,created=excluded.created`, uid(), d.class_id, x.id, str(d.reason, 500, 'lý do tạm dừng'), u.id, now());
+  log(u, 'tạm dừng quyền đăng', x.id);
+});
+def('qaUnmute', T, (u, d) => { qaVisible(u, d.class_id); run('DELETE FROM collab_mutes WHERE class_id=? AND user_id=?', d.class_id, d.user_id); });
+def('qaMutes', T, (u, d) => { qaVisible(u, d.class_id); return all('SELECT m.*,x.name FROM collab_mutes m JOIN users x ON x.id=m.user_id WHERE m.class_id=? ORDER BY m.created DESC', d.class_id); });

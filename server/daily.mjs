@@ -518,6 +518,7 @@ export function todayData(u, h) {
     exam, nextAction: nextActionFor(u, h, grades), checklist,
     calendar: todayCalendar(u.id), weakTopics: weakTopics(u.id),
     continueLearning: continueLearningFor(u, h), classTop5: todayTop5(u.id),
+    classes: (h.classes || []).filter(c => c.id).map(c => ({ id: c.id, name: c.name })),
   };
 }
 

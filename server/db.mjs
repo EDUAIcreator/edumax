@@ -60,6 +60,27 @@ CREATE TABLE IF NOT EXISTS essay_subs(id TEXT PRIMARY KEY, essay_id TEXT REFEREN
 CREATE TABLE IF NOT EXISTS feedback(id TEXT PRIMARY KEY, user_id TEXT, title TEXT, body TEXT, created INTEGER);
 CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY, exam_id TEXT, user_id TEXT, body TEXT, done INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, action TEXT, target TEXT, at INTEGER);
+/* ---------- Học tập hợp tác ----------
+ * Dự án nhóm + hỏi đáp của lớp. Không có tin nhắn riêng giữa học sinh.
+ * Quyền luôn kiểm tra theo yêu cầu (thành viên nhóm / giáo viên của lớp /
+ * quản trị viên) nên học sinh rời lớp hoặc chuyển nhóm thì mất quyền ngay. */
+CREATE TABLE IF NOT EXISTS collab_projects(id TEXT PRIMARY KEY, class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, owner TEXT NOT NULL REFERENCES users(id), title TEXT NOT NULL, goal TEXT DEFAULT '', product TEXT DEFAULT '', criteria TEXT DEFAULT '[]', due INTEGER, status TEXT DEFAULT 'open', created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_milestones(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES collab_projects(id) ON DELETE CASCADE, title TEXT NOT NULL, due INTEGER, done INTEGER DEFAULT 0, created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_groups(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES collab_projects(id) ON DELETE CASCADE, name TEXT NOT NULL, created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_members(group_id TEXT NOT NULL REFERENCES collab_groups(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(group_id,user_id));
+CREATE TABLE IF NOT EXISTS collab_tasks(id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES collab_groups(id) ON DELETE CASCADE, title TEXT NOT NULL, status TEXT DEFAULT 'todo', assignee TEXT REFERENCES users(id), created_by TEXT, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS collab_notes(group_id TEXT PRIMARY KEY REFERENCES collab_groups(id) ON DELETE CASCADE, body TEXT DEFAULT '', ver INTEGER DEFAULT 0, updated_by TEXT, updated INTEGER);
+CREATE TABLE IF NOT EXISTS collab_note_revs(id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES collab_groups(id) ON DELETE CASCADE, ver INTEGER, body TEXT, user_id TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS collab_files(id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES collab_groups(id) ON DELETE CASCADE, file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE, user_id TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_log(id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES collab_groups(id) ON DELETE CASCADE, user_id TEXT, action TEXT, detail TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS collab_scores(project_id TEXT NOT NULL REFERENCES collab_projects(id) ON DELETE CASCADE, group_id TEXT NOT NULL REFERENCES collab_groups(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, group_score REAL, adj REAL DEFAULT 0, reason TEXT DEFAULT '', by_id TEXT, updated INTEGER, PRIMARY KEY(project_id,user_id));
+CREATE TABLE IF NOT EXISTS collab_reviews(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES collab_projects(id) ON DELETE CASCADE, from_id TEXT NOT NULL, to_id TEXT NOT NULL, body TEXT, created INTEGER, UNIQUE(project_id,from_id,to_id));
+CREATE TABLE IF NOT EXISTS collab_qa(id TEXT PRIMARY KEY, class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, author_id TEXT NOT NULL REFERENCES users(id), lesson TEXT DEFAULT '', title TEXT NOT NULL, body TEXT DEFAULT '', anon INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, locked INTEGER DEFAULT 0, created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_answers(id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES collab_qa(id) ON DELETE CASCADE, author_id TEXT NOT NULL REFERENCES users(id), body TEXT NOT NULL, correct INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_votes(user_id TEXT NOT NULL, target TEXT NOT NULL, target_id TEXT NOT NULL, PRIMARY KEY(user_id,target,target_id));
+CREATE TABLE IF NOT EXISTS collab_reports(id TEXT PRIMARY KEY, target TEXT NOT NULL, target_id TEXT NOT NULL, user_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT DEFAULT 'open', created INTEGER);
+CREATE TABLE IF NOT EXISTS collab_mutes(id TEXT PRIMARY KEY, class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL, by_id TEXT, created INTEGER, UNIQUE(class_id,user_id));
+
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày. Tài khoản bị
  *  xóa mềm giữ nguyên dòng users (trạng thái 'deleted') nên tên đăng nhập
  *  không cấp cho người khác; snapshot giữ lớp/ghim/nhóm để khôi phục đủ.

@@ -2,7 +2,7 @@ import { $, $$, api, html, put, raw, st, ic, modal, toast, guard, fold, head, em
 /* --- Song ngữ (phần a): hàm dịch + chuyển ngôn ngữ (xem public/js/i18n.js). --- */
 import { t, tStr, setLang, initLang, getLang, preserveFormState, errText, rawHtml, fmtDate, I18N_UI_ENABLED } from './i18n.js';
 import { streakChipHtml } from './streak-ui.js';
-import * as T from './teacher.js'; import * as X from './exam.js'; import * as S from './student.js'; import * as M from './material.js';
+import * as T from './teacher.js'; import * as X from './exam.js'; import * as S from './student.js'; import * as M from './material.js'; import * as C from './collab.js';
 import { avatarHtml, openAvatarDialog, installAvatarFallback } from './avatar.js'; /* --- Ảnh đại diện khung tròn: avatar góc tài khoản + đổi ảnh --- */ import * as RB from './rubrics.js'; import { board as goldenBoard } from './golden.js'; import { arena } from './arena.js'; /* --- Đấu trường (phần 1): Luyện với cá heo --- */ import './mobile.js';
 import * as CC from './cho-cham.js';
 import * as GR from './grade-room.js'; /* --- Phòng chấm (phần B, 28/12) --- */
@@ -15,12 +15,13 @@ const R = [
   [/^\/ky-thi$/, T.contests], [/^\/ky-thi\/moi$/, T.newContest, 'ta'], [/^\/ky-thi\/([\w-]+)$/, T.monitor, 'ta'], [/^\/vao-thi(?:\/(\w+))?$/, X.enter], [/^\/luyen\/([\w-]+)$/, X.practice], [/^\/lam-bai\/([\w-]+)$/, X.take, 'sta', 1], [/^\/ket-qua$/, S.results, 's'], [/^\/ket-qua\/([\w-]+)$/, X.result], [/^\/chuoi$/, S.streakPage, 's'],
   [/^\/luyen-de$/, M.bank], [/^\/bo-de\/([\w-]+)$/, X.examSetPage], [/^\/ngan-hang\/([\w-]+)$/, M.bankExam, 'ta'], [/^\/tai-lieu$/, M.list], [/^\/tai-lieu\/moi$/, M.edit, 'ta'], [/^\/tai-lieu\/([\w-]+)\/sua$/, M.edit, 'ta'], [/^\/tai-lieu\/([\w-]+)$/, M.read], [/^\/so-cau-sai$/, S.mistakes, 's'], [/^\/bang-vang$/, goldenBoard], [/^\/dau-truong$/, arena, 's'],
   [/^\/tu-luan$/, S.essays], [/^\/tu-luan\/moi$/, S.essayEdit, 'ta'], [/^\/tu-luan\/([\w-]+)\/sua$/, S.essayEdit, 'ta'], [/^\/tu-luan\/([\w-]+)$/, S.essay], [/^\/cho-cham$/, CC.choCham, 'ta'], [/^\/cho-cham\/cham\/([\w-]+)\/([\w-]+)$/, GR.gradeRoom, 'ta', 1], [/^\/mon-hoc$/, T.subjects, 'ta'], [/^\/thung-rac$/, T.trash, 'ta'], [/^\/gop-y$/, T.feedback], [/^\/nguoi-dung$/, T.users, 'a'], [/^\/xem-thu-chuoi$/, T.streakPreview, 'a'], [/^\/duyet-de$/, T.review, 'a'], [/^\/anh-cho-duyet$/, T.avatarPending, 'ta'], [/^\/lich-thi(?:\/([\w:%-]+))?$/, S.schedule],
-  [/^\/tieu-chi$/, RB.hub, 'ta'], [/^\/cham\/([\w-]+)\/([\w-]+)$/, RB.gradeAttempt, 'ta'], [/^\/tu-luan\/([\w-]+)\/cham\/([\w-]+)$/, RB.gradeEssaySub, 'ta'], [/^\/danh-gia$/, RB.reviews, 's'], [/^\/ho-so$/, RB.portfolio, 's'], [/^\/ho-so\/([\w-]+)$/, RB.portfolioOf, 'ta'], [/^\/nop-lai\/([\w-]+)$/, RB.resubPage, 's'], [/^\/nop-lai-xem\/([\w-]+)$/, RB.resubCompare, 'ta'],];
+  [/^\/tieu-chi$/, RB.hub, 'ta'], [/^\/cham\/([\w-]+)\/([\w-]+)$/, RB.gradeAttempt, 'ta'], [/^\/tu-luan\/([\w-]+)\/cham\/([\w-]+)$/, RB.gradeEssaySub, 'ta'], [/^\/danh-gia$/, RB.reviews, 's'], [/^\/ho-so$/, RB.portfolio, 's'], [/^\/ho-so\/([\w-]+)$/, RB.portfolioOf, 'ta'], [/^\/nop-lai\/([\w-]+)$/, RB.resubPage, 's'], [/^\/nop-lai-xem\/([\w-]+)$/, RB.resubCompare, 'ta'],
+  [/^\/du-an$/, C.projects], [/^\/du-an\/moi$/, C.projectEdit, 'ta'], [/^\/du-an\/moi\/([\w-]+)$/, C.projectEdit, 'ta'], [/^\/du-an\/([\w-]+)$/, C.project], [/^\/hoi-dap\/([\w-]+)$/, C.qa]];
 const NAV = {
   /* Nhãn menu là KHÓA dịch (nav.*), dịch lúc vẽ shell (t()) — không ghi
      chuỗi Việt trực tiếp: lúc load module từ điển chưa tải xong. */
-  t: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.classes'], ['/thu-vien', 'folder', 'nav.my_exams'], ['/ky-thi', 'cal', 'nav.exams'], ['/tu-luan', 'pen', 'nav.essays'], ['/cho-cham', 'check', 'nav.pending_grading'], ['/tai-lieu', 'book', 'nav.materials'], ['/luyen-de', 'bank', 'nav.bank'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/gop-y', 'chat', 'nav.feedback'], 'nav.manage', ['/mon-hoc', 'tag', 'nav.subjects'], ['/thung-rac', 'trash', 'nav.trash'], ['/anh-cho-duyet', 'users', 'teacher.anh_cho_duyet_2']],
-  s: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.my_classes'], ['/ky-thi', 'cal', 'nav.assigned'], ['/vao-thi', 'key', 'nav.enter_code'], ['/luyen-de', 'bank', 'nav.practice'], ['/dau-truong', 'swords', 'nav.arena'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/so-cau-sai', 'redo', 'nav.mistakes'], ['/tu-luan', 'pen', 'nav.essays'], ['/tai-lieu', 'book', 'nav.materials'], ['/ket-qua', 'check', 'nav.results'], ['/gop-y', 'chat', 'nav.feedback']]
+  t: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.classes'], ['/thu-vien', 'folder', 'nav.my_exams'], ['/ky-thi', 'cal', 'nav.exams'], ['/tu-luan', 'pen', 'nav.essays'], ['/du-an', 'users', 'collab.du_an_nhom'], ['/cho-cham', 'check', 'nav.pending_grading'], ['/tai-lieu', 'book', 'nav.materials'], ['/luyen-de', 'bank', 'nav.bank'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/gop-y', 'chat', 'nav.feedback'], 'nav.manage', ['/mon-hoc', 'tag', 'nav.subjects'], ['/thung-rac', 'trash', 'nav.trash'], ['/anh-cho-duyet', 'users', 'teacher.anh_cho_duyet_2']],
+  s: [['/hom-nay', 'sun', 'nav.today'], ['/lop-hoc', 'cls', 'nav.my_classes'], ['/ky-thi', 'cal', 'nav.assigned'], ['/vao-thi', 'key', 'nav.enter_code'], ['/luyen-de', 'bank', 'nav.practice'], ['/dau-truong', 'swords', 'nav.arena'], ['/xep-hang', 'star', 'nav.rank'], ['/bang-vang', 'star', 'nav.golden'], ['/so-cau-sai', 'redo', 'nav.mistakes'], ['/tu-luan', 'pen', 'nav.essays'], ['/du-an', 'users', 'collab.du_an_nhom'], ['/tai-lieu', 'book', 'nav.materials'], ['/ket-qua', 'check', 'nav.results'], ['/gop-y', 'chat', 'nav.feedback']]
 }; NAV.a = [...NAV.t, ['/nguoi-dung', 'users', 'nav.users'], ['/duyet-de', 'check', 'nav.review']];
 /* Khối thương hiệu đầu menu (27/12): hàm (không phải hằng) vì t() lúc
    load module thì từ điển chưa có. */
@@ -45,11 +46,6 @@ export async function go() {
   await initLang(st.me?.lang);
   if (n !== seq) return; if (!st.me) { shown = ''; if (path === '/dang-ky') return regPage(); if (path === '/dang-nhap') return loginPage(); return guestHome(app); } if (path === '/dang-nhap' || path === '/dang-ky') { location.hash = '#/'; return; }
   if (st.me.status === 'pending' || st.me.must) { shown = ''; return waitPage(); }
-  /* --- Sửa iPhone 27/12 (R-024): các hash cũ của Học tập hợp tác (chưa nối
-     route — collab là mục 6 đợt 10) — chuyển về trang lớp / Hôm nay thay vì
-     rơi vào "Không tìm thấy trang". #/hoi-dap/:id giữ id lớp; #/du-an/*
-     không biết lớp nên về Hôm nay. --- */
-  if (/^\/(du-an|hoi-dap)(\/|$)/.test(path)) { const m2 = /^\/hoi-dap\/([\w-]+)$/.exec(path); location.hash = m2 ? link(PATHS.klass(m2[1])) : link(PATHS.today); return; }
   let hit; for (const [re, f, roles = 'sta', bare] of R) { const m = re.exec(path); if (m) { hit = { f: re.source === '^\\/$' ? f(st.me) : f, a: m.slice(1), roles, bare }; break; } }
   if (hit?.bare) { shown = ''; put(app, html`<div id="main"></div>`); } else if (shown !== st.me.id) { shell(); shown = st.me.id; }
   installBell(); // Chuông thông báo sidebar: gắn nút chuông (không làm gì khi chưa đăng nhập hoặc chưa có shell)
