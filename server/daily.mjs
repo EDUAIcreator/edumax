@@ -474,7 +474,7 @@ export function todayCalendar(userId) {
 function nextActionFor(u, h, grades) {
   const open = openAttempt(u.id);
   if (open) return { kind: 'doing', label: 'Tiếp tục làm bài', title: open.title, sub: (KIND_LABEL[open.kind] || 'Bài đang làm dở') + ` · đã làm ${open.answered}/${open.total} câu`, href: '#/lam-bai/' + open.attempt_id, attempt_id: open.attempt_id };
-  const oc = (h.contests || []).find(c => c.state === 'open' && (c.mine?.done || 0) < (c.sets?.length || 1));
+  const oc = (h.contests || []).find(c => c.state === 'open' && ((c.mine?.done || 0) < (c.sets?.length || 1) || (c.attemptsLeft ?? 1) > 0)); // --- Mở đề (28/12): bài đã nộp đủ bộ đề nhưng còn lượt vẫn là việc tiếp theo được. ---
   if (oc) return oc.mine?.doing
     ? { kind: 'doing', label: 'Tiếp tục làm bài', title: oc.title, sub: 'Bài được giao · đang làm dở', href: '#/lam-bai/' + oc.mine.doing, attempt_id: oc.mine.doing }
     : { kind: 'contest', label: 'Làm bài được giao', title: oc.title, sub: 'Kỳ thi đang mở', href: '#/vao-thi/' + oc.code };
@@ -509,14 +509,16 @@ export function todayData(u, h) {
   const readIds = new Set(all('SELECT material_id FROM golden_reads WHERE user_id=?', u.id).map(r => r.material_id));
   const mats = h.materials || [];
   const assignedN = (h.contests || []).length + (h.essays || []).length;
+  const unfinishedN = (h.contests || []).filter(c => (c.mine?.done || 0) < (c.sets?.length || 1)).length + (h.essays || []).length;
   const checklist = [
-    { key: 'assigned', label: 'Bài được giao', done: assignedN === 0, hint: assignedN ? `${assignedN} bài chưa làm xong` : 'Chưa có bài được giao' },
+    { key: 'assigned', label: 'Bài được giao', done: unfinishedN === 0, hint: assignedN ? (unfinishedN ? `${unfinishedN} bài chưa làm xong` : `${assignedN} bài đã nộp, còn lượt làm lại`) : 'Chưa có bài được giao', href: '#/ky-thi' }, // --- Mở đề (28/12): mục "Bài được giao" thành link tới #/ky-thi; số đếm chỉ tính bài chưa làm xong, bài đã nộp còn lượt không bị tính là chưa xong. ---
     { key: 'review', label: 'Ôn câu sai đến hạn', done: !(h.due > 0), hint: h.due > 0 ? `${h.due} câu đến hạn` : 'Không có câu nào đến hạn' },
     { key: 'materials', label: 'Học liệu mới', done: mats.length === 0 || mats.every(m => readIds.has(m.id)), hint: mats.length ? `${mats.filter(m => !readIds.has(m.id)).length} học liệu chưa xem` : 'Chưa có học liệu mới' },
   ];
   return {
     day: today, weekday: vnWeekday(today), date: today.split('-').reverse().join('/'),
     exam, nextAction: nextActionFor(u, h, grades), checklist,
+    assigned: h.contests || [], // --- Mở đề (28/12): danh sách đầy đủ bài đang mở (đã sắp xếp, kèm mine + attemptsLeft) để trang Hôm nay vẽ mục "Bài được giao (N)". ---
     calendar: todayCalendar(u.id), weakTopics: weakTopics(u.id),
     continueLearning: continueLearningFor(u, h), classTop5: todayTop5(u.id),
     classes: (h.classes || []).filter(c => c.id).map(c => ({ id: c.id, name: c.name })),

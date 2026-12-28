@@ -504,10 +504,11 @@ def('classOverview', ANY, (u, d) => {
   const sc = classScores(c.id);
   const news = all(`SELECT * FROM notices WHERE user_id=? AND ref LIKE ? ORDER BY created DESC LIMIT 5`, u.id, '%' + c.id + '%').map(n => ({ ...n, read: !!n.read }));
   if (st) {
-    const cs = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id);
-    const open = cs.filter(x => x.state !== 'closed' && x.mine.done < x.sets.length).sort((a, b) => (a.close_at || Infinity) - (b.close_at || Infinity));
+    /* --- Mở đề (28/12): danh sách mở chung studentOpenContests(), lọc
+     * theo lớp này; bỏ slice(0,3) — trả đủ bài đang mở kèm số đếm đúng. --- */
+    const open = studentOpenContests(u).filter(x => (x.classes || []).some(k => k.id === c.id));
     const mine = sc.of(u.id), s = streakSummary(u.id);
-    return { role: 'student', class: { id: c.id, name: c.name, school: c.school, grade: c.grade, teacher: c.teacher }, next: open[0] || null, due: open.slice(0, 3), notices: news, mine: { done: mine.done, sets: sc.sets, avg: mine.avg }, streak: { current: s.current, longest: s.longest, total: s.total, studied: s.studied, state: s.state, week: s.week, next: s.next } };
+    return { role: 'student', class: { id: c.id, name: c.name, school: c.school, grade: c.grade, teacher: c.teacher }, next: open[0] || null, due: open, notices: news, mine: { done: mine.done, sets: sc.sets, avg: mine.avg }, streak: { current: s.current, longest: s.longest, total: s.total, studied: s.studied, state: s.state, week: s.week, next: s.next } };
   }
   const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
   const act = all(`SELECT u.id FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active'`, c.id);
@@ -969,8 +970,16 @@ function contestRows(u, where, ...p) {
     const sets = all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id); const r = { ...c, state: state(c), sets };
     const names = contestClasses(c); if (names.length > 1) r.class_name = names.join(', ');
     if (st) { const a = all("SELECT a.id,a.submitted,a.score,a.set_id FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.user_id=? AND a.kind='contest'", c.id, u.id); r.mine = { done: new Set(a.filter(x => x.submitted).map(x => x.set_id)).size, doing: a.find(x => !x.submitted)?.id, best: a.some(x => x.score !== null) ? Math.max(...a.map(x => x.score ?? -1)) : null };
+      /* --- Mở đề (28/12): số lượt còn lại theo max_attempts (bài đã nộp
+       * đủ bộ đề nhưng còn lượt vẫn hiện để làm lại), nhóm hiển thị, môn
+       * và tổng thời gian để Hôm nay / #/ky-thi vẽ đủ danh sách. --- */
+      r.mine.submitted = a.filter(x => x.submitted).length;
+      r.attemptsLeft = Math.max(0, (Number(c.max_attempts) || 1) - r.mine.submitted);
+      r.subject = one('SELECT sub.name FROM sets s LEFT JOIN subjects sub ON sub.id=s.subject_id WHERE s.contest_id=? ORDER BY s.pos LIMIT 1', c.id)?.name || '';
+      r.duration = sets.reduce((t, s) => t + (s.duration || 0), 0);
       // --- Giao cho nhiều lớp (Phần A): trạng thái + giờ theo lớp của chính em ---
       const eff = studentEffTimes(u, c); r.my_open = eff.open_at; r.my_close = eff.close_at; r.state = studentState(u, c);
+      r.group = r.state === 'closed' ? 'closed' : r.state === 'soon' ? 'soon' : r.mine.doing ? 'doing' : r.mine.done >= (sets.length || 1) ? 'submitted' : 'todo';
       r.classes = classRowsOf(c.id).filter(x => member(u, x.class_id)).map(x => ({ id: x.class_id, name: x.name, open_at: effOpen(c, x), close_at: effClose(c, x), state: classState(c, x) })); }
     else { const b = best(c.id); r.doing = one("SELECT count(DISTINCT a.user_id) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id).n; r.done = b.users; r.avg = b.avg; r.classes = classRowsOf(c.id).map(x => ({ id: x.class_id, name: x.name, open_at: effOpen(c, x), close_at: effClose(c, x), state: classState(c, x) })); }
     return r;
@@ -978,6 +987,21 @@ function contestRows(u, where, ...p) {
 }
 function best(cid) { const rows = all("SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY a.user_id,a.set_id", cid), v = rows.map(r => r.s).filter(x => x !== null).sort((a, b) => a - b), n = v.length; return { users: new Set(rows.map(r => r.user_id)).size, avg: n ? v.reduce((a, b) => a + b, 0) / n : null, median: n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : null, max: n ? v[n - 1] : null, min: n ? v[0] : null, scores: v }; }
 def('contests', ANY, u => { sweep(); return u.role === 'student' ? contestRows(u, "(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active')) OR c.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active') OR c.id IN (SELECT s.contest_id FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.user_id=? AND a.kind='contest'))", u.id, u.id, u.id) : contestRows(u, adm(u) ? '1=1 OR c.owner=?' : 'c.owner=?', u.id); });
+/** Một hàm máy chủ chung — danh sách bài đang mở của học sinh (Mở đề,
+ * 28/12). Dùng chung cho `home`, `todayData` (qua `home`), `classOverview`,
+ * `#/ky-thi` (qua `contests` + trường `group`/`attemptsLeft` ở contestRows).
+ * Một kỳ thi chỉ hiện một lần (contestRows trả một dòng/kỳ thi); học sinh
+ * nhiều lớp thấy bài của mọi lớp mình đang là thành viên (quyền đã lọc
+ * trong `contests`). Bài đã nộp đủ bộ đề nhưng còn lượt (`attemptsLeft>0`)
+ * vẫn hiện để làm lại; chỉ ẩn khi đã hết lượt và đã nộp đủ bộ đề.
+ * Thứ tự: đang làm dở → sắp hết hạn → chưa làm (không hạn, mới giao
+ * trước) → sắp mở → đã nộp còn lượt. */
+export function studentOpenContests(u) {
+  const open = API.contests.fn(u).filter(c => c.state !== 'closed' && (c.mine.doing || c.attemptsLeft > 0 || c.mine.done < c.sets.length));
+  const closeOf = c => c.my_close ?? c.close_at ?? null;
+  const rank = c => c.mine.doing ? 0 : c.state === 'soon' ? 3 : c.mine.done >= (c.sets.length || 1) ? 4 : closeOf(c) ? 1 : 2;
+  return open.sort((a, b) => rank(a) - rank(b) || ((closeOf(a) ?? Infinity) - (closeOf(b) ?? Infinity)) || (b.created - a.created));
+}
 const when = v => { if (!v) return null; const n = Number(v); if (!Number.isFinite(n)) throw new E('Thời gian không hợp lệ.'); return n; };
 function rules(d) { const o = when(d.open_at), c = when(d.close_at); if (o && c && c <= o) throw new E('Giờ đóng phải sau giờ mở.'); if (!['log', 'full', 'none'].includes(d.monitor)) throw new E('Chế độ giám sát không hợp lệ.'); if (!['after', 'closed', 'never'].includes(d.reveal)) throw new E('Cách công bố đáp án không hợp lệ.'); return [str(d.title, 200, 'tên kỳ thi'), o, c, int(d.max_attempts, 1, 20, 'Số lượt làm'), d.monitor, d.reveal]; }
 // --- Đề hôm nay (phần 2): liệt kê cột rõ ràng để thêm cột sets.shuffle không làm vỡ INSERT ---
@@ -1285,7 +1309,7 @@ def('myResults', S, u => { sweep(); return all('SELECT a.id,a.kind,a.submitted,a
 const STEPS = [1, 3, 7, 14, 30];
 function syncMistakes(u) {
   sweep(); for (const a of all("SELECT * FROM attempts WHERE user_id=? AND submitted IS NOT NULL AND synced=0 AND kind IN('contest','practice','daily')", u.id)) {
-    const s = setOf(a.set_id); if (!revealed(a, s)) continue; const sv = J(a.saved), k = J(s.answers), l = new Set(J(a.ord).q);
+    const s = setOf(a.set_id); if (!revealed(a, s)) continue; const sv = J(a.saved), k = J(s.answers), l = new Set((J(a.ord)?.q) || []); // --- Mở đề (28/12): guard phòng thủ — attempt có ord NULL (không gặp ở bài làm thật) thì coi như chưa có câu nào, không ném TypeError làm sập home/mistakes. ---
     tx(() => { for (const q of J(s.content)) if (l.has(q.id) && q.type !== 'essay' && percent(q, k[q.id], sv[q.id]) < 100) run('INSERT INTO mistakes(id,user_id,qid,question,answer,subject_id,source,due) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,qid) DO UPDATE SET stage=0,mastered=0,due=excluded.due,question=excluded.question,answer=excluded.answer', uid(), u.id, q.id, JSON.stringify(q), JSON.stringify(k[q.id]), s.subject_id, s.c_title || s.title, vnDate(a.submitted + DAY)); run('UPDATE attempts SET synced=1 WHERE id=?', a.id); });
   }
 }
@@ -1370,7 +1394,7 @@ def('feedback', ANY, (u, d) => { const p = Math.max(1, Number(d.page) || 1); ret
 def('postFeedback', T, (u, d) => { limit('fb' + u.id, 10, 36e5); run('INSERT INTO feedback VALUES(?,?,?,?,?)', uid(), u.id, str(d.title, 200, 'tiêu đề'), str(d.body, 5000, 'nội dung'), now()); });
 def('deleteFeedback', T, (u, d) => { own(u, 'feedback', d.id, 'user_id'); run('DELETE FROM feedback WHERE id=?', d.id); });
 def('home', ANY, u => {
-  if (u.role === 'student') { syncMistakes(u); const cs = API.contests.fn(u); const nt = API.notices.fn(u); return { contests: cs.filter(c => c.state !== 'closed' && (c.mine.doing || c.mine.done < c.sets.length)), due: one('SELECT count(*) n FROM mistakes WHERE user_id=? AND mastered=0 AND due<=?', u.id, vnDate()).n, results: API.myResults.fn(u).slice(0, 5), materials: API.materials.fn(u).list.slice(0, 5), classes: API.classes.fn(u), essays: API.essays.fn(u).filter(e => e.status === 'open' && !e.submitted), notices: { unread: nt.unread, list: nt.list.slice(0, 8) } }; }
+  if (u.role === 'student') { syncMistakes(u); const cs = studentOpenContests(u); const nt = API.notices.fn(u); return { contests: cs, due: one('SELECT count(*) n FROM mistakes WHERE user_id=? AND mastered=0 AND due<=?', u.id, vnDate()).n, results: API.myResults.fn(u).slice(0, 5), materials: API.materials.fn(u).list.slice(0, 5), classes: API.classes.fn(u), essays: API.essays.fn(u).filter(e => e.status === 'open' && !e.submitted), notices: { unread: nt.unread, list: nt.list.slice(0, 8) } }; }
   const cs = API.contests.fn(u), w = adm(u) ? '1=1 OR c.owner=?' : 'c.owner=?', sub = all(`SELECT a.id,a.submitted,a.score,a.correct,a.total,x.name,c.title,c.id cid FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id JOIN users x ON x.id=a.user_id WHERE a.kind='contest' AND a.submitted IS NOT NULL AND (${w}) AND a.submitted>? ORDER BY a.submitted DESC`, u.id, vnStart() - 13 * DAY), days = {}; for (const s of sub) { const k = vnDate(s.submitted); days[k] = (days[k] || 0) + 1; }
   const L = API.library.fn(u), C = API.classes.fn(u).filter(c => !c.archived), nt = API.notices.fn(u); return { contests: cs.filter(c => c.state !== 'closed'), today: days[vnDate()] || 0, days: [...Array(14).keys()].map(i => { const k = vnDate(now() - (13 - i) * DAY); return [k, days[k] || 0]; }), recent: sub.slice(0, 6), classes: C, students: one(`SELECT count(DISTINCT m.user_id) n FROM members m JOIN classes c ON c.id=m.class_id WHERE m.status='active' AND c.archived=0 AND ${adm(u) ? '(1=1 OR c.teacher_id=?)' : 'c.teacher_id=?'}`, u.id).n, exams: L.exams, files: L.files.length, pendingUsers: adm(u) ? one("SELECT count(*) n FROM users WHERE status='pending'").n : 0, pendingExams: adm(u) ? one("SELECT count(*) n FROM exams WHERE share='pending' AND deleted IS NULL").n : 0, notices: { unread: nt.unread, list: nt.list.slice(0, 8) } };
 });

@@ -6,7 +6,7 @@
  * chưa chọn (danh sách CLASS_ICONS phải khớp server/api.mjs).
  * QR vào lớp: qr.js tự viết trong repo, không thêm thư viện. */
 import { $, html, put, api, ic, tag, num, dt, day, fold, empty, toast, copy, modal, raw } from './core.js';
-import { t } from './i18n.js';
+import { t, tStr } from './i18n.js';
 /* Chuỗi thường từ t() để nối chuỗi/ghép chuỗi (join, +): t() ở HEAD trả
  * chuỗi; bản refactor song ngữ trong cây làm việc trả đối tượng Raw — lấy
  * .s khi cần chuỗi. Trong template html`` thì dùng t() trực tiếp. */
@@ -150,11 +150,11 @@ export const overviewStudentHtml = o => {
   return html`<div class="lh-ov stu">
     <div>
       <div class="card lh-next"><h2>${t('class.next_action')}</h2>
-        ${next ? html`<p><b>${next.title}</b></p><p class="mut">${next.close_at ? 'Hạn ' + dt(next.close_at) : 'Không hạn đóng'} · ${next.mine.done}/${next.sets.length} bộ đề đã làm</p><a class="btn pri" href="${next.mine.doing ? '#/lam-bai/' + next.mine.doing : '#/vao-thi/' + next.code}">${next.mine.doing ? 'Làm tiếp' : 'Làm bài ngay'}</a>`
+        ${next ? html`<p><b>${next.title}</b></p><p class="mut">${(next.my_close ?? next.close_at) ? tStr('daily.han_nop', { date: dt(next.my_close ?? next.close_at) }) : tStr('daily.khong_han_dong')} · ${next.mine.done}/${next.sets.length} bộ đề đã làm</p><a class="btn pri" href="${next.mine.doing ? '#/lam-bai/' + next.mine.doing : '#/vao-thi/' + next.code}">${next.mine.doing ? 'Làm tiếp' : next.mine.done >= next.sets.length ? t('teacher.lam_lai') : 'Làm bài ngay'}</a>`
           : empty(t('class.next_empty'), t('class.next_empty_sub'), html`<a class="btn" href="#/luyen-de">Luyện đề</a>`)}
       </div>
       <div class="card"><div class="row sp"><h2>${t('class.due_list')}</h2><a href="#/lop-hoc/${o.class.id}?tab=bai">Tất cả bài</a></div>
-        ${o.due.length ? html`<ul class="list">${o.due.map(x => html`<li><div class="grow"><a href="#/vao-thi/${x.code}"><b>${x.title}</b></a><span class="sub">${x.close_at ? 'Hạn ' + dt(x.close_at) : 'Không hạn đóng'}</span></div>${x.mine.doing ? tag('Đang làm dở', 'warn') : tag('Chưa làm', '')}</li>`)}</ul>` : html`<p class="mut">${t('class.next_empty')}</p>`}
+        ${o.due.length ? html`<ul class="list">${o.due.map(x => html`<li><div class="grow"><a href="#/vao-thi/${x.code}"><b>${x.title}</b></a><span class="sub">${(x.my_close ?? x.close_at) ? tStr('daily.han_nop', { date: dt(x.my_close ?? x.close_at) }) : tStr('daily.khong_han_dong')}</span></div>${x.mine.doing ? tag('Đang làm dở', 'warn') : x.mine.done >= x.sets.length ? tag(tStr('teacher.nhom_da_nop') + (x.attemptsLeft > 0 ? ' · ' + tStr('teacher.con_luot', { count: x.attemptsLeft }) : ''), 'ok') : tag('Chưa làm', '')}</li>`)}</ul>` : html`<p class="mut">${t('class.next_empty')}</p>`}
       </div>
       <div class="card"><div class="row sp"><h2>${t('class.new_notices')}</h2></div>
         ${o.notices.length ? html`<ul class="list">${o.notices.map(x => html`<li><div class="grow"><b>${x.title}</b><span class="sub">${dt(x.created)}</span><span class="sub">${x.body}</span></div></li>`)}</ul>` : html`<p class="mut">${t('class.news_empty')}</p>`}

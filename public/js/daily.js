@@ -28,8 +28,26 @@ const nextCard = n => {
   return html`<section class="card today-next span-l"><p class="today-kicker">${t('daily.next_action')}</p><h2 lang="vi" data-user-content>${n.title}</h2><p class="mut" lang="vi" data-user-content>${n.sub || ''}</p><div class="row">${btn}</div></section>`;
 };
 
-/* (d) Việc hôm nay — tự đánh dấu xong. */
-const checkCard = c => html`<section class="card span-l"><h2>${t('daily.today_tasks')}</h2><ul class="check-list">${c.map(x => html`<li class="${x.done ? 'done' : ''}"><span class="check-ic" aria-hidden="true">${x.done ? '✓' : '○'}</span><span class="grow" lang="vi" data-user-content>${x.label}<small class="mut">${x.hint}</small></span></li>`)}</ul></section>`;
+/* (d) Việc hôm nay — tự đánh dấu xong. Mục "Bài được giao" là link tới
+ * #/ky-thi (Mở đề 28/12). */
+const checkCard = c => html`<section class="card span-l"><h2>${t('daily.today_tasks')}</h2><ul class="check-list">${c.map(x => html`<li class="${x.done ? 'done' : ''}"><span class="check-ic" aria-hidden="true">${x.done ? '✓' : '○'}</span><span class="grow" lang="vi" data-user-content>${x.href ? html`<a href="${x.href}">${x.label}</a>` : x.label}<small class="mut">${x.hint}</small></span></li>`)}</ul></section>`;
+
+/* --- Mở đề (28/12): danh sách bài được giao trên trang Hôm nay — đủ mọi
+ * bài đang mở (đã sắp xếp ở máy chủ), tối đa 5 rồi "Xem tất cả" sang
+ * #/ky-thi. Mỗi bài: tên, môn, lớp, thời gian làm, hạn đóng, số lượt còn
+ * lại, trạng thái, nút phù hợp. --- */
+const GROUP_KEY = { doing: 'teacher.nhom_dang_lam', todo: 'teacher.nhom_chua_lam', soon: 'teacher.nhom_sap_mo', submitted: 'teacher.nhom_da_nop', closed: 'teacher.nhom_da_dong' };
+const assignedRow = c => {
+  const close = c.my_close ?? c.close_at;
+  const left = c.attemptsLeft ?? 0;
+  const btn = c.mine?.doing ? html`<a class="btn min pri" href="#/lam-bai/${c.mine.doing}">${t('teacher.lam_tiep')}</a>`
+    : c.group === 'submitted' ? (left > 0 ? html`<a class="btn min" href="#/vao-thi/${c.code}">${t('teacher.lam_lai_con', { count: left })}</a>` : html`<a class="btn min" href="#/ket-qua">${t('teacher.xem_ket_qua')}</a>`)
+    : c.state === 'soon' ? html`<span class="tag">${t('teacher.nhom_sap_mo')}</span>`
+    : html`<a class="btn min pri" href="#/vao-thi/${c.code}">${t('teacher.lam_bai')}</a>`;
+  const meta = [c.subject, c.class_name, c.duration ? tStr('core.minutes', { count: c.duration }) : '', close ? tStr('daily.han_nop', { date: dt(close) }) : tStr('daily.khong_han_dong')].filter(Boolean).join(' · ');
+  return html`<li><div class="grow"><a href="#/vao-thi/${c.code}"><b lang="vi" data-user-content>${c.title}</b></a><span class="sub">${meta}</span><span class="sub">${t(GROUP_KEY[c.group] || 'teacher.nhom_chua_lam')}${left > 0 ? html` · ${t('teacher.con_luot', { count: left })}` : ''}</span></div>${btn}</li>`;
+};
+const assignedCard = list => !list?.length ? '' : html`<section class="card span-l" data-testid="assigned"><div class="row sp"><h2>${t('daily.bai_duoc_giao', { count: list.length })}</h2>${list.length > 5 ? html`<a href="#/ky-thi">${t('daily.see_all')}</a>` : ''}</div><ul class="list">${list.slice(0, 5).map(assignedRow)}</ul></section>`;
 
 /* (e) Chuỗi học tập — thẻ cá heo dùng chung (mục 2): số ngày, cá heo 7 mức,
    vòng tiến độ theo nhịp, 7 ô tuần, một nút chính tới việc nên làm. Số lấy
@@ -71,6 +89,7 @@ export async function today(m) {
   <div class="today-grid">
     ${nextCard(d.nextAction)}
     ${checkCard(d.checklist)}
+    ${assignedCard(d.assigned)}
     ${streakBlock(s)}
     ${weakCard(d.weakTopics)}
     ${contCard(d.continueLearning)}
