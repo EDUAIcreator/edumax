@@ -237,10 +237,49 @@ function placeBtn() {
   if (!parent) return;
   if (btn.parentElement !== parent || btn.previousElementSibling !== host) parent.insertBefore(btn, host.nextSibling);
 }
+/* Mục 5 (28/12) — neo bảng nhạc PHÍA TRÊN thanh nút dính đáy.
+ * Nguyên nhân gốc: bảng neo cố định bottom:84px (desktop) / 76px
+ * (điện thoại) nên khi thanh .bar dính đáy hiện ra ở cuối trang soạn
+ * đề / nộp tự luận, hoặc nút chính dính trong aside #sum ở trang giao
+ * bài, bảng đè lên nút — đo thật: soạn đề 1440×900 che nút "Lưu để
+ * giao bài" 5.960 px²; giao bài 1440×900 che kín nút "Tạo kỳ thi và
+ * lấy mã" 11.676 px²; soạn đề 390 px che nút Lưu 5.054 px².
+ * Cách neo mới: đo vị trí thật của các thanh đáy đang hiện trong
+ * viewport (.bar, .mnav, .lh-fab) và nút chính dính (#sum .btn.pri)
+ * rồi đặt đáy bảng ngay trên mép trên của chúng (+12px); chỉ xét
+ * phần tử giao với bề ngang của bảng; bảng quá cao thì cuộn bên
+ * trong (max-height theo đáy mới, giữ trần 560px). Chạy khi mở bảng,
+ * khi cuộn / đổi cỡ màn hình, và mỗi lần sync() (trang vẽ lại). */
+function anchorPanel() {
+  if (!panel || !panelOpen) return;
+  const vh = innerHeight;
+  const mob = matchMedia('(max-width: 900px)').matches;
+  let clear = mob ? 76 : 84; /* đáy mặc định trong CSS: trên .mnav / đáy trang */
+  const pr = panel.getBoundingClientRect();
+  const consider = el => {
+    if (!el || el.hidden) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0 || r.top >= vh || r.bottom <= 0) return;
+    if (Math.min(pr.right, r.right) - Math.max(pr.left, r.left) <= 0) return;
+    clear = Math.max(clear, Math.ceil(vh - r.top) + 12);
+  };
+  /* Thanh nút dính đáy + thanh dưới điện thoại + nút "Giao bài" cố định
+   * ở đáy trang lớp (.lh-fab, chỉ hiện ≤900px). */
+  document.querySelectorAll('.bar, .mnav, .lh-fab').forEach(consider);
+  /* Nút chính dính trong aside tóm tắt ở trang giao bài
+   * (#/ky-thi/moi, "Tạo kỳ thi và lấy mã"): aside sticky trên desktop,
+   * nằm cuối luồng trên điện thoại — khi nút đang hiện trong viewport
+   * thì bảng phải nằm trên nó. */
+  document.querySelectorAll('#sum .btn.pri').forEach(consider);
+  panel.style.bottom = clear + 'px';
+  panel.style.maxHeight = `min(560px, calc(100dvh - ${clear + 16}px))`;
+}
 async function togglePanel(force) {
   panelOpen = force !== undefined ? force : !panelOpen;
-  if (panelOpen) { await ensurePlayer(); renderPanel(); panel.hidden = false; paint(); panel.querySelector('.music-x')?.focus(); /* phần 6: mở bảng thì đưa tiêu điểm vào trong bảng */ }
-  else { const inside = panel.contains(document.activeElement); panel.hidden = true; paint(); if (inside) btn?.focus(); /* phần 6: đóng bảng thì trả tiêu điểm về nút nhạc */ }
+  if (panelOpen) { await ensurePlayer(); renderPanel(); panel.hidden = false; paint(); anchorPanel(); panel.querySelector('.music-x')?.focus(); /* phần 6: mở bảng thì đưa tiêu điểm vào trong bảng */ }
+  else { const inside = panel.contains(document.activeElement); panel.hidden = true; panel.style.bottom = ''; panel.style.maxHeight = ''; paint(); if (inside) btn?.focus(); /* phần 6: đóng bảng thì trả tiêu điểm về nút nhạc */ }
 }
 async function sync() {
   const me = st.me?.id || null;
@@ -255,6 +294,7 @@ async function sync() {
     else if (inExamId) { inExamId = null; setExamHidden(false); /* ra khỏi phòng thi: không tự phát lại */ }
   }
   placeBtn(); /* chrome có thể đã dựng lại: gắn lại nút nhạc nếu bị gỡ */
+  if (panelOpen) anchorPanel(); /* trang vẽ lại có thể dời thanh .bar: neo lại bảng */
   paint();
 }
 /* Phần 2: vào phòng thi — hỏi máy chủ xem lượt làm này có phải chế độ Thi
@@ -387,6 +427,10 @@ export async function initMusic() {
   buildDom();
   addEventListener('hashchange', sync);
   matchMedia('(max-width: 900px)').addEventListener('change', placeBtn);
+  /* Mục 5: cuộn trang / đổi cỡ màn hình có thể đưa thanh .bar vào
+   * hoặc ra khỏi viewport trong lúc bảng đang mở — neo lại bảng. */
+  addEventListener('scroll', () => { if (panelOpen) anchorPanel(); }, { passive: true });
+  addEventListener('resize', () => { if (panelOpen) anchorPanel(); });
   setInterval(sync, 2000);
   sync();
 }
