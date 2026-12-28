@@ -9,8 +9,8 @@
  * vào NAV.t; shell() gọi refreshChoChamBadge() (chỉ giáo viên/quản trị).
  * Mọi chuỗi giao diện qua t()/tStr() — không viết chữ Việt cứng trong file
  * này (test i18n quét public/js). */
-import { $, $$, api, html, put, empty, dt, seg, opts, fold, ic, esc, gentleOn } from './core.js';
-import { t, tStr } from './i18n.js';
+import { $, $$, api, html, put, empty, dt, seg, opts, fold, ic, esc, gentleOn, modal, toast, guard } from './core.js';
+import { t, tStr, fmtNum } from './i18n.js';
 import { avatarHtml } from './avatar.js';
 
 /* --- Huy hiệu số trên mục menu "Chờ chấm": ẩn khi bằng 0. Giáo viên chấm
@@ -106,7 +106,7 @@ export async function choCham(m, a, qs) {
   const chip = (k, key) => html`<button type="button" class="cc-chip" data-a="chip" data-k="${k}" aria-pressed="${!!F[k]}">${t(key)}</button>`;
   const badges = it => {
     const fl = it.flags || {}, old = Date.now() - it.submitted > OLD_MS;
-    return html`${fl.img ? html`<span class="cc-badge img">${ic('img')}${t('cho_cham.badge_image')}</span>` : ''}${fl.formula ? html`<span class="cc-badge fx">∑ ${t('cho_cham.badge_formula')}</span>` : ''}${fl.code ? html`<span class="cc-badge code">${ic('code')}${t('cho_cham.badge_code')}</span>` : ''}${fl.late ? html`<span class="cc-badge late">${t('cho_cham.badge_late')}</span>` : ''}${fl.review ? html`<span class="cc-badge review">${t('cho_cham.badge_review')}</span>` : ''}${old ? html`<span class="cc-badge old">${t('cho_cham.old_first')}</span>` : ''}`;
+    return html`${it.round > 1 ? html`<span class="cc-badge">${t('cho_cham.round', { n: it.round })}</span>` : ''}${fl.img ? html`<span class="cc-badge img">${ic('img')}${t('cho_cham.badge_image')}</span>` : ''}${fl.formula ? html`<span class="cc-badge fx">∑ ${t('cho_cham.badge_formula')}</span>` : ''}${fl.code ? html`<span class="cc-badge code">${ic('code')}${t('cho_cham.badge_code')}</span>` : ''}${fl.late ? html`<span class="cc-badge late">${t('cho_cham.badge_late')}</span>` : ''}${fl.review ? html`<span class="cc-badge review">${t('cho_cham.badge_review')}</span>` : ''}${old ? html`<span class="cc-badge old">${t('cho_cham.old_first')}</span>` : ''}`;
   };
   const studentCards = list => html`<div class="cc-grid">${list.map(it => html`<article class="card cc-card"><a class="cc-who" href="${hrefOf(it)}"><span class="avt-cell">${avatarHtml(it.student.avatar, 40)}<span><b>${it.student.name}</b><small>${it.student.username}</small></span></span></a><a class="cc-title" href="${hrefOf(it)}">${it.title}</a>${subOf(it) ? html`<small class="mut">${subOf(it)}</small>` : ''}<p class="cc-meta"><b class="cc-num">${t('cho_cham.pending_q', { count: it.pending })}</b><span class="mut"> · ${it.classes.map(c => c.name).join(', ')}</span></p><p class="mut sm">${t('cho_cham.submitted_ago', { time: rel(it.submitted) })}</p><div class="cc-badges">${badges(it)}</div><div class="cc-foot"><a class="btn min pri" href="${hrefOf(it)}">${t('cho_cham.grade')}</a></div></article>`)}</div>`;
   const assignCards = list => {
@@ -128,6 +128,10 @@ export async function choCham(m, a, qs) {
       return html`<article class="card cc-card"><h3 class="cc-atitle" title="${g.title}">${g.title}</h3><p class="mut sm">${g.className}</p><div class="cc-prog"><div class="prog" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${t('cho_cham.graded_of', { done, total: tot })}"><i style="width:${pct}%"></i></div><span class="cc-num">${t('cho_cham.graded_of', { done, total: tot })}</span></div>${suggN ? html`<p><span class="cc-badge sugg">${t('cho_cham.has_sugg', { count: suggN })}</span></p>` : ''}<div class="cc-foot"><span class="mut sm">${t('cho_cham.card_pending', { count: g.items.length })}</span><a class="btn min pri" href="${hrefOf(first)}">${t('cho_cham.next')}</a></div></article>`;
     })}</div>`;
   };
+  /* --- Chờ chấm C: nhóm riêng "Đã nhập điểm, chờ duyệt" — bài đã nhập đủ
+   *  điểm nháp, chỉ còn bấm duyệt. Chọn nhiều bài rồi duyệt một lượt; mỗi
+   *  bài hiện danh sách câu + điểm trước khi xác nhận (API xem trước). --- */
+  const reviewCards = list => html`<div class="cc-grid">${list.map(it => html`<article class="card cc-card"><label class="cc-check"><input type="checkbox" data-review data-k="${it.kind}" data-id="${it.id}" aria-label="${t('cho_cham.batch_approve')}"><span class="avt-cell">${avatarHtml(it.student.avatar, 40)}<span><b>${it.student.name}</b><small>${it.student.username}</small></span></span></label><a class="cc-title" href="${hrefOf(it)}">${it.title}</a>${subOf(it) ? html`<small class="mut">${subOf(it)}</small>` : ''}<p class="cc-meta"><b class="cc-num">${t('cho_cham.review_done', { done: it.done, total: it.total_q })}</b><span class="mut"> · ${it.classes.map(c => c.name).join(', ')}</span></p><div class="cc-badges">${badges(it)}</div><div class="cc-foot"><a class="btn min pri" href="${hrefOf(it)}">${t('cho_cham.grade')}</a></div></article>`)}</div>`;
   const rowsHtml = (list, isLeft) => list.map(it => html`<tr><td class="t0"><a href="${hrefOf(it)}"><span class="avt-cell">${avatarHtml(it.student.avatar, 32)}<span><b>${it.student.name}</b><small>${it.student.username}</small></span></span></a></td><td>${it.classes.map(c => c.name).join(', ')}${isLeft ? html`<br><small class="mut">${it.current_classes?.length ? t('cho_cham.left_now', { classes: esc(it.current_classes.join(', ')) }) : t('cho_cham.left_noclass')}</small>` : ''}</td><td class="t0"><a class="t" href="${hrefOf(it)}">${it.title}</a>${subOf(it) ? html`<small>${subOf(it)}</small>` : ''}</td><td class="n"><b>${it.pending}</b></td><td>${dt(it.submitted)}</td><td><a class="btn min pri" href="${hrefOf(it)}">${t('cho_cham.grade')}</a></td></tr>`);
   const leftTableHtml = list => html`<div class="card flat"><div class="tw"><table><thead><tr><th>${t('cho_cham.col_student')}</th><th>${t('cho_cham.col_class')}</th><th>${t('cho_cham.col_assignment')}</th><th class="n">${t('cho_cham.col_pending')}</th><th>${t('cho_cham.col_submitted')}</th><th></th></tr></thead><tbody>${rowsHtml(list, true)}</tbody></table></div></div>`;
   const ring = (done, tot) => {
@@ -135,8 +139,9 @@ export async function choCham(m, a, qs) {
     return html`<div class="cc-ring-cell" role="img" aria-label="${t('cho_cham.ring_done', { done, total: tot })}"><div class="cc-ring"><svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="30" fill="none" stroke="var(--soft)" stroke-width="7"/><circle cx="38" cy="38" r="30" fill="none" stroke="var(--ok)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 38 38)"/></svg><b class="cc-num">${pct}%</b></div><small class="cc-ring-cap">${t('cho_cham.ring_label')}</small></div>`;
   };
   const renderMain = () => {
-    const list = sortList(filtered(d.items));
-    const first = [...d.items].sort(byOld)[0], firstSugg = [...d.items].sort(byOld).find(i => i.flags?.sugg);
+    const list = sortList(filtered(d.items)).filter(it => it.state !== 'review'); // --- Chờ chấm C: bài chờ duyệt nằm ở nhóm riêng bên dưới, không trộn vào đây ---
+    const reviewList = sortList(filtered(d.review || []));
+    const first = [...list].sort(byOld)[0], firstSugg = [...d.items].sort(byOld).find(i => i.flags?.sugg);
     const startBtn = $('#ccStart'), suggBtn = $('#ccSugg');
     if (startBtn) { if (first) { startBtn.href = hrefOf(first); startBtn.removeAttribute('aria-disabled'); } else { startBtn.removeAttribute('href'); startBtn.setAttribute('aria-disabled', 'true'); } }
     if (suggBtn) { if (firstSugg) { suggBtn.href = hrefOf(firstSugg); suggBtn.removeAttribute('aria-disabled'); } else { suggBtn.removeAttribute('href'); suggBtn.setAttribute('aria-disabled', 'true'); suggBtn.title = tStr('cho_cham.no_suggested'); } }
@@ -145,6 +150,7 @@ export async function choCham(m, a, qs) {
         : html`<div class="cc-empty card">${dolphin(true)}<h3>${t('cho_cham.empty_all')}</h3><p>${t('cho_cham.empty_all_sub')}</p></div>`));
     const left = filtered(d.left);
     put($('#ccLeft'), d.left.length ? html`<h2 class="mt" id="ccLeftTitle">${t('cho_cham.left_title')} (${left.length})</h2><p class="mut sm">${t('cho_cham.left_sub')}</p>${left.length ? leftTableHtml(left) : html`<p class="mut">${t('cho_cham.empty_filter')}</p>`}` : '');
+    put($('#ccReview'), reviewList.length ? html`<section class="card cc-review"><h2>${t('cho_cham.review_title')} (${reviewList.length})</h2><p class="mut sm">${t('cho_cham.review_sub', { count: reviewList.length })}</p>${reviewCards(reviewList)}<div class="row"><button type="button" class="btn pri" data-a="batch">${t('cho_cham.batch_approve')}</button></div></section>` : '');
   };
   const assignOpts = [['', t('cho_cham.filter_all_assignments')], ...[...new Map(d.items.map(it => [assignKey(it), it.title])).entries()].map(([k, v]) => [k, v])];
   const heroLine = tStr('cho_cham.hero_left', { count: total }) + (est() ? ', ' + est() : '');
@@ -163,11 +169,30 @@ export async function choCham(m, a, qs) {
   <label class="f" style="min-width:130px"><span>${t('cho_cham.sort')}</span><select data-change="sort" name="sort">${opts([['old', t('cho_cham.sort_old')], ['new', t('cho_cham.sort_new')], ['name', t('cho_cham.sort_name')]], F.sort)}</select></label>
   <label class="f grow" style="min-width:170px"><span>${t('cho_cham.search_ph')}</span><input type="search" name="q" data-input="q" aria-label="${t('cho_cham.search_ph')}"></label></div>
   <div class="row cc-chips" style="flex-wrap:wrap;gap:8px;margin-top:10px">${chip('img', 'cho_cham.filter_image')}${chip('late', 'cho_cham.filter_late')}${chip('sugg', 'cho_cham.filter_sugg')}${chip('review', 'cho_cham.filter_review')}</div></div>
-  <div id="ccMain"></div><div id="ccLeft"></div></div>`);
+  <div id="ccReview"></div><div id="ccMain"></div><div id="ccLeft"></div></div>`);
   renderMain();
   if (qs?.get('left') === '1') setTimeout(() => $('#ccLeftTitle')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   const pressIn = b => $$('button', b.closest('.seg')).forEach(x => x.setAttribute('aria-pressed', x === b));
+  /* --- Chờ chấm C: duyệt hàng loạt — xem trước từng bài + từng câu rồi
+   *  mới xác nhận; bài còn thiếu điểm bị bỏ qua kèm lý do, không duyệt ẩu. --- */
+  const batchApprove = async () => {
+    const picks = $$('input[data-review]:checked').map(c => ({ kind: c.dataset.k, ref_id: c.dataset.id }));
+    if (!picks.length) { toast(tStr('cho_cham.batch_none'), true); return; }
+    const prev = await api('approvePreview', { items: picks });
+    modal({
+      title: tStr('cho_cham.batch_title'), wide: true,
+      body: html`<div>${prev.items.map(w => html`<div class="card flat"><b>${w.student.name}</b> · ${w.title} · ${t('cho_cham.review_done', { done: w.done, total: w.total })}${w.state === 'review' ? '' : html` · <span class="tag warn">${t('cho_cham.batch_missing')}</span>`}<ul>${w.questions.map(q => html`<li>${t('cho_cham.batch_q', { n: q.no })}: ${q.points === null ? '—' : fmtNum(q.points)} / ${fmtNum(q.max)}${q.fromDraft ? html` (${t('cho_cham.batch_draft')})` : ''}</li>`)}</ul></div>`)}</div>`,
+      okText: tStr('cho_cham.batch_approve'),
+      ok: async () => {
+        const r = await api('approveBatch', { items: picks });
+        toast(tStr('cho_cham.batch_done', { n: r.approved.length }) + (r.skipped.length ? ' ' + tStr('cho_cham.batch_skipped', { n: r.skipped.length }) : ''));
+        dispatchEvent(new Event('edumax-cho-cham'));
+        await choCham(m, a, qs); // tải lại toàn bộ trang (số liệu + hero + nhóm)
+      },
+    });
+  };
   return {
+    batch: () => guard(batchApprove),
     flt: b => { F.c = b.value; renderMain(); },
     assign: b => { F.assign = b.value; renderMain(); },
     sort: b => { F.sort = b.value; renderMain(); },

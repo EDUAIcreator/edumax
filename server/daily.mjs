@@ -27,6 +27,7 @@
 import { all, one, run, tx, uid, now } from './db.mjs';
 import { E } from './auth.mjs';
 import { problems, split, branches, activeQs, gkey, totalPoints, answered, percent } from './grading.mjs';
+import { gradeStateOfEssay } from './grade-state.mjs'; /* --- Chờ chấm C: Hôm nay dùng cùng quy tắc trạng thái chấm (không đếm graded=0) --- */
 // Ngày giờ VN: dùng chung bản sao trong golden.mjs (đã commit) để không phụ
 // thuộc streak.mjs (chuỗi học tập chưa commit khi viết phần này).
 import { vnDay, addDays, weekMonday, globalPublicOff, dayStartMs } from './golden.mjs'; // --- Trang Hôm nay (phần 5): dayStartMs cho "hết hạn hôm nay" ---
@@ -794,8 +795,20 @@ export function teacherToday(u, h) {
   const classes = all(`SELECT c.* FROM classes c WHERE c.archived=0 AND ${isAdmin ? '1=1' : 'c.teacher_id=?'} ORDER BY c.created`, ...(isAdmin ? [] : [u.id]));
   const classIds = classes.map(c => c.id);
   const openContests = (h.contests || []).map(c => ({ id: c.id, title: c.title, code: c.code, class_name: c.class_name, state: c.state, members: c.members, doing: c.doing, done: c.done, avg: c.avg, close_at: c.close_at, classes: (c.classes || []).map(x => ({ id: x.id, name: x.name, close_at: x.close_at, state: x.state })) }));
-  const essays = all(`SELECT e.id,e.title,e.status,e.due,k.name class_name,(SELECT count(*) FROM essay_subs WHERE essay_id=e.id AND submitted IS NOT NULL) subs,(SELECT count(*) FROM essay_subs WHERE essay_id=e.id AND graded=1) graded FROM essays e JOIN classes k ON k.id=e.class_id WHERE ${isAdmin ? '1=1' : 'e.owner=?'} AND e.status<>'draft' ORDER BY e.created DESC`, ...(isAdmin ? [] : [u.id]));
-  const essaysPending = essays.filter(e => e.subs > e.graded).map(e => ({ id: e.id, title: e.title, status: e.status, due: e.due, class_name: e.class_name, subs: e.subs, graded: e.graded, pending: e.subs - e.graded }));
+  const essays = all(`SELECT e.id,e.title,e.status,e.due,e.questions,k.name class_name,(SELECT count(*) FROM essay_subs WHERE essay_id=e.id AND submitted IS NOT NULL) subs,(SELECT count(*) FROM essay_subs WHERE essay_id=e.id AND graded=1) graded FROM essays e JOIN classes k ON k.id=e.class_id WHERE ${isAdmin ? '1=1' : 'e.owner=?'} AND e.status<>'draft' ORDER BY e.created DESC`, ...(isAdmin ? [] : [u.id]));
+  /* --- Chờ chấm C: số bài tự luận chờ = subs − đã chấm đủ (hàm chung
+   *  gradeStateOfEssay, không đếm graded=0 thô): pending = còn câu chưa có
+   *  điểm; review = đã nhập đủ điểm, chỉ còn duyệt. Bài chờ duyệt vẫn cần
+   *  giáo viên xử lý nên vẫn nằm trong số chờ. --- */
+  const essaysPending = essays.map(e => {
+    let pending = 0, review = 0;
+    for (const sub of all('SELECT * FROM essay_subs WHERE essay_id=? AND submitted IS NOT NULL', e.id)) {
+      const st = gradeStateOfEssay(sub, { questions: e.questions });
+      if (st.state === 'pending') pending++;
+      else if (st.state === 'review') review++;
+    }
+    return { id: e.id, title: e.title, status: e.status, due: e.due, class_name: e.class_name, subs: e.subs, graded: e.graded, pending: pending + review, pendingOnly: pending, review };
+  }).filter(e => e.pending > 0); // bài đã duyệt rồi mở lại sửa (nháp mới) vẫn hiện chờ duyệt dù graded=1
   const pending = classIds.length ? all(`SELECT m.user_id,m.joined,x.name,c.id class_id,c.name class_name FROM members m JOIN users x ON x.id=m.user_id JOIN classes c ON c.id=m.class_id WHERE m.status='pending' AND c.id IN (${classIds.map(() => '?').join(',')}) ORDER BY m.joined`, ...classIds) : [];
   const expiringContests = openContests.filter(c => (c.classes?.length ? c.classes.some(x => inToday(x.close_at)) : inToday(c.close_at))).map(c => ({ id: c.id, title: c.title, class_name: c.class_name, close_at: c.classes?.length ? (c.classes.find(x => inToday(x.close_at))?.close_at ?? c.close_at) : c.close_at }));
   const expiringEssays = essays.filter(e => e.status === 'open' && inToday(e.due)).map(e => ({ id: e.id, title: e.title, class_name: e.class_name, due: e.due }));

@@ -11,7 +11,7 @@ import { $, $$, api, html, put, empty, seg, ic, esc, raw, rich, qimg, modal, toa
 import { t, tStr, fmtScore, fmtNum, fmtTime, parseScore } from './i18n.js';
 import { avatarHtml } from './avatar.js';
 
-const STATUS = { pending: ['room.status_pending', 'amber'], draft: ['room.status_draft', 'blue'], graded: ['room.status_graded', 'green'], published: ['room.status_published', 'green'] };
+const STATUS = { pending: ['room.status_pending', 'amber'], draft: ['room.status_draft', 'blue'], review: ['room.status_awaiting', 'orange'], graded: ['room.status_graded', 'green'], published: ['room.status_published', 'green'] }; /* --- Chờ chấm C: trạng thái review = đã nhập đủ điểm, chỉ còn duyệt (cùng quy tắc máy chủ gradeStateOf). --- */
 const quickSteps = max => { const step = max > 4 ? 0.5 : 0.25, out = []; for (let v = 0; v <= max + 1e-9; v = Math.round((v + step) * 100) / 100) out.push(v); if (out[out.length - 1] !== max) out.push(max); return out; };
 const rubricTotal = q => q.rubric.criteria.reduce((a, c) => a + (q._levels?.[c.id] ? (c.levels.find(l => l.id === q._levels[c.id])?.pts || 0) : 0), 0) / 100;
 const lsKey = (kind, ref, qid) => `gr-draft:${kind}:${ref}:${qid}`;
@@ -28,6 +28,10 @@ export async function gradeRoom(m, [kind, refId], qs) {
     d: null, qi: 0, saveT: null, saveState: 'saved', saveAt: null,
     lockT: null, viewer: null, conflictQ: null, restored: false,
   };
+  /* --- Chờ chấm C: cờ rời phòng có chủ đích — khi giáo viên đã chọn "Để sau"
+   *  (hoặc "Duyệt ngay") trong hộp rời phòng thì lần đổi hash đó KHÔNG được
+   *  chặn lại bởi chính hộp hỏi rời phòng (leave() trả chuỗi → confirm → chặn). --- */
+  let leaving = false;
   put(m, html`<div class="gr" aria-busy="true"><div class="gr-top sk" style="height:56px"></div><div class="sk" style="height:400px"></div></div>`);
   const loadWork = async (ref, keepQ = true) => {
     S.refId = ref;
@@ -58,6 +62,16 @@ export async function gradeRoom(m, [kind, refId], qs) {
   const curQ = () => S.d?.questions[S.qi];
   const dirty = q => JSON.stringify({ p: q._points, l: q._levels, c: q._comment }) !== q._saved;
   const anyDirty = () => S.d?.questions.some(dirty);
+  /* --- Chờ chấm C: câu tự luận có bài làm mà chưa có điểm (câu trống tính
+   *  0, không thiếu; tiêu chí chưa chọn đủ mức cũng tính là thiếu). --- */
+  const missingEssayQs = () => S.d ? S.d.questions.map((q, i) => ({ q, i })).filter(({ q }) => {
+    if (q.type !== 'essay' || !String(q.answer || '').trim()) return false;
+    if (q.rubric) return Object.keys(q._levels).length < q.rubric.criteria.length;
+    return q._points === null;
+  }).map(({ i }) => i) : [];
+  /* --- Chờ chấm C: câu đã nhập điểm nhưng chưa duyệt — nháp còn trên máy
+   *  chủ, hoặc vừa sửa điểm chưa kịp lưu nháp (điểm khác điểm đã lưu). --- */
+  const unapprovedQs = () => S.d ? S.d.questions.filter(q => q._points !== null && (q._hasDraft || (dirty(q) && q._points !== JSON.parse(q._saved).p))) : [];
   const essayPart = () => S.d ? Math.round(S.d.questions.filter(q => q.type === 'essay').reduce((a, q) => a + (q._points || 0), 0) * 100) / 100 : 0;
   const setSave = (state, at) => { S.saveState = state; S.saveAt = at || null; const el = $('#grSave'); if (el) { el.className = 'gr-save ' + state; el.textContent = state === 'saving' ? tStr('room.save_saving') : state === 'offline' ? tStr('room.save_offline') : state === 'conflict' ? tStr('room.save_conflict') : at ? tStr('room.save_saved', { time: fmtTime(at) }) : tStr('room.save_saved_idle'); } };
   const stashSave = q => lsWrite(S.kind, S.refId, q.id, { points: q._points, levels: q._levels, comment: q._comment, ver: q._ver, at: Date.now() });
@@ -309,27 +323,40 @@ export async function gradeRoom(m, [kind, refId], qs) {
     if (S.mode === 'question') { /* giữ nguyên câu đang chấm */ }
   };
   const navQuestion = dir => { const n = S.qi + dir; if (n < 0 || n >= S.d.questions.length) return; S.qi = n; renderCenter(); renderRight(); };
-  const saveNext = async () => {
-    const q = curQ();
-    if (q && q._points === null && q.sugg?.points !== undefined && q.sugg?.points !== null && !q.rubric) applySugg(q);
-    if (q && dirty(q)) await doSave(q);
+  /* --- Chờ chấm C: duyệt = ghi nháp vào điểm thật (dùng chung cho nút
+   *  Duyệt và "Duyệt và sang em tiếp theo"). Gợi ý của máy KHÔNG tự áp —
+   *  chỉ khi giáo viên bấm "Dùng gợi ý" mới thành nháp (applySugg). --- */
+  const approveWork = async () => { await flushAll(); const r = await api('approveGrade', { kind: S.kind, ref_id: S.refId }); dispatchEvent(new Event('edumax-cho-cham')); return r; };
+  const approve = async () => {
+    const r = await approveWork();
+    toast(tStr('room.approved_toast') + (r.score !== null && r.score !== undefined ? ` — ${fmtScore(r.score)}` : r.total !== null && r.total !== undefined ? ` — ${fmtScore(r.total)}` : ''));
+    await loadWork(S.refId);
+  };
+  /* --- Chờ chấm C: "Duyệt và sang em tiếp theo" — đủ điểm mọi câu tự luận
+   *  thì duyệt luôn bài này rồi chuyển; thiếu câu nào thì báo rõ số câu
+   *  và cho chọn "Để chấm sau" (ở lại phòng, không duyệt, không chuyển). --- */
+  const approveNext = async () => {
+    const missing = missingEssayQs();
+    if (missing.length) {
+      modal({
+        title: tStr('room.missing_title'),
+        body: html`<p>${t('room.missing_body', { nos: missing.map(i => i + 1).join(', ') })}</p>`,
+        okText: tStr('room.missing_later'), cancel: tStr('room.exit_stay'),
+        ok: async () => { },
+      });
+      return;
+    }
+    if (unapprovedQs().length) { try { await approveWork(); } catch (e) { toast(e.message || tStr('common.error'), true); return; } }
     const next = S.d.queue[S.d.index + 1];
     if (!next) { toast(tStr('room.last_student')); await openSummary(); return; }
     await loadWork(next.ref_id);
-  };
-  const approve = async () => {
-    await flushAll();
-    const r = await api('approveGrade', { kind: S.kind, ref_id: S.refId });
-    toast(tStr('room.approved_toast') + (r.score !== null && r.score !== undefined ? ` — ${fmtScore(r.score)}` : r.total !== null && r.total !== undefined ? ` — ${fmtScore(r.total)}` : ''));
-    dispatchEvent(new Event('edumax-cho-cham'));
-    await loadWork(S.refId);
   };
 
   /* ---------- Phím tắt ---------- */
   const onKey = async e => {
     if (S.viewer) { if (e.key === 'Escape') { S.viewer = null; $('#grViewer')?.remove(); } return; }
     const tag = (e.target.tagName || '').toLowerCase();
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); await guard(saveNext); return; }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); await guard(approveNext); return; }
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return;
     const q = curQ(); if (!q || !S.d) return;
     if (/^[0-9]$/.test(e.key)) {
@@ -352,14 +379,31 @@ export async function gradeRoom(m, [kind, refId], qs) {
   };
   document.addEventListener('keydown', onKey);
   addEventListener('online', async () => { for (const q of S.d?.questions || []) if (dirty(q)) await doSave(q); });
-  onLeave(() => anyDirty());
+  /* --- Chờ chấm C: rời phòng khi còn điểm nháp chưa duyệt thì hỏi rõ số
+   *  câu (trả chuỗi để app.js confirm đúng câu đó); chỉ sửa nhận xét chưa
+   *  lưu thì hỏi câu chung như cũ. --- */
+  onLeave(() => { if (leaving) return false; const n = unapprovedQs().length; if (n) return tStr('room.leave_unapproved', { count: n }); return anyDirty(); });
   S.lockT = setInterval(async () => { try { const l = await api('gradeLockPing', { kind: S.kind, ref_id: S.refId }); if (S.d) { S.d.lock = l; renderTop(); } } catch { /* nhịp giữ khóa lỗi thì khóa cũ hết hạn sau 2 phút, không chặn chấm */ } }, 60000);
 
   await loadWork(refId);
   if (qs.get('qid')) { const i = S.d.questions.findIndex(q => q.id === qs.get('qid')); if (i >= 0) { S.qi = i; renderCenter(); renderRight(); } }
   return {
     stop: () => { document.removeEventListener('keydown', onKey); clearInterval(S.lockT); clearTimeout(S.saveT); S.viewer = null; $('#grViewer')?.remove(); },
-    exit: async () => { try { await api('releaseGradeLock', { kind: S.kind, ref_id: S.refId }); } catch { } location.hash = backHash; },
+    exit: async () => {
+      const doExit = async () => { leaving = true; try { await api('releaseGradeLock', { kind: S.kind, ref_id: S.refId }); } catch { } location.hash = backHash; };
+      const n = unapprovedQs().length;
+      if (!n) { await doExit(); return; }
+      /* --- Chờ chấm C: còn điểm nháp chưa duyệt — hỏi trước khi rời phòng.
+       *  "Duyệt ngay": duyệt bài này rồi rời; "Để sau": rời, điểm nháp còn
+       *  nguyên trong nhóm chờ duyệt; "Ở lại chấm tiếp": đóng hộp thoại. --- */
+      modal({
+        title: tStr('room.exit_title'),
+        body: html`<p>${t('room.exit_body', { count: n })}</p><button type="button" class="btn" data-a="later">${t('room.exit_later')}</button>`,
+        okText: tStr('room.exit_approve'), cancel: tStr('room.exit_stay'),
+        ok: async () => { try { await approveWork(); } catch (e) { toast(e.message || tStr('common.error'), true); return false; } await doExit(); },
+        acts: { later: async (b, e, d) => { d.close(); await doExit(); } },
+      });
+    },
     collapse: () => { S.leftOpen = false; renderAll(); },
     openleft: () => { S.leftOpen = true; renderAll(); },
     pick: async b => { const it = S.d.queue[+b.dataset.i]; if (!it || it.ref_id === S.refId) return; const q = curQ(); if (q && dirty(q)) await doSave(q); await loadWork(it.ref_id); },
@@ -389,7 +433,7 @@ export async function gradeRoom(m, [kind, refId], qs) {
     }),
     preview: () => openPreview(),
     approve: () => guard(approve), /* KHÔNG truyền nút vào guard: dispatcher ở app.js đã guard + disable nút, truyền nữa thì guard trong thấy nút disable và thoát luôn */
-    savenext: () => guard(saveNext), /* (như trên) */
+    savenext: () => guard(approveNext), /* (như trên) — nút "Duyệt và sang em tiếp theo" */
     viewimg: b => { const q = S.d.questions.find(x => x.id === b.dataset.q); if (q) openViewer(q, +b.dataset.i); },
     conflictkeep: async () => {
       const q = S.d.questions.find(x => x.id === S.conflictQ); if (!q) return;

@@ -10,6 +10,9 @@
 import { all, one, run, uid, now, tx } from './db.mjs';
 import { E, limit, log } from './auth.mjs';
 import { answered, percent, activeQs } from './grading.mjs';
+import { workMs } from './attempt-time.mjs'; /* --- Chờ chấm C (B): ngưỡng "quá
+ * nhanh" tính theo tổng thời gian làm thật (các phiên), không phải
+ * submitted − started — bài mở lại hôm sau không bị tính sai. --- */
 
 export const VN = 7 * 36e5;
 export const vnDay = (ts = now()) => new Date(ts + VN).toISOString().slice(0, 10);
@@ -169,7 +172,7 @@ export function maybeAwardExam(a, s, r) {
   if (!autoQs.length) return { awarded: 0, reason: 'essay-only' };
   const answeredCount = qs.filter(q => answered(q, saved[q.id])).length;
   const correctCount = autoQs.filter(q => percent(q, JSON.parse(s.answers || '{}')[q.id], saved[q.id]) === 100).length;
-  const spent = (a.submitted || now()) - a.started;
+  const spent = workMs(a.id); // tổng thời gian làm thật (các phiên); bài mở lại hôm sau không bị tính cả lúc đã đóng
   if (answeredCount * 100 < rates.exam_min_answered * qs.length) return { awarded: 0, reason: 'too-few-answered' };
   if (correctCount * 100 < rates.exam_min_correct * autoQs.length) return { awarded: 0, reason: 'too-few-correct' };
   if (spent < rates.exam_min_seconds * 1000) return { awarded: 0, reason: 'too-fast' };

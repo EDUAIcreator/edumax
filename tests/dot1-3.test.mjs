@@ -102,6 +102,10 @@ function scanT(src, file) {
 }
 
 // Mọi điểm scanner báo mà KHÔNG phải lỗi — đã rà tay từng điểm (28/12):
+//  - CHỜ CHẤM C (28/12): các dòng allowlist đổi số do thêm mã trước đó —
+//    cho-cham.js:149→155 (nhóm chờ duyệt + duyệt hàng loạt), grade-room.js:
+//    107→121, 153→167, 154→168 (cờ rời phòng + nút duyệt); nội dung các dòng
+//    không đổi, đã rà tay lại: t() làm đối số opts()/put() hoặc trong html``.
 //  - t() làm đối số của empty()/auth()/modal()/tabs()/opts()/confirm()/put():
 //    các hàm này dựng html`` nên val() bóc Raw an toàn.
 //  - helper ts() (teacher.js:14, lop-hoc.js:13, qr.js:5) tự bóc .s.
@@ -127,8 +131,8 @@ const SCAN_ALLOW = new Set([
   'app.js:51', 'app.js:69', 'app.js:84', 'app.js:87', 'app.js:89', 'app.js:127', 'app.js:133', 'app.js:134', 'app.js:135', 'app.js:149',
   'teacher.js:14', 'teacher.js:110', 'teacher.js:193',
   'student.js:124', 'qr.js:5', 'material.js:15', 'lop-hoc.js:13', 'lop-hoc.js:106',
-  'lamde.js:82', 'grade-room.js:107', 'grade-room.js:153', 'grade-room.js:154',
-  'cho-cham.js:49', 'cho-cham.js:144', 'cho-cham.js:149',
+  'lamde.js:82', 'grade-room.js:121', 'grade-room.js:167', 'grade-room.js:168',
+  'cho-cham.js:49', 'cho-cham.js:149', 'cho-cham.js:155',
   'arena.js:38', 'arena.js:40', 'arena.js:190',
   'essay.js:319', 'essay.js:320', 'essay.js:435', 'essay.js:436', 'essay.js:492', 'essay.js:532',
 ]);

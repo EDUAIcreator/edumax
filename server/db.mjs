@@ -168,3 +168,99 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='publish
  *  Bài chấm bằng đường cũ (gradeEssay) không đặt cờ này nên giữ nguyên hành vi
  *  cũ. Mặc định 0. --- */
 if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='room_graded'").get()) db.exec("ALTER TABLE attempts ADD COLUMN room_graded INTEGER DEFAULT 0");
+/* --- Chờ chấm C (28/12): trạng thái chấm duy nhất + thời gian làm theo phiên.
+ *  attempts.grade_state: 'pending' | 'review' | 'graded' | 'published' —
+ *  bản sao đệm của quy tắc gradeStateOf() (server/api.mjs), backfill từ dữ
+ *  liệu hiện có, cập nhật ở mọi đường ghi điểm (gradeEssay, saveRubricScore,
+ *  approveGrade, ...). Mọi chỗ đọc trạng thái vẫn gọi gradeStateOf() (tính
+ *  trực tiếp từ manual + grade_drafts) để không lệch; cột này chỉ để tra
+ *  nhanh + "Đã chấm hôm nay". attempts.graded_at/graded_by: mốc duyệt xong
+ *  (khi đủ điểm, chưa công bố). essay_subs.grade_state: cùng 4 trạng thái.
+ *  attempt_sessions: một dòng mỗi phiên làm bài (xem server/attempt-time.mjs).
+ *  events.session_id: phiên của lần rời trang (nullable — sự kiện cũ để NULL).
+ *  Backfill (chỉ chạy cho bài chưa có phiên nào; chạy lại vẫn an toàn):
+ *   - chưa từng mở lại → 1 phiên [started, submitted] (lý do = reason của
+ *     bài; chưa nộp mà đã quá hạn → đóng tại deadline, lý do 'timeout';
+ *     còn mở → phiên đang mở).
+ *   - đã mở lại → phiên cuối [reopens.at mới nhất, submitted/deadline/mở]
+ *     dựng được; các phiên trước ghi 1 phiên started=NULL ("Không đủ dữ
+ *     liệu", đóng góp 0 vào tổng — không đoán giờ nộp lần trước đã mất).
+ *   - away_ms/leaves: cộng events.dur theo attempt_id cho phiên duy nhất;
+ *     bài nhiều phiên thì gán hết vào phiên cuối (ghi chú trong báo cáo).
+ *  Không sửa giờ gốc, không động vào manual/score. --- */
+db.exec(`CREATE TABLE IF NOT EXISTS attempt_sessions(id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES attempts(id) ON DELETE CASCADE, started INTEGER, ended INTEGER, end_reason TEXT, away_ms INTEGER DEFAULT 0, leaves INTEGER DEFAULT 0, created INTEGER);
+CREATE INDEX IF NOT EXISTS i_asess_att ON attempt_sessions(attempt_id, started);`);
+if (!db.prepare("SELECT 1 FROM pragma_table_info('events') WHERE name='session_id'").get()) db.exec("ALTER TABLE events ADD COLUMN session_id TEXT");
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='grade_state'").get()) db.exec("ALTER TABLE attempts ADD COLUMN grade_state TEXT");
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='graded_at'").get()) db.exec("ALTER TABLE attempts ADD COLUMN graded_at INTEGER");
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='graded_by'").get()) db.exec("ALTER TABLE attempts ADD COLUMN graded_by TEXT");
+if (!db.prepare("SELECT 1 FROM pragma_table_info('essay_subs') WHERE name='grade_state'").get()) db.exec("ALTER TABLE essay_subs ADD COLUMN grade_state TEXT");
+{
+  const noSess = all(`SELECT a.* FROM attempts a WHERE NOT EXISTS (SELECT 1 FROM attempt_sessions s WHERE s.attempt_id=a.id)`);
+  // Bảng reopens do server/notify.mjs tạo khi import — lúc db.mjs chạy lần
+  // đầu (DB mới) bảng chưa có: kiểm tra tồn tại trước khi đọc.
+  const hasReopens = !!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reopens'");
+  for (const a of noSess) {
+    const reopens = hasReopens ? all('SELECT * FROM reopens WHERE attempt_id=? ORDER BY at', a.id) : [];
+    const away = one("SELECT count(*) n, coalesce(sum(dur),0) ms FROM events WHERE attempt_id=? AND type='leave'", a.id) || { n: 0, ms: 0 };
+    const closeOf = (start, submitted, deadline) => {
+      if (submitted) return [submitted, a.reason || 'submit'];
+      if (deadline && now() > deadline) return [deadline, 'timeout'];
+      return [null, null];
+    };
+    let lastId = null;
+    if (reopens.length) {
+      // Phiên trước khi mở lại: giờ nộp lần trước đã mất → "Không đủ dữ liệu".
+      run('INSERT INTO attempt_sessions(id,attempt_id,started,ended,end_reason,away_ms,leaves,created) VALUES(?,?,NULL,NULL,?,0,0,?)', uid(), a.id, 'unknown', now());
+      const [end, reason] = closeOf(reopens[reopens.length - 1].at, a.submitted, a.deadline);
+      lastId = uid();
+      run('INSERT INTO attempt_sessions(id,attempt_id,started,ended,end_reason,away_ms,leaves,created) VALUES(?,?,?,?,?,?,?,?)', lastId, a.id, reopens[reopens.length - 1].at, end, reason, away.ms, away.n, now());
+    } else {
+      const [end, reason] = closeOf(a.started, a.submitted, a.deadline);
+      lastId = uid();
+      run('INSERT INTO attempt_sessions(id,attempt_id,started,ended,end_reason,away_ms,leaves,created) VALUES(?,?,?,?,?,?,?,?)', lastId, a.id, a.started, end, reason, away.ms, away.n, now());
+    }
+    void lastId;
+  }
+  // Backfill grade_state từ dữ liệu hiện có (KHÔNG động vào manual/score):
+  // pending nếu chưa có điểm tay nào; review nếu đã có ≥1 điểm tay nhưng còn
+  // câu chưa có điểm và có nháp; graded nếu đủ điểm; published nếu đã công bố.
+  // (Tính thô từ manual + grade_drafts; gradeStateOf() ở api.mjs là nguồn
+  //  đúng khi đọc — cột này chỉ là bản sao đệm.)
+  for (const a of all('SELECT a.*, s.content FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.submitted IS NOT NULL AND a.grade_state IS NULL')) {
+    try {
+      const content = JSON.parse(a.content || '[]'), saved = JSON.parse(a.saved || '{}'), manual = JSON.parse(a.manual || '{}');
+      const drafts = new Set(all('SELECT qid FROM grade_drafts WHERE kind=? AND ref_id=? AND points_cents IS NOT NULL', 'attempt', a.id).map(r => r.qid));
+      let total = 0, done = 0, hasDraft = false, missing = 0;
+      for (const q of content) {
+        if (q.type !== 'essay') continue;
+        const v = saved[q.id];
+        if (!(typeof v === 'string' ? v.trim() : v !== null && v !== undefined && v !== '')) continue; // bỏ trống: 0 điểm, không chờ
+        total++;
+        if (typeof manual[q.id] === 'number') done++;
+        else if (drafts.has(q.id)) { done++; hasDraft = true; }
+        else missing++;
+      }
+      const st = a.published ? 'published' : missing ? 'pending' : hasDraft ? 'review' : 'graded';
+      run('UPDATE attempts SET grade_state=? WHERE id=?', st, a.id);
+    } catch { /* bài cũ lỗi dữ liệu thì để NULL, lần ghi điểm sau sẽ cập nhật */ }
+  }
+  for (const s of all("SELECT * FROM essay_subs WHERE submitted IS NOT NULL AND grade_state IS NULL")) {
+    try {
+      const e = one('SELECT questions FROM essays WHERE id=?', s.essay_id);
+      const qs = JSON.parse(e?.questions || '[]');
+      const rounds = all('SELECT * FROM essay_resubs WHERE sub_id=? ORDER BY round', s.id);
+      const cur = rounds.length ? rounds[rounds.length - 1] : s;
+      const scores = JSON.parse(cur.scores || '{}');
+      const drafts = new Set(all('SELECT qid FROM grade_drafts WHERE kind=? AND ref_id=? AND points_cents IS NOT NULL', 'essay', s.id).map(r => r.qid));
+      let missing = 0, hasDraft = false;
+      for (const q of qs) {
+        const v = scores[q.id];
+        if (v !== undefined && v !== null && v !== '') continue;
+        if (drafts.has(q.id)) hasDraft = true; else missing++;
+      }
+      const st = s.published ? 'published' : missing ? 'pending' : hasDraft ? 'review' : 'graded';
+      run('UPDATE essay_subs SET grade_state=? WHERE id=?', st, s.id);
+    } catch { /* để NULL, lần ghi điểm sau cập nhật */ }
+  }
+}

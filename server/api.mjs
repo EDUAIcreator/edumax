@@ -5,6 +5,8 @@ import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log, validFull
 import { avatarDescriptor } from './avatar.mjs'; /* --- Lớp học (a): chỉ avatarDescriptor, chưa triển khai toàn bộ Ảnh đại diện --- */
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
 import { suggestEssay, validPoints, scoreRubricPartial } from './grade-room.mjs'; /* --- Phòng chấm (phần B, 28/12): gợi ý máy + kiểm tra điểm nháp --- */
+import { workMs, workMsMap, workIncomplete, formatWork, ensureSession, closeSession, openSessionOf, sessionsOf, deadlineBase } from './attempt-time.mjs'; /* --- Chờ chấm C (phần B, 28/12): thời gian làm theo phiên --- */
+import { gradeStateOfAttempt, gradeStateOfEssay, refreshGradeStateAttempt, refreshGradeStateEssay } from './grade-state.mjs'; /* --- Chờ chấm C (28/12): một quy tắc trạng thái chấm duy nhất (xem server/grade-state.mjs) --- */
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word
 import { scanText } from './formula.mjs';
@@ -306,9 +308,9 @@ const ccFlags = (pendQs, ansOf, guideOf, due, submitted, round) => {
  * paceMin: phút/bài đo thật — ngày gần nhất (14 ngày) có ≥2 bài, lấy
  * khoảng thời gian từ lần chấm đầu tới lần cuối chia cho (số bài − 1);
  * không đo được thì null và giao diện ẩn phần ước tính thời gian. --- */
-const ccGradeActions = ['chấm tự luận', 'chấm bài tự luận', 'chấm theo tiêu chí', 'chấm bài tự luận theo tiêu chí'];
+const ccGradeActions = ['chấm tự luận', 'chấm bài tự luận', 'chấm theo tiêu chí', 'chấm bài tự luận theo tiêu chí', 'duyệt điểm phòng chấm']; // --- Chờ chấm C: duyệt qua phòng chấm cũng tăng "Đã chấm hôm nay" ---
 function ccGradingStats(u, pendingIds) {
-  const rows = all(`SELECT target,at FROM audit WHERE user_id=? AND action IN (?,?,?,?) AND at>? ORDER BY at`, u.id, ...ccGradeActions, now() - 14 * DAY);
+  const rows = all(`SELECT target,at FROM audit WHERE user_id=? AND action IN (${ccGradeActions.map(() => '?').join(',')}) AND at>? ORDER BY at`, u.id, ...ccGradeActions, now() - 14 * DAY);
   const byDay = new Map();
   for (const r of rows) {
     const d = byDay.get(vnDate(r.at)) || { targets: new Map() };
@@ -339,7 +341,7 @@ function pendingGrading(u, opts = {}) {
    * chung leftTotal=0). Lọc theo lớp chỉ diễn ra ở cuối (nhánh onlyClass),
    * trên danh sách đã phân loại xong. --- */
   const classIds = [...classById.keys()];
-  const empty = { total: 0, byClass: {}, leftTotal: 0, leftByClass: {}, items: [], left: [], groups: [], stats: null };
+  const empty = { total: 0, byClass: {}, leftTotal: 0, leftByClass: {}, items: [], left: [], review: [], reviewTotal: 0, pendingTotal: 0, groups: [], stats: null };
   if ((onlyClass && !classById.has(onlyClass)) || !classIds.length) return empty;
   const inScope = new Set(classIds);
   const memberSet = new Set(all(`SELECT class_id,user_id FROM members WHERE status='active'`).map(r => r.class_id + ':' + r.user_id));
@@ -366,23 +368,28 @@ function pendingGrading(u, opts = {}) {
      * (items + left) nên số đếm lệch và em bị xếp nhầm vào nhóm rời lớp. --- */
     if (!active.length && left.length) { if (!leftItems.has(it.kind + ':' + it.id)) leftItems.set(it.kind + ':' + it.id, { ...it, left: true, classes: left.map(id => ({ id, name: classById.get(id).name })), current_classes: userClasses.get(it.student.id) || [] }); for (const cid of left) leftByClass[cid] = (leftByClass[cid] || 0) + 1; }
   };
-  // Bài làm kỳ thi: grade() là nguồn đúng duy nhất (câu tự luận đã trả
-  // lời mà chưa có điểm tay → pending; bỏ trống → 0 điểm, không chờ).
+  // Bài làm kỳ thi: gradeStateOfAttempt() là nguồn đúng duy nhất (xem hàm
+  // chung ở trên) — câu tự luận đã trả lời mà chưa có điểm tay hay nháp →
+  // pending; bỏ trống → 0 điểm, không chờ; đủ điểm tay + còn nháp → review.
   const attempts = all(`SELECT a.*, s.contest_id, s.title set_title, s.content, s.answers skeys, s.groups, c.title contest_title, c.owner contest_owner, c.class_id contest_class_id, c.close_at contest_close, e.deleted exam_deleted, e.title exam_title FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id LEFT JOIN exams e ON e.id=s.exam_id WHERE a.kind='contest' AND a.submitted IS NOT NULL${isAdmin ? '' : ' AND c.owner=?'} ORDER BY a.submitted`, ...(isAdmin ? [] : [u.id]));
+  const roundOf = new Map(); // (học sinh, bộ đề) → số lượt đã nộp (theo giờ nộp)
   for (const a of attempts) {
     if (a.exam_deleted) continue;
     const attributed = [...new Set([...(contestClasses.get(a.contest_id) || []), ...(a.contest_class_id ? [a.contest_class_id] : [])])];
     if (!attributed.some(cid => inScope.has(cid))) continue;
-    const r = grade(J(a.content), J(a.skeys), J(a.groups), J(a.saved), a.branch, J(a.manual));
+    const rk = a.user_id + '/' + a.set_id, round = (roundOf.get(rk) || 0) + 1; roundOf.set(rk, round);
+    const stt = gradeStateOfAttempt(a, { content: a.content });
     /* --- Chờ chấm (phần A): tổng theo (bài, lớp) — đếm cả bài đã chấm. --- */
-    for (const cid of attributed.filter(cid => inScope.has(cid) && memberSet.has(cid + ':' + a.user_id))) { const g = grpGet('attempt', a.contest_id, cid); g.total++; if (!r.pending) g.graded++; }
-    if (!r.pending) continue;
-    const pendQs = J(a.content).filter(q => q.type === 'essay' && r.detail[q.id]?.pts === null);
-    if (!pendQs.length) continue;
+    for (const cid of attributed.filter(cid => inScope.has(cid) && memberSet.has(cid + ':' + a.user_id))) { const g = grpGet('attempt', a.contest_id, cid); g.total++; if (stt.state === 'graded' || stt.state === 'published') g.graded++; }
+    if (stt.state === 'graded' || stt.state === 'published') continue;
+    const content = J(a.content);
+    const pendQs = content.filter(q => q.type === 'essay' && stt.missing.includes(q.id));
+    if (stt.state === 'pending' && !pendQs.length) continue;
     const st = one('SELECT id,name,username FROM users WHERE id=?', a.user_id); if (!st) continue;
     const keys = J(a.skeys), saved = J(a.saved);
-    const flags = ccFlags(pendQs, qid => saved[qid], qid => !!keys[qid]?.guide || linkSet.has('set:' + a.set_id + ':' + qid), a.contest_close, a.submitted, null);
-    place({ kind: 'attempt', id: a.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: a.contest_title, set_title: a.set_title, exam_title: a.exam_title, pending: pendQs.length, submitted: a.submitted, round: null, first_qid: pendQs[0].id, contest_id: a.contest_id, set_id: a.set_id, flags }, attributed);
+    const flagQs = pendQs.length ? pendQs : content.filter(q => q.type === 'essay');
+    const flags = ccFlags(flagQs, qid => saved[qid], qid => !!keys[qid]?.guide || linkSet.has('set:' + a.set_id + ':' + qid), a.contest_close, a.submitted, round > 1 ? round : null);
+    place({ kind: 'attempt', id: a.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: a.contest_title, set_title: a.set_title, exam_title: a.exam_title, pending: stt.missing.length, state: stt.state, done: stt.done, total_q: stt.total, submitted: a.submitted, round, first_qid: (pendQs[0] || content.find(q => q.type === 'essay'))?.id || null, contest_id: a.contest_id, set_id: a.set_id, flags }, attributed);
   }
   // Bài tự luận riêng: bản nộp lại mới nhất quyết định trạng thái chờ.
   const subs = all(`SELECT es.*, e.title essay_title, e.class_id essay_class_id, e.owner essay_owner, e.due essay_due, e.questions FROM essay_subs es JOIN essays e ON e.id=es.essay_id WHERE es.submitted IS NOT NULL${isAdmin ? '' : ' AND e.owner=?'} ORDER BY es.submitted`, ...(isAdmin ? [] : [u.id]));
@@ -395,26 +402,27 @@ function pendingGrading(u, opts = {}) {
     if (!inScope.has(es.essay_class_id)) continue;
     const rounds = roundsBySub.get(es.id) || [];
     const latest = rounds.length ? rounds[rounds.length - 1] : null;
-    const scores = J((latest || es).scores) || {};
-    const graded = (latest || es).graded;
+    const stt = gradeStateOfEssay(es, { questions: es.questions });
     /* --- Chờ chấm (phần A): tổng theo (bài, lớp) — đếm cả bài đã chấm. --- */
-    if (memberSet.has(es.essay_class_id + ':' + es.user_id)) { const g = grpGet('essay', es.essay_id, es.essay_class_id); g.total++; if (graded) g.graded++; }
-    if (graded) continue;
+    if (memberSet.has(es.essay_class_id + ':' + es.user_id)) { const g = grpGet('essay', es.essay_id, es.essay_class_id); g.total++; if (stt.state === 'graded' || stt.state === 'published') g.graded++; }
+    if (stt.state === 'graded' || stt.state === 'published') continue;
     const qs = J(es.questions) || [];
-    const pendQs = qs.filter(q => scores[q.id] === null || scores[q.id] === undefined || scores[q.id] === '');
-    if (!pendQs.length) continue;
+    const pendQs = qs.filter(q => stt.missing.includes(q.id));
+    if (stt.state === 'pending' && !pendQs.length) continue;
     const st = one('SELECT id,name,username FROM users WHERE id=?', es.user_id); if (!st) continue;
     const qById = new Map(qs.map(q => [q.id, q]));
     const answers = J((latest || es).answers) || {};
-    const flags = ccFlags(pendQs, qid => answers[qid], qid => !!qById.get(qid)?.guide || linkSet.has('essay:' + es.essay_id + ':' + qid), es.essay_due, es.submitted, latest ? latest.round : null);
-    place({ kind: 'essay', id: es.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: es.essay_title, pending: pendQs.length, submitted: es.submitted, round: latest ? latest.round : null, first_qid: pendQs[0].id, essay_id: es.essay_id, flags }, [es.essay_class_id]);
+    const flagQs = pendQs.length ? pendQs : qs;
+    const flags = ccFlags(flagQs, qid => answers[qid], qid => !!qById.get(qid)?.guide || linkSet.has('essay:' + es.essay_id + ':' + qid), es.essay_due, es.submitted, latest ? latest.round : null);
+    place({ kind: 'essay', id: es.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, title: es.essay_title, pending: stt.missing.length, state: stt.state, done: stt.done, total_q: stt.total, submitted: es.submitted, round: latest ? latest.round : null, first_qid: (pendQs[0] || qs[0])?.id || null, essay_id: es.essay_id, flags }, [es.essay_class_id]);
   }
   const sortOld = (x, y) => x.submitted - y.submitted;
   const outItems = [...items.values()].sort(sortOld), outLeft = [...leftItems.values()].sort(sortOld);
   if (onlyClass) {
     const f = l => l.filter(it => it.classes.some(c => c.id === onlyClass));
     const fi = f(outItems), fl = f(outLeft);
-    return { total: fi.length, byClass: { [onlyClass]: fi.length }, leftTotal: fl.length, leftByClass: { [onlyClass]: fl.length }, items: fi, left: fl, groups: [], stats: null };
+    const fr = fi.filter(it => it.state === 'review');
+    return { total: fi.length, byClass: { [onlyClass]: fi.length }, leftTotal: fl.length, leftByClass: { [onlyClass]: fl.length }, items: fi, left: fl, review: fr, reviewTotal: fr.length, pendingTotal: fi.length - fr.length, groups: [], stats: null };
   }
   /* --- Chờ chấm (phần A): chỉ giữ nhóm còn bài chờ; thống kê đợt chấm
    * tính một lần ở đây (không chạy ở nhánh onlyClass để thẻ lớp không
@@ -422,7 +430,8 @@ function pendingGrading(u, opts = {}) {
   for (const it of outItems) for (const c of it.classes) { const g = grp.get(it.kind + ':' + (it.kind === 'attempt' ? it.contest_id : it.essay_id) + ':' + c.id); if (g) g.pending++; }
   const groups = [...grp.values()].filter(g => g.pending > 0).map(g => ({ ...g, className: classById.get(g.classId)?.name || '' }));
   const pendingIds = new Set([...outItems, ...outLeft].map(it => it.id));
-  return { total: outItems.length, byClass, leftTotal: outLeft.length, leftByClass, items: outItems, left: outLeft, groups, stats: { ...ccGradingStats(u, pendingIds), oldest: outItems[0]?.submitted || null } };
+  const reviewItems = outItems.filter(it => it.state === 'review');
+  return { total: outItems.length, byClass, leftTotal: outLeft.length, leftByClass, items: outItems, left: outLeft, review: reviewItems, reviewTotal: reviewItems.length, pendingTotal: outItems.length - reviewItems.length, groups, stats: { ...ccGradingStats(u, pendingIds), oldest: outItems[0]?.submitted || null } };
 }
 def('pendingGrading', T, (u, d) => pendingGrading(u, { class_id: d.class_id || null }));
 /* --- Lớp học (phần a): số liệu thêm cho thẻ lớp — điểm TB lớp, bài đang mở,
@@ -1001,7 +1010,13 @@ def('updateContest', T, (u, d) => {
     if (d.config) saveConfig(x.id, normalizeConfig(d.config, { reveal: rev }));
     if (times) for (const [cid, t] of times) run('UPDATE contest_classes SET open_at=?,close_at=? WHERE contest_id=? AND class_id=?', t.open_at, t.close_at, x.id, cid);
     const xc = one('SELECT * FROM contests WHERE id=?', x.id);
-    for (const a of all("SELECT a.id,a.started,a.user_id,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", x.id)) run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(a.started + a.duration * 6e4, studentCloseCap({ id: a.user_id, role: 'student' }, xc) ?? Infinity), a.id);
+    for (const a of all("SELECT a.id,a.started,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", x.id)) {
+      /* --- Chờ chấm C (B): hạn của bài đang làm tính từ phiên đang mở
+       *  (xem setExtraTime) — đổi giờ kỳ thi không kéo deadline về quá khứ
+       *  với bài đã mở lại. Bài bắt đầu sau đó vẫn dùng hạn mới. --- */
+      const base = deadlineBase(a); // --- Chờ chấm C: hạn tính từ phiên đang mở / giờ mở lại, không dùng started gốc ---
+      run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(base + a.duration * 6e4, studentCloseCap({ id: a.user_id, role: 'student' }, xc) ?? Infinity), a.id);
+    }
   });
 });
 // --- Giao cho nhiều lớp (Phần A): đóng cho một lớp (d.class_id) hoặc tất cả ---
@@ -1081,7 +1096,10 @@ def('setContestClasses', T, (u, d) => {
 const setOf = id => one('SELECT s.*,c.owner c_owner,c.class_id,c.reveal,c.closed,c.close_at,c.open_at,c.monitor,COALESCE(c.shuffle, s.shuffle, 0) AS shuffle,c.max_attempts,c.title c_title,c.code FROM sets s LEFT JOIN contests c ON c.id=s.contest_id WHERE s.id=?', id);
 export function finish(a, reason, at) {
   const s = setOf(a.set_id), r = grade(J(s.content), J(s.answers), J(s.groups), J(a.saved), a.branch, J(a.manual));
-  run('UPDATE attempts SET submitted=?,reason=?,score=?,auto=?,correct=?,total=? WHERE id=? AND submitted IS NULL', at, reason, r.score, r.auto, r.correct, r.total, a.id);
+  const done = run('UPDATE attempts SET submitted=?,reason=?,score=?,auto=?,correct=?,total=? WHERE id=? AND submitted IS NULL', at, reason, r.score, r.auto, r.correct, r.total, a.id);
+  /* --- Chờ chấm C (B): đóng phiên đang mở tại đúng mốc nộp/hết giờ (at),
+   *  không phải lúc sweep chạy — thời gian làm không tính lúc bài đã đóng. --- */
+  if (done.changes) { try { closeSession(a.id, at, reason); } catch (e) { console.error('close session', e); } }
   /* ---- Bảng vàng (phần 2): cộng điểm làm đề nghiêm túc, không chặn nộp bài ---- */
   try { maybeAwardExam({ ...a, submitted: at }, s, r); } catch (e) { console.error('golden exam award', e); }
   /* ---- Bảng Chăm học (phần 4): nộp đề hôm nay thì bỏ đệm bảng Chăm học ---- */
@@ -1092,7 +1110,8 @@ const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (
 const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const ORD = ['mc', 'tf', 'short', 'essay'];
 function begin(u, s, kind, branch, deadline, cfg = null) {
-  const cur = one('SELECT * FROM attempts WHERE set_id=? AND user_id=? AND kind=? AND submitted IS NULL', s.id, u.id, kind); if (cur && !fresh(cur.id).submitted) return { id: cur.id };
+  const cur = one('SELECT * FROM attempts WHERE set_id=? AND user_id=? AND kind=? AND submitted IS NULL', s.id, u.id, kind);
+  if (cur && !fresh(cur.id).submitted) { ensureSession(cur.id); return { id: cur.id }; } // --- Chờ chấm C (B): bài đang mở thì KHÔNG tạo phiên mới (tải lại/đổi máy vẫn là một phiên); chỉ tạo khi chưa có phiên mở (vừa mở lại) ---
   const qs = J(s.content), br = branches(qs); if (br.length === 2 && !br.includes(branch)) throw new E('Vui lòng chọn nhánh ICT hoặc CS.');
   // --- Chia đề thành 4 phần theo loại câu + đảo trong từng phần (Chloe 21:51/21:54):
   // đảo câu hỏi và đáp án chỉ trong phạm vi từng phần, không đảo xuyên phần;
@@ -1100,7 +1119,9 @@ function begin(u, s, kind, branch, deadline, cfg = null) {
   const sp = shufflePartsOf(cfg, s.shuffle);
   let list = ORD.flatMap(t => { const x = activeQs(qs, branch).filter(q => q.type === t); return sp[typePartOf({ type: t })].q ? mix(x) : x; }); const o = {};
   for (const q of list) { if (!sp[typePartOf(q)].o) continue; if (q.type === 'mc' || q.type === 'tf') o[q.id] = mix(q.options.map((_, i) => i)); }
-  const id = uid(); run('INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,branch,config) VALUES(?,?,?,?,?,?,?,?,?)', id, s.id, u.id, kind, now(), deadline, JSON.stringify({ q: list.map(q => q.id), o }), br.length === 2 ? branch : null, cfg ? JSON.stringify(cfg) : null); return { id };
+  const id = uid(); run('INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,branch,config) VALUES(?,?,?,?,?,?,?,?,?)', id, s.id, u.id, kind, now(), deadline, JSON.stringify({ q: list.map(q => q.id), o }), br.length === 2 ? branch : null, cfg ? JSON.stringify(cfg) : null);
+  ensureSession(id); // --- Chờ chấm C (B): phiên làm đầu tiên, started = giờ máy chủ ---
+  return { id };
 }
 function gate(u, c) {
   if (!c) throw new E('Mã không đúng, hoặc bài này dành riêng cho lớp khác.', 404);
@@ -1130,7 +1151,7 @@ def('startAttempt', S, (u, d) => {
   const cfg = configOf(c), eff = studentEffTimes(u, c), myClasses = classIdsOf(c).filter(id => member(u, id));
   if (cfg.late_min != null && eff.open_at != null && now() > eff.open_at + cfg.late_min * 6e4 && !one("SELECT 1 FROM attempts WHERE set_id=? AND user_id=? AND kind='contest'", s.id, u.id)) throw new E(`Đã quá thời gian cho vào trễ (${cfg.late_min} phút sau giờ mở).`);
   const branch = branchFor(cfg, myClasses) || d.branch;
-  return tx(() => { const cur = one("SELECT id FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NULL", s.id, u.id); if (cur && !fresh(cur.id).submitted) return { id: cur.id }; const done = all("SELECT submitted,score FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NOT NULL ORDER BY submitted DESC", s.id, u.id); const cap = cfg.max_attempts; if (cap != null && done.length >= cap) throw new E('Bạn đã dùng hết lượt làm.'); if (cfg.wait_min > 0 && done.length && done[0].submitted + cfg.wait_min * 6e4 > now()) throw new E(`Hãy nghỉ ${cfg.wait_min} phút trước lượt làm tiếp theo.`); const extra = one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', s.contest_id, u.id)?.minutes || 0; return begin(u, s, 'contest', branch, Math.min(now() + (s.duration + extra) * 6e4, studentCloseCap(u, c) ?? Infinity), cfg); });
+  return tx(() => { const cur = one("SELECT id FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NULL", s.id, u.id); if (cur && !fresh(cur.id).submitted) { ensureSession(cur.id); /* --- Chờ chấm C (B): vào lại bài đang mở (vừa mở lại) cũng tạo phiên mới — đường này trước đây trả về thẳng mà không gọi begin(), nên phiên làm tiếp không được tạo và thời gian làm bị tính thiếu. --- */ return { id: cur.id }; } const done = all("SELECT submitted,score FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' AND submitted IS NOT NULL ORDER BY submitted DESC", s.id, u.id); const cap = cfg.max_attempts; if (cap != null && done.length >= cap) throw new E('Bạn đã dùng hết lượt làm.'); if (cfg.wait_min > 0 && done.length && done[0].submitted + cfg.wait_min * 6e4 > now()) throw new E(`Hãy nghỉ ${cfg.wait_min} phút trước lượt làm tiếp theo.`); const extra = one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', s.contest_id, u.id)?.minutes || 0; return begin(u, s, 'contest', branch, Math.min(now() + (s.duration + extra) * 6e4, studentCloseCap(u, c) ?? Infinity), cfg); });
 });
 const linked = id => all('SELECT m.* FROM materials m WHERE m.public=1 AND m.deleted IS NULL').some(m => J(m.links).some(l => l.kind === 'exam' && l.id === id));
 def('practiceInfo', ANY, (u, d) => { const e = practiceExam(u, d.id), q = J(e.questions), g = J(e.groups), b = branches(q), open = one("SELECT a.id,a.deadline FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NULL ORDER BY a.started DESC", e.id, u.id); return { id: e.id, title: e.title, duration: e.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], parts: typePartGroups(q, g, b.length === 2 ? 'max' : null), branchParts: b.length === 2 ? { ICT: typePartGroups(q, g, 'ICT'), CS: typePartGroups(q, g, 'CS') } : null, doing: open?.id, doingLeft: open ? Math.max(0, Math.ceil((open.deadline - now()) / 6e4)) : null, history: all("SELECT a.id,a.score,a.submitted FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.exam_id=? AND a.user_id=? AND a.kind IN('practice','trial') AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 10", e.id, u.id) }; });
@@ -1185,7 +1206,7 @@ def('photoGrace', ANY, (u, d) => {
   run('UPDATE attempts SET deadline=?,photo_grace=1 WHERE id=? AND submitted IS NULL', dl, a.id);
   return { deadline: dl };
 });
-def('logEvent', S, (u, d) => { const a = mine(u, d.id); if (a.submitted || !['leave', 'fullscreen'].includes(d.type) || one('SELECT count(*) n FROM events WHERE attempt_id=?', a.id).n > 500) return; run('INSERT INTO events(attempt_id,type,at,dur) VALUES(?,?,?,?)', a.id, d.type, now(), Math.max(0, Math.min(Number(d.dur) || 0, now() - a.started))); });
+def('logEvent', S, (u, d) => { const a = mine(u, d.id); if (a.submitted || !['leave', 'fullscreen'].includes(d.type) || one('SELECT count(*) n FROM events WHERE attempt_id=?', a.id).n > 500) return; const sess = openSessionOf(a.id); run('INSERT INTO events(attempt_id,session_id,type,at,dur) VALUES(?,?,?,?,?)', a.id, sess?.id || null, d.type, now(), Math.max(0, Math.min(Number(d.dur) || 0, now() - a.started))); });
 // --- Giao cho nhiều lớp (Phần A): reveal='closed' chỉ công bố khi TẤT CẢ các lớp đã đóng ---
 const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.reveal === 'closed' && allClosed({ id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }));
 def('result', ANY, (u, d) => {
@@ -1194,28 +1215,42 @@ def('result', ANY, (u, d) => {
   // --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): kết quả tính theo
   // phần I/II/III/IV thay vì theo định hướng môn Tin (I/II/IIb) như trước. ---
   const parts = show ? (() => { const m = new Map(); for (const id of o.q) { const q = by.get(id), p = typePartOf(q), d = r.detail[id], e = m.get(p) || { key: p, label: TYPE_PART_LABELS[p], pts: 0, max: 0, correct: 0, total: 0 }; e.pts = Math.round((e.pts + (d?.pts || 0)) * 100) / 100; e.max = Math.round((e.max + (d?.max || 0)) * 100) / 100; if (d?.pct === 100) e.correct++; e.total++; m.set(p, e); } return [...m.values()]; })() : null;
-  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, published: !!a.published, reveal: s.reveal, reveal_at: a.kind === 'daily' && a.submitted && !show21 ? revealAt(a.submitted) : undefined, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? (boss || !a.room_graded || a.published ? a.score : null) : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })), given: sv[id] ?? null, key: keys[id], ...r.detail[id], comment: (boss || a.published) ? (cm[id] || null) : null }; }) : null };
+  const work = a.submitted ? workMs(a.id) : null;
+  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, published: !!a.published, reveal: s.reveal, reveal_at: a.kind === 'daily' && a.submitted && !show21 ? revealAt(a.submitted) : undefined, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? (boss || !a.room_graded || a.published ? a.score : null) : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, work_ms: work, work_label: work === null ? null : formatWork(work), work_incomplete: workIncomplete(a.id), sessions: a.submitted ? sessionsOf(a.id).map(x => ({ started: x.started, ended: x.ended, end_reason: x.end_reason, leaves: x.leaves, away_ms: x.away_ms })) : undefined, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? o.q.map(id => { const q = by.get(id), p = o.o[id]; return { ...q, options: (p || q.options.map((_, i) => i)).map(i => ({ i, t: q.options[i] })), given: sv[id] ?? null, key: keys[id], ...r.detail[id], comment: (boss || a.published) ? (cm[id] || null) : null }; }) : null };
 });
-def('gradeEssay', T, (u, d) => {
-  const a = fresh(d.id), s = a && setOf(a.set_id); if (!a?.submitted || !s.contest_id || (s.c_owner !== u.id && !adm(u))) deny(); const m = J(a.manual), sv = J(a.saved), r0 = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
+/* --- Chờ chấm C: gradeEssay chạy trong transaction, đọc lại manual trong
+ *  transaction trước khi UPDATE — hai giáo viên chấm 2 câu khác nhau của
+ *  cùng một bài thì cả hai điểm đều còn (không ghi đè lặng lẽ). --- */
+def('gradeEssay', T, (u, d) => tx(() => {
+  const a0 = fresh(d.id), s = a0 && setOf(a0.set_id); if (!a0?.submitted || !s.contest_id || (s.c_owner !== u.id && !adm(u))) deny();
+  const a = one('SELECT * FROM attempts WHERE id=?', d.id); // đọc lại trong transaction: manual mới nhất
+  const m = J(a.manual), sv = J(a.saved), r0 = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
   for (const [k, v] of Object.entries(d.points || {})) { const q = J(s.content).find(x => x.id === k && x.type === 'essay'); if (!q || !answered(q, sv[k])) continue; const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > r0.detail[k].max + 1e-9) throw new E('Điểm phải từ 0 đến điểm tối đa của câu.'); m[k] = Math.round(n * 100) / 100; }
   const r = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m); run('UPDATE attempts SET manual=?,score=?,correct=? WHERE id=?', JSON.stringify(m), r.score, r.correct, a.id); log(u, 'chấm tự luận', a.id);
+  refreshGradeStateAttempt(u, { ...a, manual: JSON.stringify(m) }, s);
   // Chỉ báo "đã có điểm", không ghi con số vào thông báo.
   if (r0.pending && !r.pending && r.score !== null) notify(a.user_id, 'score', `Bài ${s.c_title || s.title} đã có điểm`, 'Điểm đã được cập nhật. Mở trang kết quả để xem.', a.id);
   return { score: r.score };
-});
+}));
 // --- Giao cho nhiều lớp (Phần A): lọc theo lớp, bảng so sánh theo lớp, số câu để trống ---
 def('monitor', T, (u, d) => {
   const c = contest(u, d.id); sweep();
   const classId = d.class_id || null;
   if (classId && !classRowsOf(c.id).some(r => r.class_id === classId) && c.class_id !== classId) throw new E('Lớp này không được giao kỳ thi.');
   const inClass = classId ? new Set(all("SELECT user_id FROM members WHERE class_id=? AND status='active'", classId).map(r => r.user_id)) : null;
-  const rows = all("SELECT a.*,s.title set_title,s.content,s.pos,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id).map(a => {
+  const rawRows = all("SELECT a.*,s.title set_title,s.content,s.pos,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id);
+  /* --- Chờ chấm C: trạng thái chấm chung + thời gian làm theo phiên cho
+   *  từng dòng giám sát (nháp tải một lần, không truy vấn từng bài). --- */
+  const wm = workMsMap(rawRows.map(a => a.id));
+  const draftByRef = new Map();
+  if (rawRows.length) { const ph = rawRows.map(() => '?').join(','); for (const d of all(`SELECT ref_id,qid,points_cents FROM grade_drafts WHERE kind='attempt' AND points_cents IS NOT NULL AND ref_id IN (${ph})`, ...rawRows.map(a => a.id))) { const m = draftByRef.get(d.ref_id) || new Map(); m.set(d.qid, d.points_cents / 100); draftByRef.set(d.ref_id, m); } }
+  const rows = rawRows.map(a => {
     const q = new Map(J(a.content).map(x => [x.id, x])), sv = J(a.saved), l = J(a.ord).q, seen = new Set(J(a.seen) || []);
     const done = l.filter(i => answered(q.get(i), sv[i])).length;
+    const gst = a.submitted ? gradeStateOfAttempt(a, { content: a.content }, draftByRef.get(a.id) || new Map()) : null;
     // blank = câu để trống: đã nộp thì số câu − đã làm; đang làm thì câu đã xem mà chưa trả lời.
     /* --- Ảnh đại diện (phần 3): kèm mô tả avatar từng em; ảnh chờ duyệt chỉ giáo viên lớp + quản trị viên thấy (luật trong avatarDescriptor). --- */
-    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => !answered(q.get(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
+    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => !answered(q.get(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, grade_state: gst?.state || null, work_ms: a.submitted ? wm[a.id] : null, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
   }).filter(r => !inClass || inClass.has(r.user_id));
   const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).filter(m => !inClass || inClass.has(m.id)).map(m => ({ ...m, avatar: avatarDescriptor(u, m.id), submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
   /* --- Trạng thái hoạt động (phần 1): chấm + chữ cạnh tên học sinh trong
@@ -1328,7 +1363,7 @@ def('essay', ANY, (u, d) => {
   if (e.owner !== u.id && !adm(u)) deny(); return { ...e, questions: qs, subs: all("SELECT m.user_id,x.name,x.username,s.id,s.submitted,s.answers,s.scores,s.comments,s.graded FROM members m JOIN users x ON x.id=m.user_id LEFT JOIN essay_subs s ON s.essay_id=? AND s.user_id=m.user_id WHERE m.class_id=? AND m.status='active' ORDER BY x.name", e.id, e.class_id)  .map(s => ({ ...s, avatar: avatarDescriptor(u, s.user_id), answers: s.submitted ? J(s.answers) : null, scores: J(s.scores) || {}, comments: J(s.comments) || {}, total: s.graded ? sumE(J(s.scores)) : null })) };
 });
 def('saveEssaySub', S, (u, d) => { const e = one('SELECT * FROM essays WHERE id=?', d.id); if (!e || !member(u, e.class_id) || e.status === 'draft') deny(); if (!canWrite(e)) throw new E('Bài đã hết hạn nhận.'); const cur = one('SELECT * FROM essay_subs WHERE essay_id=? AND user_id=?', e.id, u.id); if (cur?.submitted) throw new E('Bạn đã nộp bài.'); const a = {}; for (const q of J(e.questions)) { const x = d.answers?.[q.id] || {}; a[q.id] = { text: String(x.text || '').slice(0, 30000), images: (x.images || []).slice(0, 6).filter(i => one("SELECT 1 FROM files WHERE id=? AND owner=? AND kind='img'", i, u.id)) }; } if (d.submit && !Object.values(a).some(x => x.text.trim() || x.images.length)) throw new E('Bài làm đang trống.'); run('INSERT INTO essay_subs(id,essay_id,user_id,answers,submitted,updated) VALUES(?,?,?,?,?,?) ON CONFLICT(essay_id,user_id) DO UPDATE SET answers=excluded.answers,submitted=excluded.submitted,updated=excluded.updated', uid(), e.id, u.id, JSON.stringify(a), d.submit ? now() : null, now()); if (d.submit) notify(e.owner, 'pending', `${u.name} đã nộp bài ${e.title}`, `Bài tự luận “${e.title}” có bài nộp mới chờ chấm.`, 'esub:' + e.id + ':' + u.id); });
-def('gradeEssaySub', T, (u, d) => { const s = one('SELECT * FROM essay_subs WHERE id=?', d.id); if (!s?.submitted) deny(); const e = essay(u, s.essay_id), sc = {}, cm = {}; let full = true; for (const q of J(e.questions)) { const v = d.scores?.[q.id]; cm[q.id] = str(d.comments?.[q.id], 5000); if (v === '' || v === null || v === undefined) { full = false; continue; } const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > q.max) throw new E(`Điểm mỗi câu phải từ 0 đến điểm tối đa.`); sc[q.id] = Math.round(n * 100) / 100; } if (!full && e.published) throw new E('Bài đã công bố, cần có điểm cho mọi câu.'); run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full, s.id); log(u, 'chấm bài tự luận', s.id); return { graded: full }; });
+def('gradeEssaySub', T, (u, d) => tx(() => { const s = one('SELECT * FROM essay_subs WHERE id=?', d.id); if (!s?.submitted) deny(); const e = essay(u, s.essay_id), sc = {}, cm = {}; let full = true; for (const q of J(e.questions)) { const v = d.scores?.[q.id]; cm[q.id] = str(d.comments?.[q.id], 5000); if (v === '' || v === null || v === undefined) { full = false; continue; } const n = Number(v); if (!Number.isFinite(n) || n < 0 || n > q.max) throw new E(`Điểm mỗi câu phải từ 0 đến điểm tối đa.`); sc[q.id] = Math.round(n * 100) / 100; } if (!full && e.published) throw new E('Bài đã công bố, cần có điểm cho mọi câu.'); run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full, s.id); log(u, 'chấm bài tự luận', s.id); refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', s.id), e); return { graded: full }; }));
 
 /* ---------- Góp ý, tổng quan, tìm nhanh ---------- */
 def('feedback', ANY, (u, d) => { const p = Math.max(1, Number(d.page) || 1); return { page: p, total: one('SELECT count(*) n FROM feedback').n, list: all('SELECT f.*,u.name FROM feedback f LEFT JOIN users u ON u.id=f.user_id ORDER BY f.created DESC LIMIT 20 OFFSET ?', (p - 1) * 20).map(f => ({ ...f, can: f.user_id === u.id || adm(u) })) }; });
@@ -1350,7 +1385,7 @@ const dt = t => t ? new Date(t).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi
 function exportData(u, kind, id, classId) {
   if (u.role === 'student') deny();
   // --- Giao cho nhiều lớp (Phần A): CSV theo lớp đang chọn + cột Lớp ---
-  if (kind === 'contest') { const m = API.monitor.fn(u, { id, class_id: classId || undefined }); const clsOf = uid => all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? AND cc.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status=\'active\')', id, uid).map(r => r.name).join(', '); return { name: 'Kết quả kỳ thi', rows: [['Họ tên', 'Tên đăng nhập', 'Lớp', 'Bộ đề', 'Trạng thái', 'Đã làm', 'Số câu', 'Số câu đúng', 'Điểm', 'Số lần rời trang', 'Rời trang (giây)', 'Bắt đầu', 'Nộp lúc'], ...m.rows.map(r => [r.name, r.username, clsOf(r.user_id), r.set, r.submitted ? r.score === null ? 'Chờ chấm' : 'Đã nộp' : 'Đang làm', r.done, r.count, r.correct, r.score, r.leaves, Math.round(r.away / 1000), dt(r.started), dt(r.submitted)])] }; }
+  if (kind === 'contest') { const m = API.monitor.fn(u, { id, class_id: classId || undefined }); const clsOf = uid => all('SELECT k.name FROM contest_classes cc JOIN classes k ON k.id=cc.class_id WHERE cc.contest_id=? AND cc.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status=\'active\')', id, uid).map(r => r.name).join(', '); return { name: 'Kết quả kỳ thi', rows: [['Họ tên', 'Tên đăng nhập', 'Lớp', 'Bộ đề', 'Trạng thái', 'Đã làm', 'Số câu', 'Số câu đúng', 'Điểm', 'Số lần rời trang', 'Rời trang (giây)', 'Bắt đầu', 'Nộp lúc', 'Thời gian làm (phút)'], ...m.rows.map(r => [r.name, r.username, clsOf(r.user_id), r.set, r.submitted ? (r.grade_state === 'review' ? 'Chờ duyệt' : r.grade_state === 'pending' ? 'Chờ chấm' : 'Đã nộp') : 'Đang làm', r.done, r.count, r.correct, r.score, r.leaves, Math.round(r.away / 1000), dt(r.started), dt(r.submitted), r.work_ms === null || r.work_ms === undefined ? null : Math.round(r.work_ms / 6000) / 10])] }; }
   if (kind === 'class') { const c = API.classDetail.fn(u, { id }), JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', sets = all(`SELECT s.id,s.title,c.title ct,(SELECT count(*) FROM sets WHERE contest_id=c.id) n FROM sets s JOIN contests c ON c.id=s.contest_id WHERE ${JC} ORDER BY c.created,s.pos`, id, id), sc = {}; for (const r of all(`SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id WHERE ${JC} AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY 1,2`, id, id)) sc[r.user_id + r.set_id] = r.s; return { name: 'Bảng điểm', rows: [['Họ tên', 'Tên đăng nhập', ...sets.map(s => s.n > 1 ? `${s.ct} – ${s.title}` : s.ct), 'Điểm trung bình'], ...c.students.map(m => [m.name, m.username, ...sets.map(s => sc[m.id + s.id]), m.avg === null ? null : Math.round(m.avg * 100) / 100])] }; }
   deny();
 }
@@ -1365,7 +1400,7 @@ export function xlsxExport(u, kind, id, classId) {
   // Kết quả kỳ thi: Đã làm, Số câu, Số câu đúng, Số lần rời trang, Rời trang
   // (giây) là số nguyên; Điểm là số thập phân.
   const numType = kind === 'class' ? i => i >= 2 ? 'number' : undefined
-    : i => [5, 6, 7, 9, 10].includes(i) ? 'int' : i === 8 ? 'number' : undefined;
+    : i => [5, 6, 7, 9, 10].includes(i) ? 'int' : i === 8 || i === 13 ? 'number' : undefined;
   const columns = head.map((t, i) => ({ title: t, width: i === 0 ? 30 : i === 1 ? 18 : 22, type: numType(i) || (i === 1 ? 'mono' : undefined), center: numType(i) ? true : undefined }));
   return Buffer.from(xlsx({ sheet: d.name, columns, rows: body }));
 }
@@ -1671,8 +1706,15 @@ def('setExtraTime', T, (u, d) => {
     else run('INSERT INTO contest_extras(contest_id,user_id,minutes,by_id,created) VALUES(?,?,?,?,?) ON CONFLICT(contest_id,user_id) DO UPDATE SET minutes=excluded.minutes,by_id=excluded.by_id,created=excluded.created', c.id, x.id, m, u.id, now());
     // --- Giao cho nhiều lớp (Phần A): hạn nộp theo lớp của học sinh này ---
     const cap = studentCloseCap({ id: x.id, role: 'student' }, c);
-    for (const a of all("SELECT a.id,a.started,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.user_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id, x.id))
-      run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(a.started + (a.duration + m) * 6e4, cap ?? Infinity), a.id);
+    for (const a of all("SELECT a.id,a.started,a.photo_grace,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.user_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id, x.id)) {
+      /* --- Chờ chấm C (B): hạn tính từ PHIÊN ĐANG MỞ (session.started +
+       *  duration + extra), không dùng attempts.started gốc — sau khi mở lại,
+       *  thêm giờ không làm deadline rơi về quá khứ. Tổng thời gian làm
+       *  không vượt duration + extra (+ 2 phút tải ảnh nếu đã dùng). --- */
+      const base = deadlineBase(a); // --- Chờ chấm C: hạn tính từ phiên đang mở, hoặc giờ mở lại nếu bài đã mở lại mà chưa bắt đầu lại ---
+      const totalMin = a.duration + m + (a.photo_grace ? 2 : 0);
+      run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(base + totalMin * 6e4, cap ?? Infinity), a.id);
+    }
   });
   log(u, 'thêm giờ', x.id); return { minutes: m };
 });
@@ -1689,6 +1731,10 @@ def('reopenAttempt', T, (u, d) => {
   const deadline = Math.min(now() + (s.duration + extra) * 6e4, studentCloseCap({ id: a.user_id, role: 'student' }, { id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }) ?? Infinity);
   tx(() => {
     run('INSERT INTO reopens VALUES(?,?,?,?,?)', uid(), a.id, u.id, reason, now());
+    /* --- Chờ chấm C (B): đóng phiên cũ tại giờ mở lại (lý do 'reopen').
+     *  Phiên mới chỉ tạo khi học sinh bắt đầu lại (begin/ensureSession) —
+     *  attempts.started gốc giữ nguyên làm mốc lịch sử. --- */
+    try { closeSession(a.id, now(), 'reopen'); } catch (e) { console.error('close session on reopen', e); }
     run('UPDATE attempts SET submitted=NULL,reason=NULL,score=NULL,auto=NULL,correct=NULL,total=NULL,deadline=? WHERE id=?', deadline, a.id);
   });
   log(u, 'mở lại bài', a.id); return { deadline };
@@ -1948,9 +1994,10 @@ def('rubricAttempt', T, (u, d) => {
 /** Chấm một câu tự luận trong bài thi theo bảng tiêu chí đã gắn. Điểm từng
  * tiêu chí cộng theo xu rồi ghi vào điểm tay của câu (cùng đường tính như
  * gradeEssay, nhưng không sửa hàm đó). */
-def('saveRubricScore', T, (u, d) => {
-  const a = fresh(d.attempt_id), s = a && setOf(a.set_id);
-  if (!a?.submitted || !s?.contest_id || (s.c_owner !== u.id && !adm(u))) deny();
+def('saveRubricScore', T, (u, d) => tx(() => {
+  const a0 = fresh(d.attempt_id), s = a0 && setOf(a0.set_id);
+  if (!a0?.submitted || !s?.contest_id || (s.c_owner !== u.id && !adm(u))) deny();
+  const a = one('SELECT * FROM attempts WHERE id=?', d.attempt_id); // --- Chờ chấm C: đọc lại manual trong transaction (chống ghi đè khi hai giáo viên chấm cùng lúc) ---
   const q = J(s.content).find(x => x.id === d.qid && x.type === 'essay'); if (!q) deny();
   const sv = J(a.saved), m = J(a.manual);
   if (d.clear) {
@@ -1958,6 +2005,7 @@ def('saveRubricScore', T, (u, d) => {
     delete m[q.id];
     const r = grade(J(s.content), J(s.answers), J(s.groups), sv, a.branch, m);
     run('UPDATE attempts SET manual=?,score=?,correct=? WHERE id=?', JSON.stringify(m), r.score, r.correct, a.id);
+    refreshGradeStateAttempt(u, { ...a, manual: JSON.stringify(m) }, s);
     return { cleared: true, score: r.score };
   }
   if (!answered(q, sv[q.id])) throw new E('Câu này chưa có bài làm.');
@@ -1972,9 +2020,10 @@ def('saveRubricScore', T, (u, d) => {
   if (str(d.comment, 5000)) run('INSERT INTO rubric_marks(id,score_id,type,text,created) VALUES(?,?,?,?,?)', uid(), sc.id, 'note', str(d.comment, 5000), now());
   run('UPDATE attempts SET manual=?,score=?,correct=? WHERE id=?', JSON.stringify(m), r.score, r.correct, a.id);
   log(u, 'chấm theo tiêu chí', a.id);
+  refreshGradeStateAttempt(u, { ...a, manual: JSON.stringify(m) }, s);
   if (r0.pending && !r.pending && r.score !== null) notify(a.user_id, 'score', `Bài ${s.c_title || s.title} đã có điểm`, 'Điểm đã được cập nhật. Mở trang kết quả để xem.', a.id);
   return { total: res.total / 100, score: r.score };
-});
+}));
 /** Bật/tắt công bố điểm theo tiêu chí cho học sinh (theo câu, hoặc tất cả
  * các câu trong một bộ đề khi all=1). */
 def('publishRubricScore', T, (u, d) => {
@@ -2015,19 +2064,23 @@ def('rubricEssaySub', T, (u, d) => {
     queueIndex: sidx,
   };
 });
-def('saveRubricEssayScore', T, (u, d) => {
-  const { s, e } = subOf(u, d.sub_id);
+def('saveRubricEssayScore', T, (u, d) => tx(() => {
+  const { s: s0, e } = subOf(u, d.sub_id);
   const q = J(e.questions).find(x => x.id === d.qid); if (!q) deny();
-  const round = d.round === undefined || d.round === null ? null : one('SELECT * FROM essay_resubs WHERE sub_id=? AND round=?', s.id, d.round);
+  const round = d.round === undefined || d.round === null ? null : one('SELECT * FROM essay_resubs WHERE sub_id=? AND round=?', s0.id, d.round);
   if (d.round !== undefined && d.round !== null && !round) deny();
   if (e.published) throw new E('Bài đã công bố, không chấm lại được.');
-  const sc = J((round || s).scores), cm = J((round || s).comments);
+  // --- Chờ chấm C: đọc lại điểm trong transaction (chống ghi đè khi hai giáo viên chấm cùng lúc) ---
+  const cur = round || one('SELECT * FROM essay_subs WHERE id=?', s0.id);
+  const s = s0;
+  const sc = J(cur.scores), cm = J(cur.comments);
   if (d.clear) {
     const row = scoreRow(round ? 'resub' : 'essaysub', round ? round.id : s.id, q.id); if (row) { run('DELETE FROM rubric_marks WHERE score_id=?', row.id); run('DELETE FROM rubric_scores WHERE id=?', row.id); }
     delete sc[q.id];
     const full = J(e.questions).every(x => sc[x.id] !== undefined && sc[x.id] !== null && sc[x.id] !== '');
     if (round) run('UPDATE essay_resubs SET scores=?,graded=? WHERE id=?', JSON.stringify(sc), full ? 1 : 0, round.id);
     else run('UPDATE essay_subs SET scores=?,graded=? WHERE id=?', JSON.stringify(sc), full ? 1 : 0, s.id);
+    refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', s.id), e);
     return { cleared: true };
   }
   const link = linkOf('essay', e.id, q.id); if (!link) throw new E('Câu này chưa gắn bảng tiêu chí.');
@@ -2040,8 +2093,9 @@ def('saveRubricEssayScore', T, (u, d) => {
   if (round) run('UPDATE essay_resubs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, round.id);
   else run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, s.id);
   log(u, 'chấm bài tự luận theo tiêu chí', s.id);
+  refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', s.id), e);
   return { total: res.total / 100, graded: full };
-});
+}));
 
 /* ---------- Học sinh xem điểm theo tiêu chí của mình ---------- */
 def('myRubricScore', S, (u, d) => {
@@ -2099,28 +2153,26 @@ const roomWork = (u, kind, refId) => {
  * (đang chấm, xanh dương) / graded (đã chấm, xanh lá) / published (đã công
  * bố, xanh lá + cờ). */
 const roomQueue = (u, w, classId) => {
-  const drafts = new Set(all("SELECT ref_id FROM grade_drafts WHERE kind=?", w.kind).map(r => r.ref_id));
   const inClass = uid2 => !classId || one('SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status=?', classId, uid2, 'active');
   const out = [];
+  /* --- Chờ chấm C: trạng thái hàng chờ dùng cùng gradeStateOf() — 'review'
+   *  = đã nhập đủ điểm, chỉ còn duyệt; 'draft' = nháp dở, còn câu thiếu điểm. --- */
+  const qStatus = stt => stt.state === 'pending' ? (stt.hasDraft ? 'draft' : 'pending') : stt.state;
   if (w.kind === 'attempt') {
     const bySet = new Map();
     for (const a of all(`SELECT a.*,x.name,x.username FROM attempts a JOIN users x ON x.id=a.user_id WHERE a.set_id IN (SELECT id FROM sets WHERE contest_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL ORDER BY a.submitted`, w.assignmentId)) {
       if (!inClass(a.user_id)) continue;
       let s = bySet.get(a.set_id); if (!s) { s = setOf(a.set_id); bySet.set(a.set_id, s); }
-      const qs = activeQs(J(s.content), a.branch), sv = J(a.saved), m = J(a.manual);
-      const eqs = qs.filter(q => q.type === 'essay');
-      const done = eqs.filter(q => !answered(q, sv[q.id]) || m[q.id] !== undefined).length;
-      const pending = eqs.length - done;
-      out.push({ ref_id: a.id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), status: pending ? (drafts.has(a.id) ? 'draft' : 'pending') : 'graded', published: !!a.published, review: !!(s.close_at && a.submitted > s.close_at), done, total: eqs.length, submitted: a.submitted });
+      const stt = gradeStateOfAttempt(a, s);
+      out.push({ ref_id: a.id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), status: qStatus(stt), published: !!a.published, review: !!(s.close_at && a.submitted > s.close_at), done: stt.done, total: stt.total, submitted: a.submitted });
     }
   } else {
     const qs = J(w.essay.questions);
     for (const s of all(`SELECT s.*,x.name,x.username FROM essay_subs s JOIN users x ON x.id=s.user_id WHERE s.essay_id=? AND s.submitted IS NOT NULL ORDER BY s.submitted`, w.assignmentId)) {
       if (!inClass(s.user_id)) continue;
       const rounds = all('SELECT * FROM essay_resubs WHERE sub_id=? ORDER BY round', s.id);
-      const cur = rounds.length ? rounds[rounds.length - 1] : s, sc = J(cur.scores) || {};
-      const done = qs.filter(q => sc[q.id] !== undefined && sc[q.id] !== null && sc[q.id] !== '').length;
-      out.push({ ref_id: s.id, name: s.name, username: s.username, avatar: avatarDescriptor(u, s.user_id), status: s.published ? 'published' : cur.graded ? 'graded' : drafts.has(s.id) ? 'draft' : 'pending', published: !!s.published, review: rounds.length > 0, done, total: qs.length, submitted: s.submitted });
+      const stt = gradeStateOfEssay(s, w.essay);
+      out.push({ ref_id: s.id, name: s.name, username: s.username, avatar: avatarDescriptor(u, s.user_id), status: qStatus(stt), published: !!s.published, review: rounds.length > 0, done: stt.done, total: stt.total, submitted: s.submitted });
     }
   }
   return out;
@@ -2164,7 +2216,7 @@ def('gradeRoom', T, (u, d) => {
     }
     totalMax = essayMax;
   }
-  return { kind: w.kind, ref_id: w.refId, assignment_id: w.assignmentId, class_id: w.classId, class_name: className, title: w.title, student: w.student, submitted: w.submitted, round: w.round ?? null, published: w.kind === 'attempt' ? !!w.attempt.published : !!w.sub.published, auto: Math.round(auto * 100) / 100, essayPart, essayMax, total: Math.round((auto + essayPart) * 100) / 100, totalMax, questions, queue, index: idx, bank: all('SELECT * FROM comment_bank WHERE owner=? ORDER BY created DESC', u.id), lock: lockMine ? { holder: null, mine: true } : lockInfo(w.kind, w.refId, u) };
+  return { kind: w.kind, ref_id: w.refId, assignment_id: w.assignmentId, class_id: w.classId, class_name: className, title: w.title, student: w.student, submitted: w.submitted, round: w.round ?? null, published: w.kind === 'attempt' ? !!w.attempt.published : !!w.sub.published, state: w.kind === 'attempt' ? gradeStateOfAttempt(w.attempt, w.set).state : gradeStateOfEssay(w.sub, w.essay).state, auto: Math.round(auto * 100) / 100, essayPart, essayMax, total: Math.round((auto + essayPart) * 100) / 100, totalMax, questions, queue, index: idx, bank: all('SELECT * FROM comment_bank WHERE owner=? ORDER BY created DESC', u.id), lock: lockMine ? { holder: null, mine: true } : lockInfo(w.kind, w.refId, u) };
 });
 /** Nhịp giữ khóa tư vấn (gọi mỗi phút khi đang mở phòng; không tải lại dữ liệu). */
 def('gradeLockPing', T, (u, d) => { const w = roomWork(u, d.kind, d.ref_id); return touchLock(w.kind, w.refId, u) ? { holder: null, mine: true } : lockInfo(w.kind, w.refId, u); });
@@ -2193,8 +2245,51 @@ def('saveGradeDraft', T, (u, d) => {
   if (ex && ex.grader_id !== u.id && Number(d.ver) !== ex.ver) throw new E('Người khác vừa lưu điểm câu này — bản nháp của bạn chưa ghi. Hãy tải lại để xem bản mới nhất.', 409, 'grade_conflict');
   const ver = (ex?.ver || 0) + 1, t = now();
   run(`INSERT INTO grade_drafts(kind,ref_id,qid,grader_id,points_cents,levels,comment,ver,updated) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(kind,ref_id,qid) DO UPDATE SET grader_id=excluded.grader_id,points_cents=excluded.points_cents,levels=excluded.levels,comment=excluded.comment,ver=excluded.ver,updated=excluded.updated`, w.kind, w.refId, q.id, u.id, points === null ? null : Math.round(points * 100), levels ? JSON.stringify(levels) : null, comment === undefined ? (ex?.comment ?? null) : comment, ver, t);
+  /* --- Chờ chấm C: lưu nháp cũng đổi trạng thái (pending -> review khi đủ
+   *  điểm nháp) — refresh cột đệm để số liệu đọc từ cột không lệch. --- */
+  if (w.kind === 'attempt') refreshGradeStateAttempt(u, one('SELECT * FROM attempts WHERE id=?', w.refId), w.set);
+  else refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', w.refId), w.essay);
   touchLock(w.kind, w.refId, u);
   return { ver, updated: t, points };
+});
+/** Duyệt: ghi toàn bộ nháp của một bài vào điểm thật (cùng đường tính như
+ *  gradeEssay / gradeEssaySub, nhưng không thông báo, không công bố — học
+ *  sinh vẫn chưa thấy). Xóa nháp đã duyệt. */
+/* --- Chờ chấm C: duyệt một bài (dùng chung cho duyệt lẻ + duyệt hàng loạt).
+ *  Đọc lại điểm trong transaction trước khi ghi (chống ghi đè), xóa nháp đã
+ *  duyệt, cập nhật grade_state + graded_at/graded_by khi chấm đủ. --- */
+const approveWork = (u, w, drafts) => tx(() => {
+  if (w.kind === 'attempt') {
+    const s = w.set, a0 = one('SELECT * FROM attempts WHERE id=?', w.refId);
+    const m = J(a0.manual), cm = J(a0.comments) || {};
+    for (const dr of drafts) {
+      const q = J(s.content).find(x => x.id === dr.qid && x.type === 'essay'); if (!q) continue;
+      if (dr.points_cents !== null) m[dr.qid] = dr.points_cents / 100;
+      if (dr.levels) { const rb = roomRubric(u, w, q); if (rb) upsertScore('attempt', a0.id, dr.qid, rb.id, J(dr.levels), dr.points_cents ?? 0, u.id); }
+      if (dr.comment !== null && dr.comment !== undefined) { if (String(dr.comment).trim()) cm[dr.qid] = String(dr.comment).slice(0, 5000); else delete cm[dr.qid]; }
+    }
+    const r = grade(J(s.content), J(s.answers), J(s.groups), J(a0.saved), a0.branch, m);
+    run('UPDATE attempts SET manual=?,score=?,correct=?,comments=?,room_graded=1 WHERE id=?', JSON.stringify(m), r.score, r.correct, JSON.stringify(cm), a0.id);
+    run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=?', 'attempt', a0.id);
+    log(u, 'duyệt điểm phòng chấm', a0.id);
+    const stt = refreshGradeStateAttempt(u, { ...a0, manual: JSON.stringify(m) }, s);
+    return { score: r.score, graded: !r.pending, pending: J(s.content).filter(q => q.type === 'essay' && r.detail[q.id]?.pts === null).length, state: stt.state };
+  }
+  const e = w.essay, latest = w.latest ? one('SELECT * FROM essay_resubs WHERE id=?', w.latest.id) : null;
+  const cur = latest || one('SELECT * FROM essay_subs WHERE id=?', w.sub.id), sc = J(cur.scores) || {}, cm = J(cur.comments) || {};
+  for (const dr of drafts) {
+    const q = J(e.questions).find(x => x.id === dr.qid); if (!q) continue;
+    if (dr.points_cents !== null) sc[dr.qid] = dr.points_cents / 100;
+    if (dr.levels) { const rb = roomRubric(u, w, q); if (rb) upsertScore(latest ? 'resub' : 'essaysub', cur.id, dr.qid, rb.id, J(dr.levels), dr.points_cents ?? 0, u.id); }
+    if (dr.comment !== null && dr.comment !== undefined) { if (String(dr.comment).trim()) cm[dr.qid] = String(dr.comment).slice(0, 5000); else delete cm[dr.qid]; }
+  }
+  const full = J(e.questions).every(x => sc[x.id] !== undefined && sc[x.id] !== null && sc[x.id] !== '');
+  if (latest) run('UPDATE essay_resubs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, cur.id);
+  else run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, w.sub.id);
+  run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=?', 'essay', w.sub.id);
+  log(u, 'duyệt điểm phòng chấm', w.sub.id);
+  const stt = refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', w.sub.id), e);
+  return { total: full ? sumE(sc) : null, graded: full, pending: J(e.questions).filter(x => sc[x.id] === undefined || sc[x.id] === null || sc[x.id] === '').length, state: stt.state };
 });
 /** Duyệt: ghi toàn bộ nháp của một bài vào điểm thật (cùng đường tính như
  *  gradeEssay / gradeEssaySub, nhưng không thông báo, không công bố — học
@@ -2203,35 +2298,48 @@ def('approveGrade', T, (u, d) => {
   const w = roomWork(u, d.kind, d.ref_id);
   const drafts = draftOfWork(w.kind, w.refId);
   if (!drafts.length) throw new E('Chưa có bản nháp nào cho bài này.');
-  return tx(() => {
+  return approveWork(u, w, drafts);
+});
+/** Xem trước khi duyệt hàng loạt: từng bài + điểm từng câu (nháp hay tay) +
+ *  câu nào còn thiếu (chặn duyệt bài đó). Không đổi trạng thái. */
+def('approvePreview', T, (u, d) => {
+  const items = Array.isArray(d.items) ? d.items.slice(0, 100) : [];
+  const out = [];
+  for (const it of items) {
+    const w = roomWork(u, it.kind, it.ref_id);
+    const drafts = draftOfWork(w.kind, w.refId);
+    const dmap = new Map(drafts.map(x => [x.qid, x.points_cents === null ? null : x.points_cents / 100]));
     if (w.kind === 'attempt') {
-      const s = w.set, a = w.attempt, m = J(a.manual), cm = J(a.comments) || {};
-      for (const dr of drafts) {
-        const q = J(s.content).find(x => x.id === dr.qid && x.type === 'essay'); if (!q) continue;
-        if (dr.points_cents !== null) m[dr.qid] = dr.points_cents / 100;
-        if (dr.levels) { const rb = roomRubric(u, w, q); if (rb) upsertScore('attempt', a.id, dr.qid, rb.id, J(dr.levels), dr.points_cents ?? 0, u.id); }
-        if (dr.comment !== null && dr.comment !== undefined) { if (String(dr.comment).trim()) cm[dr.qid] = String(dr.comment).slice(0, 5000); else delete cm[dr.qid]; }
-      }
-      const r = grade(J(s.content), J(s.answers), J(s.groups), J(a.saved), a.branch, m);
-      run('UPDATE attempts SET manual=?,score=?,correct=?,comments=?,room_graded=1 WHERE id=?', JSON.stringify(m), r.score, r.correct, JSON.stringify(cm), a.id);
-      run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=?', 'attempt', a.id);
-      log(u, 'duyệt điểm phòng chấm', a.id);
-      return { score: r.score, graded: !r.pending, pending: J(s.content).filter(q => q.type === 'essay' && r.detail[q.id]?.pts === null).length };
+      const s = w.set, a = w.attempt, m = J(a.manual), sv = J(a.saved), content = J(s.content);
+      const r = grade(content, J(s.answers), J(s.groups), sv, a.branch, m);
+      const qs = content.filter(q => q.type === 'essay' && answered(q, sv[q.id]));
+      const questions = qs.map(q => ({ qid: q.id, no: content.indexOf(q) + 1, points: typeof m[q.id] === 'number' ? m[q.id] : (dmap.get(q.id) ?? null), max: r.detail[q.id]?.max ?? null, fromDraft: typeof m[q.id] !== 'number' && typeof dmap.get(q.id) === 'number' }));
+      out.push({ kind: 'attempt', ref_id: a.id, student: w.student, title: w.title, state: gradeStateOfAttempt(a, s).state, done: questions.filter(q => q.points !== null).length, total: questions.length, questions });
+    } else {
+      const e = w.essay, cur = w.latest || w.sub, sc = J(cur.scores) || {}, qs = J(e.questions);
+      const questions = qs.map((q, i) => ({ qid: q.id, no: i + 1, points: (sc[q.id] !== undefined && sc[q.id] !== null && sc[q.id] !== '') ? Number(sc[q.id]) : (dmap.get(q.id) ?? null), max: Number(q.max) || 0, fromDraft: (sc[q.id] === undefined || sc[q.id] === null || sc[q.id] === '') && typeof dmap.get(q.id) === 'number' }));
+      out.push({ kind: 'essay', ref_id: w.sub.id, student: w.student, title: e.title, state: gradeStateOfEssay(w.sub, e).state, round: w.round ?? null, done: questions.filter(q => q.points !== null).length, total: questions.length, questions });
     }
-    const e = w.essay, cur = w.latest || w.sub, sc = J(cur.scores) || {}, cm = J(cur.comments) || {};
-    for (const dr of drafts) {
-      const q = J(e.questions).find(x => x.id === dr.qid); if (!q) continue;
-      if (dr.points_cents !== null) sc[dr.qid] = dr.points_cents / 100;
-      if (dr.levels) { const rb = roomRubric(u, w, q); if (rb) upsertScore(w.latest ? 'resub' : 'essaysub', cur.id, dr.qid, rb.id, J(dr.levels), dr.points_cents ?? 0, u.id); }
-      if (dr.comment !== null && dr.comment !== undefined) { if (String(dr.comment).trim()) cm[dr.qid] = String(dr.comment).slice(0, 5000); else delete cm[dr.qid]; }
-    }
-    const full = J(e.questions).every(x => sc[x.id] !== undefined && sc[x.id] !== null && sc[x.id] !== '');
-    if (w.latest) run('UPDATE essay_resubs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, cur.id);
-    else run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, w.sub.id);
-    run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=?', 'essay', w.sub.id);
-    log(u, 'duyệt điểm phòng chấm', w.sub.id);
-    return { total: full ? sumE(sc) : null, graded: full, pending: J(e.questions).filter(x => sc[x.id] === undefined || sc[x.id] === null || sc[x.id] === '').length };
-  });
+  }
+  return { items: out };
+});
+/** Duyệt hàng loạt các bài đã chọn (chỉ bài đủ điểm mới duyệt; bài còn thiếu
+ *  câu thì bỏ qua kèm lý do, không đổi trạng thái bài đó). Ghi log từng bài. */
+def('approveBatch', T, (u, d) => {
+  const items = Array.isArray(d.items) ? d.items.slice(0, 100) : [];
+  const approved = [], skipped = [];
+  for (const it of items) {
+    try {
+      const w = roomWork(u, it.kind, it.ref_id);
+      const drafts = draftOfWork(w.kind, w.refId);
+      if (!drafts.length) { skipped.push({ kind: it.kind, ref_id: it.ref_id, reason: 'no-draft' }); continue; }
+      const stt = w.kind === 'attempt' ? gradeStateOfAttempt(w.attempt, w.set) : gradeStateOfEssay(w.sub, w.essay);
+      if (stt.state === 'pending') { skipped.push({ kind: it.kind, ref_id: it.ref_id, reason: 'missing', missing: stt.missing.length }); continue; }
+      const r = approveWork(u, w, drafts);
+      approved.push({ kind: it.kind, ref_id: it.ref_id, ...r });
+    } catch (e) { skipped.push({ kind: it.kind, ref_id: it.ref_id, reason: 'error', message: e.message || 'Có lỗi xảy ra.' }); }
+  }
+  return { approved, skipped };
 });
 /** Công bố điểm: chỉ bài đã chấm đủ câu mới công bố. Bài thi: bật cờ published
  *  cho điểm theo tiêu chí + attempts.published (nhận xét); thông báo chỉ gửi
@@ -2260,6 +2368,7 @@ def('publishGrades', T, (u, d) => {
       run("UPDATE rubric_scores SET published=1 WHERE kind='attempt' AND ref_id=?", wk.refId);
       const was = !!wk.attempt.published;
       run('UPDATE attempts SET published=1 WHERE id=?', wk.refId);
+      refreshGradeStateAttempt(u, one('SELECT * FROM attempts WHERE id=?', wk.refId), wk.set); // --- Chờ chấm C: trạng thái → published ---
       published++;
       if (!was && revealed(wk.attempt, wk.set)) { if (notify(wk.userId, 'score', `Bài ${wk.set.c_title || wk.set.title} đã có điểm`, 'Điểm đã được công bố. Mở bài để xem điểm và nhận xét.', `pub:attempt:${wk.refId}:${batch}`)?.changes) notified++; }
       else if (!was) hidden++;
@@ -2270,6 +2379,7 @@ def('publishGrades', T, (u, d) => {
       const was = !!wk.sub.published;
       run('UPDATE essay_subs SET published=1 WHERE id=?', wk.sub.id);
       run("UPDATE rubric_scores SET published=1 WHERE kind IN ('essaysub','resub') AND ref_id IN (?,?)", wk.sub.id, cur.id);
+      refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', wk.sub.id), wk.essay); // --- Chờ chấm C: trạng thái → published ---
       published++;
       if (!was && notify(wk.userId, 'score', `Bài tự luận ${wk.essay.title} đã có điểm`, 'Điểm đã được công bố. Mở bài để xem điểm và nhận xét.', `pub:essay:${wk.refId}:${batch}`)?.changes) notified++;
     }
