@@ -288,10 +288,16 @@ async function sync() {
     lastMe = null;
     if (playing || current) stopAll(); /* đăng xuất: dừng hẳn, không giữ bài */
     if (inExamId) { inExamId = null; setExamHidden(false); }
+    applyQuiet(false);
   } else {
-    const m = /^#\/lam-bai\/([\w-]+)$/.exec(location.hash || '');
+    const m = /^#\/lam-bai\/([\w-]+)$/.exec(hashPath());
     if (m) checkExam(m[1]);
     else if (inExamId) { inExamId = null; setExamHidden(false); /* ra khỏi phòng thi: không tự phát lại */ }
+    /* Mục 7: vào làm bài tự luận / vào trận đấu trường thì tắt nhạc nền
+     * + ẩn nút nhạc; ra khỏi thì hiện lại nút, không tự phát lại.
+     * sync() chạy mỗi 2 giây nên bắt được cả khi trang vẽ xong sau
+     * hashchange (trang tự luận/trận vẽ bất đồng bộ sau khi gọi API). */
+    applyQuiet(inEssayDoing() || inArenaMatch());
   }
   placeBtn(); /* chrome có thể đã dựng lại: gắn lại nút nhạc nếu bị gỡ */
   if (panelOpen) anchorPanel(); /* trang vẽ lại có thể dời thanh .bar: neo lại bảng */
@@ -313,6 +319,37 @@ async function checkExam(id) {
     fadeStop();
   } else setExamHidden(false);
 }
+
+/* Mục 7 (28/12) — tắt nhạc nền khi đang LÀM BÀI TỰ LUẬN và khi đang
+ * TRONG TRẬN ĐẤU TRƯỜNG, giống phòng thi; ra khỏi thì hiện lại nút,
+ * KHÔNG tự phát lại. Nhận biết bằng route + dấu hiệu DOM của chính
+ * trang đó (không cần gọi thêm API):
+ * - Tự luận: route #/tu-luan/<id> VÀ trang có ô làm bài (.essaybox).
+ *   Trang xem điểm/bài đã nộp (học sinh, e.can=false) và trang giáo
+ *   viên (danh sách bài nộp) không có ô này nên nhạc vẫn dùng được.
+ * - Đấu trường: route #/dau-truong VÀ màn hình trận đang vẽ
+ *   (.arena-score, chỉ drawMatch vẽ). Phòng chờ (drawLobby) và trang
+ *   kết quả (drawResult) không có nên nhạc vẫn dùng được bình thường.
+ * Âm thanh riêng của đấu trường (WebAudio trong arena.js) là kênh
+ * độc lập — tắt nhạc nền không tắt tiếng đấu trường và ngược lại. */
+let quietMode = false; /* đang ở chế độ im lặng (tự luận / đấu trường) */
+/* Đường dẫn hash đã bỏ phần query (?lang=en…): app cũng tách query trước
+ * khi khớp route (app.js go()), nên nhận biết ở đây phải tách giống vậy
+ * — không thì vào tự luận/trận bằng link ?lang=en sẽ không tắt nhạc. */
+const hashPath = () => (location.hash || '').split('?')[0];
+const inEssayDoing = () => /^#\/tu-luan\/([\w-]+)$/.test(hashPath()) && !!document.querySelector('.essaybox');
+const inArenaMatch = () => hashPath() === '#/dau-truong' && !!document.querySelector('.arena-score');
+function applyQuiet(on) {
+  if (on === quietMode) return;
+  quietMode = on;
+  if (on) {
+    setExamHidden(true);
+    if (panelOpen) togglePanel(false);
+    bc?.postMessage({ t: 'stop', tab: TAB });
+    fadeStop();
+  } else if (!inExamId) setExamHidden(false); /* ra khỏi: hiện lại nút, không tự phát lại */
+}
+export const isQuietMode = () => quietMode;
 
 function buildDom() {
   audio = document.createElement('audio');

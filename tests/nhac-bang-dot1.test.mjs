@@ -185,7 +185,13 @@ test('trình duyệt: giao bài — bảng mở không che nút "Tạo kỳ thi 
   } finally { chrome.kill(); rmSync(profDir, { recursive: true, force: true }); }
 });
 
-test('trình duyệt: nộp tự luận (học sinh) — bảng mở không che nút Nộp bài (1440 + 390)', async t => {
+/* Mục 7 (28/12) THAY THẾ hành vi cũ ở đây: trên trang tự luận ĐANG LÀM
+   (#/tu-luan/<id> có ô .essaybox), nút nhạc bị ẩn hẳn và nhạc dừng nên
+   không thể mở bảng nhạc ở đó nữa — tiền đề "mở bảng trên trang nộp tự
+   luận" của mục 5 đã bị quyết định mục 7 thay thế. Test này giờ khẳng
+   định hành vi mới: nút nhạc ẩn + bảng đóng + nhạc dừng + nút Nộp vẫn
+   bấm được (không gì che), ở 1440 + 390. */
+test('trình duyệt: nộp tự luận (học sinh) — mục 7: nút nhạc ẩn, nhạc dừng, nút Nộp không bị che (1440 + 390)', async t => {
   if (!existsSync(CHROME)) { t.skip('không có Chrome headless trong máy'); return; }
   const profDir = mkdtempSync(join(tmpdir(), 'edumax-nhac5-prof3-'));
   const cport = 9750 + Math.floor(Math.random() * 40);
@@ -195,16 +201,28 @@ test('trình duyệt: nộp tự luận (học sinh) — bảng mở không che 
     await send('Network.setCookie', { name: 'edumax', value: s1.cookie().split('=')[1], domain: 'localhost', path: '/' });
     for (const [W, H] of [[1440, 900], [390, 844]]) {
       await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 900 });
-      await send('Page.navigate', { url: B + '/#/tu-luan/' + essayId }); await sleep(3500);
-      await evl(`window.scrollTo(0, document.documentElement.scrollHeight); 'ok'`); await sleep(800);
+      await send('Page.navigate', { url: B + '/#/hom-nay' }); await sleep(3200);
+      // Phát nhạc ở Hôm nay trước, rồi vào trang tự luận: nhạc phải dừng.
       await openPanel(evl, click);
+      const pb = await evl(`(() => { const p = document.querySelector('#musicPanel'); if (!p || p.hidden) return null; const r = p.querySelector('[data-m=play]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      assert.ok(pb, 'bảng nhạc phải mở được để bấm phát');
+      await click(pb.x, pb.y); await sleep(2500);
+      assert.equal(await evl(`document.querySelector('audio')?.paused`), false, 'nhạc phải đang phát trước khi vào tự luận');
+      await send('Page.navigate', { url: B + '/#/tu-luan/' + essayId }); await sleep(4000);
+      await evl(`window.scrollTo(0, document.documentElement.scrollHeight); 'ok'`); await sleep(800);
       const m = await evl(MEASURE);
       assert.ok(m.bar, `${W}px: trang nộp tự luận phải có thanh .bar`);
-      assert.equal(m.maxBarOv, 0, `${W}px: bảng không được đè nút nào trong .bar (đo được ${JSON.stringify(m.barBtns)})`);
-      assert.ok(m.panelBottomGap >= 11, `${W}px: đáy bảng phải nằm trên thanh .bar (đo được ${m.panelBottomGap})`);
-      assert.ok(m.saveCenter && m.saveCenter.includes('Nộp'), `${W}px: giữa nút Nộp phải bấm được nút Nộp, đo được: ${m.saveCenter}`);
       assert.equal(m.hScroll, false, `${W}px: không kéo ngang`);
-      await closePanelX(evl);
+      const st8 = await evl(`(() => { const btn = document.querySelector('#musicBtn'); const a = document.querySelector('audio'); const save = document.querySelector('.bar .btn.pri'); const r = save?.getBoundingClientRect(); const at = save ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; return { btnHidden: btn ? (btn.hidden || btn.getBoundingClientRect().width === 0) : null, panelHidden: document.querySelector('#musicPanel')?.hidden, paused: a ? a.paused : null, saveCenter: at ? (at.closest('button,a')?.outerHTML?.slice(0, 80) || at.tagName) : null }; })()`);
+      assert.equal(st8.btnHidden, true, `${W}px: trên trang tự luận đang làm, nút nhạc phải ẩn (mục 7)`);
+      assert.equal(st8.panelHidden, true, `${W}px: bảng nhạc phải đóng trên trang tự luận đang làm`);
+      assert.equal(st8.paused, true, `${W}px: vào tự luận nhạc phải dừng`);
+      assert.ok(st8.saveCenter && st8.saveCenter.includes('Nộp'), `${W}px: giữa nút Nộp phải bấm được nút Nộp, đo được: ${st8.saveCenter}`);
+      // Ra Hôm nay: nút hiện lại, nhạc không tự phát.
+      await send('Page.navigate', { url: B + '/#/hom-nay' }); await sleep(3500);
+      const back = await evl(`(() => { const btn = document.querySelector('#musicBtn'); const a = document.querySelector('audio'); return { btnVisible: btn ? !btn.hidden && btn.getBoundingClientRect().width > 0 : false, paused: a ? a.paused : null }; })()`);
+      assert.equal(back.btnVisible, true, `${W}px: ra khỏi tự luận nút nhạc hiện lại`);
+      assert.equal(back.paused, true, `${W}px: ra khỏi tự luận nhạc không tự phát lại`);
     }
     assert.equal(errs.length, 0, 'không có lỗi JS trong lúc kiểm: ' + errs.slice(0, 2).join(' | '));
     ws.close();

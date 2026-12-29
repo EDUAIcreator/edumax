@@ -14,6 +14,52 @@ const AL = 'ABCD';
 const RANK_COLOR = ['#5B7FA6', '#1D4E89', '#0D7A5F', '#E4572E', '#B8860B'];
 const rankLabel = k => tStr('arena.rank_' + k) || k;
 
+/* Mục 7 (28/12) — âm thanh riêng của đấu trường.
+ * LƯU Ý: trước mục này đấu trường KHÔNG có âm thanh riêng nào (grep toàn
+ * bộ public/js: không có Audio/beep nào trong arena.js; tiếng duy nhất
+ * gần đó là tiếng ăn mừng chuỗi trong streak-ui.js, chỉ dùng ở phòng
+ * thi). Mục 7 yêu cầu "âm thanh riêng giữ nguyên, có nút tắt riêng" nên
+ * thêm kênh âm thanh tối thiểu bằng WebAudio (không file, không máy
+ * chủ): tiếng khi hiện đáp án (đúng/sai/một phần) và tiếng kết quả trận
+ * (thắng/hòa/thua). Kênh này độc lập với nhạc nền (<audio> trong
+ * music.js): tắt nhạc nền không tắt tiếng đấu trường và ngược lại.
+ * Mặc định BẬT, lưu localStorage 'edumax-arena-sound' ('0' = tắt).
+ * window.__edumaxArena là móc kiểm thử (trạng thái bật/tắt + tiếng
+ * cuối đã phát) để test headless xác minh được mà không cần nghe. */
+const ARENA_SOUND_KEY = 'edumax-arena-sound';
+const arenaSoundOn = () => { try { return localStorage.getItem(ARENA_SOUND_KEY) !== '0'; } catch { return true; } };
+let arenaCtx = null, arenaLastCue = null;
+function arenaTone(freq, delay, dur, type = 'sine', vol = 0.1) {
+  try {
+    arenaCtx = arenaCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (arenaCtx.state === 'suspended') void arenaCtx.resume();
+    const t0 = arenaCtx.currentTime + delay;
+    const o = arenaCtx.createOscillator(), g = arenaCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g).connect(arenaCtx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  } catch { /* không có WebAudio thì im lặng, không chặn trận đấu */ }
+}
+const ARENA_CUES = {
+  correct: [[880, 0, 0.18], [1318, 0.12, 0.28]],
+  partial: [[659, 0, 0.2]],
+  wrong: [[220, 0, 0.3, 'triangle']],
+  win: [[523, 0, 0.16], [659, 0.12, 0.16], [784, 0.24, 0.3]],
+  draw: [[440, 0, 0.2], [440, 0.18, 0.25]],
+  lose: [[392, 0, 0.25, 'triangle'], [262, 0.2, 0.35, 'triangle']],
+  toggle: [[988, 0, 0.12]],
+};
+function playArenaCue(kind) {
+  if (!arenaSoundOn() || !ARENA_CUES[kind]) return;
+  arenaLastCue = kind;
+  for (const [f, d, dur, ty] of ARENA_CUES[kind]) arenaTone(f, d, dur, ty);
+}
+const arenaSoundBtn = () => html`<button type="button" class="btn" data-a="sound" aria-pressed="${arenaSoundOn()}">${t(arenaSoundOn() ? 'arena.sound_on' : 'arena.sound_off')}</button>`;
+if (typeof window !== 'undefined') window.__edumaxArena = { soundOn: arenaSoundOn, playCue: playArenaCue, get lastCue() { return arenaLastCue; } };
+
 let S = null; // trạng thái trang: {home, topics, rooms, tab, level, topic, qcount, match, st, sel, submitted, skew, poll, tick, net}
 const stopTimers = () => { if (!S) return; if (S.poll) clearInterval(S.poll); if (S.tick) clearInterval(S.tick); S.poll = S.tick = null; };
 
@@ -23,7 +69,7 @@ export async function arena(m) {
   const home = await api('arenaHome');
   const topics = await api('arenaTopics');
   const rooms = await api('arenaRooms');
-  S = { home, topics, rooms, tab: 'lobby', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null };
+  S = { home, topics, rooms, tab: 'lobby', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null, cuedReveal: null, cuedResult: null };
   const saved = (() => { try { return sessionStorage.getItem(STORE_KEY); } catch { return null; } })();
   if (saved) { try { S.st = await api('arenaBotState', { match_id: saved }); S.match = saved; } catch { try { sessionStorage.removeItem(STORE_KEY); } catch { } } }
   if (S.match && S.st) { drawMatch(m); if (S.st.status !== 'finished' && S.st.status !== 'cancelled') startPoll(m); }
@@ -90,6 +136,15 @@ export async function arena(m) {
       drawMatch(m); startPoll(m);
     },
     back: async () => { stopTimers(); S.match = null; S.st = null; S.done = null; S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); drawLobby(m); },
+    /* Mục 7: nút tắt riêng tiếng đấu trường (kênh WebAudio, độc lập với
+     * nhạc nền). Tắt thì hết tiếng đấu trường, bật lại thì có tiếng;
+     * không chạm tới nhạc nền. */
+    sound: () => {
+      const on = !arenaSoundOn();
+      try { localStorage.setItem(ARENA_SOUND_KEY, on ? '1' : '0'); } catch { }
+      document.querySelectorAll('[data-a=sound]').forEach(b => { b.setAttribute('aria-pressed', String(on)); b.textContent = tStr(on ? 'arena.sound_on' : 'arena.sound_off'); });
+      if (on) playArenaCue('toggle');
+    },
   };
 }
 
@@ -133,6 +188,7 @@ function drawLobby(m) {
     <button class="btn pri" data-a="soonCreate">${t('arena.create_room')}</button>
     <button class="btn" data-a="soonJoin">${t('arena.join_code')}</button>
     <button class="btn" data-a="refresh">${t('arena.refresh')}</button>
+    ${arenaSoundBtn()}
   </div>
   ${rooms.count === 0 ? html`<div class="empty"><h3>${t('arena.empty_title')}</h3><p>${t('arena.empty_sub')}</p><div class="row" style="justify-content:center"><button class="btn" data-a="soonCreate">${t('arena.create_now')}</button><button class="btn pri" data-a="botSetup">${t('arena.bot')}</button></div></div>` : ''}
   `}
@@ -202,7 +258,7 @@ function drawMatch(m) {
   ${S.net ? html`<p class="note warn">${t('arena.reconnecting')}</p>` : ''}
   <div class="card">${scoreLine({ ...st, me: { name: st.me?.name || S.home.first_name } })}</div>
   ${body}
-  <div class="row mt"><button class="btn" data-a="leave">${t('arena.leave')}</button><button class="btn" data-a="back">${t('arena.back_arena')}</button></div>`);
+  <div class="row mt"><button class="btn" data-a="leave">${t('arena.leave')}</button><button class="btn" data-a="back">${t('arena.back_arena')}</button>${arenaSoundBtn()}</div>`);
   if (st.phase === 'question') startTick(m);
 }
 function startTick(m) {
@@ -221,6 +277,15 @@ async function pollOnce(m) {
     const st = await api('arenaBotState', { match_id: S.match });
     S.net = false;
     S.skew = st.now - Date.now();
+    /* Mục 7: vừa chuyển sang hiện đáp án thì phát tiếng đấu trường
+     * (đúng/sai/một phần) — mỗi câu chỉ một lần, kể cả khi tải lại
+     * trang giữa lúc hiện đáp án. */
+    const revealKey = st.phase === 'reveal' ? S.match + ':' + st.q_index : null;
+    if (revealKey && S.cuedReveal !== revealKey) {
+      S.cuedReveal = revealKey;
+      const pct = st.reveal?.mine?.pct;
+      playArenaCue(pct === 100 ? 'correct' : pct ? 'partial' : 'wrong');
+    }
     const changed = !S.st || S.st.phase !== st.phase || S.st.q_index !== st.q_index || S.st.status !== st.status || S.st.answered_mine !== st.answered_mine;
     if (st.phase === 'question' && S.st?.phase === 'question' && S.st.q_index === st.q_index) {
       // cùng câu: chỉ cập nhật điểm + trạng thái bot, giữ lựa chọn đang chọn
@@ -256,6 +321,8 @@ async function drawResult(m) {
   }
   S.st = { ...S.st, status: 'finished' };
   const win = r.outcome === 'win', draw = r.outcome === 'draw';
+  /* Mục 7: tiếng kết quả trận (thắng/hòa/thua) — mỗi trận chỉ một lần. */
+  if (S.match && S.cuedResult !== S.match) { S.cuedResult = S.match; playArenaCue(win ? 'win' : draw ? 'draw' : 'lose'); }
   const up = r.rank_after.index > r.rank_before.index;
   put(m, html`
   ${head(t('arena.results_title'))}
@@ -265,7 +332,7 @@ async function drawResult(m) {
     <p><b>${r.my_score}</b> – <b>${r.bot_score}</b> · ${t('arena.correct_count')}: ${r.my_correct}/${r.questions.length} – ${r.bot_correct}/${r.questions.length}</p>
     <p>${t('arena.points_awarded')}: <b>+${r.points_awarded}</b> ${t('arena.points')}${r.points_awarded === 0 ? html` · <span class="mut">${t('arena.no_points_today')}</span>` : ''}</p>
     <p>${t('arena.rank')}: ${rankBadge(r.rank_after)}${up ? html` <span class="tag ok">${t('arena.rank_up', { rank: rankLabel(r.rank_after.key) })}</span>` : ''}</p>
-    <div class="row"><button class="btn pri" data-a="rematch">${t('arena.rematch')}</button><a class="btn" href="#/so-cau-sai">${t('arena.review_mistakes')}</a><button class="btn" data-a="back">${t('arena.back_arena')}</button></div>
+    <div class="row"><button class="btn pri" data-a="rematch">${t('arena.rematch')}</button><a class="btn" href="#/so-cau-sai">${t('arena.review_mistakes')}</a><button class="btn" data-a="back">${t('arena.back_arena')}</button>${arenaSoundBtn()}</div>
   </div>
   <h2 class="mt">${t('arena.results_title')}</h2>
   ${r.questions.map((it, i) => {
