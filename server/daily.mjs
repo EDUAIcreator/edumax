@@ -522,7 +522,49 @@ export function todayData(u, h) {
     calendar: todayCalendar(u.id), weakTopics: weakTopics(u.id),
     continueLearning: continueLearningFor(u, h), classTop5: todayTop5(u.id),
     classes: (h.classes || []).filter(c => c.id).map(c => ({ id: c.id, name: c.name })),
+    myProjects: myProjects(u),
   };
+}
+
+/* ---------- Thẻ dự án trên trang Hôm nay (mục 2, 28/12) ----------
+ * Chỉ dự án của chính học sinh: em đang là thành viên lớp (members status
+ * 'active') VÀ đã vào một nhóm của dự án (collab_members). Học sinh chưa
+ * vào nhóm nào của một dự án thì KHÔNG có thẻ cho dự án đó (vẫn mở được qua
+ * thẻ "Dự án & Hỏi đáp" / "Tất cả dự án"). Rời lớp hoặc chuyển nhóm thì
+ * mất thẻ ngay (cùng quy tắc chặn canGroup/mục 10: kiểm tra ở máy chủ,
+ * không chỉ ẩn giao diện).
+ * - "Hạn gần nhất" = sớm nhất trong: hạn dự án (collab_projects.due) và hạn
+ *   các mốc chưa xong (collab_milestones.due, done=0). Việc KHÔNG có hạn
+ *   (bảng collab_tasks không có cột due) nên không đóng góp hạn. Dự án không
+ *   có hạn nào → due=null, xếp cuối (trong nhóm chưa có hạn thì dự án tạo
+ *   sau lên trước).
+ * - "Việc của em" = việc giao cho em (assignee) trong nhóm của em, chưa xong
+ *   (status != 'done'), xếp theo ngày tạo cũ nhất trước (việc không có hạn
+ *   nên không xếp theo hạn); trả số lượng + tên tối đa 2 việc, và tổng số
+ *   việc được giao để giao diện phân biệt "đã xong hết" với "chưa được giao
+ *   việc nào".
+ * - Xếp theo hạn gần nhất trước, tối đa 3 thẻ. */
+export function myProjects(u) {
+  if (u.role !== 'student') return [];
+  const rows = all(`SELECT p.id, p.title, p.due, p.created, c.name class_name, g.id group_id, g.name group_name
+    FROM collab_projects p JOIN classes c ON c.id=p.class_id
+    JOIN members m ON m.class_id=c.id AND m.user_id=? AND m.status='active'
+    JOIN collab_groups g ON g.project_id=p.id
+    JOIN collab_members cm ON cm.group_id=g.id AND cm.user_id=?
+    ORDER BY p.created DESC, g.created ASC`, u.id, u.id);
+  const seen = new Set();
+  const out = [];
+  for (const p of rows) {
+    if (seen.has(p.id)) continue; // phòng khi một em ở hai nhóm của cùng dự án
+    seen.add(p.id);
+    const msDue = one('SELECT min(due) d FROM collab_milestones WHERE project_id=? AND done=0 AND due IS NOT NULL', p.id)?.d ?? null;
+    const due = [p.due, msDue].filter(v => v !== null && v !== undefined).sort((a, b) => a - b)[0] ?? null;
+    const mine = all("SELECT title FROM collab_tasks WHERE group_id=? AND assignee=? AND status!='done' ORDER BY created ASC", p.group_id, u.id);
+    const total = one('SELECT count(*) n FROM collab_tasks WHERE group_id=? AND assignee=?', p.group_id, u.id).n;
+    out.push({ id: p.id, title: p.title, class_name: p.class_name, group_id: p.group_id, group_name: p.group_name, due, created: p.created, tasks: { count: mine.length, total, titles: mine.slice(0, 2).map(t => t.title) } });
+  }
+  out.sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity) || b.created - a.created);
+  return out.slice(0, 3).map(({ created, ...rest }) => rest);
 }
 
 /* ================= Bảng Chăm học (phần 4) =================

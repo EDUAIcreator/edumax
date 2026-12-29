@@ -10,7 +10,7 @@
 // #/bang-vang?tab=cham-hoc trong app.js (go()). Số chuỗi lấy
 // từ action `streak` riêng (một nguồn tính duy nhất: server/streak.mjs)
 // để giống hệt số ở mọi trang khác.
-import { $, api, html, put, raw, st, ic, toast, head, empty, num, reload, seg, opts, dt, esc } from './core.js';
+import { $, api, html, put, raw, st, ic, toast, head, empty, num, reload, seg, opts, dt, day, esc } from './core.js';
 import { t, tStr, fmtDate, getLang } from './i18n.js';
 import { avatarSvg } from './golden.js'; // --- Bảng Chăm học (phần 4): ảnh đại diện mẫu ---
 /* --- Chuỗi học tập (mục 2): thẻ cá heo dùng chung với trang Tổng quan — số
@@ -75,6 +75,19 @@ const top5Card = d => {
 /* Học tập hợp tác: lối vào dự án nhóm + hỏi đáp từng lớp. */
 const collabCard = classes => html`<section class="card span-l"><div class="row sp"><h2>${t('teacher.du_an_hoi_dap')}</h2><a href="#/du-an">${t('collab.tat_ca_du_an')}</a></div><p class="mut sm">${t('collab.du_an_sub')}</p><div class="row" style="flex-wrap:wrap"><a class="btn" href="#/du-an">${t('collab.mo_du_an_nhom')}</a>${(classes || []).filter(c => c.id).map(c => html`<a class="btn min" href="#/hoi-dap/${c.id}">${tStr('collab.hoi_dap_title', { name: c.name })}</a>`)}</div></section>`;
 
+/* Thẻ dự án của em (mục 2, 28/12): tối đa 3 dự án, xếp theo hạn gần nhất
+ * (máy chủ đã xếp + cắt). Không có dự án nào thì ẩn hẳn khu vực này.
+ * Mỗi thẻ: tên dự án, tên nhóm của em + lớp, việc của em (số việc chưa
+ * xong + tên tối đa 2 việc), hạn gần nhất, nút "Mở dự án" tới #/du-an/<id>.
+ * Thẻ "Dự án & Hỏi đáp" chung giữ nguyên bên dưới (nút "Hỏi đáp · Lớp"). */
+const taskLine = p => {
+  if (!p.tasks) return t('collab.chua_duoc_giao_viec');
+  if (p.tasks.count > 0) return t('collab.viec_chua_xong', { count: p.tasks.count, tasks: esc(p.tasks.titles.join(', ') + (p.tasks.count > 2 ? ' …' : '')) });
+  if (p.tasks.total > 0) return t('collab.viec_da_xong_het');
+  return t('collab.chua_duoc_giao_viec');
+};
+const projectCards = ps => !ps?.length ? '' : html`<section class="card span-l" data-testid="my-projects"><div class="row sp"><h2>${t('collab.du_an_cua_em')}</h2><a href="#/du-an">${t('daily.see_all')}</a></div><ul class="list">${ps.map(p => html`<li><div class="grow"><a href="#/du-an/${p.id}"><b lang="vi" data-user-content>${p.title}</b></a><span class="sub"><span lang="vi" data-user-content>${p.group_name}</span> · <span lang="vi" data-user-content>${p.class_name}</span></span><span class="sub">${taskLine(p)}</span><span class="sub">${p.due ? t('collab.han_gan_nhat', { date: day(p.due) }) : t('collab.chua_co_han')}</span></div><a class="btn min pri" href="#/du-an/${p.id}">${t('collab.mo_du_an')}</a></li>`)}</ul></section>`;
+
 export async function today(m) {
   const [d, s] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null)]);
   if (!d) {
@@ -94,6 +107,7 @@ export async function today(m) {
     ${weakCard(d.weakTopics)}
     ${contCard(d.continueLearning)}
     ${top5Card(d.classTop5)}
+    ${projectCards(d.myProjects)}
     ${collabCard(d.classes)}
   </div>`);
   return {
