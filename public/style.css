@@ -6,7 +6,16 @@
 h1{font-size:28px;line-height:1.25;margin:0;letter-spacing:-.015em;overflow-wrap:anywhere}h2{font-size:18px;margin:0 0 12px}h3{font-size:16px;margin:0;overflow-wrap:anywhere}p{margin:0 0 10px}a{color:var(--p)}.mut{color:var(--mut)}.sm{font-size:13.5px}.mono{font-family:ui-monospace,Consolas,Menlo,monospace;letter-spacing:.08em}
 :focus-visible{outline:3px solid var(--p);outline-offset:2px}button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--card);padding:8px 14px;z-index:99}
-.shell{display:grid;grid-template-columns:256px minmax(0,1fr);min-height:100vh}.side{background:var(--card);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto}
+.shell{display:grid;grid-template-columns:256px minmax(0,1fr);min-height:100vh}.side{background:var(--card);border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow:hidden}
+/* Mục 6 (28/12) — ghim chân sidebar: chỉ phần menu ở giữa (.nav) được cuộn;
+ * logo, ô tìm, chip chuỗi và chân (.me: tài khoản + nút nhạc + chuông +
+ * giao diện + đăng xuất) cố định, luôn thấy không cần cuộn — kể cả ở cao
+ * 768 px. Trước đây toàn bộ .side cuộn (overflow-y:auto) nên .me — cùng nút
+ * nhạc #musicBtn nằm trong đó — bị đẩy xuống dưới nếp gấp khi menu dài.
+ * Không đổi vị trí nút nhạc (vẫn sau #bellSlot, do placeBtn() trong
+ * music.js đặt); chế độ im lặng mục 7 vẫn ẩn nút bằng [hidden]. */
+.side>.nav{flex:1 1 auto;min-height:0;overflow-y:auto}
+.side>.brand,.side>.find,.side>.stk-chip-slot,.side>.me{flex:none}
 /* --- Khối thương hiệu đầu menu trái (27/12) --- */
 .brand{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:82px;padding:14px;border-radius:18px;overflow:hidden;isolation:isolate;text-decoration:none;background:linear-gradient(135deg,color-mix(in srgb,var(--ps) 55%,#fff) 0%,var(--ps) 60%,color-mix(in srgb,var(--ps) 80%,#fff) 100%);border:1px solid color-mix(in srgb,var(--p) 25%,transparent)}
 .brand-logo{position:relative;width:52px;height:52px;padding:4px;border-radius:16px;background:#fff;object-fit:contain;flex:none;box-shadow:0 4px 12px rgb(11 79 168 / .16);transition:transform .25s ease}
