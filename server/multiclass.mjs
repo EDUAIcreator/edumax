@@ -13,6 +13,11 @@ import { E } from './auth.mjs';
 const hasCol = (table, col) => !!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, col);
 
 export function migrateMultiClass() {
+  // --- Cập nhật nhanh (Mở đề bước 3, 28/12): số phiên bản dữ liệu của
+  // từng lớp — tăng mỗi khi bài của lớp đổi (giao/sửa/đóng/bớt lớp, thi bù,
+  // bài ôn thêm, tự luận mở/đóng). Trình duyệt hỏi định kỳ và chỉ tải lại
+  // khi số đổi. Bảng mới rỗng; lớp chưa có dòng thì phiên bản là 0. ---
+  run(`CREATE TABLE IF NOT EXISTS class_versions(class_id TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0, updated INTEGER)`);
   // Nhóm lớp hay dùng (ví dụ "Khối 12") — bảng mới, tạo luôn.
   run(`CREATE TABLE IF NOT EXISTS class_groups(id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL, classes TEXT NOT NULL DEFAULT '[]', created INTEGER)`);
   const needCols = !hasCol('contest_classes', 'open_at') || !hasCol('contest_classes', 'close_at') || !hasCol('contest_classes', 'closed');
@@ -26,6 +31,20 @@ export function migrateMultiClass() {
   for (const c of legacy) run('INSERT INTO contest_classes(contest_id,class_id) VALUES(?,?)', c.id, c.class_id);
   return { migrated: true, legacy: legacy.length };
 }
+
+// --- Cập nhật nhanh (Mở đề bước 3, 28/12): số phiên bản dữ liệu của từng
+// lớp. Tăng 1 mỗi lần bài của lớp đổi; trình duyệt so sánh số này để biết
+// có cần tải lại không. Lỗi tăng số không chặn thao tác chính (gọi sau khi
+// ghi xong, ngoài tx) — số phiên bản chỉ dùng để báo "có đổi", chậm một
+// nhịp vẫn đúng vì lần hỏi sau sẽ thấy số mới. ---
+export function classVersion(classId) {
+  return one('SELECT v FROM class_versions WHERE class_id=?', classId)?.v || 0;
+}
+export function bumpClassVersion(classId) {
+  if (!classId) return;
+  run("INSERT INTO class_versions(class_id,v,updated) VALUES(?,?,?) ON CONFLICT(class_id) DO UPDATE SET v=class_versions.v+1, updated=excluded.updated", classId, 1, now());
+}
+export function bumpClassVersions(ids) { for (const id of new Set(ids || [])) bumpClassVersion(id); }
 
 // Các lớp được giao của một kỳ thi, kèm giờ riêng + trạng thái từng lớp.
 export function classRowsOf(contestId) {

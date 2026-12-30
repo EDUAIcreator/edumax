@@ -16,6 +16,10 @@
    * dưới (64px ≈ chiều cao thanh dưới + vùng an toàn) để nút luôn bấm được. */
   .bar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 
+  /* --- Cập nhật nhanh (Mở đề bước 3): thanh báo mất mạng / có bản mới nổi
+     trên thanh dưới cố định (64px ≈ chiều cao thanh dưới + vùng an toàn). --- */
+  .syncbar { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+
   /* ---------- Thanh dưới ---------- */
   .mnav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;

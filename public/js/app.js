@@ -10,6 +10,7 @@ import * as D from './daily.js';
 import { guestHome } from './golden.js';
 import { saveNext, takeNext, clearNext } from './redirect.js'; /* --- Đợt 1 mục 4: lưu đích trước đăng nhập + quay lại đúng link. --- */
 import { installBell, refreshBell } from './bell.js'; /* Chuông thông báo sidebar (5e72300) */
+import { startSync } from './sync.js'; /* --- Cập nhật nhanh (Mở đề bước 3, 28/12): hỏi phiên bản lớp định kỳ --- */
 const THEMES = [['theme.ink_blue', '#1d4e89'], ['theme.pine', '#1f6b4f'], ['theme.bay', '#0d6978'], ['theme.lotus', '#a3315c'], ['theme.dusk', '#5a45a0'], ['theme.earth', '#8f4a0c']];
 const R = [
   [/^\/$/, u => u.role === 'student' ? D.today : u.role === 'teacher' ? D.teacherToday : T.home], [/^\/hom-nay$/, (m, a, qs) => (st.me.role === 'teacher' || st.me.role === 'admin') ? D.teacherToday(m, a, qs) : D.today(m, a, qs), 'sta'], [/^\/lop-hoc$/, T.classes], [/^\/lop-hoc\/([\w-]+)$/, T.klass], [/^\/thu-vien$/, T.library, 'ta'], [/^\/de\/moi$/, X.editor, 'ta'], [/^\/de\/([\w-]+)\/sua$/, X.editor, 'ta'], [/^\/de\/([\w-]+)$/, X.view, 'ta'], [/^\/nhap-word(?:\/([\w-]+))?$/, X.word, 'ta'],
@@ -52,6 +53,8 @@ export async function go() {
   /* --- Song ngữ (phần a): ngôn ngữ tài khoản thắng lựa chọn lưu trên máy;
      gọi một lần mỗi lần mở trang (initLang tự bỏ qua các lần sau). --- */
   await initLang(st.me?.lang);
+  /* --- Cập nhật nhanh (Mở đề bước 3): bắt đầu hỏi định kỳ khi đã đăng nhập (startSync tự chạy một lần). --- */
+  if (st.me) startSync();
   if (n !== seq) return;
   if (!st.me) {
     shown = '';

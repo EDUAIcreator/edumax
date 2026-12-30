@@ -137,7 +137,10 @@ export default {
     "notif.time_today": "{time} hôm nay",
     "notif.time_yesterday": "Hôm qua, {time}",
     "notif.today": "Hôm nay",
-    "notif.unread": "Chưa đọc"
+    "notif.unread": "Chưa đọc",
+    "sync.offline_data": "Đang dùng dữ liệu lúc {time}",
+    "sync.reload": "Tải lại",
+    "sync.update_available": "Có bản cập nhật"
   },
   "en": {
     "app.act_assign": "Assign / organise an exam",
@@ -276,6 +279,9 @@ export default {
     "notif.time_today": "Today, {time}",
     "notif.time_yesterday": "Yesterday, {time}",
     "notif.today": "Today",
-    "notif.unread": "Unread"
+    "notif.unread": "Unread",
+    "sync.offline_data": "Showing data from {time}",
+    "sync.reload": "Reload",
+    "sync.update_available": "There's an update"
   }
 };

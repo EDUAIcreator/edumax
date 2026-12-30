@@ -97,7 +97,7 @@ export const classHeaderHtml = (c, s) => {
     <div class="grow"><h1>${c.name}</h1><p class="mut">${[c.school, c.grade && 'Khối ' + c.grade, ts('class.students_count', { count: c.count }), ts('class.teacher_label') + ': ' + c.teacher].filter(Boolean).join(' · ')}</p>${c.descr ? html`<p class="mut sm lh-descr">${c.descr}</p>` : ''}</div>
     <div class="lh-head-r">
       ${c.code ? html`<div class="lh-code"><small>${t('class.class_code')}</small><span class="mono">${c.code}</span><span class="row"><button type="button" class="btn min" data-a="copy">${t('class.copy_code')}</button><button type="button" class="btn min" data-a="qr">QR</button></span></div>` : ''}
-      ${!s ? html`<a class="btn pri" href="#/ky-thi/moi?class=${c.id}">${t('class.assign')}</a><button type="button" class="btn" data-a="more">${t('class.more')} ${ic('down')}</button>` : ''}
+      ${!s ? html`<button type="button" class="btn" data-a="preview">${t('teacher.xem_nhu_hoc_sinh')}</button><a class="btn pri" href="#/ky-thi/moi?class=${c.id}">${t('class.assign')}</a><button type="button" class="btn" data-a="more">${t('class.more')} ${ic('down')}</button>` : ''}
     </div>
   </div>
   <div class="lh-bar" id="lhBar"><span class="lh-ic sm">${ic(classIconName(c))}</span><b class="grow">${c.name}</b><span id="lhBarTabs"></span></div>`;

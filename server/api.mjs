@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { all, one, run, uid, now, tx, FILES } from './db.mjs';
+import { all, one, run, uid, now, tx, FILES, ROOT } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log, validFullName, foldName } from './auth.mjs';
 import { avatarDescriptor } from './avatar.mjs'; /* --- Lớp học (a): chỉ avatarDescriptor, chưa triển khai toàn bộ Ảnh đại diện --- */
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
@@ -17,7 +17,7 @@ migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận t
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
-import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor } from './multiclass.mjs';
+import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 /* --- Đấu trường (phần 1): Luyện với cá heo — bảng arena_* riêng, điểm đấu
@@ -1011,12 +1011,80 @@ def('contests', ANY, u => { sweep(); return u.role === 'student' ? contestRows(u
  * vẫn hiện để làm lại; chỉ ẩn khi đã hết lượt và đã nộp đủ bộ đề.
  * Thứ tự: đang làm dở → sắp hết hạn → chưa làm (không hạn, mới giao
  * trước) → sắp mở → đã nộp còn lượt. */
-export function studentOpenContests(u) {
-  const open = API.contests.fn(u).filter(c => c.state !== 'closed' && (c.mine.doing || c.attemptsLeft > 0 || c.mine.done < c.sets.length));
+/** Lọc + xếp hạng bài đang mở (dùng chung cho học sinh thật và bản xem
+ * trước của giáo viên — Mở đề bước 4). Thứ tự: đang làm dở → sắp hết hạn
+ * → chưa làm (không hạn, mới giao trước) → sắp mở → đã nộp còn lượt. */
+function rankOpen(list) {
+  const open = list.filter(c => c.state !== 'closed' && (c.mine.doing || c.attemptsLeft > 0 || c.mine.done < c.sets.length));
   const closeOf = c => c.my_close ?? c.close_at ?? null;
   const rank = c => c.mine.doing ? 0 : c.state === 'soon' ? 3 : c.mine.done >= (c.sets.length || 1) ? 4 : closeOf(c) ? 1 : 2;
   return open.sort((a, b) => rank(a) - rank(b) || ((closeOf(a) ?? Infinity) - (closeOf(b) ?? Infinity)) || (b.created - a.created));
 }
+export function studentOpenContests(u) { return rankOpen(API.contests.fn(u)); }
+/** Danh sách bài đang mở của MỘT lớp, nhìn từ phía học sinh của lớp đó
+ * (Mở đề bước 4 — "Xem như học sinh"). Dùng đúng hàm của học sinh: lấy
+ * hàng qua contestRows ở vai trò học sinh rồi vá giờ/trạng thái theo lớp
+ * đang xem, vì học sinh của lớp này thấy giờ riêng của lớp mình (không
+ * phải giờ chung). Chỉ đọc: không tạo lượt làm, không trả đáp án (contestRows
+ * chỉ lấy id/tiêu đề/thời lượng/số bộ đề của bộ đề).
+ * Giới hạn đã biết: bài thi bù / bài ôn thêm chỉ dành cho học sinh trong
+ * danh sách cho phép (contest_allow) không hiện trong bản xem trước — giáo
+ * viên không nằm trong danh sách đó nên xem trước hiện như một học sinh
+ * ngoài danh sách. */
+export function studentOpenContestsFor(u, classIds) {
+  if (!classIds?.length) return [];
+  const ph = classIds.map(() => '?').join(',');
+  const rows = contestRows({ ...u, role: 'student' }, `(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id IN (${ph})) OR c.class_id IN (${ph}))`, ...classIds, ...classIds);
+  const className = one('SELECT name FROM classes WHERE id=?', classIds[0])?.name || '';
+  for (const c of rows) {
+    const row = classRowsOf(c.id).find(r => r.class_id === classIds[0]);
+    c.my_open = effOpen(c, row); c.my_close = effClose(c, row);
+    c.state = classState(c, row);
+    c.class_name = className;
+    c.classes = [{ id: classIds[0], name: className, open_at: c.my_open, close_at: c.my_close, state: c.state }];
+    c.group = c.state === 'closed' ? 'closed' : c.state === 'soon' ? 'soon' : 'todo';
+  }
+  return rankOpen(rows);
+}
+/* --- Cập nhật nhanh (Mở đề bước 3, 28/12): phiên bản web đang chạy trên
+ * đĩa — đọc lại khi file mobile.js đổi (đổi số phiên bản khi đẩy bản mới). */
+let appVerCache = { mtime: 0, v: '' };
+function appVersion() {
+  try {
+    const p = join(ROOT, 'public/js/mobile.js');
+    const m = statSync(p).mtimeMs;
+    if (m !== appVerCache.mtime) {
+      const s = readFileSync(p, 'utf8');
+      appVerCache = { mtime: m, v: /APP_VERSION = '([^']+)'/.exec(s)?.[1] || '' };
+    }
+    return appVerCache.v;
+  } catch { return ''; }
+}
+/** Cập nhật nhanh (Mở đề bước 3, 28/12): số phiên bản dữ liệu của từng lớp
+ * của người gọi + phiên bản web hiện tại. Học sinh chỉ nhận lớp mình là
+ * thành viên; giáo viên chỉ lớp mình phụ trách (kể cả lớp đã lưu trữ — số
+ * đó đổi thì màn hình lớp cũng tải lại cho đúng); quản trị không có lớp. */
+def('sync', ANY, u => {
+  const ids = u.role === 'student'
+    ? all("SELECT class_id FROM members WHERE user_id=? AND status='active'", u.id).map(r => r.class_id)
+    : u.role === 'teacher'
+      ? all('SELECT id FROM classes WHERE teacher_id=?', u.id).map(r => r.id)
+      : [];
+  const v = {};
+  for (const id of ids) v[id] = classVersion(id);
+  return { v, app: appVersion() };
+});
+/** Xem như học sinh (Mở đề bước 4): giáo viên xem đúng danh sách bài đang
+ * mở mà học sinh của lớp này thấy. Chỉ đọc, không tạo lượt làm, không lộ
+ * đáp án. Giáo viên chỉ xem được lớp mình phụ trách; quản trị xem mọi lớp. */
+def('previewAsStudent', T, (u, d) => {
+  const k = one('SELECT * FROM classes WHERE id=?', d.class_id);
+  if (!k) deny();
+  if (u.role !== 'admin' && k.teacher_id !== u.id) deny();
+  const contests = studentOpenContestsFor(u, [k.id]);
+  const students = one("SELECT count(*) n FROM members WHERE class_id=? AND status='active'", k.id).n;
+  return { class_id: k.id, class_name: k.name, students, contests };
+});
 const when = v => { if (!v) return null; const n = Number(v); if (!Number.isFinite(n)) throw new E('Thời gian không hợp lệ.'); return n; };
 function rules(d) { const o = when(d.open_at), c = when(d.close_at); if (o && c && c <= o) throw new E('Giờ đóng phải sau giờ mở.'); if (!['log', 'full', 'none'].includes(d.monitor)) throw new E('Chế độ giám sát không hợp lệ.'); if (!['after', 'closed', 'never'].includes(d.reveal)) throw new E('Cách công bố đáp án không hợp lệ.'); return [str(d.title, 200, 'tên kỳ thi'), o, c, int(d.max_attempts, 1, 20, 'Số lượt làm'), d.monitor, d.reveal]; }
 // --- Đề hôm nay (phần 2): liệt kê cột rõ ràng để thêm cột sets.shuffle không làm vỡ INSERT ---
@@ -1048,7 +1116,10 @@ def('createContest', T, (u, d) => {
   // --- Làm đề (Phần 1): lưu cấu hình kỳ thi (mẫu, lượt làm, định hướng, công bố riêng từng mục) ---
   if (d.config) saveConfig(id, normalizeConfig(d.config, { reveal: rev }));
   for (const cid of classIds) notifyMembers(cid, 'contest', `Bài mới: ${title}`, `${u.name} vừa giao bài “${title}”.`, id);
-  return { id };
+  // --- Cập nhật nhanh (Mở đề bước 3): báo cho học sinh các lớp này biết bài đổi. ---
+  bumpClassVersions(classIds);
+  // --- Giao bài xong (Mở đề bước 4): trả số lớp + số học sinh thật nhìn thấy. ---
+  return { id, classes: classIds.length, students: distinctStudents(classIds).total };
 });
 def('updateContest', T, (u, d) => {
   const x = contest(u, d.id), [title, o, c, max, mon, rev] = rules(d);
@@ -1072,6 +1143,8 @@ def('updateContest', T, (u, d) => {
       run('UPDATE attempts SET deadline=? WHERE id=?', Math.min(base + a.duration * 6e4, studentCloseCap({ id: a.user_id, role: 'student' }, xc) ?? Infinity), a.id);
     }
   });
+  // --- Cập nhật nhanh (Mở đề bước 3): giờ/hạn/lượt đổi thì màn hình học sinh tải lại. ---
+  bumpClassVersions(classRowsOf(x.id).map(r => r.class_id));
 });
 // --- Giao cho nhiều lớp (Phần A): đóng cho một lớp (d.class_id) hoặc tất cả ---
 def('closeContest', T, (u, d) => {
@@ -1082,6 +1155,7 @@ def('closeContest', T, (u, d) => {
     const k = one('SELECT * FROM classes WHERE id=?', d.class_id);
     if (!adm(u) && k.teacher_id !== u.id) deny();
     run('UPDATE contest_classes SET closed=? WHERE contest_id=? AND class_id=?', now(), c.id, d.class_id);
+    bumpClassVersion(d.class_id); // --- Cập nhật nhanh (Mở đề bước 3) ---
     // Bài đang làm của em chỉ thuộc lớp vừa đóng thì được nộp; em còn lớp
     // khác đang mở trong kỳ thi này thì vẫn làm tiếp.
     const openIds = classRowsOf(c.id).filter(r => classState(c, r) === 'open').map(r => r.class_id);
@@ -1093,10 +1167,11 @@ def('closeContest', T, (u, d) => {
     log(u, 'đóng kỳ thi cho một lớp', c.id); return { class_id: d.class_id };
   }
   run('UPDATE contests SET closed=? WHERE id=?', now(), c.id);
+  bumpClassVersions(classRowsOf(c.id).map(r => r.class_id)); // --- Cập nhật nhanh (Mở đề bước 3) ---
   for (const a of all('SELECT a.* FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.submitted IS NULL', c.id)) finish(a, 'closed', now());
   log(u, 'đóng kỳ thi', c.id);
 });
-def('deleteContest', T, (u, d) => { const c = contest(u, d.id); run('DELETE FROM contests WHERE id=?', c.id); log(u, 'xóa kỳ thi', c.id); });
+def('deleteContest', T, (u, d) => { const c = contest(u, d.id); const ids = classRowsOf(c.id).map(r => r.class_id); run('DELETE FROM contests WHERE id=?', c.id); bumpClassVersions(ids); log(u, 'xóa kỳ thi', c.id); });
 
 /* ---------- Giao cho nhiều lớp (Phần A) ----------
  * Xem trước khi giao (tóm tắt "Giao cho N lớp, M học sinh" — em học nhiều
@@ -1143,7 +1218,9 @@ def('setContestClasses', T, (u, d) => {
     run('UPDATE contests SET class_id=? WHERE id=?', ids[0] || null, c.id);
   });
   for (const k of classes) notifyMembers(k.id, 'contest', `Bài mới: ${c.title}`, `${u.name} vừa giao bài “${c.title}”.`, c.id);
-  log(u, 'đổi lớp của kỳ thi', c.id); return { classes: ids };
+  // --- Cập nhật nhanh (Mở đề bước 3): cả lớp cũ (bị bớt) và lớp mới đều cần tải lại. ---
+  bumpClassVersions([...cur.map(r => r.class_id), ...ids]);
+  log(u, 'đổi lớp của kỳ thi', c.id); return { classes: ids, students: distinctStudents(ids).total };
 });
 
 /* ---------- Làm bài ---------- */
@@ -1472,7 +1549,7 @@ def('saveEssay', T, (u, d) => {
   cls(u, d.class_id); const qs = (d.questions || []).slice(0, 30).map(q => ({ id: /^[\w-]{6,40}$/.test(q.id || '') ? q.id : uid(), text: str(q.text, 20000, 'nội dung câu hỏi'), max: Math.round(Number(q.max) * 100) / 100, guide: str(q.guide, 20000) })); if (!qs.length || qs.some(q => !(q.max > 0))) throw new E('Mỗi câu cần có điểm lớn hơn 0.'); if (totalE(qs) !== 10) throw new E(`Tổng điểm là ${String(totalE(qs)).replace('.', ',')}, cần đúng 10.`);
   const v = [d.class_id, str(d.title, 200, 'tên bài'), when(d.due), JSON.stringify(qs)]; if (d.id) { if (essay(u, d.id).status !== 'draft') throw new E('Đề đã mở nhận bài nên không sửa được nội dung.'); run('UPDATE essays SET class_id=?,title=?,due=?,questions=? WHERE id=?', ...v, d.id); return { id: d.id }; } const id = uid(); run('INSERT INTO essays(id,owner,class_id,title,due,questions,created) VALUES(?,?,?,?,?,?,?)', id, u.id, ...v, now()); return { id };
 });
-def('essayAction', T, (u, d) => { const e = essay(u, d.id); if (d.do === 'open') { if (e.due && e.due < now()) throw new E('Hạn nộp đã qua, hãy sửa hạn trước khi mở.'); run("UPDATE essays SET status='open' WHERE id=?", e.id); notifyMembers(e.class_id, 'contest', `Bài tự luận mới: ${e.title}`, `${u.name} vừa mở bài tự luận “${e.title}” cho lớp.`, e.id); } else if (d.do === 'close') run("UPDATE essays SET status='closed' WHERE id=?", e.id); else if (d.do === 'publish') { if (one('SELECT 1 FROM essay_subs WHERE essay_id=? AND submitted IS NOT NULL AND graded=0', e.id)) throw new E('Còn bài đã nộp chưa chấm xong.'); run("UPDATE essays SET published=1,status='closed' WHERE id=?", e.id); for (const s of all('SELECT user_id FROM essay_subs WHERE essay_id=? AND graded=1', e.id)) notify(s.user_id, 'score', `Bài tự luận ${e.title} đã có điểm`, 'Điểm đã được công bố. Mở bài để xem điểm và nhận xét.', 'essay:' + e.id + ':' + s.user_id); } else if (d.do === 'delete') { if (e.status !== 'draft') throw new E('Chỉ xóa được bản nháp.'); run('DELETE FROM essays WHERE id=?', e.id); } else deny(); });
+def('essayAction', T, (u, d) => { const e = essay(u, d.id); if (d.do === 'open') { if (e.due && e.due < now()) throw new E('Hạn nộp đã qua, hãy sửa hạn trước khi mở.'); run("UPDATE essays SET status='open' WHERE id=?", e.id); notifyMembers(e.class_id, 'contest', `Bài tự luận mới: ${e.title}`, `${u.name} vừa mở bài tự luận “${e.title}” cho lớp.`, e.id); } else if (d.do === 'close') run("UPDATE essays SET status='closed' WHERE id=?", e.id); else if (d.do === 'publish') { if (one('SELECT 1 FROM essay_subs WHERE essay_id=? AND submitted IS NOT NULL AND graded=0', e.id)) throw new E('Còn bài đã nộp chưa chấm xong.'); run("UPDATE essays SET published=1,status='closed' WHERE id=?", e.id); for (const s of all('SELECT user_id FROM essay_subs WHERE essay_id=? AND graded=1', e.id)) notify(s.user_id, 'score', `Bài tự luận ${e.title} đã có điểm`, 'Điểm đã được công bố. Mở bài để xem điểm và nhận xét.', 'essay:' + e.id + ':' + s.user_id); } else if (d.do === 'delete') { if (e.status !== 'draft') throw new E('Chỉ xóa được bản nháp.'); run('DELETE FROM essays WHERE id=?', e.id); } else deny(); bumpClassVersion(e.class_id); /* --- Cập nhật nhanh (Mở đề bước 3): mở/đóng/công bố/xóa tự luận đều đổi màn hình học sinh. --- */ });
 const canWrite = e => e.status === 'open' && (!e.due || now() <= e.due + GRACE);
 def('essay', ANY, (u, d) => {
   const e = one('SELECT e.*,k.name class_name FROM essays e JOIN classes k ON k.id=e.class_id WHERE e.id=?', d.id); if (!e) deny(); const qs = J(e.questions);
@@ -1883,6 +1960,7 @@ def('createMakeup', T, (u, d) => {
     for (const s of all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', p.id)) run('INSERT INTO sets(id,contest_id,exam_id,ver,title,subject_id,duration,content,answers,groups,pos) VALUES(?,?,?,?,?,?,?,?,?,?,?)', uid(), id, s.exam_id, s.ver, s.title, s.subject_id, s.duration, s.content, s.answers, s.groups, s.pos); // --- Đề hôm nay (phần 2): liệt kê cột rõ ràng (sets.shuffle mặc định 0; đảo của thi bù lấy từ kỳ thi) ---
   });
   for (const sid of ids) notify(sid, 'contest', `Bài thi bù: ${title}`, `${u.name} đã xếp cho bạn một đợt thi bù “${title}”.`, id);
+  bumpClassVersions(pids); // --- Cập nhật nhanh (Mở đề bước 3) ---
   log(u, 'tạo thi bù', id); return { id };
 });
 
@@ -2009,6 +2087,7 @@ def('kAssignRemedial', 'ta', (u, d) => {
     for (const sid of ids) run('INSERT INTO contest_allow VALUES(?,?)', id, sid);
   });
   for (const sid of ids) notify(sid, 'contest', 'Bài ôn thêm', `${u.name} vừa giao cho bạn một bài ôn thêm.`, id);
+  bumpClassVersion(c.id); // --- Cập nhật nhanh (Mở đề bước 3) ---
   log(u, 'giao bài ôn thêm', id); return { id };
 });
 
