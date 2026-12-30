@@ -285,6 +285,16 @@ export function swapDaily(day, subjectId, grade, oldQid, newQid) {
   tx(() => {
     run('UPDATE sets SET content=?,answers=?,groups=? WHERE id=?', JSON.stringify(c2), JSON.stringify(keys), JSON.stringify(groups), row.set_id);
     run('UPDATE daily_sets SET questions=? WHERE set_id=?', JSON.stringify(picked), row.set_id);
+    /* --- Lỗi khẩn 30/12: sau khi đổi câu, sửa ord của các bài đang làm dở
+     *  (nếu có) theo nội dung mới — loại id đã mất khỏi ord.q và ord.o để
+     *  bài đang làm không sập 500 ở lần tải lại sau. Lưu ý: hàm này đã chặn
+     *  đổi đề hôm nay (day <= vnDay()), nên thực tế không có bài đang làm
+     *  nào trỏ tới bộ đề ngày tới; đây là lớp phòng thủ nếu luật đổi sau này. --- */
+    const keep = new Set(c2.map(q => q.id));
+    for (const a of all("SELECT id,ord FROM attempts WHERE set_id=? AND submitted IS NULL", row.set_id)) {
+      const o = J(a.ord) || {}, q2 = (o.q || []).filter(id => keep.has(id));
+      if (q2.length !== (o.q || []).length) run('UPDATE attempts SET ord=? WHERE id=?', JSON.stringify({ ...o, q: q2, o: Object.fromEntries(Object.entries(o.o || {}).filter(([k]) => keep.has(k))) }), a.id);
+    }
   });
   return previewSet(day, subjectId, grade);
 }

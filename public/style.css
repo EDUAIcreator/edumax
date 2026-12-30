@@ -200,6 +200,8 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 .nums button.st-part{background:linear-gradient(90deg,var(--ps) 50%,var(--card) 50%);border-color:var(--p);color:var(--ink)}
 .nums button.st-part small{display:block;font-size:10px;line-height:1.2}
 .nums button.st-unseen{background:var(--card);border-color:var(--line);color:var(--ink)}
+/* --- Lỗi khẩn 30/12: nút số của câu lỗi — xám, nét đứt, bấm để nhảy tới câu đó. --- */
+.nums button.st-broken{background:var(--soft);border:1px dashed var(--line);color:var(--mut)}
 .nums button.cur{outline:3px solid var(--ink);outline-offset:1px}
 .nums button.fl::after{content:'⚑';position:absolute;top:-7px;right:-7px;width:16px;height:16px;border-radius:50%;background:var(--acc);color:#fff;font-size:11px;line-height:16px;text-align:center;border:2px solid var(--card)}
 .nums button.dim{opacity:.35}

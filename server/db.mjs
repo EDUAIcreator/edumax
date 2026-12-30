@@ -135,6 +135,13 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='seen'")
 if (!db.prepare("SELECT 1 FROM pragma_table_info('sets') WHERE name='shuffle'").get()) db.exec("ALTER TABLE sets ADD COLUMN shuffle INTEGER DEFAULT 0");
 /* --- Công thức (phần 3): đã xin 2 phút tải ảnh sau khi hết giờ (1 lần/bài). --- */
 if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='photo_grace'").get()) db.exec("ALTER TABLE attempts ADD COLUMN photo_grace INTEGER DEFAULT 0");
+/* --- Lỗi khẩn 30/12 (khan-lamde): mốc lần đầu tải được đề (loaded_at, để
+ * cộng lại giờ đã mất vì đề tải lỗi, tối đa 5 phút) + bảng ghi lỗi làm bài
+ * do học sinh báo / máy chủ tự ghi (không ghi mật khẩu hay nội dung bài). --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='loaded_at'").get()) db.exec("ALTER TABLE attempts ADD COLUMN loaded_at INTEGER");
+db.exec(`CREATE TABLE IF NOT EXISTS take_errors(id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT REFERENCES attempts(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, contest_id TEXT, set_id TEXT, code TEXT, qpos INTEGER, kind TEXT, message TEXT, ua TEXT, app TEXT, at INTEGER);
+CREATE INDEX IF NOT EXISTS i_te_att ON take_errors(attempt_id);
+CREATE INDEX IF NOT EXISTS i_te_con ON take_errors(contest_id, at);`);
 // --- Lịch thi (server/schedule.mjs): bảng mới + migration, giữ dữ liệu cũ ---
 db.exec(`CREATE TABLE IF NOT EXISTS sched_sessions(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), start_at INTEGER NOT NULL, duration_min INTEGER NOT NULL DEFAULT 60, room TEXT DEFAULT '', notes TEXT DEFAULT '', items TEXT DEFAULT '', remind TEXT NOT NULL DEFAULT '["1d","1h"]', created_by TEXT REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1, cancelled INTEGER DEFAULT 0, created INTEGER, updated INTEGER);
 CREATE INDEX IF NOT EXISTS i_sched_class ON sched_sessions(class_id, start_at);
