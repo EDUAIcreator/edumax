@@ -1621,6 +1621,15 @@ def('deleteBreak', 'ta', (u, d) => { const b = one(`SELECT * FROM class_breaks W
    Điểm tích lũy tách hoàn toàn khỏi điểm học tập và chuỗi học tập. Máy chủ tự
    cộng từ hoạt động thật; trình duyệt không bao giờ gửi số điểm lên. */
 import { awardAttendance, recordRead, goldenMine, historyFor, getRates, setRates, revokePoints, recomputeTotals, markGoodQuestion, maybeAwardExam, maybeAwardMistake, RATE_DEFS, GOLDEN_BADGES } from './golden.mjs';
+/* --- Chăm học chỉ đọc với quản trị (mục 3, 28/12 — thu hẹp theo quyết định
+ * của Chloe 17:29: chỉ khóa riêng tab Chăm học). Quản trị KHÔNG được sửa
+ * trạng thái của tab Chăm học: tắt/mở bảng một lớp (goldenClassOff) và
+ * đánh dấu câu hỏi hay +1 điểm (qaGood) đều 403 ở máy chủ — không chỉ ẩn
+ * nút ở giao diện. Các công cụ quản lý Bảng vàng khác của quản trị ở tab
+ * Quản trị (mức điểm, thu hồi điểm, tính lại tổng, tắt/mở toàn cục, đổi
+ * biệt danh, xử lý báo cáo) GIỮ NGUYÊN như trước mục 3. Nhánh đọc của các
+ * API dưới đây vẫn mở cho quản trị. --- */
+const noAdminWrite = u => { if (u.role === 'admin') throw new E('Quản trị viên chỉ xem bảng Chăm học, không được sửa.', 403, 'golden_admin_readonly'); };
 def('goldenMine', S, u => goldenMine(u.id));
 def('goldenAttend', S, u => { const r = awardAttendance(u.id); return { ...r, rates: getRates() }; });
 def('goldenRead', S, (u, d) => { const m = material(u, d.material_id); return recordRead(u.id, m.id); });
@@ -1641,7 +1650,7 @@ def('goldenRatesPublic', ANY, () => { const r = getRates(); return { rates: { at
 def('goldenRevoke', 'a', (u, d) => revokePoints(u, d.user_id, d.points, d.reason));
 def('goldenRecompute', 'a', (u, d) => recomputeTotals(d.user_id || null));
 def('goldenBadges', ANY, () => GOLDEN_BADGES);
-def('qaGood', T, (u, d) => markGoodQuestion(u, d.thread_id, d.good !== false));
+def('qaGood', T, (u, d) => { noAdminWrite(u); return markGoodQuestion(u, d.thread_id, d.good !== false); });
 
 /* ================= Bảng vàng người học — phần 5: riêng tư =================
    Học sinh KHÔNG công khai theo mặc định. Bảng công khai chỉ hiện biệt danh,
@@ -1654,7 +1663,7 @@ def('goldenReport', ANY, (u, d) => reportNickname(u, d.nickname, d.reason));
 def('goldenReports', 'a', () => ({ list: listReports() }));
 def('goldenReportDone', 'a', (u, d) => resolveReport(d.id));
 def('goldenSetNickname', 'a', (u, d) => setNicknameAdmin(u, d.user_id, d.nickname));
-def('goldenClassOff', T, (u, d) => setClassOff(u, d.class_id, d.off !== false));
+def('goldenClassOff', T, (u, d) => { noAdminWrite(u); return setClassOff(u, d.class_id, d.off !== false); });
 def('goldenClassesOff', T, u => ({ list: classesOffFor(u), globalOff: globalPublicOff() }));
 def('goldenGlobalOff', 'a', (u, d) => setGlobalOff(d.off !== false));
 

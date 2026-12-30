@@ -102,12 +102,16 @@ export function previewCard(v) {
   if (!v || !v.nickname) return html`<p class="mut">${t('golden.pick_nick_first')}</p>`;
   return html`<div class="gold-prev"><span class="gold-av-img">${avatarSvg(v.avatar, v.frame.color)}</span><div><b>${v.nickname}</b><span class="sub">${v.frame.tier ? frameLabel(v.frame) + ' · ' : ''}${v.points} ${t('golden.points_accum', { count: v.points })}</span></div><span class="mut sm">${v.visible ? tStr('golden.showing_public') : tStr('golden.not_showing')}</span></div>`;
 }
-export function classOffSection(list, globalOff) {
+/* --- Chăm học chỉ đọc với quản trị (mục 3, 28/12): quản trị xem danh
+   sách lớp + trạng thái tắt/mở bảng nhưng không có nút đóng/mở (máy chủ
+   cũng chặn goldenClassOff với quản trị). Giáo viên vẫn thấy nút ở lớp
+   mình dạy. --- */
+export function classOffSection(list, globalOff, readOnly = false) {
   if (!list?.length) return '';
   return html`<div class="card"><h2>${t('golden.my_class_board')}</h2>
     ${globalOff ? html`<p class="note warn">${t('golden.admin_off_all')}</p>` : ''}
     <p class="mut sm">${t('golden.class_off_hint')}</p>
-    <ul class="list">${list.map(c => html`<li><div class="grow"><b>${c.name}</b><span class="sub">${c.off ? tStr('golden.class_off') : tStr('golden.class_on')}</span></div><button class="btn min" data-a="goldClassOff" data-i="${c.id}" data-off="${c.off ? 0 : 1}">${c.off ? tStr('golden.reopen_board') : tStr('golden.close_board')}</button></li>`)}</ul>
+    <ul class="list">${list.map(c => html`<li><div class="grow"><b>${c.name}</b><span class="sub">${c.off ? tStr('golden.class_off') : tStr('golden.class_on')}</span></div>${readOnly ? '' : html`<button class="btn min" data-a="goldClassOff" data-i="${c.id}" data-off="${c.off ? 0 : 1}">${c.off ? tStr('golden.reopen_board') : tStr('golden.close_board')}</button>`}</li>`)}</ul>
   </div>`;
 }
 export async function saveNick() {
@@ -314,7 +318,7 @@ export async function board(m, a, qs) {
     : tab === 'arena' ? arenaTabHtml(arenaData, qs)
     : tab === 'lich-su' ? html`<div class="card"><h2>${t('golden.why_points')}</h2>${historyHtml(hist.list, hist.total)}</div>`
     : tab === 'rieng-tu' ? privacySection(prof)
-    : tab === 'lop' ? (classes.list.length ? classOffSection(classes.list, classes.globalOff) : html`<div class="card"><h2>${t('golden.my_class_board')}</h2><p class="mut">${t('golden.no_classes_off')}</p></div>`)
+    : tab === 'lop' ? (classes.list.length ? classOffSection(classes.list, classes.globalOff, role === 'a') : html`<div class="card"><h2>${t('golden.my_class_board')}</h2><p class="mut">${t('golden.no_classes_off')}</p></div>`)
     : html`${adminSection(rates, reports, b.globalOff)}${schoolAdminSection(schoolReq, schoolSug, schoolList, schoolMerges)}`;
   /* --- Bảng vàng (phần 6): bố cục 40/60 cho tab Bảng xếp hạng (máy tính);
      điện thoại xếp dọc (xem CSS .gold-layout). Các tab khác giữ nguyên bố

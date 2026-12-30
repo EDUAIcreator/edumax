@@ -201,7 +201,9 @@ export function markGoodQuestion(teacher, threadId, good) {
   if (!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='collab_qa'")) throw new E('Mục hỏi đáp chưa sẵn sàng.');
   const t = one('SELECT * FROM collab_qa WHERE id=?', threadId);
   if (!t) throw new E('Không tìm thấy câu hỏi.', 404);
-  const isTeacher = teacher.role === 'admin' || !!one('SELECT 1 FROM classes WHERE id=? AND teacher_id=?', t.class_id, teacher.id);
+  /* --- Chăm học chỉ đọc với quản trị (mục 3, 28/12): quản trị không được
+     đánh dấu câu hỏi hay (+1 điểm Chăm học); chỉ giáo viên của lớp đó. --- */
+  const isTeacher = teacher.role === 'teacher' && !!one('SELECT 1 FROM classes WHERE id=? AND teacher_id=?', t.class_id, teacher.id);
   if (!isTeacher) throw new E('Chỉ giáo viên của lớp mới đánh dấu được.', 403);
   if (!good) { run('DELETE FROM golden_goodq WHERE thread_id=?', threadId); return { good: false, awarded: 0 }; }
   const isNew = !one('SELECT 1 FROM golden_goodq WHERE thread_id=?', threadId);
@@ -307,11 +309,13 @@ export function setGlobalOff(off) {
   bustGoldenCache();
   return { off: !!off };
 }
-/** Giáo viên tắt bảng cho lớp mình (chỉ lớp mình dạy; quản trị viên tắt lớp nào cũng được). */
+/** Giáo viên tắt bảng cho lớp mình (chỉ lớp mình dạy). Quản trị viên CHỈ
+ * XEM bảng Chăm học nên không tắt/mở được (mục 3, 28/12 — chặn ở máy chủ,
+ * không chỉ ẩn nút). */
 export function setClassOff(user, classId, off) {
   const c = one('SELECT * FROM classes WHERE id=?', classId);
   if (!c) throw new E('Không tìm thấy lớp.', 404);
-  if (user.role !== 'admin' && c.teacher_id !== user.id) throw new E('Chỉ giáo viên của lớp mới tắt được bảng cho lớp mình.', 403);
+  if (user.role !== 'teacher' || c.teacher_id !== user.id) throw new E('Chỉ giáo viên của lớp mới tắt được bảng cho lớp mình.', 403);
   if (off) run('INSERT OR IGNORE INTO golden_class_off(class_id,by_id,at) VALUES(?,?,?)', classId, user.id, now());
   else run('DELETE FROM golden_class_off WHERE class_id=?', classId);
   bustGoldenCache(); // lớp bị tắt bảng -> học sinh lớp đó biến khỏi bảng ngay
