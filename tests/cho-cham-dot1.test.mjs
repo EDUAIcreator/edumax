@@ -24,7 +24,7 @@ before(async () => {
   clsA = (await A('saveClass', { name: '10D1A', grade: 10 })).id;
   clsB = (await A('saveClass', { name: '10D1B', grade: 10 })).id;
   // Học sinh hs-dot1 ở CẢ hai lớp.
-  const r = await A('bulkStudents', { class_id: clsA, rows: [['hs-dot1', 'Học Sinh Đợt 1']], confirm: true });
+  const r = await A('bulkStudents', { class_id: clsA, rows: [['hs-dot1', 'Học Sinh Đợt Một']], confirm: true });
   const row = r.rows[0]; const c = client(); await loginAs(c, row.username, row.pass); S['hs-dot1'] = c;
   uidOf['hs-dot1'] = db.prepare('SELECT id FROM users WHERE username=?').get('hs-dot1').id;
   db.prepare('INSERT INTO members(class_id,user_id,status,joined) VALUES(?,?,?,?)').run(clsB, uidOf['hs-dot1'], 'active', Date.now());

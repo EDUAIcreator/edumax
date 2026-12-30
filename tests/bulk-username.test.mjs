@@ -2,6 +2,7 @@
  * Chạy một file một lúc (không chạy song song với file test khác vì kẹt cổng). */
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { spawn } from 'node:child_process'; import { mkdtempSync, rmSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { DatabaseSync } from 'node:sqlite';
 import { slugName, parseDob, dobText, baseFromName, allocateUsername, dobFromStored, computeRenameAll } from '../server/username.mjs';
+const SO = ['Một','Hai','Ba','Bốn','Năm','Sáu','Bảy','Tám','Chín','Mười','Mười Một','Mười Hai','Mười Ba','Mười Bốn','Mười Lăm','Mười Sáu','Mười Bảy','Mười Tám','Mười Chín','Hai Mươi','Hai Mươi Một','Hai Mươi Hai','Hai Mươi Ba','Hai Mươi Bốn','Hai Mươi Lăm','Hai Mươi Sáu','Hai Mươi Bảy','Hai Mươi Tám','Hai Mươi Chín','Ba Mươi','Ba Mươi Một','Ba Mươi Hai','Ba Mươi Ba','Ba Mươi Bốn','Ba Mươi Lăm','Ba Mươi Sáu','Ba Mươi Bảy','Ba Mươi Tám','Ba Mươi Chín','Bốn Mươi','Bốn Mươi Một','Bốn Mươi Hai','Bốn Mươi Ba','Bốn Mươi Bốn','Bốn Mươi Lăm','Bốn Mươi Sáu','Bốn Mươi Bảy','Bốn Mươi Tám','Bốn Mươi Chín','Năm Mươi']; // so bang chu (muc 4: ten hien thi khong duoc chua chu so)
 
 /* ---------- Phần 1: quy tắc tạo tên (không cần máy chủ) ---------- */
 test('slugName: Đ/đ, dấu tổ hợp, nhiều dấu cách', () => {
@@ -210,7 +211,7 @@ test('chặn dò mật khẩu theo từng tài khoản, không khóa cả trư�
   assert.equal((await ok('me')).username, 'gv.a');
 });
 test('50 em một đợt: tạo đủ 50, tên duy nhất', async () => {
-  const rows = Array.from({ length: 50 }, (_, i) => R8(`Học Sinh ${String(i + 1).padStart(2, '0')}`, `${String((i % 28) + 1).padStart(2, '0')}/0${(i % 9) + 1}/2011`, '', '', '10A2'));
+  const rows = Array.from({ length: 50 }, (_, i) => R8(`Học Sinh ${SO[i]}`, `${String((i % 28) + 1).padStart(2, '0')}/0${(i % 9) + 1}/2011`, '', '', '10A2'));
   const b = await C('bulkStudents', { class_id: clsB, rows, confirm: true });
   assert.equal(b.rows.length, 50);
   assert.equal(new Set(b.rows.map(r => r.username)).size, 50);

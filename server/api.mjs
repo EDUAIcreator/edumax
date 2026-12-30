@@ -587,18 +587,22 @@ def('bulkStudents', T, (u, d) => {
   const linkMap = new Map((d.link || []).map(x => [Number(x.i), String(x.id)]).filter(([i]) => Number.isInteger(i)));
   const newIdx = new Set((d.createNew || []).map(Number).filter(n => Number.isInteger(n)));
   const parsed = list.map((r, i) => {
-    let username = '', name = '', pass = '', dobRaw = '', err = '';
+    let username = '', name = '', pass = '', dobRaw = '', err = '', errKey = '';
     if (r.length >= 6) { // Mẫu 8 cột: Họ tên, Ngày sinh, Giới tính, Lớp, Trường học, Email/tên đăng nhập, SĐT phụ huynh, Mật khẩu tạm
       name = String(r[0] || '').normalize('NFC').trim(); dobRaw = r[1]; username = String(r[5] || '').trim().toLowerCase(); pass = String(r[7] || '').trim();
       const fc = String(r[3] || '').trim();
       if (fc && fold(fc).replace(/\s+/g, '') !== fold(cname).replace(/\s+/g, '')) err = `Lớp trong file (${fc}) khác lớp đang nhập (${cname})`;
     } else { username = String(r[0] || '').trim().toLowerCase(); name = r.slice(1).join(',').normalize('NFC').trim(); } // 2 cột cũ
     if (!err && !name) err = 'Thiếu họ tên';
+    /* --- Mục 4 (28/12): tên có chữ số thì lỗi dòng — không nhập cho tới
+       khi sửa. Nêu rõ tên nào + vì sao; errKey để giao diện dịch theo ngôn
+       ngữ hiện tại (xem teacher.ten_co_chu_so). --- */
+    if (!err && /\d/.test(name)) { err = `Họ tên "${name}" có chữ số — sửa lại họ tên rồi nhập lại.`; errKey = 'teacher.ten_co_chu_so'; }
     let dob = null;
     if (!err && dobRaw !== '' && dobRaw != null) { const p = parseDob(dobRaw); if (p.error) err = p.error; else dob = p.dob; }
     if (!err && r.length >= 6 && !dob && !linkMap.has(i)) err = 'Thiếu ngày sinh — tên đăng nhập phải kèm ngày tháng sinh'; // mẫu 8 cột: bắt buộc có ngày sinh (trừ dòng thêm tài khoản cũ vào lớp)
     if (!err && pass && (pass.length < 6 || pass.length > 64)) err = 'Mật khẩu tạm phải từ 6 đến 64 ký tự';
-    return { name, dob, username, fromFile: !!username, pass, err, notes: [], same: null };
+    return { name, dob, username, fromFile: !!username, pass, err, errKey, notes: [], noteKeys: [], same: null };
   });
   const takenBatch = new Set();
   const isTaken = un => takenBatch.has(un) || isUsernameTaken(un); // kể cả tên cũ còn hạn bí danh 30 ngày
@@ -626,10 +630,21 @@ def('bulkStudents', T, (u, d) => {
     if (!base) { p.err = 'Thiếu họ tên'; return; }
     const a = allocateUsername({ base, dob: p.dob, isTaken });
     if (a.error) { p.err = a.error; return; }
-    p.username = a.username; p.notes = a.notes; takenBatch.add(a.username);
+    p.username = a.username; p.notes = a.notes; p.noteKeys = a.notes.map(() => null); takenBatch.add(a.username); // noteKeys song song với notes (null = ghi chú chỉ có tiếng Việt)
     if (p.dob && !newIdx.has(i)) { // Tên gốc đã bị người cùng họ tên + ngày sinh dùng → hỏi "cùng một em?"
       const ex = one('SELECT id, username, name FROM users WHERE username=?', base);
       if (ex && fold(ex.name) === fold(p.name) && ex.username !== p.username) p.same = sameInfo(ex);
+    }
+  });
+  /* --- Mục 4 (28/12): tên 1 từ vẫn nhập được nhưng cảnh báo vàng ở xem
+     trước (notes → hl-warn) để giáo viên kiểm tra trước khi bấm nhập.
+     Không áp cho dòng thêm tài khoản cũ vào lớp (không tạo tài khoản mới).
+     Dòng có chữ số đã lỗi ở trên nên không rơi vào đây. --- */
+  parsed.forEach((p, i) => {
+    if (p.err || linkMap.has(i)) return;
+    if (foldName(p.name).split(/\s+/).filter(Boolean).length < 2) {
+      p.notes.push('Tên chỉ có 1 từ — kiểm tra lại');
+      p.noteKeys.push('teacher.ten_mot_tu');
     }
   });
   /* --- Mật khẩu tạm (phần 3): vì tên đăng nhập dễ đoán, mật khẩu trong file
@@ -646,7 +661,7 @@ def('bulkStudents', T, (u, d) => {
     if (low === p.username.toLowerCase()) { p.err = 'Mật khẩu tạm không được trùng tên đăng nhập'; continue; }
     if (low === slugName(p.name)) { p.err = 'Mật khẩu tạm không được là họ tên'; continue; }
   }
-  const pubRow = p => ({ username: p.username, name: p.name, dob: p.dob ? dobText(p.dob) : '', err: p.err, notes: p.notes, same: p.same });
+  const pubRow = p => ({ username: p.username, name: p.name, dob: p.dob ? dobText(p.dob) : '', err: p.err, errKey: p.errKey || '', notes: p.notes, noteKeys: p.noteKeys || [], same: p.same });
   if (!d.confirm) return { rows: parsed.map(pubRow), mode };
   /* --- Đổi tên (delta 22:11): "Chỉ tạo các dòng hợp lệ" — bỏ qua dòng lỗi
      và dòng trùng chưa chọn, tạo các dòng còn lại. --- */

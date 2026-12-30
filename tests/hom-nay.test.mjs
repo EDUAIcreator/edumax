@@ -25,8 +25,8 @@ before(async () => {
   cls11 = (await A('saveClass', { name: '11A1', grade: 11 })).id;
   // Học sinh: 6 em lớp 10 (đảo câu), 1 em làm lại đề cũ, 1 em lớp 11, 1 em chưa vào lớp nào.
   const mk = async (rows, classId) => { const r = await A('bulkStudents', { class_id: classId, rows, confirm: true }); for (const row of r.rows) { const c = client(); await loginAs(c, row.username, row.pass); S[row.username] = c; } return r.rows; };
-  await mk([['hs1', 'Học Sinh 1'], ['hs2', 'Học Sinh 2'], ['hs3', 'Học Sinh 3'], ['hs4', 'Học Sinh 4'], ['hs5', 'Học Sinh 5'], ['hs6', 'Học Sinh 6'], ['hsredo', 'Học Sinh Làm Lại']], cls10);
-  await mk([['hs11', 'Học Sinh 11']], cls11);
+  await mk([['hs1', 'Học Sinh Một'], ['hs2', 'Học Sinh Hai'], ['hs3', 'Học Sinh Ba'], ['hs4', 'Học Sinh Bốn'], ['hs5', 'Học Sinh Năm'], ['hs6', 'Học Sinh Sáu'], ['hsredo', 'Học Sinh Làm Lại']], cls10);
+  await mk([['hs11', 'Học Sinh Mười Một']], cls11);
   const { pass: pNo } = await admin('createUser', { username: 'hsnoclass', name: 'Học Sinh Chưa Có Lớp', role: 'student' });
   S.hsnoclass = client(); await loginAs(S.hsnoclass, 'hsnoclass', pNo);
   // Đề: Toán 50 câu chung; Tin 12 chung + 8 ICT + 8 CS; đề C (6 câu, sẽ bị loại vì đang thi); đề nháp; đề có tự luận.

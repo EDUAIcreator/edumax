@@ -7,6 +7,7 @@ const PORT = 4500 + Math.floor(Math.random() * 90), B = `http://localhost:${PORT
 const client = () => { let c = ''; const f = async (n, d = {}, o = {}) => { const r = await fetch(`${B}/api/${n}`, { method: 'POST', headers: { 'X-EduMax': '1', cookie: c, ...(o.h || {}) }, body: o.raw || JSON.stringify(d) }), s = r.headers.get('set-cookie'); if (s) c = s.split(';')[0]; const j = await r.json(); f.status = r.status; if (!r.ok && !o.err) throw new Error(`${n}: ${j.error}`); return j; }; f.no = async (n, d) => { const j = await f(n, d, { err: 1 }); assert.ok(f.status >= 400, n + ' phải bị từ chối'); return j; }; return f; };
 const P = 'matkhau-kiem-thu', admin = client(), A = client(), Btea = client();
 const S = {}; // student clients theo username
+const SO = ['Một','Hai','Ba','Bốn','Năm','Sáu','Bảy','Tám','Chín','Mười','Mười Một','Mười Hai','Mười Ba','Mười Bốn','Mười Lăm','Mười Sáu','Mười Bảy','Mười Tám','Mười Chín','Hai Mươi','Hai Mươi Một','Hai Mươi Hai','Hai Mươi Ba','Hai Mươi Bốn','Hai Mươi Lăm','Hai Mươi Sáu','Hai Mươi Bảy','Hai Mươi Tám','Hai Mươi Chín','Ba Mươi','Ba Mươi Một','Ba Mươi Hai','Ba Mươi Ba','Ba Mươi Bốn','Ba Mươi Lăm','Ba Mươi Sáu','Ba Mươi Bảy','Ba Mươi Tám','Ba Mươi Chín','Bốn Mươi','Bốn Mươi Một','Bốn Mươi Hai','Bốn Mươi Ba','Bốn Mươi Bốn','Bốn Mươi Lăm','Bốn Mươi Sáu','Bốn Mươi Bảy','Bốn Mươi Tám','Bốn Mươi Chín','Năm Mươi']; // so bang chu (muc 4: ten hien thi khong duoc chua chu so)
 const loginAs = async (c, u, p) => { await c('login', { username: u, pass: p }); await c('changePassword', { old: p, pass: P }); await c('login', { username: u, pass: P }); };
 const mc = (id, n) => ({ id, type: 'mc', text: `Câu ${n}: 1 + 1 bằng mấy?`, options: ['1', '2', '3', '4'], answer: (n - 1) % 4 });
 const eq = (id, text) => ({ id, type: 'essay', text, guide: 'Chấm theo ý.' });
@@ -24,14 +25,14 @@ before(async () => {
   const clsA = (await A('saveClass', { name: '10A1', grade: 10 })).id;
   const clsB = (await A('saveClass', { name: '10A2', grade: 10 })).id;
   const clsC = (await Btea('saveClass', { name: '10B1', grade: 10 })).id;
-  await mk(A, [['hs-a1', 'Học Sinh A1'], ['hs-a2', 'Học Sinh A2'], ['hs-a3', 'Học Sinh A3']], clsA);
-  await mk(A, [['hs-b1', 'Học Sinh B1']], clsB);
-  await mk(Btea, [['hs-c1', 'Học Sinh C1']], clsC);
+  await mk(A, [['hs-a1', 'Học Sinh A Một'], ['hs-a2', 'Học Sinh A Hai'], ['hs-a3', 'Học Sinh A Ba']], clsA);
+  await mk(A, [['hs-b1', 'Học Sinh B Một']], clsB);
+  await mk(Btea, [['hs-c1', 'Học Sinh C Một']], clsC);
   // a2 học thêm lớp B (hai lớp); n01..n25 vào lớp A.
   const idOf = u => db.prepare('SELECT id FROM users WHERE username=?').get(u).id;
   for (const u of ['hs-a1', 'hs-a2', 'hs-a3', 'hs-b1', 'hs-c1']) uidOf[u] = idOf(u);
   db.prepare('INSERT INTO members(class_id,user_id,status,joined) VALUES(?,?,?,?)').run(clsB, uidOf['hs-a2'], 'active', Date.now());
-  const rows25 = Array.from({ length: 25 }, (_, i) => [`hs-n${String(i + 1).padStart(2, '0')}`, `Học Sinh N${i + 1}`]);
+  const rows25 = Array.from({ length: 25 }, (_, i) => [`hs-n${String(i + 1).padStart(2, '0')}`, `Học Sinh N ${SO[i]}`]);
   await mk(A, rows25, clsA);
   for (const r of rows25) uidOf[r[0]] = idOf(r[0]);
 });
@@ -374,7 +375,7 @@ test('phần A: 45 bài chờ — thẻ 45, nhóm 45, tổng 45', async () => {
   const cls = await mkClass(A, 'Lớp 45 Bài');
   const names25 = Array.from({ length: 25 }, (_, i) => `hs-n${String(i + 1).padStart(2, '0')}`);
   enroll(cls, names25);
-  const rows20 = Array.from({ length: 20 }, (_, i) => [`hs-m${String(i + 1).padStart(2, '0')}`, `Học Sinh M${i + 1}`]);
+  const rows20 = Array.from({ length: 20 }, (_, i) => [`hs-m${String(i + 1).padStart(2, '0')}`, `Học Sinh M ${SO[i]}`]);
   const mk = async (t, rows, classId) => { const r = await t('bulkStudents', { class_id: classId, rows, confirm: true }); for (const row of r.rows) { const c = client(); await loginAs(c, row.username, row.pass); S[row.username] = c; } return r.rows; };
   await mk(A, rows20, cls);
   const ex = await mkExam(A, 'Đề 45', [eq('b45-e01', 'Viết một đoạn văn.')], { essay: 10 });

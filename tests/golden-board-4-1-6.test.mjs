@@ -9,7 +9,8 @@ const P = 'matkhau-kiem-thu', admin = client(), A = client(), Bt = client();
 let clsA1, clsA2, clsB, clsC, clsD, clsE, schXG, schSH, schBG, schSD;
 const vnToday = () => new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
 const mkStudents = async (teacher, cls, prefix, n) => {
-  const rows = Array.from({ length: n }, (_, i) => [prefix + '.' + String(i + 1).padStart(2, '0'), 'Học Sinh ' + prefix.toUpperCase() + ' ' + (i + 1)]);
+const SO = ['Một','Hai','Ba','Bốn','Năm','Sáu','Bảy','Tám','Chín','Mười','Mười Một','Mười Hai','Mười Ba','Mười Bốn','Mười Lăm','Mười Sáu','Mười Bảy','Mười Tám','Mười Chín','Hai Mươi','Hai Mươi Một','Hai Mươi Hai','Hai Mươi Ba','Hai Mươi Bốn','Hai Mươi Lăm','Hai Mươi Sáu','Hai Mươi Bảy','Hai Mươi Tám','Hai Mươi Chín','Ba Mươi','Ba Mươi Một','Ba Mươi Hai','Ba Mươi Ba','Ba Mươi Bốn','Ba Mươi Lăm','Ba Mươi Sáu','Ba Mươi Bảy','Ba Mươi Tám','Ba Mươi Chín','Bốn Mươi','Bốn Mươi Một','Bốn Mươi Hai','Bốn Mươi Ba','Bốn Mươi Bốn','Bốn Mươi Lăm','Bốn Mươi Sáu','Bốn Mươi Bảy','Bốn Mươi Tám','Bốn Mươi Chín','Năm Mươi']; // so bang chu (muc 4: ten hien thi khong duoc chua chu so)
+  const rows = Array.from({ length: n }, (_, i) => [prefix + '.' + String(i + 1).padStart(2, '0'), 'Học Sinh ' + prefix.toUpperCase().replace(/[0-9]/g, '') + ' ' + SO[i]]);
   const b = await teacher('bulkStudents', { class_id: cls, rows, confirm: true });
   return rows.map((r, i) => ({ username: r[0], pass: b.rows[i].pass }));
 };

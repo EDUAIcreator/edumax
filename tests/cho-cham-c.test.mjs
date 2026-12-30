@@ -39,7 +39,7 @@ before(async () => {
   subToan = (await A('subjects')).find(s => s.name === 'Toán').id;
   clsA = (await A('saveClass', { name: '10A1', grade: 10 })).id;
   const mk = async (t, rows, classId) => { const r = await t('bulkStudents', { class_id: classId, rows, confirm: true }); for (const row of r.rows) { const c = client(); await loginAs(c, row.username, row.pass); S[row.username] = c; } return r.rows; };
-  await mk(A, [['hs-a1', 'Học Sinh A1'], ['hs-a2', 'Học Sinh A2'], ['hs-a3', 'Học Sinh A3'], ['hs-a4', 'Học Sinh A4']], clsA);
+  await mk(A, [['hs-a1', 'Học Sinh A Một'], ['hs-a2', 'Học Sinh A Hai'], ['hs-a3', 'Học Sinh A Ba'], ['hs-a4', 'Học Sinh A Bốn']], clsA);
   const examId = await mkExam(A, 'Đề chờ chấm C', [
     { id: 'qmc-01', type: 'mc', text: 'Câu 1: 1 + 1?', options: ['1', '2'], answer: 1 },
     { id: 'qe-01', type: 'essay', text: 'Câu 2 tự luận: năng lượng.', guide: 'năng lượng bảo toàn hiệu suất' },

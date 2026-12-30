@@ -30,13 +30,13 @@ before(async () => {
     for (const row of r.rows) { const c = client(); await loginAs(c, row.username, row.pass); S[row.username] = { c, id: db.prepare('SELECT id FROM users WHERE username=?').get(row.username).id }; }
     return r.rows;
   };
-  await mk([['hs-fresh', 'HS Chưa Làm Gì'], ['hs-done', 'HS Đã Nộp 1'], ['hs-doing', 'HS Đang Làm Dở']], cls['10A1']);
+  await mk([['hs-fresh', 'HS Chưa Làm Gì'], ['hs-done', 'HS Đã Nộp Một'], ['hs-doing', 'HS Đang Làm Dở']], cls['10A1']);
   await mk([['hs-2lop', 'HS Hai Lớp']], cls['10A1']);
   await GV('bulkStudents', { class_id: cls['10A2'], rows: [['hs-2lop', 'HS Hai Lớp']], link: [{ i: 0, id: S['hs-2lop'].id }], confirm: true });
   await mk([['hs-2k', 'HS Hai Khối']], cls['10A1']);
   await GV('bulkStudents', { class_id: cls['11D3'], rows: [['hs-2k', 'HS Hai Khối']], link: [{ i: 0, id: S['hs-2k'].id }], confirm: true });
-  await mk([['hs-11d2', 'HS 11D2']], cls['11D2']);
-  await mk([['hs-11d3', 'HS 11D3']], cls['11D3']);
+  await mk([['hs-11d2', 'HS Mười Một D Hai']], cls['11D2']);
+  await mk([['hs-11d3', 'HS Mười Một D Ba']], cls['11D3']);
   await mk([['hs-ao', 'HS Lớp Ảo']], cls['Lớp ảo']);
   await mk([['hs-noatt', 'HS Sẽ Rời Lớp']], cls['10A1']);
   const mkExam = async (title, grade) => (await GV('saveExam', { title, subject_id: subToan, grade, duration: 45, questions: Array.from({ length: 10 }, (_, i) => mc(`${title.replace(/\s/g, '')}-c${i + 1}`, i + 1)), groups: { mc: 10 }, status: 'ready' })).id;
@@ -191,9 +191,9 @@ test('i18n: khóa mới đủ VI+EN, tStr trả chuỗi (không hiện tên khó
   await setLang('vi');
 });
 
-test('phiên bản mới 2026.12.30-khanlamde.1', () => {
+test('phiên bản mới 2026.12.28-ten1tu.1', () => {
   const mob = readFileSync(join(process.cwd(), 'public/js/mobile.js'), 'utf8');
-  assert.ok(mob.includes("APP_VERSION = '2026.12.30-khanlamde.1'"));
+  assert.ok(mob.includes("APP_VERSION = '2026.12.28-ten1tu.1'"));
   const idx = readFileSync(join(process.cwd(), 'public/index.html'), 'utf8');
-  assert.equal((idx.match(/\?v=20261230-khanlamde1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
+  assert.equal((idx.match(/\?v=20261228-ten1tu1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
 });

@@ -24,7 +24,7 @@ before(async () => {
   const { pass } = await admin('createUser', { username: 'gv.a', name: 'GV A', role: 'teacher' }); await loginAs(A, 'gv.a', pass);
   const subs = await A('subjects'); subToan = subs.find(s => s.name === 'Toán').id;
   cls10 = (await A('saveClass', { name: '10A1', grade: 10 })).id;
-  const r = await A('bulkStudents', { class_id: cls10, rows: [['hs1', 'Học Sinh 1']], confirm: true });
+  const r = await A('bulkStudents', { class_id: cls10, rows: [['hs1', 'Học Sinh Một']], confirm: true });
   await loginAs(S, r.rows[0].username, r.rows[0].pass);
   // Đề ngân hàng 5 câu trắc nghiệm + đánh dấu vào ngân hàng đề hôm nay (để
   // chứng minh sweep cũng không tạo bộ đề nữa dù ngân hàng còn câu).
