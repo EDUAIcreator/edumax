@@ -90,11 +90,15 @@ test('trang lỗi đổi tiêu đề, không giữ tên đề cũ', () => {
 });
 
 /* ---------- Thanh dưới điện thoại ---------- */
-// Đánh giá đúng mảng NAV_S/NAV_T/MORE_* trong mobile.js (link/PATHS là tên dùng
-// trong file nên phải có sẵn dưới dạng biến thường khi eval).
+// NAV_S/NAV_T/MORE_*/CREATE trong mobile.js nay là HÀM trả mảng (song ngữ
+// toàn bộ f5149326, 27/12: nhãn tStr() phải tính lúc vẽ theo ngôn ngữ hiện
+// tại, không thể đóng cứng lúc nạp module). grab() eval ra hàm rồi GỌI.
+// link/PATHS/tStr là tên dùng trong file nên phải có sẵn dưới dạng biến
+// thường khi eval; tStr stub trả đúng khóa để assert nhãn theo khóa.
 const link = p => '#' + p;
 const PATHS = { today: '/hom-nay', classes: '/lop-hoc', klass: id => '/lop-hoc/' + id, users: '/nguoi-dung', review: '/duyet-de' };
-const grab = name => { const s = mobJs.slice(mobJs.indexOf(`const ${name} = [`)); return eval(s.slice(0, s.indexOf('];') + 2).replace(`const ${name} = `, '')); };
+const tStr = k => k;
+const grab = name => { const s = mobJs.slice(mobJs.indexOf(`const ${name} = `)); return eval(s.slice(0, s.indexOf('];') + 2).replace(`const ${name} = `, '')); };
 const NAV_S = grab('NAV_S'), NAV_T = grab('NAV_T');
 const MORE_S = grab('MORE_S'), MORE_T = grab('MORE_T'), MORE_A = grab('MORE_A');
 const litMob = (nav, more, p) => {
@@ -108,41 +112,47 @@ const litMob = (nav, more, p) => {
   return inMore ? ['more'] : [];
 };
 test('thanh dưới: mục đầu là Hôm nay, trỏ #/hom-nay, sáng ở cả / và /hom-nay', () => {
-  // Nhãn qua tStr() (chuỗi thường) — t() trả Raw object, gán vào template
-  // literal thường sẽ hiện "[object Object]" trên thanh dưới.
-  assert.ok(mobJs.includes('tStr(it.i18n)'), 'nhãn Hôm nay phải dịch bằng tStr(), không phải t()');
-  for (const nav of [NAV_S, NAV_T]) {
+  // Nhãn là chuỗi thường qua tStr() — t() trả Raw object, gán vào template
+  // literal thường sẽ hiện "[object Object]" trên thanh dưới. Từ song ngữ
+  // toàn bộ (f5149326) mỗi mục mang sẵn `label: tStr('khóa')` (không còn
+  // trường `i18n` + `tStr(it.i18n)` lúc vẽ), và ensureNav vẽ `${it.label}`.
+  assert.ok(mobJs.includes("label: tStr('mobile.today')"), 'mục Hôm nay phải có label: tStr(mobile.today)');
+  assert.ok(mobJs.includes('${it.label}'), 'thanh dưới phải vẽ ${it.label} (chuỗi thường), không phải t(it.i18n)');
+  assert.ok(!mobJs.includes('it.i18n'), 'mobile.js không còn dùng it.i18n (hình cũ đã bỏ)');
+  for (const nav of [NAV_S(), NAV_T()]) {
     assert.equal(nav[0].h, '/hom-nay');
-    assert.equal(nav[0].i18n, 'mobile.today');
+    assert.equal(nav[0].label, 'mobile.today');
     assert.ok(nav[0].match('/'), 'Hôm nay phải sáng ở /');
     assert.ok(nav[0].match('/hom-nay'), 'Hôm nay phải sáng ở /hom-nay');
     assert.ok(!nav[0].match('/lop-hoc'), 'Hôm nay không được sáng ở trang khác');
+    for (const x of nav) if (!x.plus) assert.equal(typeof x.label, 'string', 'nhãn mục thanh dưới phải là chuỗi thường, không phải Raw: ' + x.h);
   }
   // Hồi quy lỗi hai dấu # (R-024): h trong NAV KHÔNG được bắt đầu bằng '#'
   // vì template đã thêm '#' — href="##/..." khiến bấm thanh dưới rơi vào
   // trang "Không tìm thấy trang" (đã tái hiện bằng click thật trên Chromium).
-  for (const nav of [NAV_S, NAV_T]) for (const x of nav)
+  for (const nav of [NAV_S(), NAV_T()]) for (const x of nav)
     if (x.h) assert.ok(x.h.startsWith('/') && !x.h.startsWith('#'), 'h thanh dưới sai: ' + x.h);
 });
 test('thanh dưới: sáng đúng tối đa 1 mục ở mọi trang chính, cả mở bằng địa chỉ trực tiếp', () => {
+  const navT = NAV_T(), navS = NAV_S(), moreT = MORE_T(), moreS = MORE_S();
   const paths = ['/', '/hom-nay', '/lop-hoc', '/lop-hoc/abc', '/ky-thi', '/ky-thi/moi', '/ky-thi/abc', '/luyen-de', '/luyen/abc', '/ngan-hang/abc', '/tai-lieu', '/tai-lieu/abc', '/de/abc', '/de-hom-nay', '/xep-hang', '/bo-de/abc', '/thu-vien'];
   for (const p of paths) {
-    assert.ok(litMob(NAV_T, MORE_T, p).length <= 1, `GV sáng ${litMob(NAV_T, MORE_T, p)} ở ${p}`);
-    assert.ok(litMob(NAV_S, MORE_S, p).length <= 1, `HS sáng ${litMob(NAV_S, MORE_S, p)} ở ${p}`);
+    assert.ok(litMob(navT, moreT, p).length <= 1, `GV sáng ${litMob(navT, moreT, p)} ở ${p}`);
+    assert.ok(litMob(navS, moreS, p).length <= 1, `HS sáng ${litMob(navS, moreS, p)} ở ${p}`);
   }
-  assert.deepEqual(litMob(NAV_T, MORE_T, '/'), ['/hom-nay']);
-  assert.deepEqual(litMob(NAV_T, MORE_T, '/hom-nay'), ['/hom-nay']);
-  assert.deepEqual(litMob(NAV_S, MORE_S, '/hom-nay'), ['/hom-nay']);
-  assert.deepEqual(litMob(NAV_T, MORE_T, '/de/abc'), ['more'], 'trang đề thuộc "Đề của tôi" trong Thêm');
-  assert.deepEqual(litMob(NAV_T, MORE_T, '/nhap-word'), ['more']);
-  assert.deepEqual(litMob(NAV_T, MORE_T, '/luyen/abc'), ['more'], 'trang luyện thuộc "Ngân hàng đề chung" trong Thêm');
-  assert.deepEqual(litMob(NAV_S, MORE_S, '/luyen/abc'), ['/luyen-de']);
+  assert.deepEqual(litMob(navT, moreT, '/'), ['/hom-nay']);
+  assert.deepEqual(litMob(navT, moreT, '/hom-nay'), ['/hom-nay']);
+  assert.deepEqual(litMob(navS, moreS, '/hom-nay'), ['/hom-nay']);
+  assert.deepEqual(litMob(navT, moreT, '/de/abc'), ['more'], 'trang đề thuộc "Đề của tôi" trong Thêm');
+  assert.deepEqual(litMob(navT, moreT, '/nhap-word'), ['more']);
+  assert.deepEqual(litMob(navT, moreT, '/luyen/abc'), ['more'], 'trang luyện thuộc "Ngân hàng đề chung" trong Thêm');
+  assert.deepEqual(litMob(navS, moreS, '/luyen/abc'), ['/luyen-de']);
 });
 test('mọi link trong NAV/MORE/CREATE trên điện thoại đều khớp route hoặc redirect', () => {
   const hrefs = new Set();
-  for (const nav of [NAV_S, NAV_T]) for (const x of nav) if (x.h) hrefs.add(x.h.replace(/^#/, '').split('?')[0]);
-  for (const more of [MORE_S, MORE_T, MORE_A]) for (const [h] of more) hrefs.add(h.split('?')[0]);
-  const create = grab('CREATE');
+  for (const nav of [NAV_S(), NAV_T()]) for (const x of nav) if (x.h) hrefs.add(x.h.replace(/^#/, '').split('?')[0]);
+  for (const more of [MORE_S(), MORE_T(), MORE_A()]) for (const [h] of more) hrefs.add(h.split('?')[0]);
+  const create = grab('CREATE')();
   for (const [h] of create) hrefs.add(h.split('?')[0]);
   for (const h of hrefs) assert.ok(hit(h), 'link điện thoại chết: ' + h);
 });
@@ -177,7 +187,7 @@ test('banner trang chủ GV: link /nguoi-dung và /duyet-de chỉ admin thấy',
 test('index.html gắn ?v= vào file app để chẩn đoán cache', () => {
   for (const f of ['/style.css', '/mobile.css', '/theme.js', '/js/app.js', '/js/music.js'])
     assert.ok(indexHtml.includes(`${f}?v=`), 'thiếu ?v= ở ' + f);
-  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-the-duan.1'"), 'thiếu APP_VERSION trong mobile.js');
+  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-iphone2.1'"), 'thiếu APP_VERSION trong mobile.js');
   assert.ok(mobJs.includes('phiên bản ${APP_VERSION}'), 'mục Thêm chưa hiện số phiên bản');
 });
 test('khóa dịch mới có đủ cả hai ngôn ngữ', async () => {
