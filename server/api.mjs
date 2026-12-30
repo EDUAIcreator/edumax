@@ -28,6 +28,9 @@ import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
 import { deleteUsersCore, restoreUserCore, purgeUserCore, sweepTrashUsers, listTrash, userSummary, openAttemptInClass } from './trash-users.mjs';
+/* --- Điều chỉnh khối lớp (tính năng 1, 28/12): đổi khối/năm học nhiều
+ *  lớp, lên lớp cuối năm + hoàn tác 7 ngày. --- */
+import { bulkUpdateClasses, promotePreview, promoteClasses, listPromotions, undoPromotion, validSchoolYear, nameGradeWarn } from './khoilop.mjs';
 /* --- Xuất file (.xlsx): tạo file Excel thật từ cùng dữ liệu xuất CSV.
  * Dùng chung bộ tạo với trình duyệt (public/js/xlsx.js, Chloe gửi 27/12). --- */
 import { xlsx, xlsxSheets, sheetNames } from '../public/js/xlsx.js';
@@ -469,11 +472,25 @@ def('pinClass', ANY, (u, d) => {
 });
 def('saveClass', T, (u, d) => {
   const v = [str(d.name, 80, 'tên lớp'), str(d.school, 120), d.grade ? grd(d.grade) : null, str(d.descr, 1000)], color = classColor(d.color), icon = classIcon(d.icon);
-  if (d.id) { cls(u, d.id); run('UPDATE classes SET name=?,school=?,grade=?,descr=?,show_rank=?,color=?,icon=? WHERE id=?', ...v, !!d.show_rank, color, icon, d.id); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(d.id, v[1]); } catch (e) { console.error('school link', e); } return { id: d.id }; }
-  const id = uid(); run('INSERT INTO classes(id,teacher_id,name,school,grade,descr,code,created,color,icon) VALUES(?,?,?,?,?,?,?,?,?,?)', id, u.id, ...v, uniq(5, 'classes'), now(), color, icon); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(id, v[1]); } catch (e) { console.error('school link', e); } return { id };
+  /* --- Điều chỉnh khối lớp (tính năng 1): năm học của lớp (để trống =
+   *  suy ra từ ngày tạo như trước). Tên lớp ghi khối khác khối đã chọn
+   *  thì chỉ trả cờ cảnh báo — KHÔNG tự sửa tên. --- */
+  const year = d.school_year === undefined || d.school_year === null || String(d.school_year).trim() === '' ? null : validSchoolYear(d.school_year);
+  const warn = nameGradeWarn(v[0], v[2]);
+  if (d.id) { cls(u, d.id); run('UPDATE classes SET name=?,school=?,grade=?,descr=?,show_rank=?,color=?,icon=?,school_year=? WHERE id=?', ...v, !!d.show_rank, color, icon, year, d.id); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(d.id, v[1]); } catch (e) { console.error('school link', e); } return { id: d.id, nameGradeWarn: warn }; }
+  const id = uid(); run('INSERT INTO classes(id,teacher_id,name,school,grade,descr,code,created,color,icon,school_year) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, u.id, ...v, uniq(5, 'classes'), now(), color, icon, year); /* --- Bảng vàng (phần 4): gắn lớp với trường chuẩn khi tên trường khớp chính xác (không dấu). --- */ try { linkClassSchoolByText(id, v[1]); } catch (e) { console.error('school link', e); } return { id, nameGradeWarn: warn };
 });
 def('newClassCode', T, (u, d) => { cls(u, d.id); run('UPDATE classes SET code=? WHERE id=?', uniq(5, 'classes'), d.id); });
 def('archiveClass', T, (u, d) => { cls(u, d.id); run('UPDATE classes SET archived=1-archived WHERE id=?', d.id); });
+/* --- Điều chỉnh khối lớp (tính năng 1, 28/12): đổi khối/năm học nhiều
+ *  lớp cùng lúc; lên lớp cuối năm (xem trước → xác nhận) + hoàn tác
+ *  trong 7 ngày. Quyền: giáo viên chủ nhiệm lớp của mình, quản trị viên
+ *  mọi lớp (kiểm tra trong khoilop.mjs). --- */
+def('bulkUpdateClasses', T, (u, d) => bulkUpdateClasses(u, d));
+def('promotePreview', T, (u, d) => promotePreview(u, d));
+def('promoteClasses', T, (u, d) => promoteClasses(u, d));
+def('promoteHistory', T, (u, d) => listPromotions(u, d));
+def('undoPromotion', T, (u, d) => undoPromotion(u, d));
 /** Điểm cao nhất của từng em ở từng bộ đề đã giao cho lớp. */
 function classScores(cid) {
   const JC = '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)';

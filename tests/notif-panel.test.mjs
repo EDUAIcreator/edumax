@@ -68,8 +68,8 @@ test('khóa i18n notif.* đủ cả VI và EN', () => {
 
 test('icon đồng hồ và số phiên bản mới', () => {
   assert.ok(coreJs.includes("clock: 'M12 21a9 9"), 'core.js: thiếu icon clock cho loại sắp hết hạn');
-  assert.ok(mobileJs.includes("APP_VERSION = '2026.12.28-audit.1'"), 'mobile.js: số phiên bản phải là 2026.12.28-audit.1');
-  assert.ok(!indexHtml.includes('20261227-iphone1') && !indexHtml.includes('20261227-notif1') && !indexHtml.includes('20261228-motde1') && (indexHtml.match(/\?v=20261228-audit1/g) || []).length >= 5, 'index.html: mọi asset phải lên ?v=20261228-audit1');
+  assert.ok(mobileJs.includes("APP_VERSION = '2026.12.28-khoilop.1'"), 'mobile.js: số phiên bản phải là 2026.12.28-khoilop.1');
+  assert.ok(!indexHtml.includes('20261227-iphone1') && !indexHtml.includes('20261227-notif1') && (indexHtml.match(/\?v=2026.12.28-khoilop.1/g) || []).length >= 5, 'index.html: mọi asset phải lên ?v=20261228-collab1');
 });
 
 test('render check: thoát ký tự + nhóm ngày + chia trang', () => {

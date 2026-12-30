@@ -39,11 +39,29 @@ export const classColorIdx = c => {
 export const classColor = c => CLASS_COLORS[classColorIdx(c)];
 export const classIconName = c => CLASS_ICONS.includes(c.icon) ? c.icon : 'cls';
 export const joinUrl = code => `https://edumax.id.vn/#/lop-hoc?code=${code}`;
-/* Năm học suy ra từ ngày tạo lớp: năm học bắt đầu 01/09 (vd tạo 12/2026 → 2026–2027). */
+/* Năm học của lớp: cột school_year đã lưu thắng (tính năng 1); chưa có
+ *  thì suy ra từ ngày tạo lớp: năm học bắt đầu 01/09 (vd tạo 12/2026 →
+ *  2026–2027). */
 export const schoolYearOf = c => {
+  if (c && String(c.school_year || '').trim()) return String(c.school_year).trim();
   const d = new Date((c.created || Date.now()) + 7 * 36e5), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
   const start = m >= 9 ? y : y - 1;
   return `${start}–${start + 1}`;
+};
+/* Khối ghi trong tên lớp ("10A1" → 10, "A1" → null) — dùng cho cảnh báo
+ *  tên/khối lệch (tính năng 1): chỉ cảnh báo, không tự sửa tên. */
+export const nameGradeOf = name => {
+  const m = String(name || '').match(/(?:^|\D)(6|7|8|9|10|11|12)(?!\d)/);
+  return m ? +m[1] : null;
+};
+export const nameGradeMismatch = (name, grade) => { const g = nameGradeOf(name); return grade !== null && grade !== undefined && grade !== '' && g !== null && g !== +grade; };
+export const gradeLabel = g => (g === null || g === undefined || g === '' ? ts('khoilop.grade_unspecified') : ts('core.grade', { grade: g }));
+/* Năm học kế tiếp ("2026–2027" → "2027–2028"). */
+export const nextSchoolYear = y => {
+  const m = String(y || '').match(/(\d{4})\D+(\d{4})/);
+  if (!m) return y || '';
+  const s = +m[1] + 1;
+  return `${s}–${s + 1}`;
 };
 
 /* ---------- Thẻ lớp (danh sách) ---------- */
@@ -182,3 +200,79 @@ export async function loadOverview(id, box) {
   }
 }
 export const retryOverview = async (id, box) => loadOverview(id, box);
+
+/* ================= Điều chỉnh khối lớp — lên lớp cuối năm (tính năng 1) =================
+ *  Wizard một hộp thoại, hai bước: (1) chọn lớp → (2) xem trước từng lớp
+ *  (tên mới sửa được, học sinh bỏ chọn thì ở lại lớp cũ) → xác nhận.
+ *  Lớp 12 chỉ lưu trữ, không tạo lớp mới. Học sinh đang làm bài thi thì
+ *  lớp đó bị chặn ở bước xem trước. Bài làm + điểm giữ nguyên (gắn với
+ *  tài khoản, không gắn với lớp). */
+const promotePickBody = list => html`<p class="mut">${t('khoilop.pick_hint')}</p>
+  <div class="kl-pick">${list.map(c => html`<label class="chk kl-pick-row"><input type="checkbox" name="cls:${c.id}" ${c.grade === null || c.grade === undefined ? 'disabled' : 'checked'}><span><b>${c.name}</b> <span class="mut sm">· ${gradeLabel(c.grade)} · ${t('class.school_year', { year: schoolYearOf(c) })} · ${ts('class.students_count', { count: c.students })}</span>${c.grade === null || c.grade === undefined ? html`<br><span class="mut sm">${t('khoilop.no_grade_note')}</span>` : ''}${c.grade >= 12 ? html`<br><span class="mut sm">${t('khoilop.grade12_note')}</span>` : ''}</span></label>`)}</div>`;
+const promotePreviewBody = pv => html`<p class="note">${t('khoilop.preview_note')}</p>
+  ${pv.items.map(it => it.blocked ? html`<div class="card kl-pv"><div class="row sp"><b>${it.old.name}</b>${tag(t('khoilop.blocked'), 'warn')}</div><p class="mut sm">${it.blocked}</p></div>`
+    : it.archive_only ? html`<div class="card kl-pv"><div class="row sp"><b>${it.old.name}</b>${tag(t('khoilop.archived_only'), '')}</div><p class="mut sm">${t('khoilop.grade12_note')} · ${ts('class.students_count', { count: it.students.length })}</p><input type="hidden" name="arc:${it.old.id}" value="1"></div>`
+    : html`<div class="card kl-pv">
+      <div class="row sp"><b>${it.old.name}</b><span class="mut sm">${gradeLabel(it.old.grade)} → ${gradeLabel(it.new_grade)}</span></div>
+      <div class="fg"><label class="f"><span>${t('khoilop.new_name')}</span><input name="nm:${it.old.id}" value="${it.new_name}" maxlength="80"></label>
+      <label class="f"><span>${t('khoilop.new_year')}</span><input name="yr:${it.old.id}" value="${it.new_year}" maxlength="9"></label></div>
+      <p class="mut sm">${t('khoilop.exclude_hint')}</p>
+      <div class="kl-students">${it.students.map(s => html`<label class="chk"><input type="checkbox" name="mv:${it.old.id}:${s.id}" checked><span>${s.name} <span class="mut sm">${s.username}</span></span></label>`)}</div>
+      <p class="mut sm">${ts('class.students_count', { count: it.students.length })}</p>
+    </div>`)}
+  <p><button type="button" class="btn min" data-a="back">← ${t('khoilop.back')}</button></p>`;
+export function openPromoteWizard(list, onDone) {
+  const act = list.filter(c => !c.archived);
+  if (!act.length) { toast(ts('khoilop.no_classes'), true); return; }
+  let phase = 1, pv = null, dlg = null;
+  const body = () => phase === 1 ? promotePickBody(act) : promotePreviewBody(pv);
+  dlg = modal({
+    title: tStr('khoilop.title'), wide: true, okText: tStr('khoilop.preview'),
+    body: body(),
+    acts: {
+      back: () => { phase = 1; pv = null; put($('.bd', dlg), body()); const b = $('footer .pri', dlg); if (b) b.textContent = tStr('khoilop.preview'); },
+    },
+    ok: async d => {
+      if (phase === 1) {
+        const ids = act.filter(c => d['cls:' + c.id]).map(c => c.id);
+        if (!ids.length) { toast(ts('khoilop.pick_none'), true); return false; }
+        pv = await api('promotePreview', { class_ids: ids });
+        phase = 2; put($('.bd', dlg), body());
+        const b = $('footer .pri', dlg); if (b) b.textContent = tStr('khoilop.confirm');
+        return false;
+      }
+      const items = [];
+      for (const it of pv.items) {
+        if (it.blocked) continue;
+        if (it.archive_only) { items.push({ old_id: it.old.id, new_name: null, excluded: [] }); continue; }
+        const moved = it.students.filter(s => d['mv:' + it.old.id + ':' + s.id]);
+        items.push({ old_id: it.old.id, new_name: d['nm:' + it.old.id], school_year: d['yr:' + it.old.id], excluded: it.students.filter(s => !moved.includes(s)).map(s => s.id) });
+      }
+      if (!items.length) { toast(ts('khoilop.pick_none'), true); return false; }
+      const r = await api('promoteClasses', { items });
+      toast(ts('khoilop.done', { count: r.items.length }));
+      if (onDone) onDone(r);
+    },
+  });
+  return dlg;
+}
+/* Lịch sử lên lớp + hoàn tác trong 7 ngày (tính năng 1). */
+export async function openPromoteHistory(onDone) {
+  const h = await api('promoteHistory', {});
+  const dlg = modal({
+    title: tStr('khoilop.history'), wide: true, cancel: tStr('common.close'), ok: null,
+    body: html`${h.items.length ? html`<div class="kl-hist">${h.items.map(p => html`<div class="card"><div class="row sp"><b>${day(p.created)}</b><span>${p.undone ? tag(t('khoilop.undone'), '') : p.can_undo ? tag(ts('khoilop.undo_until', { date: day(p.expires_at) }), 'warn') : tag(t('khoilop.undo_expired'), '')}</span></div>
+      <ul class="list">${p.summary.map(s => html`<li><div class="grow"><b>${s.old_name} → ${s.new_name || tStr('khoilop.archived_only')}</b><span class="sub">${ts('khoilop.move_count', { moved: s.moved, stayed: s.stayed })}${s.archived_old ? ' · ' + tStr('khoilop.old_archived') : ''}</span></div></li>`)}</ul>
+      ${p.can_undo ? html`<button type="button" class="btn" data-a="undo" data-i="${p.id}">${t('khoilop.undo')}</button>` : ''}</div>`)}</div>` : html`<p class="mut">${t('khoilop.no_history')}</p>`}`,
+    acts: {
+      undo: async b => {
+        const r = await api('undoPromotion', { id: b.dataset.i });
+        toast(ts('khoilop.undo_done'));
+        if (r.kept_new?.length) toast(ts('khoilop.undo_kept', { names: r.kept_new.join(', ') }), true);
+        dlg.close();
+        if (onDone) onDone();
+      },
+    },
+  });
+  return dlg;
+}

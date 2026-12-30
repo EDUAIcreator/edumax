@@ -1137,3 +1137,18 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
   .lib-card .lib-acts{margin-top:10px}
   .lib-card .lib-acts .ic{margin-left:auto}
 }
+/* ================= Điều chỉnh khối lớp (tính năng 1, 28/12) — bắt đầu ================= */
+.lh-group-h{margin:18px 2px 10px;font-size:15px}
+.lh-selwrap{position:relative}
+.lh-sel{position:absolute;top:10px;left:10px;z-index:3;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 6px;box-shadow:var(--sh);margin:0}
+.lh-sel span{display:none}
+.lh-bulkbar{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
+.lh-bulkbar .f{margin:0;min-width:140px;flex:1 1 160px}
+.kl-pick{display:grid;gap:8px}
+.kl-pick-row{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kl-pv{margin-bottom:12px}
+.kl-students{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 12px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.kl-students .chk{margin-bottom:6px}
+.kl-hist .card{margin-bottom:12px}
+@media(max-width:480px){.lh-bulkbar{position:static}.lh-sel{top:6px;left:6px}}
+/* ================= Điều chỉnh khối lớp (tính năng 1, 28/12) — hết ================= */

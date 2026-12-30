@@ -166,6 +166,13 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='dob'").get
 if (!db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='color'").get()) db.exec("ALTER TABLE classes ADD COLUMN color INTEGER");
 if (!db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='icon'").get()) db.exec("ALTER TABLE classes ADD COLUMN icon TEXT");
 db.exec(`CREATE TABLE IF NOT EXISTS class_pins(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, created INTEGER, PRIMARY KEY(user_id, class_id))`);
+/* --- Điều chỉnh khối lớp (tính năng 1, 28/12): năm học của lớp (dạng
+   "2026–2027", NULL = suy ra từ ngày tạo như trước) + sổ ghi các lần lên
+   lớp cuối năm để hoàn tác trong 7 ngày (data JSON: lớp cũ/mới, học sinh
+   đã chuyển/ở lại, bài đã sao liên kết). Sao lưu trước khi thêm cột:
+   node scripts/backup.mjs --force. --- */
+if (!db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='school_year'").get()) db.exec("ALTER TABLE classes ADD COLUMN school_year TEXT");
+db.exec(`CREATE TABLE IF NOT EXISTS class_promotions(id TEXT PRIMARY KEY, by_id TEXT REFERENCES users(id), created INTEGER, data TEXT NOT NULL, undone INTEGER DEFAULT 0, undone_at INTEGER)`);
 /* --- Song ngữ (phần a): ngôn ngữ giao diện theo tài khoản ('vi' mặc định),
  *  để máy khác cũng đúng. Tài khoản cũ chưa có thì mặc định 'vi'.
  *  Sao lưu trước khi thêm cột: node scripts/backup.mjs --force. --- */
