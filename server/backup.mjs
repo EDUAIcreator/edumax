@@ -35,6 +35,10 @@ export function runBackup(force = false) {
   // chủ đang chạy mà không cần dừng máy chủ (đã thử thật với 2 kết nối).
   const src = new DatabaseSync(join(DATA, 'edumax.db'));
   try { src.exec('PRAGMA busy_timeout=10000'); src.exec(`VACUUM INTO '${esc(join(tmp, 'edumax.db'))}'`); } finally { src.close(); }
+  // R-021: thư mục files có thể vắng mặt (db.mjs chỉ tạo lúc khởi động) —
+  // cpSync ném ENOENT lstat khi nguồn không tồn tại, làm backupNow 500.
+  // Tạo lại thư mục trống trước khi chép: bản sao lưu vẫn đầy đủ.
+  mkdirSync(FILES, { recursive: true });
   cpSync(FILES, join(tmp, 'files'), { recursive: true });
   const manifest = { name, created: Date.now(), counts: manifestCounts(), diskFiles: diskFiles() };
   writeFileSync(join(tmp, 'manifest.json'), JSON.stringify(manifest, null, 2));

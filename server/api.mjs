@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { all, one, run, uid, now, tx, FILES, ROOT } from './db.mjs';
 import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log, validFullName, foldName } from './auth.mjs';
 import { avatarDescriptor } from './avatar.mjs'; /* --- Lớp học (a): chỉ avatarDescriptor, chưa triển khai toàn bộ Ảnh đại diện --- */
-import { grade, examProblems, problems, split, branches, activeQs, answered, percent } from './grading.mjs';
+import { grade, examProblems, problems, split, branches, activeQs, answered, percent, normQuestions, normGroups } from './grading.mjs';
 import { suggestEssay, validPoints, scoreRubricPartial } from './grade-room.mjs'; /* --- Phòng chấm (phần B, 28/12): gợi ý máy + kiểm tra điểm nháp --- */
 import { workMs, workMsMap, workIncomplete, formatWork, ensureSession, closeSession, openSessionOf, sessionsOf, deadlineBase } from './attempt-time.mjs'; /* --- Chờ chấm C (phần B, 28/12): thời gian làm theo phiên --- */
 import { gradeStateOfAttempt, gradeStateOfEssay, refreshGradeStateAttempt, refreshGradeStateEssay } from './grade-state.mjs'; /* --- Chờ chấm C (28/12): một quy tắc trạng thái chấm duy nhất (xem server/grade-state.mjs) --- */
@@ -889,13 +889,13 @@ function cleanQs(u, list) {
     // trong trình soạn sẽ xóa warn ở client (exam.js) rồi lưu lại không còn warn.
     if (Array.isArray(q.warn) && q.warn.includes('Có công thức hoặc hình cần làm lại')) r.warn = ['Có công thức hoặc hình cần làm lại'];
     if (q.type === 'mc' || q.type === 'tf') r.options = (Array.isArray(q.options) ? q.options : []).slice(0, 8).map(big);
-    if (q.type === 'mc') r.answer = Number.isInteger(q.answer) ? q.answer : null; if (q.type === 'tf') r.answer = (Array.isArray(q.answer) ? q.answer : []).slice(0, 8).map(x => typeof x === 'boolean' ? x : null); if (q.type === 'short') r.answer = str(q.answer, 1000); if (q.type === 'essay') { r.guide = big(q.guide); const p = Number(q.pts); r.pts = Number.isFinite(p) ? Math.max(0, Math.min(10, Math.round(p * 100) / 100)) : null; } return r;
+    if (q.type === 'mc') r.answer = Number.isInteger(q.answer) ? q.answer : null; if (q.type === 'tf') r.answer = (Array.isArray(q.answer) ? q.answer : []).slice(0, 8).map(x => typeof x === 'boolean' ? x : null); if (q.type === 'short') r.answer = str(q.answer, 1000); if (q.type === 'essay') { r.guide = big(q.guide); /* R-022: ô điểm để trống (null/không có/chuỗi rỗng) là "chia đều phần còn lại", KHÔNG phải 0 — Number(null) = 0 trước đây biến câu chưa ghi điểm thành 0 điểm rồi essayPointProblems báo lệch. Chỉ chuỗi số thật mới thành điểm. */ const raw = q.pts, blank = raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === ''), p = blank ? null : Number(raw); r.pts = (p === null || !Number.isFinite(p)) ? null : Math.max(0, Math.min(10, Math.round(p * 100) / 100)); } return r;
   });
 }
 const cleanG = g => Object.fromEntries(Object.entries(g || {}).filter(([k]) => /^(mc|tf|short|essay)(_ICT|_CS)?$/.test(k)).map(([k, v]) => [k, Math.max(0, Math.min(10, Math.round(Number(v || 0) * 100) / 100)) || 0]));
 /* --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): thứ tự phần I → IV. --- */
 const TORD = { mc: 0, tf: 1, short: 2, essay: 3 };
-def('exam', T, (u, d) => { const e = exam(u, d.id); return { ...e, questions: J(e.questions), groups: J(e.groups), share_meta: J(e.share_meta), subject: one('SELECT name FROM subjects WHERE id=?', e.subject_id)?.name, used: one('SELECT count(DISTINCT contest_id) n FROM sets WHERE exam_id=? AND contest_id IS NOT NULL', e.id).n, source: e.source_file && one('SELECT id,name FROM files WHERE id=? AND deleted IS NULL', e.source_file), problems: examProblems(J(e.questions), J(e.groups)) }; });
+def('exam', T, (u, d) => { const e = exam(u, d.id); const qs = normQuestions(J(e.questions)), gs = normGroups(J(e.groups)); return { ...e, questions: qs, groups: gs, share_meta: J(e.share_meta) || {}, subject: one('SELECT name FROM subjects WHERE id=?', e.subject_id)?.name, used: one('SELECT count(DISTINCT contest_id) n FROM sets WHERE exam_id=? AND contest_id IS NOT NULL', e.id).n, source: e.source_file && one('SELECT id,name FROM files WHERE id=? AND deleted IS NULL', e.source_file), problems: examProblems(qs, gs) }; });
 def('saveExam', T, (u, d) => {
   const qs = cleanQs(u, d.questions), g = cleanG(d.groups), ready = d.status === 'ready'; const title = str(d.title, 200, 'tên đề');
   // --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): lưu câu theo thứ tự
@@ -909,7 +909,7 @@ def('saveExam', T, (u, d) => {
   const id = uid(), t = now(); run('INSERT INTO exams(id,owner,title,subject_id,grade,duration,folder_id,status,questions,groups,source_file,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, ...v, d.source_file || null, t, t); return { id, updated: t, questions: qs };
 });
 def('draftExam', T, (u, d) => { exam(u, d.id); run("UPDATE exams SET status='draft',share='none',updated=? WHERE id=?", now(), d.id); });
-def('copyExam', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.id); if (!e || (e.owner !== u.id && !adm(u) && !bankOk(u, e))) deny(); const id = uid(), t = now(); run('INSERT INTO exams(id,owner,title,subject_id,grade,duration,status,questions,groups,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, u.id, e.title.slice(0, 180) + ' (bản sao)', e.subject_id, e.grade, e.duration, e.status, JSON.stringify(J(e.questions).map(q => ({ ...q, id: uid() }))), e.groups, t, t); return { id }; });
+def('copyExam', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.id); if (!e || (e.owner !== u.id && !adm(u) && !bankOk(u, e))) deny(); const id = uid(), t = now(); run('INSERT INTO exams(id,owner,title,subject_id,grade,duration,status,questions,groups,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, u.id, e.title.slice(0, 180) + ' (bản sao)', e.subject_id, e.grade, e.duration, e.status, JSON.stringify(normQuestions(J(e.questions)).map(q => ({ ...q, id: uid() }))), e.groups, t, t); return { id }; });
 def('trashItem', T, (u, d) => { const t = { exam: 'exams', file: 'files', material: 'materials' }[d.kind]; if (!t) deny(); own(u, t, d.id); run(`UPDATE ${t} SET deleted=? WHERE id=?`, now(), d.id); if (t === 'exams') run("UPDATE exams SET share='none' WHERE id=?", d.id); });
 def('trash', T, u => [...all("SELECT id,title name,deleted,'exam' kind FROM exams WHERE owner=? AND deleted IS NOT NULL", u.id), ...all("SELECT id,name,deleted,'file' kind FROM files WHERE owner=? AND kind='word' AND deleted IS NOT NULL", u.id), ...all("SELECT id,title name,deleted,'material' kind FROM materials WHERE owner=? AND deleted IS NOT NULL", u.id)].sort((a, b) => b.deleted - a.deleted));
 def('restoreItem', T, (u, d) => { const t = { exam: 'exams', file: 'files', material: 'materials' }[d.kind]; if (!t) deny(); own(u, t, d.id); run(`UPDATE ${t} SET deleted=NULL WHERE id=?`, d.id); if (t === 'exams') run("UPDATE exams SET status='draft' WHERE id=?", d.id); });
@@ -960,7 +960,7 @@ def('applyFormulaFix', T, (u, d) => {
 /* ---------- Ngân hàng đề ---------- */
 def('shareExam', T, (u, d) => { const e = exam(u, d.id); if (d.cancel) return void run("UPDATE exams SET share='none' WHERE id=?", e.id); if (e.status !== 'ready') throw new E('Đề cần ở trạng thái Sẵn sàng giao bài.'); if (!['Luyện bài', 'Kiểm tra chương', 'Giữa kỳ', 'Cuối kỳ', 'Khác'].includes(d.kind) || !['teacher', 'student'].includes(d.scope)) throw new E('Thông tin chia sẻ chưa đủ.'); run("UPDATE exams SET share='pending',share_meta=? WHERE id=?", JSON.stringify({ topic: str(d.topic, 120), kind: d.kind, book: str(d.book, 60), scope: d.scope }), e.id); notifyAdmins('pending', 'Đề chờ duyệt chia sẻ', `Đề “${e.title}” đang chờ duyệt để vào ngân hàng chung.`, e.id); });
 def('bank', ANY, u => { const sv = new Set(all("SELECT item_id FROM saved WHERE user_id=? AND kind='exam'", u.id).map(x => x.item_id)); return all("SELECT e.id,e.title,e.grade,e.duration,e.share,e.deleted,e.share_meta,e.updated,json_array_length(e.questions) count,s.name subject,o.name author FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.share='approved' AND e.deleted IS NULL ORDER BY e.updated DESC").filter(e => bankOk(u, e)).map(e => ({ ...e, meta: J(e.share_meta), share_meta: undefined, saved: sv.has(e.id) })); });
-def('bankExam', T, (u, d) => { const e = one('SELECT e.*,o.name author,s.name subject FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id=? AND e.deleted IS NULL', d.id); if (!e || !(bankOk(u, e) || (adm(u) && e.share === 'pending'))) deny(); return { ...e, questions: J(e.questions), groups: J(e.groups), meta: J(e.share_meta) }; });
+def('bankExam', T, (u, d) => { const e = one('SELECT e.*,o.name author,s.name subject FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id=? AND e.deleted IS NULL', d.id); if (!e || !(bankOk(u, e) || (adm(u) && e.share === 'pending'))) deny(); return { ...e, questions: normQuestions(J(e.questions)), groups: normGroups(J(e.groups)), meta: J(e.share_meta) || {} }; });
 def('review', 'a', () => ({ exams: all("SELECT e.id,e.title,e.grade,e.share_meta,o.name author,s.name subject,json_array_length(e.questions) count FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.share='pending' AND e.deleted IS NULL").map(e => ({ ...e, meta: J(e.share_meta) })), reports: all('SELECT r.*,e.title,u.name FROM reports r JOIN exams e ON e.id=r.exam_id JOIN users u ON u.id=r.user_id WHERE r.done=0 ORDER BY r.created DESC') }));
 def('reviewExam', 'a', (u, d) => { const e = one("SELECT * FROM exams WHERE id=? AND share IN('pending','approved')", d.id); if (!e) deny(); run('UPDATE exams SET share=?,share_meta=? WHERE id=?', d.ok ? 'approved' : 'rejected', JSON.stringify({ ...J(e.share_meta), note: d.ok ? '' : str(d.note, 500, 'lý do trả lại') }), e.id); log(u, d.ok ? 'duyệt đề' : 'trả lại đề', e.id); });
 def('reportExam', ANY, (u, d) => { const e = one('SELECT * FROM exams WHERE id=?', d.id); if (!e || !bankOk(u, e)) deny(); limit('rep' + u.id, 20, 36e5); run('INSERT INTO reports(id,exam_id,user_id,body,created) VALUES(?,?,?,?,?)', uid(), e.id, u.id, str(d.body, 1000, 'nội dung lỗi'), now()); });
@@ -1088,7 +1088,7 @@ def('previewAsStudent', T, (u, d) => {
 const when = v => { if (!v) return null; const n = Number(v); if (!Number.isFinite(n)) throw new E('Thời gian không hợp lệ.'); return n; };
 function rules(d) { const o = when(d.open_at), c = when(d.close_at); if (o && c && c <= o) throw new E('Giờ đóng phải sau giờ mở.'); if (!['log', 'full', 'none'].includes(d.monitor)) throw new E('Chế độ giám sát không hợp lệ.'); if (!['after', 'closed', 'never'].includes(d.reveal)) throw new E('Cách công bố đáp án không hợp lệ.'); return [str(d.title, 200, 'tên kỳ thi'), o, c, int(d.max_attempts, 1, 20, 'Số lượt làm'), d.monitor, d.reveal]; }
 // --- Đề hôm nay (phần 2): liệt kê cột rõ ràng để thêm cột sets.shuffle không làm vỡ INSERT ---
-const snap = (e, cid, pos, dur) => { const { content, keys } = split(J(e.questions)), id = uid(); run('INSERT INTO sets(id,contest_id,exam_id,ver,title,subject_id,duration,content,answers,groups,pos) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, cid, e.id, e.updated, e.title, e.subject_id, dur || e.duration, JSON.stringify(content), JSON.stringify(keys), e.groups, pos); return id; };
+const snap = (e, cid, pos, dur) => { const { content, keys } = split(normQuestions(J(e.questions))), id = uid(); run('INSERT INTO sets(id,contest_id,exam_id,ver,title,subject_id,duration,content,answers,groups,pos) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, cid, e.id, e.updated, e.title, e.subject_id, dur || e.duration, JSON.stringify(content), JSON.stringify(keys), e.groups, pos); return id; };
 def('createContest', T, (u, d) => {
   const [title, o, c, max, mon, rev] = rules(d); if (c && c <= now()) throw new E('Giờ đóng phải ở tương lai.'); if (!d.sets?.length || d.sets.length > 10) throw new E('Vui lòng chọn từ 1 đến 10 bộ đề.');
   // --- Giao cho nhiều lớp (Phần A): chỉ lớp mình phụ trách, chưa lưu trữ; giờ riêng từng lớp ---
@@ -1114,7 +1114,7 @@ def('createContest', T, (u, d) => {
   if (badAssign.length) throw new E('Đề có câu không hiển thị được, chưa giao bài:\n' + badAssign.slice(0, 10).join('\n'));
   const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,music_off,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, d.music_off ? 1 : 0 /* Nhạc nền: giáo viên chọn tắt nhạc khi làm bài này */, now()); for (const cid of classIds) { const t = times.get(cid); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', id, cid, t?.open_at ?? null, t?.close_at ?? null); } ex.forEach(([e, t], i) => snap(e, id, i, t)); });
   // --- Làm đề (Phần 1): lưu cấu hình kỳ thi (mẫu, lượt làm, định hướng, công bố riêng từng mục) ---
-  if (d.config) saveConfig(id, normalizeConfig(d.config, { reveal: rev }));
+  if (d.config) saveConfig(id, normalizeConfig(d.config, { reveal: rev, max_attempts: max })); // R-001: config {} lấy theo cột max_attempts
   for (const cid of classIds) notifyMembers(cid, 'contest', `Bài mới: ${title}`, `${u.name} vừa giao bài “${title}”.`, id);
   // --- Cập nhật nhanh (Mở đề bước 3): báo cho học sinh các lớp này biết bài đổi. ---
   bumpClassVersions(classIds);
@@ -1132,7 +1132,11 @@ def('updateContest', T, (u, d) => {
      * kỳ thi không gửi music_off nên không được reset cờ về 0). --- */
     if (d.music_off !== undefined) run('UPDATE contests SET music_off=? WHERE id=?', d.music_off ? 1 : 0, x.id);
     // --- Làm đề (Phần 1): đổi cấu hình chỉ áp dụng cho lượt làm mới; lượt đang làm giữ bản chụp cũ ---
-    if (d.config) saveConfig(x.id, normalizeConfig(d.config, { reveal: rev }));
+    // R-001: config gửi lên không ghi lượt làm thì lấy theo cột max_attempts;
+    // modal "Cài đặt kỳ thi" chỉ đổi cột (không gửi config) nên đồng bộ luôn
+    // lượt làm trong cấu hình đã lưu theo cột mới, kẻo sửa cột mà không có hiệu lực.
+    if (d.config) saveConfig(x.id, normalizeConfig(d.config, { reveal: rev, max_attempts: max }));
+    else { const row = one('SELECT config FROM contest_config WHERE contest_id=?', x.id); if (row) saveConfig(x.id, { ...normalizeConfig(JSON.parse(row.config || '{}'), { reveal: rev }), max_attempts: max }); }
     if (times) for (const [cid, t] of times) run('UPDATE contest_classes SET open_at=?,close_at=? WHERE contest_id=? AND class_id=?', t.open_at, t.close_at, x.id, cid);
     const xc = one('SELECT * FROM contests WHERE id=?', x.id);
     for (const a of all("SELECT a.id,a.started,s.duration FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", x.id)) {
@@ -1298,7 +1302,12 @@ def('checkAnswer', S, (u, d) => {
   const g = q.type + (q.branch && q.branch !== 'common' ? '_' + q.branch : ''), groups = J(s.groups), n = qs.filter(x => x.type === q.type && (x.branch || 'common') === (q.branch || 'common')).length;
   return { pct, correct: pct === 100, partial: pct > 0 && pct < 100, max: Math.round(Number(groups[g] || 0) / Math.max(1, n) * 100) / 100, pts: Math.round(Number(groups[g] || 0) / Math.max(1, n) * pct) / 100, explain: keys[q.id]?.explain || q.explain || '' };
 });
-function practiceExam(u, id) { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', id); if (!e || e.status !== 'ready' || !(e.owner === u.id || adm(u) || bankOk(u, e) || linked(e.id))) deny(); return e; }
+/* --- "Đề của tôi" (27/12): đề trong bộ đề thì học sinh được luyện — bộ đề
+ * chia sẻ bằng link (setDetail không kiểm tra chủ sở hữu), nên thành viên
+ * của bộ đề cũng là một cách "được xem đề" như ngân hàng/liên kết học liệu.
+ * Không có điều này, học sinh bấm "Bắt đầu luyện" trong bộ đề sẽ 404. --- */
+const inExamSet = id => all('SELECT items FROM exam_sets').some(r => { try { return (JSON.parse(r.items) || []).some(it => it.exam_id === id); } catch { return false; } });
+function practiceExam(u, id) { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', id); if (!e || e.status !== 'ready' || !(e.owner === u.id || adm(u) || bankOk(u, e) || linked(e.id) || inExamSet(e.id))) deny(); return e; }
 def('startPractice', ANY, (u, d) => { const e = practiceExam(u, d.id); return tx(() => { const s = one('SELECT id FROM sets WHERE exam_id=? AND contest_id IS NULL AND ver=?', e.id, e.updated)?.id || snap(e, null, 0); return begin(u, setOf(s), u.role === 'student' ? 'practice' : 'trial', d.branch, now() + e.duration * 6e4); }); });
 const mine = (u, id) => { const a = fresh(id); if (!a || a.user_id !== u.id) deny(); return a; };
 /* --- Lỗi khẩn 30/12 (khan-lamde): một id lạ trong attempts.ord từng làm sập
@@ -2835,7 +2844,7 @@ def('getContestConfig', T, (u, d) => {
   return { config: configOf(c), started: one("SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest'", c.id).n };
 });
 def('saveContestConfig', T, (u, d) => {
-  const c = contest(u, d.id), cfg = normalizeConfig(d.config || {}, { reveal: c.reveal });
+  const c = contest(u, d.id), cfg = normalizeConfig(d.config || {}, { reveal: c.reveal, max_attempts: c.max_attempts }); // R-001: lưu cấu hình không ghi lượt làm thì giữ theo cột
   saveConfig(c.id, cfg);
   return { config: cfg, started: one("SELECT count(*) n FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest'", c.id).n };
 });

@@ -252,5 +252,5 @@ async function openBell() {
   // Đặt tiêu điểm vào nút đóng để dùng bàn phím duyệt được danh sách.
   $('[data-bell="close"]', pop)?.focus();
   try { const n = await api('notices'); lastFetch = Date.now(); cache = n; setBadge(n.unread); if (document.body.contains(pop)) { renderList(pop, n); positionPop(pop, btn); } }
-  catch { if (document.body.contains(pop)) { put($('.bell-list', pop), html`<p class="mut">${tStr('bell.load_failed')}</p><button type="button" class="btn min" data-bell="retry">Thử lại</button>`); positionPop(pop, btn); } }
+  catch { if (document.body.contains(pop)) { put($('.bell-list', pop), html`<p class="mut">${t('bell.load_failed')}</p><button type="button" class="btn min" data-bell="retry">${t('common.retry')}</button>`); positionPop(pop, btn); } }
 }

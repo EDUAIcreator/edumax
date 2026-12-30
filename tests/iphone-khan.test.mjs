@@ -187,7 +187,7 @@ test('banner trang chủ GV: link /nguoi-dung và /duyet-de chỉ admin thấy',
 test('index.html gắn ?v= vào file app để chẩn đoán cache', () => {
   for (const f of ['/style.css', '/mobile.css', '/theme.js', '/js/app.js', '/js/music.js'])
     assert.ok(indexHtml.includes(`${f}?v=`), 'thiếu ?v= ở ' + f);
-  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-motde34.1'"), 'thiếu APP_VERSION trong mobile.js');
+  assert.ok(mobJs.includes("const APP_VERSION = '2026.12.28-audit.1'"), 'thiếu APP_VERSION trong mobile.js');
   assert.ok(mobJs.includes('phiên bản ${APP_VERSION}'), 'mục Thêm chưa hiện số phiên bản');
 });
 test('khóa dịch mới có đủ cả hai ngôn ngữ', async () => {

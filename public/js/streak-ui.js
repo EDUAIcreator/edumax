@@ -2,7 +2,8 @@
 // Chỉ vẽ bằng SVG + CSS, không thư viện, không GIF. Mọi con số (số ngày,
 // tuần, mốc) lấy từ action `streak` của máy chủ (server/streak.mjs) —
 // module này KHÔNG tự tính chuỗi, chỉ trình bày. Không phụ thuộc DOM nên
-// test được bằng Node thuần.
+// test được bằng Node thuần (routes.js cũng thuần, chỉ dữ liệu + hàm).
+import { url } from './routes.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 import { tStr, tHtml, fmtDate, getLang } from './i18n.js';
 import frag from '../i18n/frag.student.js';
@@ -106,11 +107,12 @@ export function dolphinSvg(tier, size, opts = {}) {
   return `<svg class="stk-dol-svg" width="${size}" height="${Math.round(size * 0.75)}" viewBox="0 0 200 150" role="img" aria-label="${esc(ts('streak.dolphin_aria', { tier: tierName(tier) }))}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="dolg${uid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${b0}"/><stop offset="1" stop-color="${b1}"/></linearGradient></defs><g transform="rotate(${T.tilt} 100 85)"><path d="M42 82 L16 64 Q32 76 36 86 L14 98 Q30 96 44 90 Z" fill="url(#dolg${uid})"/><ellipse cx="108" cy="82" rx="62" ry="26" fill="url(#dolg${uid})"/><ellipse cx="112" cy="93" rx="50" ry="14" fill="#FFF" opacity=".35"/><ellipse cx="166" cy="70" rx="13" ry="7" fill="url(#dolg${uid})"/><path d="M98 60 Q104 36 124 30 Q116 50 120 62 Z" fill="${b1}"/>${wave ? `<path d="M100 100 Q112 76 128 72 Q122 92 112 104 Z" fill="url(#dolg${uid})"/>` : `<ellipse cx="102" cy="104" rx="15" ry="6" fill="url(#dolg${uid})" transform="rotate(25 102 104)"/>`}<path d="M120 58 Q124 54 128 58" stroke="#0F172A" stroke-width="2" fill="none" opacity=".6" stroke-linecap="round"/>${eye}<path d="M160 78 Q168 82 175 75" stroke="#0F172A" stroke-width="2.5" fill="none" stroke-linecap="round"/>${tier === 6 ? `${STAR(80, 70, .9, '#FDE68A')}${STAR(120, 58, .7, '#FFF')}${STAR(140, 92, .8, '#FDE68A')}${STAR(95, 96, .6, '#FFF')}${STAR(162, 78, .6, '#FFF')}` : ''}</g>${extras}${accBits}</svg>`;
 }
 
-/** Bản nhỏ cho thanh trên cùng: cá heo + số ngày. Chưa học hôm nay thì mờ. */
+/** Bản nhỏ cho thanh trên cùng: cá heo + số ngày. Chưa học hôm nay thì mờ.
+ *  Bấm vào mở trang Chuỗi của em (#/chuoi — R-002). */
 export function streakChipHtml(s) {
   if (!s) return '';
   const t = tierOf(s.current), T = TIERS[t];
-  return `<a class="stk-chip${s.studied ? ' done' : ' todo'}" href="#/hom-nay" aria-label="${esc(ts('streak.aria_days_milestone', { count: s.current, tier: tierName(t) }))}${s.studied ? '' : esc(ts('streak.chip_not_studied'))}">${dolphinSvg(t, 30, { uid: 'chip' })}<b>${s.current}</b><span>${th('streak.days_n', { count: s.current })}</span></a>`;
+  return `<a class="stk-chip${s.studied ? ' done' : ' todo'}" href="${url('streak')}" aria-label="${esc(ts('streak.aria_days_milestone', { count: s.current, tier: tierName(t) }))}${s.studied ? '' : esc(ts('streak.chip_not_studied'))}">${dolphinSvg(t, 30, { uid: 'chip' })}<b>${s.current}</b><span>${th('streak.days_n', { count: s.current })}</span></a>`;
 }
 
 function badgesHtml(s) {

@@ -6,6 +6,8 @@ import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
 import { publicSchoolBoard, publicSchoolDetail } from './schools.mjs';
 import { startScheduleSweep } from './schedule.mjs';
+/* serverTarget() định nghĩa cục bộ phía dưới (bản đợt 1 mục 4 + gộp Xếp hạng);
+ * nhóm này KHÔNG import serverTarget từ routes.js nữa. */
 /* --- Ảnh đại diện: cache riêng theo trạng thái duyệt (xem server/avatar.mjs) --- */
 import { avatarCache, avatarDescriptor } from './avatar.mjs';
 const PORT = Number(process.env.PORT) || 3000, PUB = join(ROOT, 'public'), PROXY = process.env.TRUST_PROXY === '1';
@@ -13,10 +15,12 @@ if (!one("SELECT 1 FROM users WHERE role='admin'")) {
   const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase(), pass = process.env.ADMIN_PASSWORD || tempPass(); makeUser({ username, name: 'Quản trị viên', role: 'admin', pass, must: 1 });
   console.log(`\n==============================================\n  TÀI KHOẢN QUẢN TRỊ ĐẦU TIÊN (chỉ hiện một lần)\n  Tên đăng nhập: ${username}\n  Mật khẩu tạm : ${process.env.ADMIN_PASSWORD ? '(lấy từ ADMIN_PASSWORD)' : pass}\n==============================================`);
 }
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.csv': 'text/csv; charset=utf-8', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 /* CSP chính: img-src thêm blob: CHỈ để xem trước ảnh đại diện khi cắt ở trình
  * duyệt (phần 2); không nới quyền nào khác. */
 const CSP = "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src 'self' https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'";
+/* LƯU Ý: CSP_CODE/CSP_PREVIEW dùng ở statics() dưới đây do mục 11 định nghĩa
+ * (sửa /code/ 500) — nhóm này KHÔNG định nghĩa lại để khỏi chồng chéo. */
 /** CSP riêng cho Phòng code (/code/): chỉ nới quyền WebAssembly để chạy Pyodide/SQLite,
  * không thêm unsafe-eval cho toàn trang. Trang chính vẫn dùng CSP ở trên. */
 const CSP_CODE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; worker-src 'self'; child-src 'self'; frame-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";

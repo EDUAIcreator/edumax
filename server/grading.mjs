@@ -1,8 +1,33 @@
 // Chấm điểm bằng phân số BigInt; chỉ làm tròn 2 chữ số ở kết quả cuối.
 export const gkey = q => q.type + (q.branch && q.branch !== 'common' ? '_' + q.branch : '');
-export const branches = qs => ['ICT', 'CS'].filter(b => qs.some(q => q.branch === b));
+/* --- Đề cũ thiếu trường (27/12): câu hỏi đọc từ DB có thể là chuỗi 'null',
+ * mảng rỗng, hoặc câu thiếu options/answer (dữ liệu cũ trước khi cleanQs
+ * chuẩn hóa). Các hàm dưới đây KHÔNG được văng lỗi với dữ liệu đó — trang
+ * xem/sửa đề phải mở được để giáo viên sửa lại, thay vì trắng trang hay 500.
+ * arr()/grp() ép về dạng an toàn; normQuestion() vá đủ trường hiển thị. --- */
+const arr = qs => Array.isArray(qs) ? qs : [];
+const grp = g => (g && typeof g === 'object' && !Array.isArray(g) ? g : {});
+const QTYPES = ['mc', 'tf', 'short', 'essay'];
+export function normQuestion(q, i = 0) {
+  if (!q || typeof q !== 'object') q = {};
+  const type = QTYPES.includes(q.type) ? q.type : 'mc';
+  const id = typeof q.id === 'string' && /^[\w-]{1,40}$/.test(q.id) ? q.id : 'q' + i;
+  const out = { id, type, text: String(q.text ?? ''), explain: String(q.explain ?? ''), branch: ['ICT', 'CS'].includes(q.branch) ? q.branch : 'common', image: q.image || null };
+  if (Array.isArray(q.warn)) out.warn = q.warn.filter(x => typeof x === 'string');
+  if (type === 'mc' || type === 'tf') {
+    out.options = Array.isArray(q.options) ? q.options.map(o => String(o ?? '')) : [];
+    out.answer = type === 'mc'
+      ? (Number.isInteger(q.answer) ? q.answer : null)
+      : (Array.isArray(q.answer) ? q.answer.slice(0, 4).map(x => typeof x === 'boolean' ? x : null) : [null, null, null, null]);
+  } else if (type === 'short') out.answer = String(q.answer ?? '');
+  else { out.guide = String(q.guide ?? ''); /* R-022 (đọc lại): ô điểm trống (null/không có/chuỗi rỗng) giữ null — Number(null) = 0 trước đây biến câu chưa ghi điểm thành 0 ngay khi mở đề (exam/copyExam/bankExam đều đi qua đây), dù cleanQs đã lưu đúng null. */ const raw = q.pts, blank = raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === ''), p = blank ? null : Number(raw); out.pts = (p === null || !Number.isFinite(p)) ? null : p; }
+  return out;
+}
+export const normQuestions = qs => arr(qs).map(normQuestion);
+export const normGroups = g => grp(g);
+export const branches = qs => ['ICT', 'CS'].filter(b => arr(qs).some(q => q.branch === b));
 /** Có cả ICT và CS thì học sinh chỉ làm một nhánh; chỉ có một nhánh thì mọi người đều làm. */
-export const activeQs = (qs, branch) => branches(qs).length < 2 ? qs : qs.filter(q => !['ICT', 'CS'].includes(q.branch) || q.branch === branch);
+export const activeQs = (qs, branch) => { const a = arr(qs); return branches(a).length < 2 ? a : a.filter(q => !['ICT', 'CS'].includes(q.branch) || q.branch === branch); };
 const TF = [0, 10, 25, 50, 100];
 const cents = v => BigInt(Math.round(Number(v || 0) * 100));
 const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a || 1n; };
@@ -14,12 +39,14 @@ export const shortOk = (key, v) => { const x = normShort(v); return !!x && Strin
 export const answered = (q, v) => q.type === 'mc' ? Number.isInteger(v) : q.type === 'tf' ? Array.isArray(v) && v.some(x => typeof x === 'boolean') : !!String(v ?? '').trim();
 /** Phần trăm điểm của một câu (0–100). */
 export function percent(q, key, v) {
+  if (!key) return 0;
   if (q.type === 'mc') return Number.isInteger(v) && v === key.answer ? 100 : 0;
   if (q.type === 'tf') return TF[key.answer.filter((a, i) => Array.isArray(v) && v[i] === a).length] ?? 0;
   if (q.type === 'short') return shortOk(key.answer, v) ? 100 : 0;
   return 0;
 }
 export function grade(content, keys, groups, saved, branch, manual = {}) {
+  groups = grp(groups); keys = keys && typeof keys === 'object' ? keys : {};
   const qs = activeQs(content, branch), count = {};
   for (const q of qs) count[gkey(q)] = (count[gkey(q)] || 0) + 1;
   const em = essayMaxes(qs, groups);
@@ -56,11 +83,13 @@ export function problems(q) {
   return e;
 }
 export function totalPoints(qs, groups) {
+  qs = arr(qs); groups = grp(groups);
   const s = b => [...new Set(qs.filter(q => (['ICT', 'CS'].includes(q.branch) ? q.branch : '') === b).map(gkey))].reduce((a, k) => a + Math.round(Number(groups[k] || 0) * 100), 0);
   const i = s('ICT'), c = s('CS');
   return { total: (s('') + (i && c ? Math.max(i, c) : i + c)) / 100, equal: branches(qs).length < 2 || i === c };
 }
 export function examProblems(qs, groups) {
+  qs = arr(qs); groups = grp(groups);
   const out = [];
   if (!qs.length) out.push('Đề chưa có câu hỏi');
   qs.forEach((q, i) => { const p = problems(q); if (p.length) out.push(`Câu ${i + 1}: ${p.join(', ')}`); });
@@ -73,7 +102,7 @@ export function examProblems(qs, groups) {
 /** Tách phần học sinh được thấy khỏi đáp án. */
 export function split(qs) {
   const content = [], keys = {};
-  for (const q of qs) {
+  for (const q of arr(qs)) {
     content.push({ id: q.id, type: q.type, text: q.text, options: q.options || [], branch: q.branch || 'common', image: q.image || null, ...(q.type === 'essay' ? { pts: q.pts ?? null } : {}) });
     keys[q.id] = { answer: q.answer ?? null, explain: q.explain || '', guide: q.guide || '' };
   }
@@ -82,6 +111,7 @@ export function split(qs) {
 /** Điểm tối đa từng câu tự luận, dạng phân số [tử (xu), mẫu]: câu ghi điểm thì
  * giữ nguyên điểm đó; câu không ghi điểm chia đều phần còn lại của nhóm. */
 export function essayMaxes(qs, groups) {
+  qs = arr(qs); groups = grp(groups);
   const m = new Map(), byKey = {};
   for (const q of qs) if (q.type === 'essay') (byKey[gkey(q)] ||= []).push(q);
   for (const [g, list] of Object.entries(byKey)) {
@@ -95,6 +125,7 @@ const fmtPt = v => String(Math.round(v * 100) / 100).replace('.', ',');
 /** Báo lệch khi tổng điểm riêng của câu tự luận khác điểm nhóm (câu chưa ghi điểm
  * thì chia đều phần còn lại nên luôn khớp; tổng đã ghi vượt nhóm cũng bị báo). */
 export function essayPointProblems(qs, groups) {
+  qs = arr(qs); groups = grp(groups);
   const out = [], byKey = {};
   for (const q of qs) if (q.type === 'essay') (byKey[gkey(q)] ||= []).push(q);
   for (const [g, list] of Object.entries(byKey)) {

@@ -7,7 +7,11 @@ import { runBackup } from './backup.mjs';
 import { examProblems, totalPoints, branches, answered, activeQs } from './grading.mjs';
 
 /* ---------- Mô hình cấu hình ----------
- * max_attempts: 1 | 2 | 3 | null (null = không giới hạn).
+ * max_attempts: số nguyên 1..20 | null (null = không giới hạn).
+ *   Giới hạn 1..20 khớp rules() trong server/api.mjs (cột contests.max_attempts).
+ *   normalizeConfig nhận thêm legacy.max_attempts (giá trị cột contests):
+ *   khi cấu hình gửi lên không ghi lượt làm (ví dụ config: {}) thì lấy theo
+ *   cột — R-001: config {} trước đây rơi về mặc định 1, bỏ qua cột đã ghi 5.
  * late_min: null = cho vào bất cứ lúc nào còn mở; số phút = chỉ được bắt
  *   đầu trong từng đó phút sau giờ mở.
  * reveal_*: 'after' | 'closed' | 'never'; null = theo công bố đáp án chung
@@ -30,15 +34,25 @@ export const TEMPLATES = [
 ];
 export const builtinTemplate = id => TEMPLATES.find(t => t.id === id) || null;
 
-/** Chuẩn hóa cấu hình từ client; sai thì throw với thông báo tiếng Việt. */
+/** Chuẩn hóa cấu hình từ client; sai thì throw với thông báo tiếng Việt.
+ * legacy = { reveal, max_attempts? }: giá trị cột contests của kỳ thi, dùng
+ * khi cấu hình không ghi lượt làm. Thứ tự ưu tiên của max_attempts:
+ * cấu hình gửi lên (1..20 hoặc null) → mẫu có sẵn (nếu chọn mẫu) →
+ * cột contests → mặc định 1. Mẫu 'custom' không có lượt làm riêng nên
+ * cột được dùng — đó là trường hợp R-001 (config: {} + cột 5 → 5). */
+const validMax = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 20 ? n : null; };
 export function normalizeConfig(input = {}, legacy = {}) {
   const d = input && typeof input === 'object' ? input : {};
   const cfg = { ...DEFAULT_CONFIG };
   if (typeof d.template === 'string' && builtinTemplate(d.template)) cfg.template = d.template;
   if (d.mode === 'practice') cfg.mode = 'practice';
   if (['best', 'last', 'avg'].includes(d.score_mode)) cfg.score_mode = d.score_mode;
+  // R-001: nhận mọi số nguyên 1..20 (trước đây chỉ 1/2/3 nên 5 rơi về 1);
+  // cấu hình không ghi lượt làm thì tôn trọng cột contests.max_attempts.
   if (d.max_attempts === null) cfg.max_attempts = null;
-  else if ([1, 2, 3].includes(Number(d.max_attempts))) cfg.max_attempts = Number(d.max_attempts);
+  else if (validMax(d.max_attempts) !== null) cfg.max_attempts = validMax(d.max_attempts);
+  else if (legacy.max_attempts === null) cfg.max_attempts = null;
+  else if (validMax(legacy.max_attempts) !== null) cfg.max_attempts = validMax(legacy.max_attempts);
   cfg.wait_min = Math.max(0, Math.min(1440, Math.floor(Number(d.wait_min) || 0)));
   if (d.late_min === null || d.late_min === '' || d.late_min === undefined) cfg.late_min = null;
   else cfg.late_min = Math.max(0, Math.min(600, Math.floor(Number(d.late_min) || 0)));
@@ -52,6 +66,9 @@ export function normalizeConfig(input = {}, legacy = {}) {
   for (const k of ['reveal_score', 'reveal_answers', 'reveal_explain', 'reveal_analysis'])
     if (['after', 'closed', 'never'].includes(d[k])) cfg[k] = d[k];
   // Mẫu có sẵn chỉ điền giá trị mặc định cho các mục chưa được chỉ định.
+  // (Mẫu thắng cột contests khi cấu hình không ghi lượt làm — kỳ thi tạo
+  // từ mẫu tin-thpt phải là 1 lượt; cột chỉ dùng khi mẫu là 'custom',
+  // vì mẫu 'custom' không có max_attempts để điền.)
   if (cfg.template !== 'custom') { const t = builtinTemplate(cfg.template); for (const [k, v] of Object.entries(t.config)) if (d[k] === undefined && k !== 'template') cfg[k] = v; }
   cfg.legacy_reveal = ['after', 'closed', 'never'].includes(legacy.reveal) ? legacy.reveal : 'after';
   return cfg;
@@ -60,7 +77,8 @@ export function normalizeConfig(input = {}, legacy = {}) {
 /** Cấu hình hiệu lực của một kỳ thi (mặc định khi chưa có dòng riêng). */
 export function configOf(contest) {
   const row = contest?.id && one('SELECT config FROM contest_config WHERE contest_id=?', contest.id);
-  const legacy = { reveal: contest?.reveal || 'after' };
+  // R-001: cấu hình đã lưu không ghi lượt làm thì lấy theo cột contests.
+  const legacy = { reveal: contest?.reveal || 'after', max_attempts: contest?.max_attempts ?? 1 };
   if (!row) { const cfg = { ...DEFAULT_CONFIG, ...legacy && { legacy_reveal: legacy.reveal } }; cfg.max_attempts = contest?.max_attempts ?? 1; return cfg; }
   const cfg = normalizeConfig(JSON.parse(row.config || '{}'), legacy);
   return cfg;
@@ -216,6 +234,7 @@ export function anyShuffle(cfg) {
 const fmtNum = n => { const v = Math.round(Number(n) * 1000) / 1000; return String(v).replace('.', ','); };
 const TN = { mc: 'trắc nghiệm', tf: 'Đúng/Sai', short: 'trả lời ngắn', essay: 'tự luận' };
 export function scaleWordsSrv(questions, groups, branch = null) {
+  questions = Array.isArray(questions) ? questions : []; groups = groups || {};
   const gkey = q => q.type + (q.branch && ['ICT', 'CS'].includes(q.branch) ? '_' + q.branch : '');
   const byType = {};
   for (const q of questions) {
@@ -228,6 +247,7 @@ export function scaleWordsSrv(questions, groups, branch = null) {
 }
 /** Số câu học sinh thực làm: tổng + theo từng nhánh (dùng activeQs của grading). */
 export function branchCounts(questions) {
+  questions = Array.isArray(questions) ? questions : [];
   return { total: questions.length, ICT: activeQs(questions, 'ICT').length, CS: activeQs(questions, 'CS').length };
 }
 export function qState(q, saved, seenIds, flagged) {

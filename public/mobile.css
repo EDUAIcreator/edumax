@@ -5,6 +5,27 @@
   body { font-size: 16px; }
   input, select, textarea { font-size: 16px; }
   .sm { font-size: 13px; }
+  /* R-018 — Trang đăng nhập ĐÓNG BĂNG (10:22): khôi phục cỡ chữ gốc cho
+     .login. body 16px + .sm 13px làm thẻ đăng nhập dịch ~10px ở ≤900px
+     (390px khác 13.958px sáng / 13.612px tối so với ảnh đóng băng, trong
+     khi 1440px giống hệt). Các trang khác giữ 16px/13px. Ô nhập trong
+     .login vốn đã 16px (.login .f input) nên không đổi. */
+  .login { font-size: 15.5px; }
+  .login .sm { font-size: 13.5px; }
+
+  /* R-019 — Mục tiêu chạm ≥44px trên điện thoại: mọi nút/lọc/phím trong
+     #main và hộp thoại đều cao tối thiểu 44px. Phạm vi #main/dialog để
+     KHÔNG chạm trang đăng nhập (.login — đóng băng) và trang khách.
+     .lnk được miễn có chủ ý: liên kết chữ nội tuyến ("Thêm phương án",
+     "Bỏ gắn ✕" trong thẻ/tag) — ép 44px sẽ vỡ thẻ và hàng soạn đề.
+     Xem báo cáo nhóm D1. */
+  #main .btn, dialog .btn, #main .seg button, #main .tfb button,
+  #main .lg-chip, #main .kb, #main .stk-pick-opt, dialog .qjump { min-height: 44px; }
+  /* Nút "Giao bài" giữ 48px như thiết kế gốc — luật #main .btn 44px ở
+     trên không được thu nhỏ nút hành động chính của trang lớp. */
+  #main .lh-fab .btn { min-height: 48px; }
+  #main .eo .k { width: 44px; height: 44px; }
+  #main .ic { width: 44px; height: 44px; }
 
   /* Chừa chỗ cho thanh dưới cố định, kể cả vùng an toàn iPhone. */
   main { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }

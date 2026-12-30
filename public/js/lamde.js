@@ -43,12 +43,16 @@ const revealOpts = withNever => [['', tStr('lamde.reveal.default')], ['after', t
 export function configForm(cfg, templates = []) {
   const segBtn = (f, list, cur) => html`<div class="seg" role="group">${list.map(([v, t]) => html`<button type="button" data-a="cfgs" data-f="${f}" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`)}</div>`;
   const chk = (k, t, on, d) => html`<label class="chk"><input type="checkbox" data-change="cfgf" data-k="${k}" ${on ? 'checked' : ''}><span>${t}${d ? html`<small>${d}</small>` : ''}</span></label>`;
+  // R-001: cho chọn đủ 1..20 lượt (trước đây chỉ 1/2/3) + không giới hạn.
+  // 1–3 dùng khóa riêng đã có; 4–20 dùng khóa số nhiều attempts_n (VI/EN đủ).
+  const maxOpts = [...Array(20)].map((_, i) => { const n = i + 1; return [String(n), n <= 3 ? tStr('lamde.' + n + '_luot') : tStr('lamde.attempts_n', { count: n })]; });
+  maxOpts.push(['', tStr('lamde.khong_gioi_han')]);
   return html`
   <div class="mb"><label class="f" style="margin:0"><span>${t('lamde.tpl_available')}</span><select data-change="tpl" aria-label="${tStr('lamde.tpl_select_label')}">${opts([...TEMPLATES.map(t => [t.id, tplName(t) + ' — ' + tplDesc(t)]), ...templates.map(t => ['own:' + t.id, tStr('lamde.my_template') + ' ' + t.name])], cfg.template || 'custom')}</select></label>
   <div class="row mt"><input id="tplName" placeholder="${tStr('lamde.tpl_name_ph')}" aria-label="${tStr('lamde.tpl_name_label')}" style="max-width:260px"><button class="btn min" data-a="saveTpl">${t('lamde.save_template')}</button>${templates.length ? html`<button class="btn min dan" data-a="delTpl">${t('lamde.delete_template')}</button>` : ''}</div></div>
   <h3>${t('lamde.che_do')}</h3>${segBtn('mode', [['exam', tStr('lamde.mode_exam')], ['practice', tStr('student.kind_practice')]], cfg.mode)}
   <p class="mut sm">${t('lamde.thi_khong_xem_dap_an_khi')}</p>
-  <h3>${t('lamde.luot_lam')}</h3><div class="fg"><label class="f"><span>${t('lamde.so_luot_moi_em')}</span><select data-change="cfgf" data-k="max_attempts">${opts([['1', tStr('lamde.1_luot')], ['2', tStr('lamde.2_luot')], ['3', tStr('lamde.3_luot')], ['', tStr('lamde.khong_gioi_han')]], cfg.max_attempts ?? '')}</select></label>
+  <h3>${t('lamde.luot_lam')}</h3><div class="fg"><label class="f"><span>${t('lamde.so_luot_moi_em')}</span><select data-change="cfgf" data-k="max_attempts">${opts(maxOpts, cfg.max_attempts ?? '')}</select></label>
   <label class="f"><span>${t('lamde.tinh_diem')}</span><select data-change="cfgf" data-k="score_mode">${opts([['best', tStr('lamde.cao_nhat')], ['last', tStr('teacher.lan_cuoi')], ['avg', tStr('lamde.trung_binh')]], cfg.score_mode)}</select></label>
   <label class="f"><span>${t('lamde.nghi_giua_hai_luot_phut')}</span><input type="number" min="0" max="1440" data-input="cfgf" data-k="wait_min" value="${cfg.wait_min}"></label></div>
   <h3>${t('lamde.thoi_gian')}</h3><div class="fg"><label class="f"><span>${t('lamde.late_label')}</span><input type="number" min="0" max="600" data-input="cfgf" data-k="late_min" value="${cfg.late_min ?? ''}" placeholder="${tStr('lamde.trong_khong_gioi_han')}"></label></div>

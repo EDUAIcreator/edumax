@@ -47,7 +47,9 @@ test('khung thương hiệu: link về trang đầu, aria-label đúng một l�
   assert.ok(m, 'không tìm thấy logo() trong app.js');
   const logo = m[1];
   assert.ok(logo.includes('class="brand"'), 'thiếu class brand');
-  assert.ok(logo.includes('href="#/"'), 'khung phải link về trang đầu');
+  // Giai đoạn A: href đi qua bảng đường dẫn — url('dashboard') === '#/'
+  // (khẳng định trong tests/routes.test.mjs), không viết cứng '#/' nữa.
+  assert.ok(logo.includes('href="${url(\'dashboard\')}"'), 'khung phải link về trang đầu');
   assert.equal((logo.match(/aria-label="\$\{t\('app\.brand_home'\)\}"/g) || []).length, 1, 'aria-label brand_home phải đúng 1 lần');
   assert.ok(logo.includes('src="/logo.png"'), 'giữ logo cá heo hiện có /logo.png');
   assert.ok(logo.includes('alt=""'), 'ảnh logo alt rỗng (không đọc 2 lần)');

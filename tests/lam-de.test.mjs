@@ -135,6 +135,55 @@ test('giới hạn lượt + chờ giữa hai lượt + vào trễ', async () =>
   assert.match(await s1.no('startAttempt', { set_id: info3.sets[0].id, agree: true }), /vào trễ/);
 });
 
+test('R-001 max_attempts 5: config {} vẫn tôn trọng cột, làm đủ 5 lượt, lượt 6 bị chặn', async () => {
+  // Kịch bản lỗi: kỳ thi tạo với max_attempts: 5 + config: {} — trước sửa,
+  // normalizeConfig chỉ nhận 1/2/3 nên cấu hình lưu thành 1, lượt 2 đã bị chặn.
+  const con = await mkContest(A, exA, { max_attempts: 5 }, { title: 'r001-5' });
+  const code = (await A('monitor', { id: con })).code;
+  const info = await s1('contestInfo', { code });
+  assert.equal(info.max, 5, 'contestInfo.max phải là 5, không phải 1');
+  assert.equal(info.config.max_attempts, 5, 'cấu hình lưu phải là 5');
+  for (let i = 0; i < 5; i++) { const a = await s1('startAttempt', { set_id: info.sets[0].id, agree: true }); await s1('submitAttempt', { id: a.id }); }
+  assert.match(await s1.no('startAttempt', { set_id: info.sets[0].id, agree: true }), /hết lượt/);
+  // Đúng kịch bản báo cáo: cột max_attempts = 5, config rỗng — trước sửa cũng rơi về 1.
+  const conB = (await A('createContest', { title: 'KT r001-5-rong', class_ids: [cls], sets: [{ exam_id: exA }], max_attempts: 5, monitor: 'none', reveal: 'after', open_at: Date.now() - 36e5, close_at: Date.now() + 4 * 36e5, config: {} })).id;
+  const infoB = await s1('contestInfo', { code: (await A('monitor', { id: conB })).code });
+  assert.equal(infoB.max, 5, 'config {} + cột 5 thì cấu hình phải là 5');
+  for (let i = 0; i < 2; i++) { const a = await s1('startAttempt', { set_id: infoB.sets[0].id, agree: true }); await s1('submitAttempt', { id: a.id }); }
+});
+
+test('R-001: 1/2/3 lượt và không giới hạn vẫn đúng; sửa cấu hình giữ lượt làm', async () => {
+  const once = async (max, n) => {
+    const con = await mkContest(A, exA, { max_attempts: max }, { title: 'r001-' + max });
+    const info = await s1('contestInfo', { code: (await A('monitor', { id: con })).code });
+    assert.equal(info.max, max, 'max=' + max + ' phải giữ nguyên');
+    for (let i = 0; i < n; i++) { const a = await s1('startAttempt', { set_id: info.sets[0].id, agree: true }); await s1('submitAttempt', { id: a.id }); }
+    return { con, info };
+  };
+  const one = await once(1, 1);
+  assert.match(await s1.no('startAttempt', { set_id: one.info.sets[0].id, agree: true }), /hết lượt/);
+  const three = await once(3, 3);
+  assert.match(await s1.no('startAttempt', { set_id: three.info.sets[0].id, agree: true }), /hết lượt/);
+  const inf = await once(null, 3); // không giới hạn: làm 3 lượt vẫn được, không chặn
+  const extra = await s1('startAttempt', { set_id: inf.info.sets[0].id, agree: true });
+  await s1('submitAttempt', { id: extra.id });
+  // Lưu cấu hình không ghi lượt làm thì giữ theo cột (không rơi về 1).
+  const keep = await mkContest(A, exA, { max_attempts: 5 }, { title: 'r001-giu' });
+  await A('saveContestConfig', { id: keep, config: { mode: 'practice' } });
+  const kept = await s1('contestInfo', { code: (await A('monitor', { id: keep })).code });
+  assert.equal(kept.max, 5, 'saveContestConfig không ghi max_attempts thì giữ 5 theo cột');
+  assert.equal(kept.config.mode, 'practice');
+  // Sửa kỳ thi: đổi cột qua updateContest (không gửi config) thì cấu hình theo cột mới…
+  await A('updateContest', { id: keep, title: 'KT r001-giu', class_ids: [cls], sets: [{ exam_id: exA }], max_attempts: 2, monitor: 'none', reveal: 'after', open_at: Date.now() - 36e5, close_at: Date.now() + 4 * 36e5 });
+  const upd = await s1('contestInfo', { code: (await A('monitor', { id: keep })).code });
+  assert.equal(upd.max, 2, 'updateContest đổi cột xuống 2 thì cấu hình phải theo 2');
+  // …và gửi kèm config thì config thắng.
+  await A('updateContest', { id: keep, title: 'KT r001-giu', class_ids: [cls], sets: [{ exam_id: exA }], max_attempts: 2, monitor: 'none', reveal: 'after', open_at: Date.now() - 36e5, close_at: Date.now() + 4 * 36e5, config: { max_attempts: 4 } });
+  const upd2 = await s1('contestInfo', { code: (await A('monitor', { id: keep })).code });
+  assert.equal(upd2.max, 4, 'updateContest kèm config max_attempts 4 thì cấu hình phải là 4');
+});
+
+
 test('bản chụp cấu hình: đổi cấu hình sau khi bắt đầu chỉ áp dụng cho lượt mới', async () => {
   const con = await mkContest(A, exA, { mode: 'exam', max_attempts: 2 }, { title: 'khóa' });
   const code = (await A('monitor', { id: con })).code;

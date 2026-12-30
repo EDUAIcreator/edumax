@@ -747,7 +747,12 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
   .lh-head-r{flex-direction:column;align-items:flex-end;gap:8px}
   .lh-code .mono{font-size:18px}
   .lh-head .btn.pri{display:none}
-  .lh-fab{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+  /* R-016: thanh "Giao bài" phải nằm TRÊN thanh dưới .mnav — .mnav cao
+     ~54px ở điện thoại (đo thực tế 54px ở 360/390px, cộng vùng an toàn
+     iPhone); bottom:0 cũ đặt thanh này đúng chỗ .mnav (z-index:40) nên
+     nút bị che, không bấm được. Giữ z-index:30 vì hai thanh không còn
+     chồng nhau; lề dưới nội dung (.lh-page 76px + main 92px) vẫn đủ. */
+  .lh-fab{display:block;position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom,0px));z-index:30;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
   .lh-fab .btn{width:100%;min-height:48px;font-size:16px}
   .lh-page{padding-bottom:76px}
   .lh-row{flex-wrap:wrap}
@@ -790,7 +795,6 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 .draw-tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .draw-tools .btn[aria-pressed=true]{border-color:var(--p);background:var(--ps)}
 @media(max-width:520px){.essay-kb .kb-label{display:none}.kb{padding:5px 8px}.ph{width:100px}.ph img{width:100px;height:76px}}
-
 /* ================= Hôm nay (phần 3) — bắt đầu ================= */
 /* Trang Hôm nay của học sinh: lưới 65/35 trên máy tính, 1 cột trên điện thoại.
    Thứ tự DOM là a→i theo spec; trên máy tính, khối chuỗi (e) và Top 5 (i)
@@ -1112,3 +1116,24 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 .avt-pend .avt-id b{display:block}
 @media(max-width:640px){.avt-grid{grid-template-columns:repeat(4,1fr)}}
 /* ================= Hết Ảnh đại diện khung tròn ================= */
+
+/* --- Trang /nguoi-dung ở 360px (27/12, quét toàn bộ trang): form đăng nhạc
+ * (select Nhóm + 2 ô input grow + nút Đăng bài) có tổng min-content ~335px
+ * trong thẻ rộng 294px nên tràn 8px ra ngoài trang. Dưới 900px cho các ô
+ * trong .row của thẻ được co/xuống dòng — cũng sửa cùng lỗi ở hàng cài đặt
+ * ảnh đại diện (cùng mẫu select + nút). --- */
+@media(max-width:900px){
+  .card .row>label.f{flex:1 1 140px;min-width:0}
+  .card .row>label.f select,.card .row>label.f input{max-width:100%}
+}
+.lib-cards{display:none}
+@media(max-width:900px){
+  .lib-table{display:none}
+  .lib-cards{display:grid;gap:12px}
+  .lib-card{margin:0}
+  .lib-card .lib-t{display:block;font-weight:700;color:var(--ink);text-decoration:none;overflow-wrap:anywhere;margin-bottom:2px}
+  .lib-card .lib-t:hover{text-decoration:underline}
+  .lib-card p{margin:2px 0}
+  .lib-card .lib-acts{margin-top:10px}
+  .lib-card .lib-acts .ic{margin-left:auto}
+}

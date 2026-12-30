@@ -39,6 +39,18 @@ test('mục 1: sao lưu ngay, sao lưu tự động, giữ 7 bản', async () =>
   const kept = (await admin('backups')).map(b => b.name); assert.equal(kept.length, 7); assert.ok(!kept.includes('2026-01-01')); assert.ok(kept.includes(vnToday()));
   await s1.no('backupNow'); await s1.no('backups');
 });
+test('mục 1 (R-021): sao lưu ngay khi thư mục data/files chưa tồn tại → 200', async () => {
+  // Tái hiện R-021: cpSync ném ENOENT lstat khi files/ vắng mặt (chỉ được
+  // tạo lúc khởi động trong db.mjs) nên backupNow trả 500.
+  rmSync(join(dir, 'files'), { recursive: true, force: true });
+  assert.ok(!existsSync(join(dir, 'files')), 'files/ phải vắng mặt trước khi gọi');
+  const r = await admin('backupNow');
+  assert.equal(r.name, vnToday());
+  assert.ok(existsSync(join(dir, 'files')), 'runBackup phải tạo lại thư mục files');
+  assert.ok(existsSync(join(dir, 'backups', r.name, 'edumax.db')));
+  assert.ok(existsSync(join(dir, 'backups', r.name, 'files')), 'bản sao lưu phải có thư mục files (trống)');
+  assert.ok(existsSync(join(dir, 'backups', r.name, 'manifest.json')));
+});
 test('mục 1: khôi phục thật bằng lệnh restore', async () => {
   const dir2 = mkdtempSync(join(tmpdir(), 'edumax-restore-')), P2 = 4200 + Math.floor(Math.random() * 80), B2 = `http://localhost:${P2}`;
   const srv2 = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], { env: { ...process.env, PORT: P2, DATA_DIR: dir2, ADMIN_PASSWORD: P }, stdio: ['ignore', 'pipe', 'inherit'] });

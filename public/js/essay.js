@@ -160,6 +160,25 @@ export function graceDecision({ now, deadline, pending, graceUntil }) {
   return { action: 'submit' };
 }
 
+/** R-023: chờ cho đến khi không còn ảnh ĐANG TẢI (poll getPending): true
+ * nếu hết ảnh chờ trong timeoutMs, false nếu hết thời gian. Ảnh lỗi/chờ
+ * mạng (queued/error) không tính là "đang tải" — chúng không tự xong được,
+ * người dùng phải bấm thử lại; phía gọi kiểm tra pendingCount() sau khi
+ * chờ để báo rõ thay vì nộp thiếu ảnh. */
+export function waitForIdle(getPending, { timeoutMs = 120000, stepMs = 250 } = {}) {
+  return new Promise(ok => {
+    const t0 = Date.now();
+    const check = () => {
+      let n;
+      try { n = getPending(); } catch { return ok(true); }
+      if (n === 0) return ok(true);
+      if (Date.now() - t0 >= timeoutMs) return ok(false);
+      setTimeout(check, stepMs);
+    };
+    check();
+  });
+}
+
 /* ---------- Ảnh: giảm dung lượng, xoay, cắt (trình duyệt) ---------- */
 const MAX_DIM = 1600, JPEG_Q = 0.82;
 let T = k => k; // translator dùng chung cho lỗi ảnh; mountEssayBox đặt từ opts.t.
@@ -571,6 +590,11 @@ export function mountEssayBox(el, opts) {
   preview(); drawStrip(); restoreQueued(); prunePhotoQueue();
   return {
     pendingCount,
+    /* R-023: số ảnh đang tải lên dở (chỉ state 'uploading') + chờ chúng xong.
+     * pendingCount() còn đếm cả ảnh lỗi/chờ mạng — những ảnh đó không tự
+     * xong nên submit() chờ riêng uploading rồi kiểm tra lại pendingCount. */
+    pendingUploading: () => photos.filter(p => p.state === 'uploading').length,
+    waitUploads: (timeoutMs = 120000) => waitForIdle(() => photos.filter(p => p.state === 'uploading').length, { timeoutMs }),
     /* Khóa khi hết giờ (trong 2 phút tải ảnh): không gõ/chèn/xoay/cắt/xóa/thêm
      * ảnh mới — NHƯNG nút thử tải lại vẫn bấm được, vì đó chính là việc 2 phút
      * này dành cho. drawStrip() cũng tôn trọng locked khi vẽ lại. */
