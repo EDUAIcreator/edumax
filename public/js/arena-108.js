@@ -3,6 +3,7 @@
 // Chơi thử / Tự luyện / Tổ chức cho lớp (mã 6 ký tự + QR), Nhìn lại 3 câu sai & xuất Excel.
 import { $, api, html, put, raw, st, modal, toast, head, esc, rich } from './core.js';
 import { qrSvg } from './qr.js';
+import { renderDot2Engine, buildDot2Handlers } from './arena-108-dot2.js';
 
 const AL = 'ABCD';
 const isTc = () => st.me && (st.me.role === 'teacher' || st.me.role === 'admin');
@@ -64,7 +65,7 @@ export function renderA108Lobby(soundBtn) {
     <div class="row sp" style="flex-wrap:wrap;gap:10px;align-items:center">
       <div>
         <h2 style="margin:0">Đấu trường 108 trò chơi học tập (GDPT 2018)</h2>
-        <p class="mut sm" style="margin:4px 0 0">Đợt 1 đã sẵn sàng <b>${A.readyCount}</b> trò thuộc 10 bộ máy (Chọn nhanh, Đúng/Sai, Ghép đôi, Lật thẻ, Điền từ, Sắp thứ tự, Phân loại, Ô chữ, Chặng đua, Ô bí mật).</p>
+        <p class="mut sm" style="margin:4px 0 0">Đã sẵn sàng <b>${A.readyCount}/108</b> trò thuộc 19 bộ máy (Đợt 1 + Đợt 2: Tìm lỗi, Gắn nhãn hình, Trục số, Bản đồ VN, Dựng câu/công thức, Mê cung, Thoát phòng, Biểu đồ, Nhập vai).</p>
       </div>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <input id="a108CodeInp" maxlength="6" placeholder="Mã phòng 6 ký tự" style="width:150px;text-transform:uppercase;font-weight:700">
@@ -81,10 +82,10 @@ export function renderA108Lobby(soundBtn) {
           ${subjects.map(s => html`<option value="${s}" ${A.f.subject === s ? 'selected' : ''}>${s}</option>`)}
         </select>
       </label>
-      <label class="f"><span>Bộ máy Đợt 1</span>
+      <label class="f"><span>Bộ máy đang mở</span>
         <select data-change="a108Filter" data-k="engine_id">
-          <option value="">Tất cả 10 bộ máy</option>
-          ${A.engines.filter(e => e.dot === 1).map(e => html`<option value="${e.id}" ${String(A.f.engine_id) === String(e.id) ? 'selected' : ''}>#${e.id} ${e.name}</option>`)}
+          <option value="">Tất cả 19 bộ máy</option>
+          ${A.engines.filter(e => e.dot <= 2).map(e => html`<option value="${e.id}" ${String(A.f.engine_id) === String(e.id) ? 'selected' : ''}>#${e.id} ${e.name}</option>`)}
         </select>
       </label>
     </div>
@@ -426,6 +427,9 @@ function renderEngineBody(eid, q, rev, canPlay, dis) {
     </div>
     ${activeCell ? html`<div class="card mt"><b>Ô #${A.boardPick + 1}:</b> ${rich(activeCell.de)}<div class="arena-opts-grid mt">${activeCell.luaChon.map((o, j) => html`<button type="button" class="an ${A.boardAns[A.boardPick] === j ? 'sel' : ''}" data-a="a108CellOpt" data-j="${j}"><span class="L">${AL[j]}</span><span>${rich(o)}</span></button>`)}</div></div>` : ''}`;
   }
+  if ([9, 10, 11, 12, 13, 16, 17, 21, 23].includes(eid)) {
+    return renderDot2Engine(eid, q, rev, canPlay, dis, A);
+  }
   return '';
 }
 
@@ -439,7 +443,7 @@ export function startA108Poll(m, soundBtn) {
       A.skew = stt.now - Date.now();
       A.state = stt;
       const actEl = document.activeElement;
-      const typing = actEl && (actEl.id === 'a108Fill' || actEl.dataset?.input === 'a108Cw') && prev?.q_idx === stt.q_idx && prev?.phase === stt.phase;
+      const typing = actEl && (actEl.id === 'a108Fill' || actEl.dataset?.input === 'a108Cw' || actEl.dataset?.input === 'd2Lock' || actEl.dataset?.input === 'd2Axis') && prev?.q_idx === stt.q_idx && prev?.phase === stt.phase;
       if (!typing) drawA108Session(m, soundBtn);
     } catch { }
   };
@@ -453,6 +457,7 @@ export function startA108Poll(m, soundBtn) {
 export function buildA108Handlers(m, redrawLobby, soundBtn) {
   const redrawMatch = () => drawA108Session(m, soundBtn);
   return {
+    ...buildDot2Handlers(A, redrawMatch),
     a108Search: async el => { A.f.q = el.value; await loadA108Catalog(); redrawLobby(); },
     a108Filter: async el => { A.f[el.dataset.k] = el.value; await loadA108Catalog(); redrawLobby(); },
     a108Detail: el => openGameDetail(+el.dataset.id, m, soundBtn),

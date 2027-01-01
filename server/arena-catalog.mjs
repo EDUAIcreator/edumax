@@ -3,6 +3,7 @@
 // các trò Đợt 2 (9,10,11,12,13,16,17,21,23) và Đợt 3 (18,19,20,22,24) giữ 'planned' và ẩn với học sinh.
 
 export const DOT1_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 14, 15]);
+export const ACTIVE_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 21, 23]);
 
 export const ENGINES_24 = [
   { id: 1, key: 'quick', name: 'Chọn nhanh', stage: 'luyen-tap', dot: 1, how: 'Một câu hỏi, 2–4 lựa chọn, có đồng hồ.' },
@@ -202,8 +203,8 @@ export const GAMES_108 = RAW_108.map(([id, name, subject, engineId, minGrade, ma
     engine_name: eng.name,
     stage: eng.stage,
     dot: eng.dot,
-    // Chỉ mở 'ready' cho 10 bộ máy Đợt 1; Đợt 2 & 3 ẩn với học sinh theo Nguyên tắc 0.4
-    status: DOT1_ENGINES.has(engineId) ? 'ready' : 'planned',
+    // Mở 'ready' cho các bộ máy Đợt 1 + Đợt 2 (19/24 bộ máy = 82 trò); Đợt 3 giữ 'planned' và ẩn với HS
+    status: ACTIVE_ENGINES.has(engineId) ? 'ready' : 'planned',
     cap,
     min_grade: minGrade,
     max_grade: maxGrade,
@@ -344,6 +345,101 @@ export const SAMPLE_PACKS_BY_ENGINE = {
         { de: 'Trong Python, lệnh in ra màn hình là?', luaChon: ['echo()', 'print()', 'write()', 'show()'], dapAn: 1 },
         { de: 'Đỉnh núi cao nhất Việt Nam là?', luaChon: ['Ba Vì', 'Fansipan', 'Langbiang', 'Bạch Mã'], dapAn: 1 },
       ], giay: 180 },
+    ],
+  },
+  /* ---------- 9 BỘ MẪU ĐỢT 2 (9, 10, 11, 12, 13, 16, 17, 21, 23) ---------- */
+  9: {
+    ten: 'Bộ mẫu: Tìm chỗ sai & sửa (Python, Tiếng Anh, Hình học — 4 câu)',
+    is_sample: true,
+    cau: [
+      { loai: 'tim-loi', de: 'Tìm đoạn mã Python bị lỗi cú pháp và chọn cách sửa đúng:', doan: ['x = 5', 'if x = 5:', '    print("OK")'], viTriSai: 1, suaChon: ['if x == 5:', 'if x := 5:', 'if x === 5:'], suaDung: 0, loiGiai: 'Trong Python, so sánh bằng dùng == (dấu = là phép gán).', giay: 30 },
+      { loai: 'tim-loi', de: 'Tìm từ sai ngữ pháp Tiếng Anh và chọn từ sửa đúng:', doan: ['He', "don't", 'like', 'tea.'], viTriSai: 1, suaChon: ["doesn't", "didn't", "isn't"], suaDung: 0, loiGiai: 'Chủ ngữ ngôi thứ 3 số ít (He) dùng trợ động từ doesn\'t.', giay: 25 },
+      { loai: 'tim-loi', de: 'Tìm nhận định hình học chưa chính xác và sửa lại:', doan: ['Tam giác có', 'hai góc bằng nhau', 'là tam giác đều.'], viTriSai: 2, suaChon: ['là tam giác cân.', 'là tam giác vuông.', 'là tam giác tù.'], suaDung: 0, loiGiai: 'Tam giác có hai góc bằng nhau là tam giác cân (3 góc bằng nhau mới là tam giác đều).', giay: 25 },
+      { loai: 'tim-loi', de: 'Tìm chi tiết bất hợp lý trong đoạn tư liệu lịch sử năm 938:', doan: ['Năm 938,', 'Ngô Quyền cắm cọc trên sông Bạch Đằng', 'và chụp ảnh bằng máy ảnh.'], viTriSai: 2, suaChon: ['và đánh tan quân Nam Hán.', 'và gửi email báo tin.', 'và quay phim tư liệu.'], suaDung: 0, loiGiai: 'Năm 938 chưa có máy ảnh — đây là chi tiết sai niên đại.', giay: 25 },
+    ],
+  },
+  10: {
+    ten: 'Bộ mẫu: Gắn nhãn lên hình (Cơ thể người, Tế bào, Vectơ lực — 2 câu)',
+    is_sample: true,
+    cau: [
+      { loai: 'gan-nhan', de: 'Gắn đúng tên các lực tác dụng lên quyển sách nằm yên trên mặt bàn:', hinh: 'force_book', nhan: ['Lực đỡ (N) hướng lên', 'Trọng lực (P) hướng xuống'], diem: [{ x: 50, y: 22, labelIdx: 0 }, { x: 50, y: 78, labelIdx: 1 }], loiGiai: 'Sách cân bằng nhờ trọng lực P hướng xuống và phản lực N hướng lên.', giay: 35 },
+      { loai: 'gan-nhan', de: 'Gắn đúng tên các bộ phận cơ bản của tế bào thực vật:', hinh: 'plant_cell', nhan: ['Nhân tế bào', 'Lục lạp (quang hợp)', 'Thành tế bào'], diem: [{ x: 50, y: 48, labelIdx: 0 }, { x: 28, y: 62, labelIdx: 1 }, { x: 82, y: 25, labelIdx: 2 }], loiGiai: 'Lục lạp chỉ có ở tế bào thực vật, giúp quang hợp.', giay: 40 },
+    ],
+  },
+  11: {
+    ten: 'Bộ mẫu: Trục số, Trục thời gian & Thang pH (3 câu)',
+    is_sample: true,
+    cau: [
+      { loai: 'truc', de: 'Đặt số 45 vào đúng vị trí trên tia số từ 0 đến 100:', min: 0, max: 100, step: 5, dung: 45, saiSo: 5, donVi: '', loiGiai: '45 nằm chính giữa 40 và 50.', giay: 25 },
+      { loai: 'truc', de: 'Đặt mốc Chiến thắng Bạch Đằng của Ngô Quyền trên trục thời gian (900 – 2000):', min: 900, max: 2000, step: 2, dung: 938, saiSo: 20, donVi: 'năm', loiGiai: 'Chiến thắng Bạch Đằng diễn ra năm 938.', giay: 25 },
+      { loai: 'truc', de: 'Đặt độ pH gần đúng của nước chanh (môi trường acid, khoảng pH = 2–3) lên thang pH 0–14:', min: 0, max: 14, step: 1, dung: 3, saiSo: 2, donVi: 'pH', loiGiai: 'Nước chanh có tính acid nên pH < 7 (khoảng 2–3).', giay: 25 },
+    ],
+  },
+  12: {
+    ten: 'Bộ mẫu: Bản đồ Việt Nam (Cập nhật 2027 — đủ Hoàng Sa & Trường Sa)',
+    is_sample: true,
+    cau: [
+      { loai: 'ban-do', de: 'Chạm đúng vị trí Quần đảo Hoàng Sa, Quần đảo Trường Sa và Thủ đô Hà Nội trên bản đồ Việt Nam (GV Địa lí duyệt trước khi dùng):', ngayCapNhat: '2027-01-01', nhan: ['Thủ đô Hà Nội', 'Quần đảo Hoàng Sa', 'Quần đảo Trường Sa', 'TP. Hồ Chí Minh'], vungDung: [0, 1, 2, 3], loiGiai: 'Bản đồ hành chính Việt Nam thống nhất, đầy đủ hai quần đảo Hoàng Sa và Trường Sa.', giay: 45 },
+    ],
+  },
+  13: {
+    ten: 'Bộ mẫu: Dựng câu, Công thức & Lệnh SQL (4 câu)',
+    is_sample: true,
+    cau: [
+      { loai: 'dung-cau', de: 'Ghép các từ thành câu Tiếng Anh đúng:', manh: ['She', 'goes', 'to school', 'every day'], dapAn: ['She goes to school every day'], loiGiai: 'Thứ tự: Chủ ngữ + Động từ + Địa điểm + Thời gian.', giay: 30 },
+      { loai: 'dung-cau', de: 'Ghép đúng phương trình phản ứng tạo nước (đã cân bằng):', manh: ['2H₂', '+', 'O₂', '→', '2H₂O'], dapAn: ['2H₂ + O₂ → 2H₂O', 'O₂ + 2H₂ → 2H₂O'], loiGiai: 'Cân bằng: 2H₂ + O₂ → 2H₂O.', giay: 30 },
+      { loai: 'dung-cau', de: 'Ghép câu lệnh SQL lấy Họ tên học sinh lớp 11D2:', manh: ['SELECT HoTen', 'FROM HocSinh', "WHERE Lop = '11D2'"], dapAn: ["SELECT HoTen FROM HocSinh WHERE Lop = '11D2'"], loiGiai: 'Cú pháp chuẩn: SELECT ... FROM ... WHERE ...', giay: 30 },
+      { loai: 'dung-cau', de: 'Ghép âm, vần, thanh tạo tiếng "bàn":', manh: ['b', 'an', 'huyền'], dapAn: ['b an huyền'], loiGiai: 'b + an + dấu huyền = bàn.', giay: 25 },
+    ],
+  },
+  16: {
+    ten: 'Bộ mẫu: Mê cung Đạo hàm & Tư duy (3 ngã rẽ)',
+    is_sample: true,
+    cau: [
+      { loai: 'me-cung', de: 'Vượt qua 3 ngã rẽ Mê cung Đạo hàm để về đích:', buoc: [
+        { hoi: 'Ngã rẽ 1: Đạo hàm của y = x³ là gì?', nhanh: ['3x²', 'x²', '3x'], dung: 0 },
+        { hoi: 'Ngã rẽ 2: Đạo hàm của y = sin(x) là gì?', nhanh: ['-cos(x)', 'cos(x)', 'tan(x)'], dung: 1 },
+        { hoi: 'Ngã rẽ 3: Đạo hàm của hằng số C = 2027 là gì?', nhanh: ['2027', '1', '0'], dung: 2 },
+      ], loiGiai: "(x³)' = 3x², (sin x)' = cos x, (C)' = 0.", giay: 60 },
+    ],
+  },
+  17: {
+    ten: 'Bộ mẫu: Thoát phòng Mật mã & Phòng thí nghiệm (3 khóa)',
+    is_sample: true,
+    cau: [
+      { loai: 'thoat-phong', de: 'Giải 3 mật mã liên tiếp để mở cửa Thoát phòng:', khoa: [
+        { goiY: 'Khóa 1 (Vật lí): Một xe đi 60 km trong 2 giờ. Vận tốc (km/h) là mã số nào?', dapAn: '30' },
+        { goiY: 'Khóa 2 (Tin học — Caesar dịch lùi 1 chữ cái): B C D giải mã thành 3 chữ cái nào?', dapAn: 'ABC' },
+        { goiY: 'Khóa 3 (Hóa học): Thuốc thử tạo kết tủa trắng với Na₂SO₄ là dung dịch nào? (gõ BaCl2)', dapAn: 'BACL2' },
+      ], loiGiai: 'Khóa 1: 60/2 = 30; Khóa 2: ABC; Khóa 3: BaCl₂.', giay: 90 },
+    ],
+  },
+  21: {
+    ten: 'Bộ mẫu: Đọc bảng & Biểu đồ (Chuyển động, Khí hậu, Ngân sách — 3 câu)',
+    is_sample: true,
+    cau: [
+      { loai: 'bieu-do', de: 'Quan sát biểu đồ lượng mưa 4 tháng (mm). Tháng nào có lượng mưa nhiều nhất?', nhan: ['Tháng 5', 'Tháng 6', 'Tháng 7', 'Tháng 8'], giaTri: [120, 180, 310, 240], donVi: 'mm', luaChon: ['Tháng 5', 'Tháng 6', 'Tháng 7', 'Tháng 8'], dapAn: 2, loiGiai: 'Cột cao nhất là Tháng 7 (310 mm).', giay: 25 },
+      { loai: 'bieu-do', de: 'Bảng ngân sách gia đình: Thu 10 triệu, Chi 11 triệu. Tình trạng ngân sách là:', nhan: ['Thu nhập', 'Chi tiêu'], giaTri: [10, 11], donVi: 'triệu', luaChon: ['Dư 1 triệu', 'Cân bằng', 'Thiếu 1 triệu', 'Thiếu 2 triệu'], dapAn: 2, loiGiai: '10 - 11 = -1 (thiếu 1 triệu đồng).', giay: 25 },
+      { loai: 'bieu-do', de: 'Đồ thị quãng đường theo thời gian có đoạn nằm ngang từ giây 3 đến giây 6 (s giữ nguyên = 20 m). Vật đang:', nhan: ['0s', '3s', '6s', '9s'], giaTri: [0, 20, 20, 35], donVi: 'm', luaChon: ['Đứng yên', 'Chuyển động nhanh dần', 'Quay ngược lại', 'Rơi tự do'], dapAn: 0, loiGiai: 'Quãng đường không đổi theo thời gian nghĩa là vật đứng yên.', giay: 25 },
+    ],
+  },
+  23: {
+    ten: 'Bộ mẫu: Tình huống nhập vai (An toàn mạng, Phòng thí nghiệm, Hòa giải — 3 tình huống)',
+    is_sample: true,
+    cau: [
+      { loai: 'nhap-vai', de: 'Một tài khoản giống tên bạn thân nhắn tin: "Gửi giúp tớ mã OTP vừa về máy cậu nhé, đang cần gấp!" Em sẽ làm gì?', luaChon: [
+        { text: 'Không gửi mã OTP, gọi điện trực tiếp cho bạn để xác minh', ok: true, hauQua: 'Rất tỉnh táo! Bạn đã tránh bị kẻ gian chiếm đoạt tài khoản.' },
+        { text: 'Chụp màn hình mã OTP gửi ngay vì tưởng là bạn thân', ok: false, hauQua: 'Nguy hiểm! Kẻ xấu có thể chiếm quyền tài khoản của bạn ngay lập tức.' },
+        { text: 'Báo cho phụ huynh/thầy cô và chặn tài khoản nghi giả mạo', ok: true, hauQua: 'Cách xử lý an toàn và có trách nhiệm!' },
+      ], loiGiai: 'Tuyệt đối không chia sẻ mã OTP; luôn xác minh qua kênh khác.', giay: 30 },
+      { loai: 'nhap-vai', de: 'Trong giờ thực hành Hóa học, một ít dung dịch hóa chất loãng vô tình dính vào tay. Em xử lý thế nào?', luaChon: [
+        { text: 'Báo ngay cho giáo viên và rửa tay dưới vòi nước sạch thật nhiều', ok: true, hauQua: 'Đúng quy trình an toàn phòng thí nghiệm!' },
+        { text: 'Lau tạm vào áo rồi làm tiếp cho xong bài', ok: false, hauQua: 'Không an toàn — hóa chất có thể tiếp tục gây kích ứng da.' },
+      ], loiGiai: 'Luôn báo giáo viên và rửa ngay bằng nhiều nước sạch.', giay: 30 },
+      { loai: 'nhap-vai', de: 'Hai bạn trong nhóm tranh cãi gay gắt về cách trình bày bài. Là trưởng nhóm, em chọn cách nào?', luaChon: [
+        { text: 'Lắng nghe ý kiến cả hai bạn rồi tổng hợp điểm mạnh của mỗi phương án', ok: true, hauQua: 'Tuyệt vời! Cả hai bạn đều thấy được tôn trọng và nhóm tiến triển tốt.' },
+        { text: 'Bỏ mặc để hai bạn tự cãi nhau', ok: false, hauQua: 'Nhóm bị chậm tiến độ và không khí căng thẳng hơn.' },
+      ], loiGiai: 'Hòa giải hiệu quả luôn bắt đầu từ việc lắng nghe cả hai phía.', giay: 30 },
     ],
   },
 };

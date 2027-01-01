@@ -1713,3 +1713,10 @@ html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
 .a108-proj .arena-prompt{font-size:2.1rem;line-height:1.4}
 .a108-proj .arena-big-btn{font-size:1.55rem;min-height:84px}
 @media (max-width:639px){.a108-grid{grid-template-columns:1fr}}
+
+
+/* --- Đấu trường 108 Đợt 2: Hình tương tác, Bản đồ VN, Biểu đồ --- */
+.d2-stage{position:relative;max-width:440px;margin:0 auto;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--card)}
+.d2-svg{width:100%;height:auto;display:block}
+.d2-pin{position:absolute;transform:translate(-50%,-50%);padding:4px 9px;border-radius:999px;border:2px solid #1D4E89;background:#fff;color:#1D4E89;font-weight:700;font-size:.82rem;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.18)}
+.d2-pin.done{background:#16A34A;border-color:#15803D;color:#fff}

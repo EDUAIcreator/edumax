@@ -11,7 +11,7 @@ import { E, code } from './auth.mjs';
 import { doingNow } from './activity.mjs';
 import { vnDay } from './golden.mjs';
 import { xlsxBuffer } from './xlsx.mjs';
-import { GAMES_108, ENGINES_24, DOT1_ENGINES, SAMPLE_PACKS_BY_ENGINE } from './arena-catalog.mjs';
+import { GAMES_108, ENGINES_24, ACTIVE_ENGINES, SAMPLE_PACKS_BY_ENGINE } from './arena-catalog.mjs';
 
 const J = s => { try { return JSON.parse(s || 'null'); } catch { return null; } };
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\s+/g, ' ').toLowerCase().trim();
@@ -251,6 +251,69 @@ export function scoreEngineQ(engineId, q, key, value, elapsedMs, limitMs, { spee
       for (let i = 0; i < cells.length; i++) if (Number(got[i]) === Number(cells[i].dapAn)) ok++;
       pct = Math.round((ok / cells.length) * 100);
     }
+  } else if (engineId === 9) {
+    // Tìm chỗ sai: 50% tìm đúng vị trí + 50% chọn đúng cách sửa
+    const posOk = Number(value?.pos) === Number(key.viTriSai);
+    const fixOk = Number(value?.fix) === Number(key.suaDung);
+    pct = (posOk ? 50 : 0) + (posOk && fixOk ? 50 : 0);
+  } else if (engineId === 10) {
+    // Gắn nhãn lên hình: chấm theo từng điểm gắn đúng nhãn
+    const pts = Array.isArray(key.diem) ? key.diem : [];
+    const got = Array.isArray(value) ? value : [];
+    if (pts.length) {
+      let ok = 0;
+      for (let i = 0; i < pts.length; i++) if (Number(got[i]) === Number(pts[i].labelIdx)) ok++;
+      pct = Math.round((ok / pts.length) * 100);
+    }
+  } else if (engineId === 11) {
+    // Trục số / Trục thời gian: trong sai số cho phép = 100%, gần gấp đôi sai số = 60%
+    const got = Number(value), exp = Number(key.dung), tol = Math.max(1, Number(key.saiSo) || 1);
+    if (Number.isFinite(got)) {
+      const diff = Math.abs(got - exp);
+      pct = diff <= tol ? 100 : diff <= tol * 2 ? 60 : 0;
+    }
+  } else if (engineId === 12) {
+    // Bản đồ Việt Nam: chấm theo vùng/quần đảo đúng
+    const exp = Array.isArray(key.vungDung) ? key.vungDung : [];
+    const got = Array.isArray(value) ? value : [];
+    if (exp.length) {
+      let ok = 0;
+      for (let i = 0; i < exp.length; i++) if (Number(got[i]) === Number(exp[i])) ok++;
+      pct = Math.round((ok / exp.length) * 100);
+    }
+  } else if (engineId === 13) {
+    // Dựng câu / Công thức / SQL: khớp 1 trong các đáp án tương đương
+    const got = fold(Array.isArray(value) ? value.join(' ') : String(value ?? ''));
+    const acc = (Array.isArray(key.dapAn) ? key.dapAn : [key.dapAn]).map(fold);
+    pct = got && acc.includes(got) ? 100 : 0;
+  } else if (engineId === 16) {
+    // Mê cung: chấm tỉ lệ ngã rẽ đi đúng
+    const steps = Array.isArray(key.buoc) ? key.buoc : [];
+    const got = Array.isArray(value) ? value : [];
+    if (steps.length) {
+      let ok = 0;
+      for (let i = 0; i < steps.length; i++) if (Number(got[i]) === Number(steps[i].dung)) ok++;
+      pct = Math.round((ok / steps.length) * 100);
+    }
+  } else if (engineId === 17) {
+    // Thoát phòng: chấm tỉ lệ khóa giải đúng
+    const locks = Array.isArray(key.khoa) ? key.khoa : [];
+    const got = Array.isArray(value) ? value : [];
+    if (locks.length) {
+      let ok = 0;
+      for (let i = 0; i < locks.length; i++) {
+        if (fold(got[i] || '').replace(/\s+/g, '') === fold(locks[i].dapAn).replace(/\s+/g, '')) ok++;
+      }
+      pct = Math.round((ok / locks.length) * 100);
+    }
+  } else if (engineId === 21) {
+    // Đọc bảng, biểu đồ
+    pct = Number(value) === Number(key.dapAn) ? 100 : 0;
+  } else if (engineId === 23) {
+    // Tình huống nhập vai: có thể có nhiều cách ứng xử đúng
+    const opts = Array.isArray(key.luaChon) ? key.luaChon : [];
+    const pick = opts[Number(value)];
+    pct = pick?.ok ? 100 : 0;
   }
 
   // Mục 6: Đúng = 100đ, Nhanh <= 20đ = 20 * rem / total; Dùng gợi ý -> tối đa 75đ; Sai = 0đ;
@@ -306,6 +369,35 @@ function splitQuestions(engineId, rawCau) {
     } else if (engineId === 15) {
       qs.push({ loai: 'o-bi-mat', de: c.de, kichThuoc: c.kichThuoc || 3, o: (c.o || []).map(x => ({ de: x.de, luaChon: x.luaChon || [] })), giay: sec });
       ans.push({ biMat: c.biMat || '', o: c.o || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 9) {
+      qs.push({ loai: 'tim-loi', de: c.de, doan: c.doan || [], suaChon: c.suaChon || [], giay: sec });
+      ans.push({ viTriSai: c.viTriSai, suaDung: c.suaDung, loiGiai: c.loiGiai || '' });
+    } else if (engineId === 10) {
+      qs.push({ loai: 'gan-nhan', de: c.de, hinh: c.hinh || 'force_book', nhan: c.nhan || [], diem: (c.diem || []).map(p => ({ x: p.x, y: p.y })), giay: sec });
+      ans.push({ diem: c.diem || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 11) {
+      qs.push({ loai: 'truc', de: c.de, min: c.min ?? 0, max: c.max ?? 100, step: c.step ?? 1, donVi: c.donVi || '', giay: sec });
+      ans.push({ dung: c.dung, saiSo: c.saiSo ?? 1, loiGiai: c.loiGiai || '' });
+    } else if (engineId === 12) {
+      qs.push({ loai: 'ban-do', de: c.de, ngayCapNhat: c.ngayCapNhat || '2027-01-01', nhan: c.nhan || [], giay: sec });
+      ans.push({ vungDung: c.vungDung || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 13) {
+      const m = [...(c.manh || [])];
+      for (let i = m.length - 1; i > 0; i--) { const j = randomInt(i + 1); [m[i], m[j]] = [m[j], m[i]]; }
+      qs.push({ loai: 'dung-cau', de: c.de, manhXao: m, giay: sec });
+      ans.push({ dapAn: c.dapAn || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 16) {
+      qs.push({ loai: 'me-cung', de: c.de, buoc: (c.buoc || []).map(b => ({ hoi: b.hoi, nhanh: b.nhanh || [] })), giay: sec });
+      ans.push({ buoc: c.buoc || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 17) {
+      qs.push({ loai: 'thoat-phong', de: c.de, khoa: (c.khoa || []).map(k => ({ goiY: k.goiY })), giay: sec });
+      ans.push({ khoa: c.khoa || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 21) {
+      qs.push({ loai: 'bieu-do', de: c.de, nhan: c.nhan || [], giaTri: c.giaTri || [], donVi: c.donVi || '', luaChon: c.luaChon || [], giay: sec });
+      ans.push({ dapAn: c.dapAn, loiGiai: c.loiGiai || '' });
+    } else if (engineId === 23) {
+      qs.push({ loai: 'nhap-vai', de: c.de, luaChon: (c.luaChon || []).map(o => ({ text: o.text })), giay: sec });
+      ans.push({ luaChon: c.luaChon || [], loiGiai: c.loiGiai || '' });
     }
   }
   return { qs, ans };
@@ -397,7 +489,7 @@ export function a108SetSave(u, d = {}) {
   const ten = String(d.ten || '').trim().slice(0, 160);
   if (!ten) throw new E('Nhập tên bộ câu hỏi.');
   const engineId = Number(d.engine_id) || 1;
-  if (!DOT1_ENGINES.has(engineId)) throw new E('Bộ máy này thuộc Đợt 2/3.');
+  if (!ACTIVE_ENGINES.has(engineId)) throw new E('Bộ máy này thuộc Đợt 3.');
   const cau = Array.isArray(d.cau) ? d.cau : [];
   if (!cau.length) throw new E('Bộ câu hỏi cần ít nhất 1 câu.');
   const aiSug = d.ai_suggested ? 1 : 0;
@@ -436,7 +528,7 @@ export function a108ReportQuestion(u, d = {}) {
 export function a108Create(u, d = {}) {
   const gid = Number(d.game_id);
   const game = GAME_MAP.get(gid);
-  if (!game || !DOT1_ENGINES.has(game.engine_id)) throw new E('Trò chơi này chưa mở ở Đợt 1.');
+  if (!game || !ACTIVE_ENGINES.has(game.engine_id)) throw new E('Trò chơi này chưa mở (thuộc Đợt 3).');
   const mode = ['solo', 'trial', 'class', 'projector_only'].includes(d.mode) ? d.mode : (u.role === 'student' ? 'solo' : 'class');
   if (u.role === 'student' && !['solo', 'trial'].includes(mode)) throw new E('Chỉ giáo viên được tổ chức trận trên lớp.', 403);
   if (u.role === 'student' && doingNow(u.id)) throw new E('Em đang làm bài thi, không thể vào Đấu trường lúc này.', 403);
