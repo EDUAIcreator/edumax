@@ -56,7 +56,7 @@ import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } 
 /* --- Trộn đề (Tính năng 2, 28/12): nhiều mã đề từ một đề gốc --- */
 import { migrateExamVariants, generateVariants, listVariants, deleteVariants, variantRow, variantSetsOf, assignedVariantCode, assignedSetId, assignmentsForContest, applyOrd, keyLines } from './exam-variants.mjs';
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
-import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Bảng Chăm học (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
+import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, getSetting, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Bảng Chăm học (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
 migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
 migrateExamVariants(); // tạo exam_variants + cột sets.variant_code/variant_ord (Trộn đề)
 
@@ -3732,3 +3732,64 @@ def('myProctorRooms', T, u => myProctorRooms(u));
 def('proctorRoomSeating', T, (u, d) => proctorRoomSeating(u, d));
 def('markExamAttendance', T, (u, d) => markExamAttendance(u, d));
 def('myExamSchedule', S, u => studentExamOverview(u));
+
+/* ---------- Banner tin tức / sự kiện trên trang "Hôm nay" (sửa được thường xuyên) ---------- */
+const DEFAULT_BANNER = {
+  visible: true,
+  file_id: null,
+  image_url: '/banner-default.webp',
+  title: 'Chúc mừng năm mới 2027 · EduMax',
+  body: 'Chúc thầy cô và các em học sinh năm mới mạnh khỏe, học tập hiệu quả và đạt điểm cao trong mọi kỳ thi!',
+  link: '',
+  updated_at: 0,
+  updated_by: '',
+};
+function readHomeBanner() {
+  const raw = getSetting('home_banner');
+  if (!raw) return { ...DEFAULT_BANNER };
+  try {
+    const o = JSON.parse(raw);
+    return {
+      visible: o.visible !== false,
+      file_id: o.file_id || null,
+      image_url: o.file_id ? `/file/${o.file_id}` : (o.image_url || DEFAULT_BANNER.image_url),
+      title: String(o.title ?? '').slice(0, 140),
+      body: String(o.body ?? '').slice(0, 500),
+      link: String(o.link ?? '').slice(0, 300),
+      updated_at: Number(o.updated_at) || 0,
+      updated_by: String(o.updated_by || ''),
+    };
+  } catch { return { ...DEFAULT_BANNER }; }
+}
+def('homeBanner', ANY, () => readHomeBanner());
+def('saveHomeBanner', T, (u, d) => {
+  const cur = readHomeBanner();
+  let fileId = cur.file_id;
+  let imageUrl = cur.image_url;
+  if (d.reset_image === true) {
+    fileId = null;
+    imageUrl = DEFAULT_BANNER.image_url;
+  } else if (d.image_b64 && d.image_name) {
+    const b64 = String(d.image_b64).replace(/^data:[^;]+;base64,/, '');
+    const buf = Buffer.from(b64, 'base64');
+    const savedId = saveBuffer(u, 'img', String(d.image_name), buf);
+    if (!savedId) throw new E('Ảnh không hợp lệ (chỉ nhận PNG, JPG, WebP, GIF tối đa 8 MB).');
+    fileId = savedId;
+    imageUrl = `/file/${savedId}`;
+  }
+  const link = String(d.link ?? '').trim().slice(0, 300);
+  if (link && !/^(#\/|https?:\/\/)/i.test(link)) throw new E('Liên kết phải bắt đầu bằng #/ hoặc https://.');
+  const next = {
+    visible: d.visible !== false,
+    file_id: fileId,
+    image_url: imageUrl,
+    title: String(d.title ?? '').trim().slice(0, 140),
+    body: String(d.body ?? '').trim().slice(0, 500),
+    link,
+    updated_at: now(),
+    updated_by: u.name || u.username || '',
+  };
+  setSetting('home_banner', JSON.stringify(next));
+  log(u, 'cập nhật banner tin tức', next.title || (fileId ? 'ảnh mới' : 'mặc định'));
+  return next;
+});

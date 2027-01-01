@@ -1360,4 +1360,16 @@ tbody tr:hover{background:color-mix(in srgb,var(--ps) 45%,transparent)}
   .sbd-cards-m{display:grid;gap:8px}
   .sbd-m-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);display:flex;justify-content:space-between;align-items:center;gap:10px}
 }
+/* Banner tin tức / sự kiện trên trang Hôm nay */
+.home-banner{margin-bottom:18px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--card);box-shadow:0 6px 22px rgba(15,23,42,.08)}
+.home-banner-media{position:relative;background:#0a1936}
+.home-banner-img{display:block;width:100%;height:auto;max-height:380px;object-fit:contain;margin:0 auto;background:#0a1936}
+.home-banner-edit{position:absolute;top:12px;right:12px;background:rgba(15,23,42,.72)!important;color:#fff!important;border-color:rgba(255,255,255,.35)!important;backdrop-filter:blur(6px)}
+.home-banner-edit:hover{background:rgba(15,23,42,.9)!important}
+.home-banner-cap{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px;flex-wrap:wrap}
+.home-banner-t{margin:0 0 2px;font-size:16px;line-height:1.3}
+.home-banner-p{margin:0;font-size:13.5px;color:var(--mut);line-height:1.45}
+.home-banner-hidden{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 14px;margin-bottom:14px;border-radius:11px;border:1px dashed var(--line);background:var(--soft);font-size:13px;color:var(--mut)}
+.home-banner-pv{border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#0a1936;margin-bottom:10px}
+.home-banner-pv img{display:block;width:100%;max-height:220px;object-fit:contain}
 /* ================= Danh mục "Thi" — hết ================= */

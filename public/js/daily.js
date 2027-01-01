@@ -10,7 +10,7 @@
 // #/bang-vang?tab=cham-hoc trong app.js (go()). Số chuỗi lấy
 // từ action `streak` riêng (một nguồn tính duy nhất: server/streak.mjs)
 // để giống hệt số ở mọi trang khác.
-import { $, api, html, put, raw, st, ic, toast, head, empty, num, reload, seg, opts, dt, day, esc } from './core.js';
+import { $, api, html, put, raw, st, ic, modal, toast, head, empty, num, reload, seg, opts, dt, day, esc } from './core.js';
 import { t, tStr, fmtDate, getLang } from './i18n.js';
 import { avatarSvg } from './golden.js'; // --- Bảng Chăm học (phần 4): ảnh đại diện mẫu ---
 /* --- Chuỗi học tập (mục 2): thẻ cá heo dùng chung với trang Tổng quan — số
@@ -20,6 +20,85 @@ import { streakCardHtml } from './streak-ui.js';
    chọn theo tình hình của em, hoàn thành chỉ tính khi việc học thật xảy ra. --- */
 import { tasksCardHtml } from './tasks-ui.js';
 const GO = h => location.hash = h;
+
+/* Banner tin tức / sự kiện trên trang Hôm nay (mặc định ảnh Chúc mừng năm mới 2027, GV/Admin sửa trực tiếp). */
+const canEditBanner = () => st.me && (st.me.role === 'admin' || st.me.role === 'teacher');
+function homeBannerHtml(bn) {
+  if (!bn) return '';
+  const editable = canEditBanner();
+  if (!bn.visible) {
+    if (!editable) return '';
+    return html`<div class="home-banner-hidden"><span>${t('daily.banner_hidden')}</span><button type="button" class="btn min" data-a="editBanner">${t('daily.banner_edit')}</button></div>`;
+  }
+  const safeLink = bn.link && /^(#\/|https?:\/\/)/i.test(bn.link) ? bn.link : '';
+  const isExt = /^https?:\/\//i.test(safeLink);
+  const imgTag = html`<img class="home-banner-img" src="${bn.image_url}" alt="${bn.title || 'EduMax'}">`;
+  return html`<section class="home-banner" aria-label="${t('daily.banner_aria')}">
+    <div class="home-banner-media">
+      ${safeLink ? html`<a href="${safeLink}" ${isExt ? 'target="_blank" rel="noopener noreferrer"' : ''}>${imgTag}</a>` : imgTag}
+      ${editable ? html`<button type="button" class="btn min home-banner-edit" data-a="editBanner">${ic('edit')}${t('daily.banner_edit')}</button>` : ''}
+    </div>
+    ${(bn.title || bn.body || safeLink) ? html`<div class="home-banner-cap">
+      <div class="grow">
+        ${bn.title ? html`<h2 class="home-banner-t" lang="vi" data-user-content>${bn.title}</h2>` : ''}
+        ${bn.body ? html`<p class="home-banner-p" lang="vi" data-user-content>${bn.body}</p>` : ''}
+      </div>
+      ${safeLink ? html`<a class="btn min pri" href="${safeLink}" ${isExt ? 'target="_blank" rel="noopener noreferrer"' : ''}>${t('daily.banner_open')}</a>` : ''}
+    </div>` : ''}
+  </section>`;
+}
+function openBannerEditor(bn, onSaved) {
+  let pendingB64 = null, pendingName = '', resetImg = false;
+  const dlg = modal({
+    title: tStr('daily.banner_edit_title'),
+    wide: true,
+    body: html`
+      <div class="home-banner-pv"><img id="bnPvImg" src="${bn?.image_url || '/banner-default.webp'}" alt="Banner"></div>
+      <div class="row mb" style="align-items:center">
+        <label class="btn min" style="cursor:pointer">${t('daily.banner_pick_img')}<input type="file" id="bnFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label>
+        <button type="button" class="btn min" id="bnResetBtn">${t('daily.banner_reset_img')}</button>
+        <small class="mut" id="bnFileLbl">${t('daily.banner_img_hint')}</small>
+      </div>
+      <label class="f"><span>${t('daily.banner_title_lbl')}</span><input name="title" value="${bn?.title || ''}" maxlength="140" placeholder="vd Chúc mừng năm mới 2027 · EduMax"></label>
+      <label class="f"><span>${t('daily.banner_body_lbl')}</span><textarea name="body" rows="3" maxlength="500" placeholder="${t('daily.banner_body_ph')}">${bn?.body || ''}</textarea></label>
+      <label class="f"><span>${t('daily.banner_link_lbl')}</span><input name="link" value="${bn?.link || ''}" maxlength="300" placeholder="#/thi hoặc https://..."></label>
+      <label class="chk"><input type="checkbox" name="visible" ${bn?.visible !== false ? 'checked' : ''}><span>${t('daily.banner_visible_lbl')}</span></label>`,
+    okText: tStr('common.save'),
+    ok: async f => {
+      const saved = await api('saveHomeBanner', {
+        title: f.title,
+        body: f.body,
+        link: f.link,
+        visible: !!f.visible,
+        image_b64: pendingB64 || undefined,
+        image_name: pendingName || undefined,
+        reset_image: resetImg,
+      });
+      toast(tStr('daily.banner_saved'));
+      onSaved(saved);
+    },
+  });
+  const fi = $('#bnFile', dlg), pv = $('#bnPvImg', dlg), lbl = $('#bnFileLbl', dlg), rb = $('#bnResetBtn', dlg);
+  if (fi) fi.addEventListener('change', () => {
+    const file = fi.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1048576) { toast('Ảnh tối đa 8 MB.', true); return; }
+    const rd = new FileReader();
+    rd.onload = () => {
+      pendingB64 = String(rd.result || '');
+      pendingName = file.name;
+      resetImg = false;
+      if (pv) pv.src = pendingB64;
+      if (lbl) lbl.textContent = file.name;
+    };
+    rd.readAsDataURL(file);
+  });
+  if (rb) rb.addEventListener('click', () => {
+    pendingB64 = null; pendingName = ''; resetImg = true;
+    if (pv) pv.src = '/banner-default.webp';
+    if (lbl) lbl.textContent = tStr('daily.banner_reset_img');
+  });
+}
 const WD = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 /* Thứ trong tuần: giữ chuỗi máy chủ ở chế độ VI (khớp đúng), chỉ tính lại ở chế độ EN. */
 const wdStr = d => getLang() === 'en' ? new Date(d.day + 'T00:00:00+07:00').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Asia/Ho_Chi_Minh' }) : d.weekday;
@@ -97,7 +176,7 @@ const taskLine = p => {
 const projectCards = ps => !ps?.length ? '' : html`<section class="card span-l" data-testid="my-projects"><div class="row sp"><h2>${t('collab.du_an_cua_em')}</h2><a href="#/du-an">${t('daily.see_all')}</a></div><ul class="list">${ps.map(p => html`<li><div class="grow"><a href="#/du-an/${p.id}"><b lang="vi" data-user-content>${p.title}</b></a><span class="sub"><span lang="vi" data-user-content>${p.group_name}</span> · <span lang="vi" data-user-content>${p.class_name}</span></span><span class="sub">${taskLine(p)}</span><span class="sub">${p.due ? t('collab.han_gan_nhat', { date: day(p.due) }) : t('collab.chua_co_han')}</span></div><a class="btn min pri" href="#/du-an/${p.id}">${t('collab.mo_du_an')}</a></li>`)}</ul></section>`;
 
 export async function today(m) {
-  const [d, s, tk] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null), api('dailyTasks').catch(() => null)]);
+  const [d, s, tk, bn] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null), api('dailyTasks').catch(() => null), api('homeBanner').catch(() => null)]);
   if (!d) {
     put(m, html`${head(tStr('daily.today'), tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`);
     return { retry: () => reload() };
@@ -107,6 +186,7 @@ export async function today(m) {
   const greet = hour < 11 ? tStr('daily.greet_morning') : hour < 13 ? tStr('daily.greet_noon') : hour < 18 ? tStr('daily.greet_afternoon') : tStr('daily.greet_evening');
   const examLine = d.exam ? (d.exam.daysLeft === 0 ? tStr('daily.today_is_exam') : tStr('daily.days_to_exam', { days: d.exam.daysLeft, suffix: d.exam.official ? '' : tStr('daily.tentative_paren') })) : '';
   put(m, html`${head(`${greet}${first ? ', ' + first : ''}`, `${wdStr(d)}, ${fmtDate(d.day)}${examLine ? ' · ' + examLine : ''}`)}
+  ${homeBannerHtml(bn)}
   <div class="today-grid">
     ${nextCard(d.nextAction)}
     ${checkCard(d.checklist)}
@@ -201,12 +281,18 @@ export async function rankSection(el) {
 const fmtD = d => d ? fmtDate(d) : '';
 
 export async function teacherToday(m) {
-  let d, err = null, edDate = '', edOfficial = false;
-  const load = async () => { try { d = await api('teacherToday'); edDate = d.exam?.date || ''; edOfficial = !!d.exam?.official; err = null; } catch (e) { err = e; } };
+  let d, bn = null, err = null, edDate = '', edOfficial = false;
+  const load = async () => {
+    try {
+      [d, bn] = await Promise.all([api('teacherToday'), api('homeBanner').catch(() => null)]);
+      edDate = d.exam?.date || ''; edOfficial = !!d.exam?.official; err = null;
+    } catch (e) { err = e; }
+  };
   const render = () => {
     if (!d) { put(m, html`${head(tStr('daily.today'), tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), err?.message || tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`); return; }
     const expiring = [...d.expiringToday.contests.map(c => ({ ...c, kind: tStr('daily.kind_exam'), href: '#/ky-thi/' + c.id, at: c.close_at })), ...d.expiringToday.essays.map(e => ({ ...e, kind: tStr('daily.kind_essay'), href: '#/tu-luan/' + e.id, at: e.due }))];
     put(m, html`${head(tStr('daily.today'), `${wdStr(d)} · ${fmtDate(d.day)}${d.isAdmin ? tStr('daily.admin_suffix') : ''}`)}
+    ${homeBannerHtml(bn)}
     <div class="today-grid"><div class="span-l">
       <div class="card"><div class="row sp"><h2>${t('daily.open_contests')}</h2><a href="#/ky-thi">${t('daily.see_all')}</a></div>
         ${d.openContests.length ? html`<ul class="list">${d.openContests.slice(0, 6).map(c => html`<li><div class="grow"><a href="#/ky-thi/${c.id}" lang="vi" data-user-content>${c.title}</a><span class="sub">${c.class_name ? html`<span lang="vi" data-user-content>${c.class_name}</span>` : ''}${c.code ? t('daily.code_suffix', { code: c.code }) : ''}</span></div><span class="mut sm">${t('daily.submitted_count', { done: c.done, total: c.members })}${c.doing ? t('daily.doing_count', { doing: c.doing }) : ''}</span></li>`)}</ul>` : empty(tStr('daily.no_exams_open'), tStr('daily.no_exams_hint'), html`<a class="btn pri" href="#/ky-thi/moi">${t('daily.assign_btn')}</a>`)}
@@ -236,6 +322,7 @@ export async function teacherToday(m) {
   await load(); render();
   return {
     retry: async () => { await load(); render(); },
+    editBanner: () => openBannerEditor(bn, saved => { bn = saved; render(); }),
     examDateCh: el => { edDate = el.value; },
     examOfficialCh: el => { edOfficial = el.checked; },
     saveExamDate: async () => { if (!edDate) { toast(tStr('daily.pick_exam_date'), true); return; } await api('setExamDate', { date: edDate, official: edOfficial }); toast(tStr('daily.saved_exam_date')); d.exam = { date: edDate, official: edOfficial }; render(); },

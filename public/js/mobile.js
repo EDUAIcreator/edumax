@@ -8,7 +8,7 @@ import { BELL, notifPageHtml, createPager } from './bell.js'; /* --- Sửa thôn
 const MQ = matchMedia('(max-width: 900px)');
 /* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
    đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
-export const APP_VERSION = '2027.01.01-thi13';
+export const APP_VERSION = '2027.01.01-thi14';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
