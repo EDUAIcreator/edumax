@@ -72,9 +72,9 @@ test('hộp xác nhận chia lại nhóm: hộp chọn Cách chia + gợi ý khi
   assert.ok(src.includes("tStr('collab.bam_chia_nhom')"), 'trang dự án chưa dùng khóa collab.bam_chia_nhom cho gợi ý chia nhóm');
 });
 
-test('phiên bản mới 2026.12.28-chiatay.1', () => {
+test('phiên bản mới 2026.12.28-tronde.1', () => {
   const mob = readFileSync(join(process.cwd(), 'public/js/mobile.js'), 'utf8');
-  assert.ok(mob.includes("APP_VERSION = '2026.12.28-chiatay.1'"));
+  assert.ok(mob.includes("APP_VERSION = '2026.12.28-tronde.1'"));
   const idx = readFileSync(join(process.cwd(), 'public/index.html'), 'utf8');
-  assert.equal((idx.match(/\?v=20261228-chiatay1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
+  assert.equal((idx.match(/\?v=2026.12.28-tronde.1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
 });

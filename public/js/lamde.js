@@ -173,7 +173,7 @@ export function typePartGroups(questions, groups, branch = null) {
 /** Các dòng liệt kê phần cho trang trước khi làm: tên phần + số câu + điểm phần. */
 export function partsHtml(parts) {
   if (!parts?.length) return '';
-  return parts.map(p => html`${p.label} — <b>${t('daily.questions_n', { count: p.n })}</b> · ${t('golden.school_total_points', { points: num(p.pts) })}`).join('<br>');
+  return raw(parts.map(p => html`${p.label} — <b>${t('daily.questions_n', { count: p.n })}</b> · ${t('golden.school_total_points', { points: num(p.pts) })}`).join('<br>'));
 }
 
 /* ---------- Đảo trong từng phần (Chloe 21:54) — bản phía client ----------

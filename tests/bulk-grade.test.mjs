@@ -89,11 +89,11 @@ const loadPure = async () => {
   return pure;
 };
 
-test('phiên bản mới 2026.12.30-chamhangloat.1', () => {
+test('phiên bản mới 2026.12.28-tronde.1', () => {
   const mob = readFileSync(new URL('../public/js/mobile.js', import.meta.url), 'utf8');
-  assert.ok(mob.includes("APP_VERSION = '2026.12.30-chamhangloat.1'"));
+  assert.ok(mob.includes("APP_VERSION = '2026.12.28-tronde.1'"));
   const idx = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.equal((idx.match(/20261230-chamhangloat1/g) || []).length, 5, 'index.html phải có 5 ?v= mới');
+  assert.equal((idx.match(/\?v=2026.12.28-tronde.1/g) || []).length, 5, 'index.html phải có 5 ?v= mới');
 });
 
 test('hàm thuần: identicalKey gộp bài giống hệt (khác dấu/cách), groupBulkItems, summarizeBulk, pickTrial có seed', async () => {

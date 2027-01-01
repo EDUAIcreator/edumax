@@ -16,7 +16,7 @@ import { gradeStateOfAttempt, gradeStateOfEssay, refreshGradeStateAttempt, refre
  *  đợt chấm của P3 (file thật server/grade-batches.mjs). --- */
 import { scoringAttemptOf, classifyItem, groupBulkItems, summarizeBulk, pickTrial } from './bulk-grade.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
-import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word
+import { examToDocx, simpleDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word; simpleDocx: bảng đáp án + phiếu trả lời (Trộn đề)
 import { scanText } from './formula.mjs';
 import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sanitizePace, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
@@ -50,9 +50,12 @@ migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu tr�
 // --- Làm đề (Phần 1): cấu hình kỳ thi (mẫu, lượt, định hướng, công bố riêng) ---
 import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shuffleAttemptOrder, mentionedLetters } from './exam-config.mjs';
 import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
+/* --- Trộn đề (Tính năng 2, 28/12): nhiều mã đề từ một đề gốc --- */
+import { migrateExamVariants, generateVariants, listVariants, deleteVariants, variantRow, variantSetsOf, assignedVariantCode, assignedSetId, assignmentsForContest, applyOrd, keyLines } from './exam-variants.mjs';
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
 import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Bảng Chăm học (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
 migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
+migrateExamVariants(); // tạo exam_variants + cột sets.variant_code/variant_ord (Trộn đề)
 
 export const API = {};
 const def = (name, roles, fn, open = false) => API[name] = { roles, fn, open };
@@ -928,7 +931,8 @@ function cleanQs(u, list) {
     // (xem grading.mjs); các warn khác chỉ hiện lúc rà soát, không lưu. Sửa chữ
     // trong trình soạn sẽ xóa warn ở client (exam.js) rồi lưu lại không còn warn.
     if (Array.isArray(q.warn) && q.warn.includes('Có công thức hoặc hình cần làm lại')) r.warn = ['Có công thức hoặc hình cần làm lại'];
-    // --- Đảo câu nâng cao (Tính năng 3, 28/12): khóa vị trí + nhóm đoạn chung.
+    // --- Trộn đề (Tính năng 2, 28/12) + Đảo câu nâng cao (Tính năng 3):
+    // khóa vị trí + nhóm đoạn chung phải lưu được qua saveExam.
     if (q.locked === true) r.locked = true;
     const stem = String(q.stem ?? '').trim().slice(0, 40); if (stem) r.stem = stem;
     if (q.type === 'mc' || q.type === 'tf') r.options = (Array.isArray(q.options) ? q.options : []).slice(0, 8).map(big);
@@ -1131,7 +1135,9 @@ def('previewAsStudent', T, (u, d) => {
 const when = v => { if (!v) return null; const n = Number(v); if (!Number.isFinite(n)) throw new E('Thời gian không hợp lệ.'); return n; };
 function rules(d) { const o = when(d.open_at), c = when(d.close_at); if (o && c && c <= o) throw new E('Giờ đóng phải sau giờ mở.'); if (!['log', 'full', 'none'].includes(d.monitor)) throw new E('Chế độ giám sát không hợp lệ.'); if (!['after', 'closed', 'never'].includes(d.reveal)) throw new E('Cách công bố đáp án không hợp lệ.'); return [str(d.title, 200, 'tên kỳ thi'), o, c, int(d.max_attempts, 1, 20, 'Số lượt làm'), d.monitor, d.reveal]; }
 // --- Đề hôm nay (phần 2): liệt kê cột rõ ràng để thêm cột sets.shuffle không làm vỡ INSERT ---
-const snap = (e, cid, pos, dur) => { const { content, keys } = split(normQuestions(J(e.questions))), id = uid(); run('INSERT INTO sets(id,contest_id,exam_id,ver,title,subject_id,duration,content,answers,groups,pos) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, cid, e.id, e.updated, e.title, e.subject_id, dur || e.duration, JSON.stringify(content), JSON.stringify(keys), e.groups, pos); return id; };
+// --- Trộn đề (Tính năng 2, 28/12): variant = { code, ord } — một mã đề
+// thành một bộ đề riêng, tiêu đề ghi rõ mã, thứ tự trộn lưu sẵn trong set. ---
+const snap = (e, cid, pos, dur, variant = null) => { const { content, keys } = split(normQuestions(J(e.questions))), id = uid(); run('INSERT INTO sets(id,contest_id,exam_id,ver,title,subject_id,duration,content,answers,groups,pos,variant_code,variant_ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, cid, e.id, e.updated, variant ? `${e.title} — Mã ${variant.code}` : e.title, e.subject_id, dur || e.duration, JSON.stringify(content), JSON.stringify(keys), e.groups, pos, variant?.code || null, variant ? JSON.stringify(variant.ord) : null); return id; };
 def('createContest', T, (u, d) => {
   const [title, o, c, max, mon, rev] = rules(d); if (c && c <= now()) throw new E('Giờ đóng phải ở tương lai.'); if (!d.sets?.length || d.sets.length > 10) throw new E('Vui lòng chọn từ 1 đến 10 bộ đề.');
   // --- Giao cho nhiều lớp (Phần A): chỉ lớp mình phụ trách, chưa lưu trữ; giờ riêng từng lớp ---
@@ -1139,7 +1145,7 @@ def('createContest', T, (u, d) => {
   const classIds = classes.map(k => k.id);
   const times = parseClassTimes(d);
   for (const [cid] of times) if (!classIds.includes(cid)) throw new E('Giờ riêng chỉ đặt được cho lớp đã chọn.');
-  const ex = d.sets.map(s => { const e = exam(u, s.exam_id); if (e.status !== 'ready') throw new E(`Đề "${e.title}" chưa sẵn sàng giao bài.`); return [e, int(s.duration || e.duration, 1, 600, 'Thời gian làm')]; });
+  const ex = d.sets.map(s => { const e = exam(u, s.exam_id); if (e.status !== 'ready') throw new E(`Đề "${e.title}" chưa sẵn sàng giao bài.`); let vs = null; if (s.use_variants) { vs = listVariants(u, e.id).variants; if (!vs.length) throw new E(`Đề "${e.title}" chưa có mã đề đã trộn. Hãy mở Đề của tôi → Trộn đề trước.`); } return [e, int(s.duration || e.duration, 1, 600, 'Thời gian làm'), vs]; });
   // --- Lỗi khẩn 30/12: kiểm lúc giao — câu nào không hiển thị được thì báo
   // ngay TRƯỚC khi giao (chưa tạo kỳ thi): id trùng/thiếu, loại câu lạ,
   // trắc nghiệm thiếu phương án, câu thiếu nội dung. Đề 'ready' vốn đã qua
@@ -1155,7 +1161,7 @@ def('createContest', T, (u, d) => {
     });
   }
   if (badAssign.length) throw new E('Đề có câu không hiển thị được, chưa giao bài:\n' + badAssign.slice(0, 10).join('\n'));
-  const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,music_off,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, d.music_off ? 1 : 0 /* Nhạc nền: giáo viên chọn tắt nhạc khi làm bài này */, now()); for (const cid of classIds) { const t = times.get(cid); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', id, cid, t?.open_at ?? null, t?.close_at ?? null); } ex.forEach(([e, t], i) => snap(e, id, i, t)); });
+  const id = uid(); tx(() => { run('INSERT INTO contests(id,owner,title,class_id,code,open_at,close_at,max_attempts,shuffle,monitor,reveal,music_off,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, u.id, title, classIds[0] || null, uniq(6, 'contests'), o, c, max, !!d.shuffle, mon, rev, d.music_off ? 1 : 0 /* Nhạc nền: giáo viên chọn tắt nhạc khi làm bài này */, now()); for (const cid of classIds) { const t = times.get(cid); run('INSERT INTO contest_classes(contest_id,class_id,open_at,close_at) VALUES(?,?,?,?)', id, cid, t?.open_at ?? null, t?.close_at ?? null); } let pos = 0; for (const [e, t, vs] of ex) { if (vs) for (const v of vs) snap(e, id, pos++, t, v); else snap(e, id, pos++, t); } });
   // --- Làm đề (Phần 1): lưu cấu hình kỳ thi (mẫu, lượt làm, định hướng, công bố riêng từng mục) ---
   if (d.config) saveConfig(id, normalizeConfig(d.config, { reveal: rev, max_attempts: max })); // R-001: config {} lấy theo cột max_attempts
   for (const cid of classIds) notifyMembers(cid, 'contest', `Bài mới: ${title}`, `${u.name} vừa giao bài “${title}”.`, id);
@@ -1296,6 +1302,16 @@ function begin(u, s, kind, branch, deadline, cfg = null) {
   const cur = one('SELECT * FROM attempts WHERE set_id=? AND user_id=? AND kind=? AND submitted IS NULL', s.id, u.id, kind);
   if (cur && !fresh(cur.id).submitted) { ensureSession(cur.id); return { id: cur.id }; } // --- Chờ chấm C (B): bài đang mở thì KHÔNG tạo phiên mới (tải lại/đổi máy vẫn là một phiên); chỉ tạo khi chưa có phiên mở (vừa mở lại) ---
   const qs = J(s.content), br = branches(qs); if (br.length === 2 && !br.includes(branch)) throw new E('Vui lòng chọn nhánh ICT hoặc CS.');
+  // --- Trộn đề (Tính năng 2, 28/12): bộ đề đã có thứ tự trộn sẵn
+  // (variant_ord) thì dùng đúng thứ tự đó, bỏ qua đảo theo lượt — mỗi mã
+  // đề cố định một thứ tự, mọi học sinh cùng mã thấy cùng thứ tự. ---
+  const vo = s.variant_ord ? J(s.variant_ord) : null;
+  if (vo) {
+    const act = new Set(activeQs(qs, branch).map(q => q.id));
+    const list = vo.q.filter(id => act.has(id)), o = {};
+    for (const [qid, p] of Object.entries(vo.o || {})) if (act.has(qid)) o[qid] = p;
+    const id = uid(); run('INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,branch,config) VALUES(?,?,?,?,?,?,?,?,?)', id, s.id, u.id, kind, now(), deadline, JSON.stringify({ q: list, o }), br.length === 2 ? branch : null, cfg ? JSON.stringify(cfg) : null); return { id };
+  }
   // --- Đảo câu nâng cao (Tính năng 3, 28/12): đảo trong từng phần, khóa vị
   // trí, khối đoạn chung, phương án khóa, không đảo câu nhắc tới chữ; thứ tự
   // lưu vào attempts.ord (q, o, po) nên mỗi học sinh cố định một thứ tự.
@@ -1313,6 +1329,20 @@ function gate(u, c) {
   if (one('SELECT 1 FROM contest_allow WHERE contest_id=?', c.id) && !one('SELECT 1 FROM contest_allow WHERE contest_id=? AND user_id=?', c.id, u.id)) throw new E('Mã không đúng, hoặc bài này dành riêng cho lớp khác.', 404);
   return c;
 }
+/* --- Trộn đề (Tính năng 2, 28/12): học sinh chỉ thấy đúng bộ đề mang mã
+ * của mình trong mỗi đề đã trộn; giáo viên thấy mọi mã. --- */
+function variantSetsFor(u, c, sets) {
+  if (u.role !== 'student') return sets;
+  const out = [], doneExam = new Set();
+  for (const s of sets) {
+    if (!s.variant_code) { out.push(s); continue; }
+    if (doneExam.has(s.exam_id)) continue;
+    doneExam.add(s.exam_id);
+    const mine = sets.find(x => x.id === assignedSetId(c.id, s.exam_id, u.id));
+    if (mine) out.push(mine);
+  }
+  return out;
+}
 def('contestInfo', ANY, (u, d) => {
   limit('ci' + u.id, 60, 3e5); const c = gate(u, one('SELECT c.*,t.name teacher,k.name class_name FROM contests c JOIN users t ON t.id=c.owner LEFT JOIN classes k ON k.id=c.class_id WHERE c.code=?', String(d.code || '').trim().toUpperCase()));
   // --- Giao cho nhiều lớp (Phần A): giờ + trạng thái theo lớp của người xem ---
@@ -1324,10 +1354,13 @@ def('contestInfo', ANY, (u, d) => {
   // --- Làm đề (Phần 2): định hướng ấn định cho người xem (nếu có) ---
   const myClasses = u.role === 'student' ? classIdsOf(c).filter(id => member(u, id)) : [];
   const fixedBranch = u.role === 'student' ? branchFor(cfg, myClasses) : null;
-  return { id: c.id, title: c.title, code: c.code, teacher: c.teacher, class_name: c.class_name, open_at: eff.open_at, close_at: eff.close_at, monitor: c.monitor, reveal: c.reveal, max: cfg.max_attempts, config: cfg, mode: cfg.mode, fixedBranch, state: u.role === 'student' ? studentState(u, c) : state(c), student: u.role === 'student', classes, my_open: eff.open_at, my_close: eff.close_at, takeErrors: u.role === 'student' ? undefined : all('SELECT e.at,e.qpos,e.kind,e.message,x.name student FROM take_errors e LEFT JOIN users x ON x.id=e.user_id WHERE e.contest_id=? ORDER BY e.at DESC LIMIT 10', c.id), sets: all('SELECT id,title,duration,content,groups FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => { const q = J(s.content), g = J(s.groups), b = branches(q), a = all("SELECT id,submitted,score,deadline FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' ORDER BY started", s.id, u.id).map(x => fresh(x.id)); const doing = a.find(x => !x.submitted); return { id: s.id, title: s.title, duration: s.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], parts: typePartGroups(q, g, b.length === 2 ? 'max' : null), branchParts: b.length === 2 ? { ICT: typePartGroups(q, g, 'ICT'), CS: typePartGroups(q, g, 'CS') } : null, used: a.filter(x => x.submitted).length, doing: doing?.id, doingLeft: doing ? Math.max(0, Math.ceil((doing.deadline - now()) / 6e4)) : null, final: finalScore(a.filter(x => x.submitted), cfg.score_mode), attempts: a.filter(x => x.submitted).map(x => ({ id: x.id, score: x.score, submitted: x.submitted })) }; }) };
+  return { id: c.id, title: c.title, code: c.code, teacher: c.teacher, class_name: c.class_name, open_at: eff.open_at, close_at: eff.close_at, monitor: c.monitor, reveal: c.reveal, max: cfg.max_attempts, config: cfg, mode: cfg.mode, fixedBranch, state: u.role === 'student' ? studentState(u, c) : state(c), student: u.role === 'student', classes, my_open: eff.open_at, my_close: eff.close_at, takeErrors: u.role === 'student' ? undefined : all('SELECT e.at,e.qpos,e.kind,e.message,x.name student FROM take_errors e LEFT JOIN users x ON x.id=e.user_id WHERE e.contest_id=? ORDER BY e.at DESC LIMIT 10', c.id), sets: variantSetsFor(u, c, all('SELECT id,exam_id,title,duration,content,groups,variant_code FROM sets WHERE contest_id=? ORDER BY pos', c.id)).map(s => { const q = J(s.content), g = J(s.groups), b = branches(q), a = all("SELECT id,submitted,score,deadline FROM attempts WHERE set_id=? AND user_id=? AND kind='contest' ORDER BY started", s.id, u.id).map(x => fresh(x.id)); const doing = a.find(x => !x.submitted); return { id: s.id, title: s.title, variant_code: s.variant_code || null, duration: s.duration, count: activeQs(q, b[0]).length, counts: branchCounts(q), scale: scaleWordsSrv(q, g), branchScales: b.length === 2 ? { ICT: scaleWordsSrv(q, g, 'ICT'), CS: scaleWordsSrv(q, g, 'CS') } : null, branches: b.length === 2 ? b : [], parts: typePartGroups(q, g, b.length === 2 ? 'max' : null), branchParts: b.length === 2 ? { ICT: typePartGroups(q, g, 'ICT'), CS: typePartGroups(q, g, 'CS') } : null, used: a.filter(x => x.submitted).length, doing: doing?.id, doingLeft: doing ? Math.max(0, Math.ceil((doing.deadline - now()) / 6e4)) : null, final: finalScore(a.filter(x => x.submitted), cfg.score_mode), attempts: a.filter(x => x.submitted).map(x => ({ id: x.id, score: x.score, submitted: x.submitted })) }; }) };
 });
 def('startAttempt', S, (u, d) => {
-  const s = setOf(d.set_id); if (!s?.contest_id) deny(); const c = gate(u, one('SELECT * FROM contests WHERE id=?', s.contest_id)), st = studentState(u, c); if (!d.agree) throw new E('Vui lòng xác nhận đã đọc thông tin trước khi bắt đầu.');
+  let s = setOf(d.set_id); if (!s?.contest_id) deny(); const c = gate(u, one('SELECT * FROM contests WHERE id=?', s.contest_id)), st = studentState(u, c); if (!d.agree) throw new E('Vui lòng xác nhận đã đọc thông tin trước khi bắt đầu.');
+  // --- Trộn đề (Tính năng 2, 28/12): bộ đề đã trộn thì học sinh chỉ làm
+  // đúng mã của mình — kể cả khi client gửi set_id của mã khác (link cũ). ---
+  if (s.variant_code) { const mine = assignedSetId(s.contest_id, s.exam_id, u.id); if (mine && mine !== s.id) s = setOf(mine); }
   if (st === 'soon') throw new E('Kỳ thi chưa mở.'); if (st === 'closed') throw new E('Kỳ thi đã đóng.');
   // --- Làm đề (Phần 1): định hướng ấn định, vào trễ, chờ giữa hai lượt, giới hạn lượt ---
   const cfg = configOf(c), eff = studentEffTimes(u, c), myClasses = classIdsOf(c).filter(id => member(u, id));
@@ -1483,7 +1516,7 @@ def('monitor', T, (u, d) => {
   const classId = d.class_id || null;
   if (classId && !classRowsOf(c.id).some(r => r.class_id === classId) && c.class_id !== classId) throw new E('Lớp này không được giao kỳ thi.');
   const inClass = classId ? new Set(all("SELECT user_id FROM members WHERE class_id=? AND status='active'", classId).map(r => r.user_id)) : null;
-  const rawRows = all("SELECT a.*,s.title set_title,s.content,s.pos,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id);
+  const rawRows = all("SELECT a.*,s.title set_title,s.content,s.pos,s.variant_code,x.name,x.username,(SELECT count(*) FROM events WHERE attempt_id=a.id) leaves,(SELECT coalesce(sum(dur),0) FROM events WHERE attempt_id=a.id) away FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' ORDER BY a.submitted IS NOT NULL,a.started DESC", c.id);
   /* --- Chờ chấm C: trạng thái chấm chung + thời gian làm theo phiên cho
    *  từng dòng giám sát (nháp tải một lần, không truy vấn từng bài). --- */
   const wm = workMsMap(rawRows.map(a => a.id));
@@ -1498,7 +1531,7 @@ def('monitor', T, (u, d) => {
     const gst = a.submitted ? gradeStateOfAttempt(a, { content: a.content }, draftByRef.get(a.id) || new Map()) : null;
     // blank = câu để trống: đã nộp thì số câu − đã làm; đang làm thì câu đã xem mà chưa trả lời.
     /* --- Ảnh đại diện (phần 3): kèm mô tả avatar từng em; ảnh chờ duyệt chỉ giáo viên lớp + quản trị viên thấy (luật trong avatarDescriptor). --- */
-    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => qq(i) && !answered(qq(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, grade_state: gst?.state || null, work_ms: a.submitted ? wm[a.id] : null, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
+    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, variant_code: a.variant_code || null, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => qq(i) && !answered(qq(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, grade_state: gst?.state || null, work_ms: a.submitted ? wm[a.id] : null, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
   }).filter(r => !inClass || inClass.has(r.user_id));
   const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).filter(m => !inClass || inClass.has(m.id)).map(m => ({ ...m, avatar: avatarDescriptor(u, m.id), submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
   /* --- Trạng thái hoạt động (phần 1): chấm + chữ cạnh tên học sinh trong
@@ -1512,22 +1545,43 @@ def('monitor', T, (u, d) => {
   const b = classId ? bestFor(c.id, [...inClass]) : best(c.id);
   // --- Lỗi khẩn 30/12: cảnh báo lỗi làm bài cho giáo viên ở trang kỳ thi. ---
   const takeErrors = all('SELECT e.at,e.qpos,e.kind,e.message,x.name student FROM take_errors e LEFT JOIN users x ON x.id=e.user_id WHERE e.contest_id=? ORDER BY e.at DESC LIMIT 20', c.id);
-  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, classStats, class_id: classId, take_errors: takeErrors, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
+  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count,variant_code FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, classStats, class_id: classId, variantAssign: assignmentsForContest(c.id), take_errors: takeErrors, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
 });
 // --- Làm đề (Phần 6): bộ đề ---
 def('saveExamSet', 'ta', (u, d) => { const r = saveExamSet(u, d); log(u, 'lưu bộ đề', r.id); return r; });
 def('examSets', 'ta', u => listExamSets(u));
 def('deleteExamSet', 'ta', (u, d) => { deleteExamSet(u, d.id); log(u, 'xóa bộ đề', d.id); });
 def('examSet', ANY, (u, d) => setDetail(u, d.id, d.exam_id || null));
+/* ---------- Trộn đề (Tính năng 2, 28/12) ---------- */
+def('listVariants', T, (u, d) => listVariants(u, d.exam_id));
+def('generateVariants', T, (u, d) => { const r = generateVariants(u, d.exam_id, d); log(u, 'trộn đề', `${r.exam_id} (${r.count} mã)`); return r; });
+def('deleteVariants', T, (u, d) => { const r = deleteVariants(u, d.exam_id); log(u, 'xóa mã đề đã trộn', d.exam_id); return r; });
+def('variantPreview', T, (u, d) => {
+  const v = variantRow(d.exam_id, d.code); if (!v) throw new E('Không tìm thấy mã đề này.');
+  listVariants(u, d.exam_id); // kiểm tra quyền sở hữu đề
+  const exam = one('SELECT * FROM exams WHERE id=?', d.exam_id), qs = J(exam.questions), ord = J(v.ord);
+  const ordered = applyOrd(qs, ord);
+  return { exam_id: exam.id, title: exam.title, code: v.code, shuffle_q: !!v.shuffle_q, shuffle_o: !!v.shuffle_o, count: qs.length, key: keyLines(qs, ord), questions: ordered.map((q, i) => ({ no: i + 1, id: q.id, type: q.type, text: q.text, options: q.options || [], answer: q.answer ?? null, explain: q.explain || '', guide: q.guide || '', image: q.image || null, branch: q.branch || 'common' })) };
+});
 def('itemStats', T, (u, d) => {
   const c = contest(u, d.id);
   // --- Giao cho nhiều lớp (Phần A): thống kê câu theo lớp đang chọn ---
   const filterIds = d.class_id ? all("SELECT user_id FROM members WHERE class_id=? AND status='active'", d.class_id).map(r => r.user_id) : null;
   if (d.class_id && !classRowsOf(c.id).some(r => r.class_id === d.class_id) && c.class_id !== d.class_id) throw new E('Lớp này không được giao kỳ thi.');
-  return all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', c.id).map(s => {
-    const at = all("SELECT user_id,saved,branch,ord FROM attempts WHERE set_id=? AND kind='contest' AND submitted IS NOT NULL", s.id).map(a => ({ uid: a.user_id, v: J(a.saved), q: new Set(J(a.ord).q) })).filter(a => !filterIds || filterIds.includes(a.uid)), k = J(s.answers);
-    return { title: s.title, questions: J(s.content).map((q, n) => { const A = at.filter(a => a.q.has(q.id)), r = { id: q.id, no: n + 1, type: q.type, text: q.text, branch: q.branch, n: A.length, blank: A.filter(a => !answered(q, a.v[q.id])).length, right: q.type === 'essay' ? null : A.filter(a => percent(q, k[q.id], a.v[q.id]) === 100).length }; if (q.type === 'mc') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id] === i).length, ok: k[q.id].answer === i })); if (q.type === 'tf') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id]?.[i] === k[q.id].answer[i]).length, ok: k[q.id].answer[i] })); return r; }) };
-  });
+  const qrows = (content, k, at) => content.map((q, n) => { const A = at.filter(a => a.q.has(q.id)), r = { id: q.id, no: n + 1, type: q.type, text: q.text, branch: q.branch, n: A.length, blank: A.filter(a => !answered(q, a.v[q.id])).length, right: q.type === 'essay' ? null : A.filter(a => percent(q, k[q.id], a.v[q.id]) === 100).length }; if (q.type === 'mc') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id] === i).length, ok: k[q.id].answer === i })); if (q.type === 'tf') r.opts = q.options.map((t, i) => ({ t, n: A.filter(a => a.v[q.id]?.[i] === k[q.id].answer[i]).length, ok: k[q.id].answer[i] })); return r; });
+  const atOf = setId => all("SELECT user_id,saved,branch,ord FROM attempts WHERE set_id=? AND kind='contest' AND submitted IS NOT NULL", setId).map(a => ({ uid: a.user_id, v: J(a.saved), q: new Set(J(a.ord).q) })).filter(a => !filterIds || filterIds.includes(a.uid));
+  const sets = all('SELECT * FROM sets WHERE contest_id=? ORDER BY pos', c.id), out = [], mergedExam = new Set();
+  for (const s of sets) {
+    if (!s.variant_code) { out.push({ title: s.title, variant_code: null, exam_id: s.exam_id, questions: qrows(J(s.content), J(s.answers), atOf(s.id)) }); continue; }
+    if (mergedExam.has(s.exam_id)) continue;
+    mergedExam.add(s.exam_id);
+    // --- Trộn đề (Tính năng 2, 28/12): thống kê câu tính theo câu GỐC,
+    // gộp mọi mã đề của cùng một đề (mọi lượt nộp trên mọi bộ đề mã). ---
+    const group = sets.filter(x => x.exam_id === s.exam_id && x.variant_code);
+    const at = group.flatMap(g => atOf(g.id));
+    out.push({ title: group[0].title.replace(/ — Mã .*$/, ''), variants: group.map(g => g.variant_code), merged: true, exam_id: s.exam_id, questions: qrows(J(group[0].content), J(group[0].answers), at) });
+  }
+  return out;
 });
 def('myResults', S, u => { sweep(); return all('SELECT a.id,a.kind,a.submitted,a.score,a.auto,a.correct,a.total,a.room_graded,a.published,s.title,c.id cid,c.title c_title,c.reveal,c.closed,c.close_at FROM attempts a JOIN sets s ON s.id=a.set_id LEFT JOIN contests c ON c.id=s.contest_id WHERE a.user_id=? AND a.submitted IS NOT NULL ORDER BY a.submitted DESC LIMIT 200', u.id).map(a => ({ id: a.id, kind: a.kind, submitted: a.submitted, score: (a.room_graded && !a.published) ? null : a.score, title: a.c_title || a.title, total: a.total, correct: revealed(a, { ...a, contest_id: a.cid }) ? a.correct : null })); });
 
@@ -1803,6 +1857,38 @@ export function wordExport(u, id) {
   const e = exam(u, id);
   const subjName = e.subject_id ? one('SELECT name FROM subjects WHERE id=?', e.subject_id)?.name : null;
   return examToDocx({ title: e.title, subject: subjName, grade: e.grade, duration: e.duration, questions: J(e.questions) });
+}
+/* --- Trộn đề (Tính năng 2, 28/12): xuất Word từng mã đề, bảng đáp án mọi
+ * mã, phiếu trả lời. kind: 'variant' | 'answerkey' | 'sheet'. --- */
+export function variantWordExport(u, kind, id, code) {
+  const e = exam(u, id); // chỉ chủ đề / quản trị
+  const subjName = e.subject_id ? one('SELECT name FROM subjects WHERE id=?', e.subject_id)?.name : null;
+  const qs = J(e.questions);
+  if (kind === 'variant') {
+    const v = variantRow(id, code); if (!v) throw new E('Không tìm thấy mã đề này.', 404);
+    const ordered = applyOrd(qs, J(v.ord));
+    return examToDocx({ title: `${e.title} — Mã ${v.code}`, subject: subjName, grade: e.grade, duration: e.duration, questions: ordered });
+  }
+  if (kind === 'answerkey') {
+    const vs = listVariants(u, id).variants; if (!vs.length) throw new E('Đề chưa có mã đề đã trộn.', 404);
+    return simpleDocx(`Bảng đáp án — ${e.title}`, vs.map(v => ({ h: `Mã ${v.code}`, lines: keyLines(qs, v.ord) })));
+  }
+  if (kind === 'sheet') {
+    const v = code ? variantRow(id, code) : null;
+    const ordered = v ? applyOrd(qs, J(v.ord)) : qs;
+    const lines = ordered.map((q, i) => {
+      const n = i + 1;
+      if (q.type === 'mc') return `Câu ${n}:  ☐ A     ☐ B     ☐ C     ☐ D${(q.options || []).length > 4 ? '     ☐ E' : ''}${(q.options || []).length > 5 ? '     ☐ F' : ''}`;
+      if (q.type === 'tf') return `Câu ${n}:  a) ☐ Đ  ☐ S      b) ☐ Đ  ☐ S      c) ☐ Đ  ☐ S      d) ☐ Đ  ☐ S`;
+      if (q.type === 'short') return `Câu ${n}:  ________________________________________`;
+      return `Câu ${n}:  (tự luận — làm vào giấy riêng)`;
+    });
+    return simpleDocx(`Phiếu trả lời${v ? ` — Mã ${v.code}` : ''} — ${e.title}`, [
+      { lines: ['Họ tên: ___________________________________    Lớp: ______________', 'Mã đề: ' + (v ? v.code : '______') + '          Ngày: ____/____/________'] },
+      { h: 'Tô vào ô đã chọn', lines },
+    ]);
+  }
+  throw new E('Không tìm thấy tệp.', 404);
 }
 
 /* ---------- Chuỗi học tập ----------

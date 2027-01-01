@@ -78,7 +78,7 @@ test('sync: chỉ nhận phiên bản lớp của mình; quản trị không có
   assert.ok(!(cls['11D3'] in sFresh.v), 'hs-fresh không nhận phiên bản 11D3');
   assert.ok(!(cls['Lớp ảo'] in sFresh.v), 'hs-fresh không nhận phiên bản Lớp ảo');
   assert.ok(typeof sFresh.app === 'string' && sFresh.app.length > 0, 'sync trả phiên bản web');
-  assert.equal(sFresh.app, '2026.12.30-chamhangloat.1', 'phiên bản web phải là chamhangloat.1');
+  assert.equal(sFresh.app, '2026.12.28-tronde.1', 'phiên bản web phải là tronde.1');
   const s11d3 = await S['hs-11d3'].c('sync');
   assert.ok(!(cls['10A1'] in s11d3.v), 'hs-11d3 không nhận phiên bản 10A1');
   assert.ok(s11d3.v[cls['11D3']] >= 0);
@@ -246,7 +246,7 @@ test('no-store cho API cá nhân; service worker không lưu danh sách bài/đi
     assert.equal(r.status, 200, n + ' phải 200');
     assert.equal(r.headers.get('cache-control'), 'no-store', n + ' phải no-store, được ' + r.headers.get('cache-control'));
   }
-  const js = await fetch(`${B}/js/sync.js?v=20261230-chamhangloat1`);
+  const js = await fetch(`${B}/js/sync.js?v=2026.12.28-tronde.1`);
   assert.equal(js.status, 200, 'sync.js phải 200');
   assert.ok((js.headers.get('cache-control') || '').includes('no-cache'), 'file JS phải no-cache');
   const sw = readFileSync(join(process.cwd(), 'public/sw.js'), 'utf8');
@@ -277,9 +277,9 @@ test('i18n: khóa mới đủ VI+EN, tStr trả chuỗi (không hiện tên khó
   await setLang('vi');
 });
 
-test('phiên bản mới 2026.12.30-chamhangloat.1', () => {
+test('phiên bản mới 2026.12.28-tronde.1', () => {
   const mob = readFileSync(join(process.cwd(), 'public/js/mobile.js'), 'utf8');
-  assert.ok(mob.includes("APP_VERSION = '2026.12.30-chamhangloat.1'"));
+  assert.ok(mob.includes("APP_VERSION = '2026.12.28-tronde.1'"));
   const idx = readFileSync(join(process.cwd(), 'public/index.html'), 'utf8');
-  assert.equal((idx.match(/\?v=20261230-chamhangloat1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
+  assert.equal((idx.match(/\?v=2026.12.28-tronde.1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
 });

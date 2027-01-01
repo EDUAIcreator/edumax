@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'; import { readFileSync, existsSync } from 'node:fs'; import { join, extname, normalize } from 'node:path'; import { gzipSync } from 'node:zlib';
 import { ROOT, one } from './db.mjs'; import { E, login, session, userOf, makeUser, tempPass } from './auth.mjs'; import { run } from './db.mjs';
-import { API, register, registerPreview, sweep, csv, xlsxExport, wordExport, vnDate, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
+import { API, register, registerPreview, sweep, csv, xlsxExport, wordExport, variantWordExport, vnDate, canFile, pub } from './api.mjs'; import { upload, send, file } from './files.mjs';
 /* --- Trạng thái hoạt động (phần 1): ghi "đã đăng nhập" khác với "đã vào nhưng chưa có nhịp tim nào" (xem server/activity.mjs) --- */
 import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
@@ -70,7 +70,7 @@ const server = createServer(async (req, res) => {
       /* --- Xuất file (.xlsx): file Excel thật, mở mọi máy đều đúng cột --- */
       if (path.startsWith('/xlsx/')) { const b = xlsxExport(u, k, id, cls); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}-${vnDate()}.xlsx"`, 'Content-Length': b.length, 'Cache-Control': 'no-store' }).end(b); }
       /* --- Xuất Word (công thức phần 2): đề thi ra file .docx, công thức LaTeX đổi sang OMML --- */
-      if (path.startsWith('/word/')) { if (k !== 'exam') throw new E('Không tìm thấy tệp.', 404); const b = wordExport(u, id); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="edumax-de-${vnDate()}.docx"`, 'Content-Length': b.length, 'Cache-Control': 'no-store' }).end(b); }      /* --- Xuất CSV: giữ lựa chọn phụ, cho chọn dấu tách cột (?sep=, hoặc ;) --- */
+      if (path.startsWith('/word/')) { const fn = k === 'exam' ? 'edumax-de' : `edumax-ma-${k}`; const b = k === 'exam' ? wordExport(u, id) : variantWordExport(u, k, id, url.searchParams.get('code') || undefined); return res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename="${fn}-${vnDate()}.docx"`, 'Content-Length': b.length, 'Cache-Control': 'no-store' }).end(b); }      /* --- Xuất CSV: giữ lựa chọn phụ, cho chọn dấu tách cột (?sep=, hoặc ;) --- */
       const t = csv(u, k, id, cls, url.searchParams.get('sep') === ',' ? ',' : ';'); return res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="edumax-${k === 'class' ? 'bang-diem' : 'ky-thi'}.csv"`, 'Cache-Control': 'no-store' }).end(t);
     }
     /* Bảng vàng người học — API công khai chỉ-đọc (phần 3): chỉ trả biệt danh,

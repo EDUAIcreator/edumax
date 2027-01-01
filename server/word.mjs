@@ -279,6 +279,12 @@ export function examToDocx(exam) {
     }
   }
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${paras.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  return packDocx(docXml);
+}
+
+/** Đóng gói một document.xml thành file .docx (dùng chung cho examToDocx
+ * và simpleDocx). */
+export function packDocx(docXml) {
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="vi-VN"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`;
   return zipFiles([
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`],
@@ -287,4 +293,25 @@ export function examToDocx(exam) {
     ['word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['word/styles.xml', stylesXml],
   ]);
+}
+
+/** File .docx đơn giản từ các đoạn văn — dùng cho bảng đáp án mọi mã và
+ * phiếu trả lời của Trộn đề. sections = [{ h: 'tiêu đề mục', lines: [...] }]. */
+export function simpleDocx(title, sections) {
+  const paras = [];
+  const addPara = (parts, { bold = false, size = null } = {}) => {
+    const inner = parts.map(p => {
+      if (p.omml) return `<m:oMath>${p.omml}</m:oMath>`;
+      const pr = (bold || size) ? `<w:rPr>${bold ? '<w:b/>' : ''}${size ? `<w:sz w:val="${size}"/>` : ''}</w:rPr>` : '';
+      return `<w:r>${pr}<w:t xml:space="preserve">${escXml(p.text)}</w:t></w:r>`;
+    }).join('');
+    paras.push(inner ? `<w:p>${inner}</w:p>` : '<w:p/>');
+  };
+  addPara([{ text: title || 'EduMax' }], { bold: true, size: 32 });
+  for (const s of sections || []) {
+    if (s.h) addPara([{ text: s.h }], { bold: true });
+    for (const ln of s.lines || []) for (const part of String(ln ?? '').split('\n')) if (part.trim()) addPara(textRuns(part));
+  }
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${paras.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  return packDocx(docXml);
 }

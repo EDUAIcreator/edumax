@@ -87,11 +87,11 @@ const setup = async () => {
   essaySubA1 = subIdOf(essayId, uidOf['hs-a1']);
 };
 
-test('phiên bản mới 2026.12.30-chamhangloat.1', () => {
+test('phiên bản mới 2026.12.28-tronde.1', () => {
   const mob = readFileSync(join(process.cwd(), 'public/js/mobile.js'), 'utf8');
-  assert.ok(mob.includes("APP_VERSION = '2026.12.30-chamhangloat.1'"));
+  assert.ok(mob.includes("APP_VERSION = '2026.12.28-tronde.1'"));
   const idx = readFileSync(join(process.cwd(), 'public/index.html'), 'utf8');
-  assert.equal((idx.match(/\?v=20261230-chamhangloat1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
+  assert.equal((idx.match(/\?v=2026.12.28-tronde.1/g) || []).length, 5, 'đủ 5 asset ?v= mới');
 });
 
 test('đợt chấm: tạo + thêm bài + chốt; gửi lại giống hệt = no-op', async () => {
