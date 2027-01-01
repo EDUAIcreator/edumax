@@ -1386,15 +1386,18 @@ body.exam-lock .side,body.exam-lock .top,body.exam-lock .mob-nav,body.exam-lock 
 
 /* ================= Giao diện hoàn chỉnh Đợt 1 (Máy tính / Tablet / Điện thoại) ================= */
 /* Menu trái thu gọn trên máy tính (>=1024px) */
-.side-hd{display:flex;align-items:center;gap:6px}
-.side-hd .brand{flex:1;min-width:0}
+.side-hd{display:block;width:100%}
+.side-hd .brand{width:100%}
+.side-search-row{display:flex;align-items:center;gap:6px;margin:12px 0 8px;flex:none}
+.side-search-row .find{flex:1;min-width:0;margin:0}
 .side-toggle{flex:none}
 @media(max-width:900px){.side-toggle{display:none}}
 @media(min-width:901px){
   .shell.side-mini{grid-template-columns:76px minmax(0,1fr)}
   .side.mini{padding:14px 10px;align-items:center}
-  .side.mini .side-hd{flex-direction:column;gap:8px;width:100%}
-  .side.mini .find{justify-content:center;padding:9px;margin:12px 0 8px}
+  .side.mini .side-hd{display:flex;justify-content:center;width:100%}
+  .side.mini .side-search-row{flex-direction:column;gap:6px;width:100%;margin:10px 0 8px}
+  .side.mini .find{justify-content:center;padding:9px;width:100%;margin:0}
   .side.mini .find-lbl,.side.mini .find kbd,.side.mini .nav-lbl,.side.mini .nav p,.side.mini .me-lbl,.side.mini .stk-chip-slot{display:none}
   .side.mini .nav{width:100%}
   .side.mini .nav a{justify-content:center;padding:10px;position:relative}
