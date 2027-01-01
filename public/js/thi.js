@@ -183,7 +183,7 @@ async function studentThiPage(m, a, qs) {
 function renderSessionsView(sessions, viewMode, refDate) {
   if (viewMode === 'list') {
     if (!sessions.length) return empty(tStr('thi.no_sessions'), tStr('thi.no_sessions_sub'));
-    return html`<div class="card flat"><div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_grade')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th><th></th></tr></thead><tbody>
+    return html`<div class="card flat desk-tbl"><div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_grade')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th><th></th></tr></thead><tbody>
       ${sessions.map(s => html`<tr>
         <td><b>${s.subject_name}</b>${s.contest_title ? html`<small class="mut">${t('thi.linked_contest')}: ${s.contest_title}</small>` : ''}</td>
         <td>${s.scope === 'class' ? html`${tag(tStr('thi.scope_class'), 'p')} <small>${(s.class_names || []).join(', ')}</small>` : html`${tag(tStr('thi.scope_common'), '')} <small class="mut">${s.grade ? tStr('material.khoi') + ' ' + s.grade : tStr('thi.all_grades')}</small>`}</td>
@@ -192,7 +192,8 @@ function renderSessionsView(sessions, viewMode, refDate) {
         <td class="mut sm">${s.notes || '—'}</td>
         <td><div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></td>
       </tr>`)}
-    </tbody></table></div></div>`;
+    </tbody></table></div></div>
+    <div class="mob-cards">${sessions.map(s => html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${s.exam_date} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`)}</div>`;
   }
   const byDate = new Map();
   for (const s of sessions) { if (!byDate.has(s.exam_date)) byDate.set(s.exam_date, []); byDate.get(s.exam_date).push(s); }
@@ -241,7 +242,7 @@ export async function thiPage(m, a, qs) {
   if (termId && !terms.some(x => x.id === termId)) termId = terms[0]?.id || '';
   if (termId) try { sessionStorage.setItem('edumax-thi-term', termId); } catch { }
   const curTerm = terms.find(x => x.id === termId) || null;
-  let viewMode = qs.get('xem') || 'list', sessScopeFilter = 'all';
+  let viewMode = qs.get('xem') || (window.innerWidth < 640 ? 'list' : 'month'), sessScopeFilter = 'all';
   let sbdPreview = null, sbdVersions = [];
   let sbdSelClasses = null, sbdOrder = null, sbdFormat = 'seq', sbdPrefix = '', sbdStart = 1, sbdDigits = 3, sbdStep = 1, sbdSuffix = '';
   let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null, audit4x5 = null;
