@@ -2,9 +2,10 @@
  * Giáo viên / Quản trị: 5 tab (Đợt thi, Lịch thi, Phòng thi, Số báo danh, Sơ đồ chỗ ngồi).
  * Học sinh: "Lịch thi của tôi" (chỉ thấy đợt Đã công bố của chính mình + lịch cũ).
  * Đầy đủ song ngữ VI/EN, sáng/tối, đáp ứng 360 / 390 / 1440 px. */
-import { $, $$, api, esc, html, put, st, ic, modal, confirm, toast, head, empty, tabs, seg, tag, opts, save, reload } from './core.js';
+import { $, $$, api, esc, html, put, st, ic, modal, confirm, menu, toast, head, empty, tabs, seg, tag, opts, save, reload } from './core.js';
 import { t, tStr } from './i18n.js';
 import * as S from './student.js';
+import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule } from './thi-print.js';
 
 const dlXlsx = r => {
   const bin = atob(r.xlsx), bytes = new Uint8Array(bin.length);
@@ -148,10 +149,22 @@ export async function thiPage(m, a, qs) {
   const curTerm = terms.find(x => x.id === termId) || null;
   let viewMode = qs.get('xem') || 'list';
   let sbdPreview = null;
-  let termSessData = null, termStuData = null;
+  let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null;
+  let selRoomId = qs.get('phong') || sessionStorage.getItem('edumax-thi-room') || '';
+  let selSessId = qs.get('buoi') || '';
+  let lastRoomMove = null, lastSeatSwap = null, pickedSeat = null, seatWarn = '';
 
-  if (curTerm && tab === 'lich-thi') termSessData = await api('examTermSessions', { term_id: curTerm.id });
-  if (curTerm && (tab === 'sbd' || tab === 'phong-thi' || tab === 'so-do')) termStuData = await api('examTermStudents', { term_id: curTerm.id });
+  if (curTerm && (tab === 'lich-thi' || tab === 'so-do' || tab === 'phong-thi')) termSessData = await api('examTermSessions', { term_id: curTerm.id });
+  if (curTerm && tab === 'sbd') termStuData = await api('examTermStudents', { term_id: curTerm.id });
+  if (curTerm && (tab === 'phong-thi' || tab === 'so-do')) {
+    [termRoomsData, catRooms] = await Promise.all([api('examTermRooms', { term_id: curTerm.id }), api('examCatalogRooms')]);
+    if (!selRoomId || !termRoomsData.rooms.some(r => r.id === selRoomId)) selRoomId = termRoomsData.rooms[0]?.id || '';
+    if (selRoomId) try { sessionStorage.setItem('edumax-thi-room', selRoomId); } catch { }
+    if (tab === 'so-do' && selRoomId) {
+      if (curTerm.seating_mode === 'per_session' && !selSessId) selSessId = termSessData?.sessions?.[0]?.id || '';
+      seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId });
+    }
+  }
 
   const goTab = (k, extra = '') => { location.hash = `#/thi?tab=${k}${curTerm ? '&dot=' + curTerm.id : ''}${extra}`; };
 
@@ -325,8 +338,79 @@ export async function thiPage(m, a, qs) {
         <div class="card flat"><div class="tw"><table><thead><tr><th>#</th><th>${t('thi.sbd')}</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th>${t('thi.col_grade')}</th></tr></thead><tbody>
           ${stu.length ? stu.map((s, i) => html`<tr><td class="n">${i + 1}</td><td class="mono"><b>${s.sbd || '—'}</b></td><td>${s.name}</td><td>${s.class_name || '—'}</td><td>${s.grade ? 'K' + s.grade : '—'}</td></tr>`) : html`<tr><td colspan="5" class="mut">${t('thi.step_miss_students')}</td></tr>`}
         </tbody></table></div></div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
+    } else if (tab === 'phong-thi') {
+      const rd = termRoomsData;
+      const rooms = rd?.rooms || [];
+      const warns = rd?.warnings || [];
+      body = curTerm ? html`
+        ${stepsBarHtml(curTerm)}
+        ${rd?.shortSeats ? html`<div class="note bad" role="alert">${t('thi.rooms_short_warn', { n: rd.shortSeats })}</div>` : ''}
+        ${warns.length ? html`<div class="note warn" role="alert"><ul>${warns.map(w => html`<li>${w.message}</li>`)}</ul></div>` : ''}
+        ${rd?.suggestBalance ? html`<div class="note">${t('thi.rooms_balance_hint')} <button type="button" class="btn min pri" data-a="balanceRooms">${t('thi.rooms_balance_btn')}</button></div>` : ''}
+        <div class="card">
+          <h2>${t('thi.rooms_auto_title')}</h2>
+          <div class="fg">
+            <label class="f"><span>${t('thi.rooms_max')}</span><input id="rmMax" type="number" min="1" max="200" value="24"></label>
+            <label class="f"><span>${t('thi.rooms_mode')}</span><select id="rmMode">${opts([['sbd', tStr('thi.rmode_sbd')], ['class', tStr('thi.rmode_class')], ['mix', tStr('thi.rmode_mix')]], 'sbd')}</select></label>
+          </div>
+          <div class="row">
+            <button type="button" class="btn pri" data-a="autoRooms">${t('thi.rooms_assign_btn')}</button>
+            <button type="button" class="btn" data-a="addRoom">${ic('plus')}${t('thi.rooms_add')}</button>
+            <button type="button" class="btn" data-a="catRooms">${t('thi.rooms_catalog')} (${catRooms.length})</button>
+            ${lastRoomMove ? html`<button type="button" class="btn" data-a="undoMove">${t('thi.room_undo_move')}</button>` : ''}
+            <button type="button" class="btn" data-a="printMenu">${t('thi.print_menu')}</button>
+            <button type="button" class="btn" data-a="expRooms">${t('thi.export_xlsx')}</button>
+          </div>
+        </div>
+        ${rooms.length ? html`<div class="grid">${rooms.map(r => html`<article class="card">
+          <div class="row sp"><div><h3>${r.name} ${r.is_support ? tag(tStr('thi.room_support'), 'p') : ''}</h3><small class="mut">${r.location ? r.location + ' · ' : ''}${r.students.length}/${r.usable_capacity} ${t('class.students')}${r.broken_seats.length ? ` · ${r.broken_seats.length} ${tStr('thi.seat_broken')}` : ''}</small></div>
+            <div class="row"><button type="button" class="btn min" data-a="editRoom" data-i="${r.id}">${t('material.sua')}</button><button type="button" class="btn min" data-a="goSeat" data-i="${r.id}">${t('thi.tab_seating')}</button><button type="button" class="btn min dan" data-a="delRoom" data-i="${r.id}">${t('music.xoa')}</button></div>
+          </div>
+          <p class="mut sm mt" style="margin-bottom:8px">${t('thi.room_p1')}: <b>${r.proctor1_name || '—'}</b> · ${t('thi.room_p2')}: <b>${r.proctor2_name || '—'}</b></p>
+          ${r.students.length ? html`<div class="tw" style="max-height:220px;overflow:auto"><table><thead><tr><th>${t('thi.sbd')}</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th></th></tr></thead><tbody>
+            ${r.students.map(s => html`<tr><td class="mono">${s.sbd || '—'}</td><td>${s.name}${s.support_note ? html`<small class="mut">${s.support_note}</small>` : ''}</td><td>${s.class_name || '—'}</td><td><button type="button" class="btn min" data-a="moveStu" data-u="${s.user_id}" data-r="${r.id}">${t('thi.room_move')}</button></td></tr>`)}
+          </tbody></table></div>` : html`<p class="mut sm">${t('thi.seat_empty')}</p>`}
+        </article>`)}</div>` : empty(tStr('thi.tab_rooms'), tStr('thi.rooms_auto_title'))}` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     } else {
-      body = curTerm ? html`${stepsBarHtml(curTerm)}<div class="card"><h2>${tab === 'phong-thi' ? t('thi.tab_rooms') : t('thi.tab_seating')}</h2><p class="mut">${t('thi.phase2_note')}</p></div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
+      const rooms = termRoomsData?.rooms || [];
+      const rm = seatData?.room || null;
+      const seats = seatData?.seats || [];
+      const bySeat = new Map(seats.filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
+      const totalCols = rm ? (Number(rm.cols_n) || 3) * (Number(rm.seats_per_desk) || 2) : 6;
+      const totalSlots = rm ? (Number(rm.rows_n) || 4) * totalCols : 0;
+      const broken = new Set(rm?.broken_seats || []);
+      const cells = [];
+      for (let no = 1; no <= totalSlots; no++) {
+        const isBroken = broken.has(no), s = bySeat.get(no);
+        const cls = isBroken ? 'broken' : s ? (s.locked ? 'locked' : '') : 'empty';
+        cells.push(html`<div class="thi-seat ${cls} ${pickedSeat === no ? 'sel' : ''}" data-seat="${no}" draggable="${!isBroken && !!s && !s.locked}">
+          <div class="thi-seat-top"><span>#${no}</span><span>${s?.variant_code ? html`<b class="mono">${s.variant_code}</b>` : ''}${s ? html` <button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
+          ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono" style="font-size:12px">${s.sbd || ''}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
+        </div>`);
+      }
+      body = curTerm ? html`
+        ${stepsBarHtml(curTerm)}
+        ${seatWarn ? html`<div class="note warn">${seatWarn}</div>` : ''}
+        <div class="card">
+          <div class="row sp mb">
+            <div class="row">
+              <select data-change="pickRoom" style="width:auto;min-width:170px">${opts(rooms.map(r => [r.id, `${r.name} (${r.students.length})`]), selRoomId)}</select>
+              ${seg([['shared', tStr('thi.seat_mode_shared')], ['per_session', tStr('thi.seat_mode_session')]], curTerm.seating_mode || 'shared', 'seatMode')}
+              ${curTerm.seating_mode === 'per_session' && termSessData?.sessions?.length ? html`<select data-change="pickSess" style="width:auto">${opts(termSessData.sessions.map(s => [s.id, `${s.subject_name} (${s.exam_date} ${s.start_time})`]), selSessId)}</select>` : ''}
+            </div>
+            <div class="row">
+              ${lastSeatSwap ? html`<button type="button" class="btn min" data-a="undoSeat">${t('thi.seat_undo')}</button>` : ''}
+              ${rm ? html`<button type="button" class="btn min" data-a="printSeat">${t('thi.print_seat')}</button>` : ''}
+            </div>
+          </div>
+          ${rm ? html`<div class="fg">
+            <label class="f"><span>${t('thi.seat_pattern')}</span><select id="seatPat">${opts([['snake', tStr('thi.pat_snake')], ['column', tStr('thi.pat_column')], ['random', tStr('thi.pat_random')], ['interleave', tStr('thi.pat_interleave')]], 'snake')}</select></label>
+            <label class="f"><span>${t('thi.seat_variants')}</span><input id="seatVars" value="101, 102, 103, 104"></label>
+          </div>
+          <div class="row mb"><button type="button" class="btn pri" data-a="arrangeSeats">${t('thi.seat_arrange')}</button><small class="mut">${t('thi.seat_hint')}</small></div>
+          <div class="thi-stage"><div class="thi-door">${t('thi.seat_door')}</div><div class="thi-board">${t('thi.seat_board')}</div><div class="thi-desk">${t('thi.seat_desk')}</div></div>
+          <div class="tw"><div class="thi-seat-grid" id="seatGrid" style="grid-template-columns:repeat(${totalCols},minmax(0,1fr))">${cells}</div></div>` : html`<p class="mut">${t('thi.step_miss_rooms', { n: curTerm.steps[0].count })}</p>`}
+        </div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     }
 
     put(m, html`${head(tStr('nav.thi'), tStr('thi.head_sub'), html`<button type="button" class="btn pri" data-a="newTerm">${ic('plus')}${t('thi.new_term')}</button>`)}
@@ -336,6 +420,42 @@ export async function thiPage(m, a, qs) {
     if (tab === 'lich-thi') {
       const leg = $('#legacySched', m);
       if (leg) S.schedule(leg, a, qs).catch(() => {});
+    }
+    if (tab === 'so-do') {
+      const grid = $('#seatGrid', m);
+      if (grid && rm) {
+        let dragFrom = null;
+        const doSwap = async (sa, sb) => {
+          if (!sa || !sb || sa === sb) return;
+          try {
+            seatData = await api('swapExamSeats', { term_id: curTerm.id, room_id: rm.id, session_id: selSessId, seat_a: sa, seat_b: sb });
+            lastSeatSwap = { room_id: rm.id, session_id: selSessId, a: sa, b: sb };
+            pickedSeat = null;
+            toast(tStr('thi.seat_swapped', { a: sa, b: sb }));
+            renderMain();
+          } catch (e) { toast(e.message || tStr('common.error'), true); pickedSeat = null; renderMain(); }
+        };
+        grid.addEventListener('dragstart', e => { const c = e.target.closest('[data-seat]'); if (c) dragFrom = +c.dataset.seat; });
+        grid.addEventListener('dragover', e => { if (e.target.closest('[data-seat]')) e.preventDefault(); });
+        grid.addEventListener('drop', e => { const c = e.target.closest('[data-seat]'); if (c && dragFrom) { e.preventDefault(); const to = +c.dataset.seat; const from = dragFrom; dragFrom = null; doSwap(from, to); } });
+        grid.addEventListener('click', async e => {
+          const lk = e.target.closest('[data-lock]');
+          if (lk) {
+            e.stopPropagation();
+            await api('toggleExamSeatLock', { term_id: curTerm.id, room_id: rm.id, session_id: selSessId, user_id: lk.dataset.lock, locked: lk.dataset.v === '1' });
+            seatData = await api('examSeating', { term_id: curTerm.id, room_id: rm.id, session_id: selSessId });
+            toast(lk.dataset.v === '1' ? tStr('thi.seat_locked') : tStr('thi.seat_unlocked'));
+            renderMain();
+            return;
+          }
+          const c = e.target.closest('[data-seat]');
+          if (!c || c.classList.contains('broken')) return;
+          const no = +c.dataset.seat;
+          if (pickedSeat === null) { pickedSeat = no; renderMain(); }
+          else if (pickedSeat === no) { pickedSeat = null; renderMain(); }
+          else { const from = pickedSeat; pickedSeat = null; await doSwap(from, no); }
+        });
+      }
     }
   };
 
@@ -394,5 +514,123 @@ export async function thiPage(m, a, qs) {
         reload();
       },
     }),
+    /* --- Đợt 2: Phòng thi, Sơ đồ chỗ ngồi, In ấn PDF A4 --- */
+    autoRooms: async () => {
+      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: $('#rmMode')?.value || 'sbd', balance: false });
+      toast(tStr('thi.saved')); reload();
+    },
+    balanceRooms: async () => {
+      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: $('#rmMode')?.value || 'sbd', balance: true });
+      toast(tStr('thi.saved')); reload();
+    },
+    addRoom: () => {
+      const proctors = termRoomsData?.proctors || [];
+      modal({
+        title: tStr('thi.rooms_add'), wide: true,
+        body: html`
+          ${catRooms.length ? html`<label class="f"><span>${t('thi.rooms_catalog')}</span><select name="room_id">${opts([['', '— Nhập mới —'], ...catRooms.map(c => [c.id, `${c.name} (${c.capacity} chỗ)`])], '')}</select></label>` : ''}
+          <div class="fg"><label class="f"><span>${t('thi.room_name')}</span><input name="name" placeholder="Phòng 01" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location" placeholder="Dãy A, tầng 2"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_cap')}</span><input type="number" name="capacity" value="24" min="1" max="200"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="4" min="1" max="20"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="3" min="1" max="10"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
+          <label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" placeholder="vd 3, 12"></label>
+          <div class="fg"><label class="f"><span>${t('thi.room_p1')}</span><select name="proctor1_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label><label class="f"><span>${t('thi.room_p2')}</span><select name="proctor2_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label></div>
+          <label class="chk"><input type="checkbox" name="is_support"><span>${t('thi.room_support')}</span></label>`,
+        okText: tStr('common.save'),
+        ok: async f => { await api('saveExamTermRoom', { term_id: curTerm.id, ...f, is_support: !!f.is_support }); toast(tStr('thi.saved')); reload(); },
+      });
+    },
+    editRoom: b => {
+      const r = (termRoomsData?.rooms || []).find(x => x.id === b.dataset.i);
+      const proctors = termRoomsData?.proctors || [];
+      if (!r) return;
+      modal({
+        title: `${tStr('material.sua')} — ${r.name}`, wide: true,
+        body: html`
+          <div class="fg"><label class="f"><span>${t('thi.room_name')}</span><input name="name" value="${r.name}" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location" value="${r.location || ''}"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_cap')}</span><input type="number" name="capacity" value="${r.capacity}" min="1" max="200"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="${r.rows_n}" min="1" max="20"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="${r.cols_n}" min="1" max="10"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="${r.seats_per_desk}" min="1" max="4"></label></div>
+          <label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" value="${(r.broken_seats || []).join(', ')}"></label>
+          <div class="fg"><label class="f"><span>${t('thi.room_p1')}</span><select name="proctor1_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], r.proctor1_id || '')}</select></label><label class="f"><span>${t('thi.room_p2')}</span><select name="proctor2_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], r.proctor2_id || '')}</select></label></div>
+          <label class="chk"><input type="checkbox" name="is_support" ${r.is_support ? 'checked' : ''}><span>${t('thi.room_support')}</span></label>`,
+        okText: tStr('common.save'),
+        ok: async f => { await api('saveExamTermRoom', { id: r.id, term_id: curTerm.id, ...f, is_support: !!f.is_support }); toast(tStr('thi.saved')); reload(); },
+      });
+    },
+    delRoom: b => confirm(tStr('music.xoa'), tStr('thi.del_sess_body'), tStr('music.xoa'), async () => { await api('deleteExamTermRoom', { term_id: curTerm.id, id: b.dataset.i }); toast(tStr('rubrics.da_xoa')); reload(); }),
+    catRooms: () => modal({
+      title: tStr('thi.rooms_catalog'), wide: true, cancel: tStr('common.close'), ok: null,
+      body: html`<div class="row mb"><button type="button" class="btn pri min" data-a="newCat">${t('thi.rooms_new_cat')}</button></div>
+        ${catRooms.length ? html`<div class="tw"><table><thead><tr><th>${t('thi.room_name')}</th><th>${t('thi.room_loc')}</th><th class="n">${t('thi.room_cap')}</th><th></th></tr></thead><tbody>${catRooms.map(c => html`<tr><td><b>${c.name}</b></td><td>${c.location || '—'}</td><td class="n">${c.capacity}</td><td><button type="button" class="btn min dan" data-a="delCat" data-i="${c.id}">${t('music.xoa')}</button></td></tr>`)}</tbody></table></div>` : html`<p class="mut">—</p>`}`,
+      acts: {
+        newCat: (a2, e2, dlg2) => {
+          dlg2.close();
+          modal({
+            title: tStr('thi.rooms_new_cat'),
+            body: html`<label class="f"><span>${t('thi.room_name')}</span><input name="name" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location"></label><div class="fg"><label class="f"><span>${t('thi.room_cap')}</span><input type="number" name="capacity" value="24"></label><label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats"></label></div>`,
+            okText: tStr('common.save'),
+            ok: async f => { await api('saveExamCatalogRoom', f); toast(tStr('thi.saved')); reload(); },
+          });
+        },
+        delCat: async (b2, e2, dlg2) => { await api('deleteExamCatalogRoom', { id: b2.dataset.i }); dlg2.close(); reload(); },
+      },
+    }),
+    moveStu: b => {
+      const rooms = termRoomsData?.rooms || [];
+      const curR = b.dataset.r, uid2 = b.dataset.u;
+      modal({
+        title: tStr('thi.room_move'),
+        body: html`<label class="f"><span>${t('thi.tab_rooms')}</span><select name="to_room_id">${opts(rooms.filter(r => r.id !== curR).map(r => [r.id, `${r.name} (${r.students.length}/${r.usable_capacity})`]), '')}</select></label>`,
+        okText: tStr('thi.room_move'),
+        ok: async f => {
+          if (!f.to_room_id) return;
+          const res = await api('moveExamStudentRoom', { term_id: curTerm.id, user_id: uid2, to_room_id: f.to_room_id });
+          if (res.prev_room_id) lastRoomMove = { user_id: uid2, to_room_id: res.prev_room_id };
+          toast(tStr('thi.saved'));
+          termRoomsData = await api('examTermRooms', { term_id: curTerm.id });
+          renderMain();
+        },
+      });
+    },
+    undoMove: async () => {
+      if (!lastRoomMove) return;
+      await api('moveExamStudentRoom', { term_id: curTerm.id, user_id: lastRoomMove.user_id, to_room_id: lastRoomMove.to_room_id });
+      lastRoomMove = null;
+      toast(tStr('thi.saved'));
+      termRoomsData = await api('examTermRooms', { term_id: curTerm.id });
+      renderMain();
+    },
+    goSeat: b => { try { sessionStorage.setItem('edumax-thi-room', b.dataset.i); } catch { } location.hash = `#/thi?tab=so-do&dot=${curTerm.id}&phong=${b.dataset.i}`; },
+    expRooms: async () => { const r = await api('exportExamTermRooms', { term_id: curTerm.id }); dlXlsx(r); },
+    printMenu: b => {
+      const rooms = termRoomsData?.rooms || [], sess = termSessData?.sessions || [];
+      const checkPop = ok => { if (!ok) toast(tStr('thi.popup_blocked'), true); };
+      menu(b, [
+        [tStr('thi.print_door'), () => checkPop(printDoorList(curTerm, rooms))],
+        [tStr('thi.print_submit'), () => checkPop(printSubmitSheet(curTerm, rooms))],
+        [tStr('thi.print_cards'), () => checkPop(printExamCards(curTerm, rooms, sess))],
+        [tStr('thi.print_labels'), () => checkPop(printDeskLabels(curTerm, rooms))],
+        [tStr('thi.print_sched'), () => checkPop(printSchoolSchedule(curTerm, sess))],
+        [tStr('thi.print_proctor'), () => checkPop(printProctorSchedule(curTerm, rooms))],
+      ]);
+    },
+    pickRoom: async b => { selRoomId = b.value; pickedSeat = null; try { sessionStorage.setItem('edumax-thi-room', selRoomId); } catch { } seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); renderMain(); },
+    pickSess: async b => { selSessId = b.value; pickedSeat = null; seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); renderMain(); },
+    seatMode: async b => { await api('setExamSeatingMode', { term_id: curTerm.id, seating_mode: b.dataset.k }); reload(); },
+    arrangeSeats: async () => {
+      if (!selRoomId) return;
+      const r = await api('autoArrangeExamSeats', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId, pattern: $('#seatPat')?.value || 'snake', variants: $('#seatVars')?.value || '' });
+      seatData = r; seatWarn = r.variantWarning || ''; pickedSeat = null;
+      toast(tStr('thi.saved'));
+      renderMain();
+    },
+    undoSeat: async () => {
+      if (!lastSeatSwap) return;
+      seatData = await api('swapExamSeats', { term_id: curTerm.id, room_id: lastSeatSwap.room_id, session_id: lastSeatSwap.session_id, seat_a: lastSeatSwap.a, seat_b: lastSeatSwap.b });
+      lastSeatSwap = null;
+      toast(tStr('thi.saved'));
+      renderMain();
+    },
+    printSeat: () => {
+      if (!seatData?.room) return;
+      if (!printSeatingChart(curTerm, seatData.room, seatData.seats)) toast(tStr('thi.popup_blocked'), true);
+    },
   };
 }

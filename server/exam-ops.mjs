@@ -621,7 +621,537 @@ export function importSbd(u, d) {
   return { imported: updates.length, errors };
 }
 
-/* ---------- 4. MÀN HÌNH HỌC SINH ("Lịch thi của tôi") — BẢO MẬT TUYỆT ĐỐI ---------- */
+/* ---------- 4. PHÒNG THI (Đợt 2) ---------- */
+const parseBroken = v => {
+  const arr = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,\s;]+/) : [];
+  return [...new Set(arr.map(x => Number(x)).filter(n => Number.isInteger(n) && n >= 1 && n <= 200))].sort((a, b) => a - b);
+};
+
+export function listCatalogRooms(u) {
+  if (!isTeacher(u)) DENY();
+  const rows = adm(u)
+    ? all('SELECT * FROM exam_rooms_catalog ORDER BY name')
+    : all('SELECT * FROM exam_rooms_catalog WHERE owner=? ORDER BY name', u.id);
+  return rows.map(r => ({ ...r, broken_seats: J(r.broken_seats, []) }));
+}
+
+export function saveCatalogRoom(u, d) {
+  if (!isTeacher(u)) DENY();
+  const name = String(d.name || '').trim();
+  if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
+  const location = String(d.location || '').trim().slice(0, 120);
+  const rowsN = Math.max(1, Math.min(20, Number(d.rows_n) || 4));
+  const colsN = Math.max(1, Math.min(10, Number(d.cols_n) || 3));
+  const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk) || 2));
+  const cap = Math.max(1, Math.min(200, Number(d.capacity) || (rowsN * colsN * spd)));
+  const computers = Math.max(0, Math.min(200, Number(d.computers) || 0));
+  const broken = parseBroken(d.broken_seats);
+  const t = now();
+  let id = d.id ? String(d.id) : null;
+  if (id) {
+    const cur = one('SELECT * FROM exam_rooms_catalog WHERE id=?', id);
+    if (!cur || (!adm(u) && cur.owner !== u.id)) DENY();
+    run('UPDATE exam_rooms_catalog SET name=?,location=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,computers=?,broken_seats=?,updated=? WHERE id=?',
+      name, location, cap, rowsN, colsN, spd, computers, JSON.stringify(broken), t, id);
+  } else {
+    id = uid();
+    run('INSERT INTO exam_rooms_catalog(id,name,location,capacity,rows_n,cols_n,seats_per_desk,computers,broken_seats,owner,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      id, name, location, cap, rowsN, colsN, spd, computers, JSON.stringify(broken), u.id, t, t);
+  }
+  return { id, name, location, capacity: cap, rows_n: rowsN, cols_n: colsN, seats_per_desk: spd, computers, broken_seats: broken };
+}
+
+export function deleteCatalogRoom(u, d) {
+  if (!isTeacher(u)) DENY();
+  const cur = one('SELECT * FROM exam_rooms_catalog WHERE id=?', String(d.id || ''));
+  if (!cur || (!adm(u) && cur.owner !== u.id)) DENY();
+  run('DELETE FROM exam_rooms_catalog WHERE id=?', cur.id);
+  return { deleted: true };
+}
+
+function usableCap(room) {
+  const broken = J(room.broken_seats, []);
+  return Math.max(0, Number(room.capacity || 24) - broken.length);
+}
+
+/** Danh sách giáo viên/quản trị có thể làm giám thị. */
+export function listProctors(u) {
+  if (!isTeacher(u)) DENY();
+  return all("SELECT id, name, username, role FROM users WHERE role IN('teacher','admin') AND status='active' ORDER BY name");
+}
+
+/** Kiểm tra cảnh báo giám thị coi lớp mình dạy & giám thị trùng 2 phòng. */
+export function roomWarnings(termId) {
+  const rooms = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', termId);
+  const warnings = [];
+  const pMap = new Map();
+  for (const r of rooms) {
+    const stuClasses = all(`SELECT DISTINCT ts.class_id, c.name, c.teacher_id FROM exam_term_room_students rs
+      JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id
+      LEFT JOIN classes c ON c.id=ts.class_id
+      WHERE rs.term_id=? AND rs.session_id='' AND rs.room_id=?`, termId, r.id);
+    for (const pid of [r.proctor1_id, r.proctor2_id].filter(Boolean)) {
+      if (!pMap.has(pid)) pMap.set(pid, []);
+      pMap.get(pid).push(r.name);
+      const ownCls = stuClasses.filter(c => c.teacher_id === pid).map(c => c.name);
+      if (ownCls.length) {
+        const pn = one('SELECT name FROM users WHERE id=?', pid)?.name || pid;
+        warnings.push({ kind: 'proctor_own_class', room_id: r.id, message: `Giám thị ${pn} đang coi phòng ${r.name} có lớp mình dạy (${ownCls.join(', ')}).` });
+      }
+    }
+    const cnt = one("SELECT count(*) n FROM exam_term_room_students WHERE term_id=? AND session_id='' AND room_id=?", termId, r.id).n;
+    const cap = usableCap(r);
+    if (cnt > cap) warnings.push({ kind: 'overload', room_id: r.id, message: `Phòng ${r.name} vượt sức chứa (${cnt}/${cap} chỗ khả dụng).` });
+  }
+  for (const [pid, rnames] of pMap) {
+    if (rnames.length > 1) {
+      const pn = one('SELECT name FROM users WHERE id=?', pid)?.name || pid;
+      warnings.push({ kind: 'proctor_dup', message: `Giám thị ${pn} được phân ở ${rnames.length} phòng cùng lúc (${rnames.join(', ')}).` });
+    }
+  }
+  return warnings;
+}
+
+export function listTermRooms(u, d) {
+  const term = termOf(u, d.term_id);
+  const rooms = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
+  const assignments = all(`SELECT rs.room_id, rs.user_id, rs.seat_no, rs.variant_code, rs.locked,
+    ts.sbd, ts.class_id, ts.support_room, ts.support_note, u.name, u.dob, c.name class_name, c.grade
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    JOIN users u ON u.id=rs.user_id
+    LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE rs.term_id=? AND rs.session_id=''
+    ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id);
+  const assignedIds = new Set(assignments.map(a => a.user_id));
+  const unassigned = all(`SELECT ts.user_id, ts.sbd, ts.class_id, ts.support_room, ts.support_note, u.name, c.name class_name, c.grade
+    FROM exam_term_students ts JOIN users u ON u.id=ts.user_id LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE ts.term_id=? AND ts.removed=0`, term.id).filter(s => !assignedIds.has(s.user_id));
+  const totalStudents = assignedIds.size + unassigned.length;
+  const totalUsable = rooms.reduce((a, r) => a + usableCap(r), 0);
+  const shortSeats = Math.max(0, totalStudents - totalUsable);
+  const canSeeSupportNote = adm(u) || term.owner === u.id;
+  const byRoom = new Map(rooms.map(r => [r.id, []]));
+  for (const a of assignments) {
+    if (!byRoom.has(a.room_id)) continue;
+    byRoom.get(a.room_id).push({
+      user_id: a.user_id, name: a.name, dob: a.dob || '', sbd: a.sbd || '', class_name: a.class_name || '',
+      grade: a.grade ?? null, seat_no: a.seat_no, variant_code: a.variant_code || '', locked: !!a.locked,
+      support_room: !!a.support_room, support_note: canSeeSupportNote ? (a.support_note || '') : '',
+    });
+  }
+  const hydrated = rooms.map(r => {
+    const p1 = r.proctor1_id ? one('SELECT id,name FROM users WHERE id=?', r.proctor1_id) : null;
+    const p2 = r.proctor2_id ? one('SELECT id,name FROM users WHERE id=?', r.proctor2_id) : null;
+    const stus = byRoom.get(r.id) || [];
+    return {
+      ...r,
+      broken_seats: J(r.broken_seats, []),
+      is_support: !!r.is_support,
+      usable_capacity: usableCap(r),
+      proctor1_name: p1?.name || '',
+      proctor2_name: p2?.name || '',
+      students: stus,
+    };
+  });
+  // Gợi ý chia đều nếu phòng thường cuối ít hơn nửa phòng đầu
+  const normalRooms = hydrated.filter(r => !r.is_support && r.students.length > 0);
+  let suggestBalance = false;
+  if (normalRooms.length >= 2) {
+    const firstN = normalRooms[0].students.length, lastN = normalRooms[normalRooms.length - 1].students.length;
+    if (lastN < Math.ceil(firstN * 0.6)) suggestBalance = true;
+  }
+  return {
+    term: hydrateTerm(term),
+    rooms: hydrated,
+    unassigned: unassigned.map(s => ({ ...s, support_room: !!s.support_room, support_note: canSeeSupportNote ? (s.support_note || '') : '' })),
+    shortSeats,
+    suggestBalance,
+    warnings: roomWarnings(term.id),
+    proctors: listProctors(u),
+  };
+}
+
+export function saveTermRoom(u, d) {
+  const term = termOf(u, d.term_id);
+  const t = now();
+  let cat = d.room_id ? one('SELECT * FROM exam_rooms_catalog WHERE id=?', String(d.room_id)) : null;
+  const name = String(d.name || cat?.name || '').trim();
+  if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
+  const location = String(d.location ?? cat?.location ?? '').trim().slice(0, 120);
+  const rowsN = Math.max(1, Math.min(20, Number(d.rows_n ?? cat?.rows_n ?? 4) || 4));
+  const colsN = Math.max(1, Math.min(10, Number(d.cols_n ?? cat?.cols_n ?? 3) || 3));
+  const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk ?? cat?.seats_per_desk ?? 2) || 2));
+  const cap = Math.max(1, Math.min(200, Number(d.capacity ?? cat?.capacity ?? (rowsN * colsN * spd)) || 24));
+  const broken = d.broken_seats !== undefined ? parseBroken(d.broken_seats) : (cat ? J(cat.broken_seats, []) : []);
+  const isSupport = d.is_support ? 1 : 0;
+  const p1 = d.proctor1_id ? String(d.proctor1_id) : null;
+  const p2 = d.proctor2_id ? String(d.proctor2_id) : null;
+  if (p1 && p2 && p1 === p2) throw new E('Giám thị 1 và Giám thị 2 phải là hai người khác nhau.');
+  let id = d.id ? String(d.id) : null;
+  if (id) {
+    const cur = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', id, term.id);
+    if (!cur) DENY();
+    run('UPDATE exam_term_rooms SET name=?,location=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,broken_seats=?,proctor1_id=?,proctor2_id=?,is_support=?,updated=? WHERE id=?',
+      name, location, cap, rowsN, colsN, spd, JSON.stringify(broken), p1, p2, isSupport, t, id);
+    auditTerm(term.id, u, 'sửa phòng thi', name);
+  } else {
+    id = uid();
+    const pos = one('SELECT coalesce(max(pos),0) m FROM exam_term_rooms WHERE term_id=?', term.id).m + 1;
+    run('INSERT INTO exam_term_rooms(id,term_id,room_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,proctor1_id,proctor2_id,is_support,pos,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      id, term.id, cat?.id || null, name, location, cap, rowsN, colsN, spd, JSON.stringify(broken), p1, p2, isSupport, pos, t);
+    auditTerm(term.id, u, 'thêm phòng thi', name);
+  }
+  return { id, warnings: roomWarnings(term.id) };
+}
+
+export function deleteTermRoom(u, d) {
+  const term = termOf(u, d.term_id);
+  const cur = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.id || ''), term.id);
+  if (!cur) DENY();
+  run('DELETE FROM exam_term_rooms WHERE id=?', cur.id);
+  auditTerm(term.id, u, 'xóa phòng thi', cur.name);
+  return { deleted: true };
+}
+
+/** Chia phòng tự động:
+ *  - max_per_room: mặc định 24 em/phòng, sửa được.
+ *  - mode: 'sbd' (theo SBD), 'class' (theo lớp), 'mix' (trộn đều các lớp).
+ *  - balance: true -> chia đều để phòng cuối không quá ít em.
+ *  - use_existing: nếu true chỉ dùng phòng đã có trong đợt (báo thiếu chỗ nếu không đủ);
+ *    nếu false (mặc định khi chưa có phòng) tự tạo đủ số phòng P01, P02... */
+export function autoAssignRooms(u, d) {
+  const term = termOf(u, d.term_id);
+  const maxPer = Math.max(1, Math.min(200, Number(d.max_per_room) || 24));
+  const mode = ['sbd', 'class', 'mix'].includes(d.mode) ? d.mode : 'sbd';
+  const balance = !!d.balance;
+  const students = all(`SELECT ts.user_id, ts.sbd, ts.sbd_num, ts.class_id, ts.support_room, u.name, c.name class_name
+    FROM exam_term_students ts JOIN users u ON u.id=ts.user_id LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE ts.term_id=? AND ts.removed=0`, term.id);
+  if (!students.length) throw new E('Đợt thi chưa có học sinh nào.');
+
+  const supportStus = students.filter(s => s.support_room);
+  const normalStus = students.filter(s => !s.support_room);
+
+  // Sắp xếp danh sách học sinh thường theo chế độ chia
+  if (mode === 'class') {
+    normalStus.sort((a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || compareViName(a.name, b.name));
+  } else if (mode === 'mix') {
+    const groups = new Map();
+    for (const s of normalStus) {
+      const k = s.class_id || 'none';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(s);
+    }
+    for (const arr of groups.values()) arr.sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || compareViName(a.name, b.name));
+    const lists = [...groups.values()];
+    normalStus.length = 0;
+    let idx = 0, more = true;
+    while (more) {
+      more = false;
+      for (const arr of lists) { if (idx < arr.length) { normalStus.push(arr[idx]); more = true; } }
+      idx++;
+    }
+  } else {
+    normalStus.sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || String(a.sbd || '').localeCompare(String(b.sbd || '')) || compareViName(a.name, b.name));
+  }
+
+  const t = now();
+  let existing = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
+  let normalRooms = existing.filter(r => !r.is_support);
+  let supportRoom = existing.find(r => r.is_support) || null;
+
+  // Nếu chưa có phòng thường và không ép use_existing -> tự tạo đúng ceil(N / maxPer) phòng
+  if (!normalRooms.length && !d.use_existing) {
+    const need = Math.max(1, Math.ceil(normalStus.length / maxPer));
+    const rowsN = Math.ceil(maxPer / 6) || 4, colsN = 3, spd = 2;
+    tx(() => {
+      for (let i = 1; i <= need; i++) {
+        const rid = uid();
+        run('INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,is_support,pos,updated) VALUES(?,?,?,?,?,?,?,?,?,0,?,?)',
+          rid, term.id, `Phòng ${String(i).padStart(2, '0')}`, '', maxPer, rowsN, colsN, spd, '[]', i, t);
+      }
+    });
+    existing = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
+    normalRooms = existing.filter(r => !r.is_support);
+  }
+  if (supportStus.length && !supportRoom && !d.use_existing) {
+    const rid = uid();
+    run('INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,is_support,pos,updated) VALUES(?,?,?,?,?,?,?,?,?,1,99,?)',
+      rid, term.id, 'Phòng hỗ trợ', '', Math.max(supportStus.length, 6), 3, 2, 1, '[]', t);
+    supportRoom = one('SELECT * FROM exam_term_rooms WHERE id=?', rid);
+  }
+
+  // Tính hạn mức mỗi phòng (giới hạn bởi min(usableCap, maxPer))
+  const caps = normalRooms.map(r => Math.min(usableCap(r), maxPer));
+  const totalCap = caps.reduce((a, b) => a + b, 0);
+  const shortSeats = Math.max(0, normalStus.length - totalCap);
+
+  // Tính số em phân vào từng phòng
+  const quotas = new Array(normalRooms.length).fill(0);
+  if (balance && normalRooms.length > 0) {
+    let rem = Math.min(normalStus.length, totalCap);
+    // Chia vòng tròn để đều nhất có thể
+    while (rem > 0) {
+      let prog = false;
+      for (let i = 0; i < normalRooms.length && rem > 0; i++) {
+        if (quotas[i] < caps[i]) { quotas[i]++; rem--; prog = true; }
+      }
+      if (!prog) break;
+    }
+  } else {
+    let rem = Math.min(normalStus.length, totalCap);
+    for (let i = 0; i < normalRooms.length && rem > 0; i++) {
+      quotas[i] = Math.min(caps[i], rem);
+      rem -= quotas[i];
+    }
+  }
+
+  tx(() => {
+    run("DELETE FROM exam_term_room_students WHERE term_id=? AND session_id=''", term.id);
+    let cursor = 0;
+    for (let i = 0; i < normalRooms.length; i++) {
+      const r = normalRooms[i];
+      for (let k = 0; k < quotas[i] && cursor < normalStus.length; k++) {
+        const stu = normalStus[cursor++];
+        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id) VALUES(?,'',?,?)", term.id, r.id, stu.user_id);
+      }
+    }
+    if (supportRoom) {
+      const sCap = usableCap(supportRoom);
+      for (let k = 0; k < Math.min(sCap, supportStus.length); k++) {
+        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id) VALUES(?,'',?,?)", term.id, supportRoom.id, supportStus[k].user_id);
+      }
+    }
+  });
+  auditTerm(term.id, u, 'chia phòng tự động', `${normalRooms.length} phòng (${mode}${balance ? ', chia đều' : ''}), thiếu ${shortSeats} chỗ`);
+  return { ...listTermRooms(u, { term_id: term.id }), assigned: Math.min(normalStus.length, totalCap) + (supportRoom ? Math.min(usableCap(supportRoom), supportStus.length) : 0), shortSeats };
+}
+
+export function moveStudentRoom(u, d) {
+  const term = termOf(u, d.term_id);
+  const uid2 = String(d.user_id || '');
+  const toRoomId = String(d.to_room_id || '');
+  const dest = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', toRoomId, term.id);
+  if (!dest) DENY();
+  const stu = one('SELECT user_id FROM exam_term_students WHERE term_id=? AND user_id=? AND removed=0', term.id, uid2);
+  if (!stu) DENY();
+  const prev = one("SELECT room_id, seat_no FROM exam_term_room_students WHERE term_id=? AND session_id='' AND user_id=?", term.id, uid2);
+  tx(() => {
+    if (prev) run("UPDATE exam_term_room_students SET room_id=?,seat_no=NULL,locked=0 WHERE term_id=? AND session_id='' AND user_id=?", toRoomId, term.id, uid2);
+    else run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id) VALUES(?,'',?,?)", term.id, toRoomId, uid2);
+  });
+  auditTerm(term.id, u, 'chuyển phòng học sinh', `${uid2} -> ${dest.name}`);
+  return { moved: true, prev_room_id: prev?.room_id || null, to_room_id: toRoomId, warnings: roomWarnings(term.id) };
+}
+
+export function setSupportStudent(u, d) {
+  const term = termOf(u, d.term_id);
+  const uid2 = String(d.user_id || '');
+  const ex = one('SELECT user_id FROM exam_term_students WHERE term_id=? AND user_id=? AND removed=0', term.id, uid2);
+  if (!ex) DENY();
+  const on = d.support_room ? 1 : 0;
+  const note = String(d.support_note || '').trim().slice(0, 300);
+  run('UPDATE exam_term_students SET support_room=?,support_note=?,updated=? WHERE term_id=? AND user_id=?', on, note, now(), term.id, uid2);
+  auditTerm(term.id, u, on ? 'đánh dấu phòng hỗ trợ' : 'gỡ phòng hỗ trợ', uid2);
+  return { ok: true };
+}
+
+/* ---------- 5. SƠ ĐỒ CHỖ NGỒI & MÃ ĐỀ KHÔNG TRÙNG KỀ (Đợt 2) ---------- */
+export function setSeatingMode(u, d) {
+  const term = termOf(u, d.term_id);
+  const mode = d.seating_mode === 'per_session' ? 'per_session' : 'shared';
+  run('UPDATE exam_terms SET seating_mode=?,updated=? WHERE id=?', mode, now(), term.id);
+  auditTerm(term.id, u, 'đổi chế độ sơ đồ', mode);
+  return { seating_mode: mode };
+}
+
+function ensureSessionSeatCopy(termId, sessionId, roomId) {
+  if (!sessionId) return;
+  const has = one('SELECT 1 FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=?', termId, sessionId, roomId);
+  if (has) return;
+  // Sao chép danh sách phân phòng gốc sang sơ đồ riêng của buổi thi này
+  const base = all("SELECT user_id, seat_no, variant_code, locked FROM exam_term_room_students WHERE term_id=? AND session_id='' AND room_id=?", termId, roomId);
+  tx(() => {
+    for (const r of base) run('INSERT OR IGNORE INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no,variant_code,locked) VALUES(?,?,?,?,?,?,?)', termId, sessionId, roomId, r.user_id, r.seat_no, r.variant_code || '', r.locked || 0);
+  });
+}
+
+export function getSeating(u, d) {
+  const term = termOf(u, d.term_id);
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
+  if (!room) DENY();
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
+  const rows = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, rs.locked, rs.attendance, rs.att_note,
+    ts.sbd, u.name, c.name class_name
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    JOIN users u ON u.id=rs.user_id
+    LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?
+    ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, sid, room.id);
+  return {
+    term: hydrateTerm(term),
+    session_id: sid,
+    room: { ...room, broken_seats: J(room.broken_seats, []), is_support: !!room.is_support },
+    seats: rows.map(r => ({ ...r, locked: !!r.locked })),
+  };
+}
+
+/** Xếp chỗ tự động theo 4 kiểu + gán mã đề không trùng cạnh/trước/sau. */
+export function autoArrangeSeats(u, d) {
+  const term = termOf(u, d.term_id);
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
+  if (!room) DENY();
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
+  const pattern = ['snake', 'column', 'random', 'interleave'].includes(d.pattern) ? d.pattern : 'snake';
+  const variants = (Array.isArray(d.variants) ? d.variants : String(d.variants || '').split(/[,\s;]+/)).map(x => String(x || '').trim()).filter(Boolean);
+
+  const rowsN = Number(room.rows_n) || 4, colsN = Number(room.cols_n) || 3, spd = Number(room.seats_per_desk) || 2;
+  const totalCols = colsN * spd;
+  const totalSlots = rowsN * totalCols;
+  const broken = new Set(J(room.broken_seats, []));
+
+  const stus = all(`SELECT rs.user_id, rs.seat_no, rs.locked, ts.sbd, ts.sbd_num, ts.class_id, u.name
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    JOIN users u ON u.id=rs.user_id
+    WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?`, term.id, sid, room.id);
+
+  const lockedSeats = new Set(stus.filter(s => s.locked && s.seat_no).map(s => Number(s.seat_no)));
+  const freeStus = stus.filter(s => !(s.locked && s.seat_no));
+
+  // Tạo thứ tự số ghế (1..totalSlots) theo lưới (r: 0..rowsN-1, c: 0..totalCols-1)
+  // Quy ước: seatNo = r * totalCols + c + 1
+  const seatOrder = [];
+  if (pattern === 'snake') {
+    for (let c = 0; c < totalCols; c++) {
+      for (let step = 0; step < rowsN; step++) {
+        const r = c % 2 === 0 ? step : rowsN - 1 - step;
+        const no = r * totalCols + c + 1;
+        if (!broken.has(no) && !lockedSeats.has(no)) seatOrder.push(no);
+      }
+    }
+  } else if (pattern === 'column') {
+    for (let c = 0; c < totalCols; c++) {
+      for (let r = 0; r < rowsN; r++) {
+        const no = r * totalCols + c + 1;
+        if (!broken.has(no) && !lockedSeats.has(no)) seatOrder.push(no);
+      }
+    }
+  } else {
+    for (let no = 1; no <= totalSlots; no++) if (!broken.has(no) && !lockedSeats.has(no)) seatOrder.push(no);
+  }
+
+  // Sắp xếp danh sách học sinh tự do
+  if (pattern === 'random') {
+    for (let i = freeStus.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [freeStus[i], freeStus[j]] = [freeStus[j], freeStus[i]]; }
+  } else if (pattern === 'interleave') {
+    const groups = new Map();
+    for (const s of freeStus) { const k = s.class_id || 'none'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
+    for (const g of groups.values()) g.sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || compareViName(a.name, b.name));
+    const lists = [...groups.values()].sort((a, b) => b.length - a.length);
+    freeStus.length = 0;
+    let idx = 0, more = true;
+    while (more) { more = false; for (const g of lists) if (idx < g.length) { freeStus.push(g[idx]); more = true; } idx++; }
+  } else {
+    freeStus.sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || String(a.sbd || '').localeCompare(String(b.sbd || '')) || compareViName(a.name, b.name));
+  }
+
+  // Gán chỗ + gán mã đề sao cho kề trái/phải/trước/sau khác mã khi đủ mã
+  const seatToUser = new Map();
+  for (const s of stus) if (s.locked && s.seat_no) seatToUser.set(Number(s.seat_no), s.user_id);
+  for (let i = 0; i < freeStus.length && i < seatOrder.length; i++) seatToUser.set(seatOrder[i], freeStus[i].user_id);
+
+  let variantWarning = '';
+  const seatToVar = new Map();
+  if (variants.length) {
+    if (variants.length < 2) variantWarning = 'Chỉ có 1 mã đề — không thể tránh trùng mã giữa các em ngồi cạnh nhau.';
+    let conflictCount = 0;
+    for (let r = 0; r < rowsN; r++) {
+      for (let c = 0; c < totalCols; c++) {
+        const no = r * totalCols + c + 1;
+        if (!seatToUser.has(no)) continue;
+        const used = new Set();
+        if (c > 0 && seatToVar.has(r * totalCols + (c - 1) + 1)) used.add(seatToVar.get(r * totalCols + (c - 1) + 1));
+        if (r > 0 && seatToVar.has((r - 1) * totalCols + c + 1)) used.add(seatToVar.get((r - 1) * totalCols + c + 1));
+        // Ưu tiên chọn mã xoay vòng theo (r*2 + c) không nằm trong `used`
+        const startIdx = (r * 2 + c) % variants.length;
+        let pick = null;
+        for (let k = 0; k < variants.length; k++) {
+          const cand = variants[(startIdx + k) % variants.length];
+          if (!used.has(cand)) { pick = cand; break; }
+        }
+        if (!pick) { pick = variants[startIdx]; conflictCount++; }
+        seatToVar.set(no, pick);
+      }
+    }
+    if (conflictCount && !variantWarning) variantWarning = `Không đủ số mã đề để tránh trùng ở ${conflictCount} vị trí.`;
+  }
+
+  tx(() => {
+    for (const s of freeStus) run('UPDATE exam_term_room_students SET seat_no=NULL,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', '', term.id, sid, room.id, s.user_id);
+    for (const [no, uid2] of seatToUser) {
+      const vc = seatToVar.get(no) || '';
+      run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', no, vc, term.id, sid, room.id, uid2);
+    }
+  });
+  auditTerm(term.id, u, 'xếp chỗ ngồi', `${room.name} (${pattern}${variants.length ? ', mã ' + variants.join('/') : ''})`);
+  return { ...getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid }), variantWarning };
+}
+
+export function swapSeats(u, d) {
+  const term = termOf(u, d.term_id);
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
+  if (!room) DENY();
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
+  const a = Number(d.seat_a), b = Number(d.seat_b);
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1 || a === b) throw new E('Số chỗ không hợp lệ.');
+  const broken = new Set(J(room.broken_seats, []));
+  if (broken.has(a) || broken.has(b)) throw new E('Không thể xếp học sinh vào chỗ hỏng.');
+  const ra = one('SELECT user_id, locked FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND seat_no=?', term.id, sid, room.id, a);
+  const rb = one('SELECT user_id, locked FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND seat_no=?', term.id, sid, room.id, b);
+  if (ra?.locked || rb?.locked) throw new E('Chỗ ngồi đã khóa — mở khóa trước khi đổi chỗ.');
+  if (!ra && !rb) throw new E('Cả hai chỗ đều đang trống.');
+  tx(() => {
+    if (ra) run('UPDATE exam_term_room_students SET seat_no=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', b, term.id, sid, room.id, ra.user_id);
+    if (rb) run('UPDATE exam_term_room_students SET seat_no=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', a, term.id, sid, room.id, rb.user_id);
+  });
+  auditTerm(term.id, u, 'đổi chỗ ngồi', `${room.name}: chỗ ${a} ↔ ${b}`);
+  return { swapped: [a, b], ...getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid }) };
+}
+
+export function toggleSeatLock(u, d) {
+  const term = termOf(u, d.term_id);
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
+  if (!room) DENY();
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  const locked = d.locked ? 1 : 0;
+  run('UPDATE exam_term_room_students SET locked=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', locked, term.id, sid, room.id, String(d.user_id || ''));
+  return { locked: !!locked };
+}
+
+export function exportTermRoomsXlsx(u, termId) {
+  const data = listTermRooms(u, { term_id: termId });
+  const rows = [];
+  for (const r of data.rooms) {
+    for (const s of r.students) {
+      rows.push([r.name, r.location || '', s.seat_no ?? '', s.sbd || '', s.name, s.class_name || '', s.variant_code || '', r.proctor1_name || '', r.proctor2_name || '']);
+    }
+  }
+  const buf = xlsxBuffer({
+    name: 'Phong thi',
+    header: ['Phòng thi', 'Địa điểm', 'Số chỗ', 'Số báo danh', 'Họ và tên', 'Lớp', 'Mã đề', 'Giám thị 1', 'Giám thị 2'],
+    widths: [14, 16, 10, 14, 24, 14, 10, 20, 20],
+    rows,
+  });
+  return { filename: `edumax-phong-thi-${data.term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
+}
+
+/* ---------- 6. MÀN HÌNH HỌC SINH ("Lịch thi của tôi") — BẢO MẬT TUYỆT ĐỐI ---------- */
 /** Học sinh CHỈ nhận được đợt thi ĐÃ CÔNG BỐ có tên CHÍNH MÌNH, kèm SBD và buổi thi
  *  của khối/lớp mình — tuyệt đối không trả danh sách hay SBD của bạn khác. */
 export function studentExamOverview(u) {

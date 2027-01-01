@@ -1250,3 +1250,22 @@ tbody tr:hover{background:color-mix(in srgb,var(--ps) 45%,transparent)}
 @media(max-width:900px){.thi-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.thi-cal-head,.thi-cal-grid{min-width:640px}}
 @media(max-width:480px){.thi-steps{grid-template-columns:1fr}.thi-cd{text-align:left}}
 /* ================= Danh mục "Thi" — hết ================= */
+
+/* ================= Danh mục "Thi" — Đợt 2: Phòng thi & Sơ đồ chỗ ngồi ================= */
+.thi-stage{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 14px}
+.thi-board{flex:1;text-align:center;padding:8px 12px;border-radius:10px;background:var(--soft);border:2px solid var(--p);font-weight:800;letter-spacing:.08em;color:var(--pd)}
+.thi-door,.thi-desk{padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600;color:var(--mut)}
+.thi-seat-grid{display:grid;gap:8px}
+.thi-seat{position:relative;border:1.5px solid var(--line);border-radius:11px;padding:8px 9px;min-height:84px;background:var(--card);cursor:pointer;transition:border-color .15s,background .15s,transform .12s;user-select:none}
+.thi-seat:hover{border-color:var(--p)}
+.thi-seat.sel{border-color:var(--p);background:var(--ps);box-shadow:0 0 0 2px var(--p)}
+.thi-seat.locked{border-color:var(--warn);background:var(--warns)}
+.thi-seat.broken{background:var(--soft);color:var(--mut);border-style:dashed;cursor:not-allowed;opacity:.7}
+.thi-seat.empty{border-style:dashed}
+.thi-seat-top{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:12px;color:var(--mut);margin-bottom:3px}
+.thi-seat-name{font-weight:700;font-size:13.5px;line-height:1.25;overflow-wrap:anywhere}
+.thi-seat-sub{font-size:12px;color:var(--mut)}
+.thi-lock-btn{border:0;background:none;padding:2px 5px;border-radius:6px;font-size:13px;color:var(--mut);cursor:pointer}
+.thi-lock-btn:hover{background:var(--soft);color:var(--ink)}
+@media(max-width:700px){.thi-seat-grid{min-width:540px}}
+/* ================= Danh mục "Thi" — Đợt 2 hết ================= */
