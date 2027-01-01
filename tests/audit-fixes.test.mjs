@@ -170,4 +170,12 @@ test('máy chủ: API contest cho bảng tiêu chí + publishBulkBatch khi assig
   const meAfter = await api(st2.ck, 'me');
   assert.equal(meAfter.j.name, 'Trần Gia Bảo');
   assert.equal(meAfter.j.dob, '2010-08-15');
+
+  // Bảng xếp hạng công khai hiện Họ và tên học sinh (không hiện username), công khai ngay
+  await api(st2.ck, 'goldenAttend');
+  const gbRes = await fetch(B + '/api/golden-board?period=week');
+  assert.equal(gbRes.status, 200);
+  const gb = await gbRes.json();
+  assert.ok(gb.top.some(r => r.name === 'Trần Gia Bảo'), 'bảng xếp hạng công khai phải hiện tên thật học sinh');
+  assert.ok(!JSON.stringify(gb).includes(row0.username), 'bảng xếp hạng công khai không được lộ tên tài khoản (username)');
 });
