@@ -131,8 +131,10 @@ function studentSeatMapHtml(tm) {
   }
   const deskLeft = (tm.room_grid.desk_pos || 'left') === 'left';
   return html`<div class="mt"><h3>${t('thi.my_seat_only')} — ${tm.room_name} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)</h3>
-    <div class="thi-stage">${deskLeft ? html`<div class="thi-desk">${t('thi.seat_desk')}</div>` : html`<div class="thi-door">${t('thi.seat_door')}</div>`}<div class="thi-board">${t('thi.seat_board')}</div>${deskLeft ? html`<div class="thi-door">${t('thi.seat_door')}</div>` : html`<div class="thi-desk">${t('thi.seat_desk')}</div>`}</div>
-    <div class="tw"><div class="thi-aisles" style="grid-template-columns:repeat(${colsN},minmax(180px,1fr))">${colBlocks}</div></div></div>`;
+    <div class="thi-room-canvas">
+      <div class="thi-stage">${deskLeft ? html`<div class="thi-desk">${t('thi.seat_desk')}</div>` : html`<div class="thi-door">${t('thi.seat_door')}</div>`}<div class="thi-board">${t('thi.seat_board')}</div>${deskLeft ? html`<div class="thi-door">${t('thi.seat_door')}</div>` : html`<div class="thi-desk">${t('thi.seat_desk')}</div>`}</div>
+      <div class="tw"><div class="thi-aisles" style="grid-template-columns:repeat(${colsN},minmax(150px,1fr))">${colBlocks}</div></div>
+    </div></div>`;
 }
 
 /* ---------- Màn hình Học sinh: "Lịch thi của tôi" ---------- */
@@ -477,7 +479,7 @@ export async function thiPage(m, a, qs) {
 
         <div class="card sbd-step-card">
           <div class="row sp mb">
-            <h2 style="margin:0">${t('thi.sbd_step1')}</h2>
+            <div class="sbd-step-head" style="margin-bottom:0"><span class="sbd-step-num">1</span><h2>${t('thi.sbd_step1')}</h2></div>
             <div class="row">
               <button type="button" class="btn min" data-a="stuTerm" data-i="${curTerm.id}">${t('thi.students_btn')}</button>
               <button type="button" class="btn min" data-a="sbdExportModal">${t('thi.sbd_export_menu')}</button>
@@ -485,20 +487,26 @@ export async function thiPage(m, a, qs) {
           </div>
           <p class="mut sm" style="margin-bottom:8px"><b>${t('thi.sbd_total_sel', { n: filteredStu.length, cls: selClsCount })}</b></p>
           <div class="sbd-cls-chips">
-            ${classCounts.map(c => html`<label class="sbd-cls-chip"><input type="checkbox" data-change="toggleSbdCls" data-cid="${c.class_id}" ${selSet.has(c.class_id) ? 'checked' : ''}><span><b>${c.class_name}</b> (${c.count})</span></label>`)}
+            ${classCounts.map(c => html`<label class="sbd-cls-chip"><input type="checkbox" data-change="toggleSbdCls" data-cid="${c.class_id}" ${selSet.has(c.class_id) ? 'checked' : ''}><span><b>${c.class_name}</b> · ${c.count}</span></label>`)}
           </div>
           <label class="chk"><input type="checkbox" data-change="togglePerSubj" ${curTerm.seating_mode === 'per_session' ? 'checked' : ''}><span>${t('thi.sbd_per_subj_opt')}</span></label>
         </div>
 
         <div class="card sbd-step-card">
-          <h2>${t('thi.sbd_step2')}</h2>
-          <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_order_title')}</b></p>
-          <div class="sbd-opt-grid">
-            ${ORDERS.map(([k, lbl]) => html`<label class="sbd-opt ${sbdOrder === k ? 'on' : ''}"><input type="radio" name="sbdOrd" value="${k}" data-change="pickSbdOrder" ${sbdOrder === k ? 'checked' : ''}><span>${lbl}</span></label>`)}
-          </div>
-          <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_format_title')}</b></p>
-          <div class="sbd-opt-grid">
-            ${FORMATS.map(([k, lbl, dis]) => html`<label class="sbd-opt ${sbdFormat === k ? 'on' : ''} ${dis ? 'dis' : ''}"><input type="radio" name="sbdFmt" value="${k}" data-change="pickSbdFmt" ${sbdFormat === k ? 'checked' : ''} ${dis ? 'disabled' : ''}><span>${lbl}</span></label>`)}
+          <div class="sbd-step-head"><span class="sbd-step-num">2</span><h2>${t('thi.sbd_step2')}</h2></div>
+          <div class="sbd-step2-grid">
+            <div>
+              <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_order_title')}</b></p>
+              <div class="sbd-opt-grid">
+                ${ORDERS.map(([k, lbl]) => html`<label class="sbd-opt ${sbdOrder === k ? 'on' : ''}"><input type="radio" name="sbdOrd" value="${k}" data-change="pickSbdOrder" ${sbdOrder === k ? 'checked' : ''}><span>${lbl}</span></label>`)}
+              </div>
+            </div>
+            <div>
+              <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_format_title')}</b></p>
+              <div class="sbd-opt-grid">
+                ${FORMATS.map(([k, lbl, dis]) => html`<label class="sbd-opt ${sbdFormat === k ? 'on' : ''} ${dis ? 'dis' : ''}"><input type="radio" name="sbdFmt" value="${k}" data-change="pickSbdFmt" ${sbdFormat === k ? 'checked' : ''} ${dis ? 'disabled' : ''}><span>${lbl}</span></label>`)}
+              </div>
+            </div>
           </div>
           ${sbdFormat === 'custom' || sbdFormat === 'seq' || sbdFormat === 'grade' ? html`<div class="fg">
             ${sbdFormat === 'custom' ? html`<label class="f"><span>${t('thi.sbd_prefix')}</span><input id="sbdPref" value="${sbdPrefix}" placeholder="vd K10-" maxlength="12"></label>` : ''}
@@ -514,7 +522,7 @@ export async function thiPage(m, a, qs) {
 
         <div class="card sbd-step-card sbd-safe-foot">
           <div class="row sp mb">
-            <h2 style="margin:0">${t('thi.sbd_step3')}</h2>
+            <div class="sbd-step-head" style="margin-bottom:0"><span class="sbd-step-num">3</span><h2>${t('thi.sbd_step3')}</h2></div>
             ${sbdPreview ? html`<div class="row">
               <button type="button" class="btn" data-a="sbdReshuffle" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_reshuffle_btn')}</button>
               <button type="button" class="btn pri" data-a="sbdApply" ${hasActivity || sbdPreview.digitsWarning ? 'disabled' : ''}>${t('thi.sbd_apply_btn')}</button>
@@ -525,16 +533,16 @@ export async function thiPage(m, a, qs) {
             ${sbdPreview.order_mode === 'interleave' ? html`<div class="note ${sbdPreview.sameClassPairs > 0 ? 'warn' : 'ok'}">${sbdPreview.sameClassPairs > 0 ? t('thi.sbd_same_cls_warn', { n: sbdPreview.sameClassPairs, min: sbdPreview.minPossiblePairs }) : t('thi.sbd_same_cls_ok')}</div>` : ''}
             <div class="sbd-pv-strip">
               <div><b>${t('thi.sbd_first_last', { first: sbdPreview.first5.map(x => x.new_sbd).join(', '), last: sbdPreview.last5.map(x => x.new_sbd).join(', ') })}</b></div>
-              <small class="mut">${t('thi.sbd_seed_lbl', { code: sbdPreview.shuffle_code })}</small>
+              <small class="mut mono">${t('thi.sbd_seed_lbl', { code: sbdPreview.shuffle_code })}</small>
             </div>` : ''}
 
           <div class="tw sbd-desk-tbl"><table id="sbdTbl"><thead><tr><th class="n">#</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th>${t('thi.sbd_old_col')}</th><th>${t('thi.sbd_new_col')}</th><th>${t('thi.sbd_pin')}</th></tr></thead><tbody>
             ${displayRows.length ? displayRows.map((r, i) => html`<tr data-uid="${r.user_id}" draggable="${sbdPreview && sbdOrder === 'custom'}">
-              <td class="n">${i + 1}</td>
+              <td class="n mut">${i + 1}</td>
               <td><b>${r.name}</b></td>
               <td>${r.class_name || '—'}</td>
               <td class="mono mut">${r.old_sbd || '—'}</td>
-              <td class="mono"><b>${r.new_sbd || '—'}</b></td>
+              <td>${r.new_sbd ? html`<span class="sbd-pill">${r.new_sbd}</span>` : html`<span class="mut">—</span>`}</td>
               <td><button type="button" class="btn min" data-a="pinSbd" data-u="${r.user_id}" data-v="${r.pinned ? 0 : 1}" title="${t('thi.sbd_pin')}">${r.pinned ? '🔒' : '🔓'}</button></td>
             </tr>`) : html`<tr><td colspan="6" class="mut">${t('thi.step_miss_students')}</td></tr>`}
           </tbody></table></div>
@@ -542,7 +550,7 @@ export async function thiPage(m, a, qs) {
           <div class="sbd-cards-m">
             ${displayRows.map((r, i) => html`<div class="sbd-m-card">
               <div><b>${i + 1}. ${r.name}</b><div class="mut sm">${r.class_name || '—'}${r.old_sbd && r.old_sbd !== r.new_sbd ? ` · ${tStr('thi.sbd_old_col')}: ${r.old_sbd}` : ''}</div></div>
-              <div class="row" style="gap:6px"><span class="mono" style="font-weight:800">${r.new_sbd || '—'}</span><button type="button" class="btn min" data-a="pinSbd" data-u="${r.user_id}" data-v="${r.pinned ? 0 : 1}">${r.pinned ? '🔒' : '🔓'}</button></div>
+              <div class="row" style="gap:6px">${r.new_sbd ? html`<span class="sbd-pill">${r.new_sbd}</span>` : html`<span class="mut">—</span>`}<button type="button" class="btn min" data-a="pinSbd" data-u="${r.user_id}" data-v="${r.pinned ? 0 : 1}">${r.pinned ? '🔒' : '🔓'}</button></div>
             </div>`)}
           </div>
 
@@ -653,19 +661,19 @@ export async function thiPage(m, a, qs) {
               const shortSbd = s?.sbd ? (isCompact ? s.sbd.slice(-3) : s.sbd) : '';
               if (forProj) {
                 pair.push(html`<div class="${cls}" title="${tip}">
-                  <div class="thi-seat-top"><span>#${no}</span><span class="mono">${s?.variant_code || ''}</span></div>
-                  ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono thi-seat-sbd">${s.sbd || '—'}</div>${projShowNames ? html`<div class="thi-seat-name">${s.name}</div>` : ''}` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
+                  <div class="thi-seat-top"><span class="thi-seat-no">${no}</span>${s?.variant_code ? html`<span class="thi-var-badge mono">${s.variant_code}</span>` : ''}</div>
+                  ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono thi-seat-sbd">${s.sbd || '—'}</div>${projShowNames ? html`<div class="thi-seat-name">${s.name}</div>` : ''}` : ''}
                 </div>`);
               } else {
                 pair.push(html`<div class="${cls}" data-seat="${no}" title="${tip}" draggable="${!attMode && !isBroken && !!s && !s.locked && !isCompact}">
-                  <div class="thi-seat-top"><span>#${no}</span><span>${s?.variant_code ? html`<b class="mono">${s.variant_code}</b>` : ''}${!attMode && s ? html` <button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
-                  ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono thi-seat-sbd">${shortSbd}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>${ATT_TAG(s)}` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
+                  <div class="thi-seat-top"><span class="thi-seat-no">${no}</span><span style="display:inline-flex;align-items:center;gap:2px">${s?.variant_code ? html`<span class="thi-var-badge mono">${s.variant_code}</span>` : ''}${!attMode && s ? html`<button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
+                  ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div><div class="mono thi-seat-sbd">${shortSbd}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>${ATT_TAG(s)}</div>` : ''}
                 </div>`);
               }
             }
-            desks.push(html`<div class="thi-desk-wrap"><span class="thi-desk-lbl">Bàn ${r + 1}</span><div class="thi-desk-pair" style="grid-template-columns:repeat(${spd},minmax(0,1fr))">${pair}</div></div>`);
+            desks.push(html`<div class="thi-desk-wrap"><span class="thi-desk-lbl">B${r + 1}</span><div class="thi-desk-pair" style="grid-template-columns:repeat(${spd},minmax(0,1fr))">${pair}</div></div>`);
           }
-          blocks.push(html`<div class="thi-col" data-aisle="${d}"><div class="thi-col-h">Dãy ${d + 1} <small class="mut">(${d * rowsN * spd + 1}–${(d + 1) * rowsN * spd})</small></div>${desks}</div>`);
+          blocks.push(html`<div class="thi-col" data-aisle="${d}"><div class="thi-col-h">Dãy ${d + 1} <small>(${d * rowsN * spd + 1}–${(d + 1) * rowsN * spd})</small></div>${desks}</div>`);
         }
         return blocks;
       };
@@ -674,7 +682,7 @@ export async function thiPage(m, a, qs) {
       const deskLbl = tStr('thi.seat_desk');
       const leftStg = (rm?.desk_pos || 'left') === 'left' ? html`<div class="thi-desk">${deskLbl}</div>` : html`<div class="thi-door">${doorLbl}</div>`;
       const rightStg = (rm?.desk_pos || 'left') === 'left' ? html`<div class="thi-door">${doorLbl}</div>` : html`<div class="thi-desk">${deskLbl}</div>`;
-      const stageHtml = html`<div class="thi-stage">${rotated ? rightStg : leftStg}<div class="thi-board">${t('thi.seat_board')} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)</div>${rotated ? leftStg : rightStg}</div>`;
+      const stageHtml = html`<div class="thi-stage ${rotated ? 'bottom' : ''}">${rotated ? rightStg : leftStg}<div class="thi-board">${t('thi.seat_board')} · ${colsN}×${rowsN}×${spd}</div>${rotated ? leftStg : rightStg}</div>`;
 
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
@@ -682,22 +690,23 @@ export async function thiPage(m, a, qs) {
         ${seatWarn ? html`<div class="note warn">${seatWarn}</div>` : ''}
         ${rm && projectorMode ? html`<div class="thi-proj-wrap">
           <div class="row sp mb">
-            <div><h2 style="margin:0">${rm.name} — ${curTerm.title}</h2><small class="mut">${rotated ? t('thi.seat_view_back') : t('thi.seat_view_proctor')}</small></div>
+            <div><h2 style="margin:0">${rm.name} — ${curTerm.title}</h2><small class="mut">${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</small></div>
             <div class="row">
               <label class="chk" style="margin:0"><input type="checkbox" data-change="toggleProjNames" ${projShowNames ? 'checked' : ''}><span>${t('thi.seat_proj_names')}</span></label>
               <button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
               <button type="button" class="btn pri" data-a="closeProj">${t('common.close')}</button>
             </div>
           </div>
-          ${!rotated ? stageHtml : ''}
-          <div class="thi-aisles" style="grid-template-columns:repeat(${colsN},minmax(0,1fr))">${buildAisleBlocks(true)}</div>
-          ${rotated ? stageHtml : ''}
+          <div class="thi-room-canvas">
+            ${!rotated ? stageHtml : ''}
+            <div class="thi-aisles" style="grid-template-columns:repeat(${colsN},minmax(0,1fr))">${buildAisleBlocks(true)}</div>
+            ${rotated ? stageHtml : ''}
+          </div>
         </div>` : ''}
         <div class="card">
-          <div class="row sp mb">
+          <div class="thi-toolbar">
             <div class="row">
-              <select data-change="pickRoom" style="width:auto;min-width:170px">${opts(rooms.map(r => [r.id, `${r.name} (${r.students.length})`]), selRoomId)}</select>
-              ${seg([['shared', tStr('thi.seat_mode_shared')], ['per_session', tStr('thi.seat_mode_session')]], curTerm.seating_mode || 'shared', 'seatMode')}
+              <select data-change="pickRoom" style="width:auto;min-width:160px;font-weight:700">${opts(rooms.map(r => [r.id, `${r.name} (${r.students.length})`]), selRoomId)}</select>
               ${seg([['edit', tStr('thi.edit_mode')], ['att', tStr('thi.att_mode')]], attMode ? 'att' : 'edit', 'attToggle')}
               ${curTerm.seating_mode === 'per_session' && termSessData?.sessions?.length ? html`<select data-change="pickSess" style="width:auto">${opts(termSessData.sessions.map(s => [s.id, `${s.subject_name} (${s.exam_date} ${s.start_time})`]), selSessId)}</select>` : ''}
             </div>
@@ -706,27 +715,31 @@ export async function thiPage(m, a, qs) {
               ${redoStack.length ? html`<button type="button" class="btn min" data-a="redoSeat">${t('thi.seat_redo')}</button>` : ''}
               ${rm ? html`<button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
                 <button type="button" class="btn min" data-a="openProj">${t('thi.seat_projector')}</button>
-                <button type="button" class="btn min" data-a="printSeatMenu">${t('thi.print_seat')}</button>` : ''}
+                <button type="button" class="btn min pri" data-a="printSeatMenu">${t('thi.print_seat')}</button>` : ''}
             </div>
           </div>
           ${rm ? html`
-          <div class="thi-att-bar">
-            <span>${t('thi.seat_att_bar', { present: attCnt.present, total: attCnt.total, late: attCnt.late, absent: attCnt.absent })}</span>
-            <span class="mut" style="font-weight:400">· ${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</span>
+          <div class="thi-subbar">
+            <div class="row">
+              ${seg([['variant', tStr('thi.seat_color_variant')], ['class', tStr('thi.seat_color_class')], ['att', tStr('thi.seat_color_att')]], colorMode, 'seatColor')}
+              <span class="thi-att-pill">${t('thi.seat_att_bar', { present: attCnt.present, total: attCnt.total, late: attCnt.late, absent: attCnt.absent })}</span>
+            </div>
+            <input id="seatSearchIn" type="search" value="${seatSearch}" placeholder="${t('thi.seat_search_ph')}" style="max-width:220px;min-height:36px;padding:6px 10px">
           </div>
-          <div class="row sp mb" style="gap:8px">
-            <div class="row">${seg([['variant', tStr('thi.seat_color_variant')], ['class', tStr('thi.seat_color_class')], ['att', tStr('thi.seat_color_att')]], colorMode, 'seatColor')}</div>
-            <input id="seatSearchIn" type="search" value="${seatSearch}" placeholder="${t('thi.seat_search_ph')}" style="max-width:240px">
+          <div class="thi-arrange-bar">
+            <select id="seatPat" aria-label="${t('thi.seat_pattern')}">${opts([['snake', tStr('thi.pat_snake')], ['row', tStr('thi.pat_row')], ['random', tStr('thi.pat_random')], ['interleave', tStr('thi.pat_interleave')]], 'snake')}</select>
+            <input id="seatVars" value="101, 102, 103, 104" aria-label="${t('thi.seat_variants')}" style="width:165px" placeholder="101, 102, 103, 104">
+            <button type="button" class="btn pri min" data-a="arrangeSeats">${t('thi.seat_arrange')}</button>
+            ${seg([['shared', tStr('thi.seat_mode_shared')], ['per_session', tStr('thi.seat_mode_session')]], curTerm.seating_mode || 'shared', 'seatMode')}
+            <small class="mut" style="margin-left:auto">${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</small>
           </div>
-          <div class="fg">
-            <label class="f"><span>${t('thi.seat_pattern')}</span><select id="seatPat">${opts([['snake', tStr('thi.pat_snake')], ['row', tStr('thi.pat_row')], ['random', tStr('thi.pat_random')], ['interleave', tStr('thi.pat_interleave')]], 'snake')}</select></label>
-            <label class="f"><span>${t('thi.seat_variants')}</span><input id="seatVars" value="101, 102, 103, 104"></label>
-          </div>
-          <div class="row mb"><button type="button" class="btn pri" data-a="arrangeSeats">${t('thi.seat_arrange')}</button><small class="mut">${t('thi.seat_hint')}</small></div>
           ${zoomAisle !== null ? html`<div class="row mb"><button type="button" class="btn min pri" data-a="unzoomAisle">${t('thi.seat_zoom_all')}</button></div>` : (isCompact ? html`<p class="mut sm" style="margin-bottom:8px">${t('thi.seat_mobile_hint')}</p>` : '')}
-          ${!rotated ? stageHtml : ''}
-          <div class="tw"><div class="thi-aisles ${isCompact ? 'compact' : ''} ${zoomAisle !== null ? 'zoomed' : ''}" id="seatGrid" style="grid-template-columns:repeat(${zoomAisle !== null ? 1 : colsN},minmax(${isCompact ? '0' : '210px'},1fr))">${buildAisleBlocks(false)}</div></div>
-          ${rotated ? stageHtml : ''}` : html`<p class="mut">${t('thi.step_miss_rooms', { n: curTerm.steps[0].count })}</p>`}
+          <div class="thi-room-canvas">
+            ${!rotated ? stageHtml : ''}
+            <div class="tw"><div class="thi-aisles ${isCompact ? 'compact' : ''} ${zoomAisle !== null ? 'zoomed' : ''}" id="seatGrid" style="grid-template-columns:repeat(${zoomAisle !== null ? 1 : colsN},minmax(${isCompact ? '0' : '195px'},1fr))">${buildAisleBlocks(false)}</div></div>
+            ${rotated ? stageHtml : ''}
+          </div>
+          <p class="mut sm mt" style="margin-bottom:0">${t('thi.seat_hint')}</p>` : html`<p class="mut">${t('thi.step_miss_rooms', { n: curTerm.steps[0].count })}</p>`}
         </div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     }
 
