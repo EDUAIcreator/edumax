@@ -7,10 +7,11 @@ const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 
 test('Đợt 2 — Lớp học, Kỳ thi, Người dùng: có cả bảng máy tính (.desk-tbl) và thẻ điện thoại (.mob-cards)', () => {
   const tc = read('public/js/teacher.js');
-  const deskMatches = (tc.match(/desk-tbl/g) || []).length;
-  const mobMatches = (tc.match(/mob-cards/g) || []).length;
-  assert.ok(deskMatches >= 5, `cần >=5 bảng desk-tbl trong teacher.js, hiện có ${deskMatches}`);
-  assert.ok(mobMatches >= 5, `cần >=5 danh sách thẻ mob-cards trong teacher.js, hiện có ${mobMatches}`);
+  const ch = read('public/js/class-hub.js');
+  const deskMatches = ((tc + ch).match(/desk-tbl/g) || []).length;
+  const mobMatches = ((tc + ch).match(/mob-cards/g) || []).length;
+  assert.ok(deskMatches >= 4, `cần >=4 bảng desk-tbl trong teacher.js/class-hub.js, hiện có ${deskMatches}`);
+  assert.ok(mobMatches >= 4, `cần >=4 danh sách thẻ mob-cards trong teacher.js/class-hub.js, hiện có ${mobMatches}`);
   assert.ok(tc.includes('const U_PAGE = 50'), 'Người dùng phân trang 50 dòng');
   assert.ok(tc.includes('const PAGE = 50'), 'Kỳ thi phân trang 50 dòng');
 

@@ -40,6 +40,7 @@ import { newsList, newsGet, newsSave, newsDelete, newsRestore, newsMarkRead, new
 import { peachCreate, peachList, peachState, peachPick, peachControl, peachExportXlsx } from './peach-tree.mjs';
 import { minigamePresets, minigameCreate, minigameList, minigameGet, minigameSubmit, minigameToggle } from './minigames.mjs';
 import { a108Catalog, a108AdminToggle, a108YccdList, a108YccdImport, a108SetList, a108SetSave, a108ReportQuestion, a108Create, a108Join, a108Control, a108Answer, a108State, a108ExportXlsx } from './arena-108.mjs';
+import { unifiedContestProgress, classClone, classRotateCode, classStudentMetaList, classStudentMetaSave, classStudentBulkAction, classStudentProfile, classAssignmentsMatrix, studentMyClassHub } from './class-hub.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -575,7 +576,7 @@ def('classDetail', ANY, (u, d) => {
   /* --- Trạng thái hoạt động (phần 1): học sinh không thấy trạng thái của bạn
      khác — chỉ giáo viên lớp + quản trị viên nhận được bản đồ này. --- */
   // --- Giao cho nhiều lớp (Phần A): tab Bài đã giao của lớp chỉ tính học sinh lớp này ---
-  const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
+  const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); const up = unifiedContestProgress(x.id, c.id); return { ...x, members: up.members, done: up.done, avg: s.avg }; });
   return { ...c, teacher_avatar: avatarDescriptor(u, c.teacher_id), code: st ? undefined : c.code, sets: sc.sets, count: act.length, students: st ? undefined : act, presence: st ? undefined : presenceMap(act.map(m => m.id)), pending: st ? [] : mem.filter(m => m.status === 'pending'), rank: show ? rk.map(m => ({ id: m.id, name: m.name, avatar: m.avatar, avg: m.avg, done: m.done, rank: m.rank, me: m.id === u.id })) : null, contests };
 });
 /* --- Lớp học (phần a): dữ liệu riêng cho tab Tổng quan — chỉ tải khi mở
@@ -595,7 +596,7 @@ def('classOverview', ANY, (u, d) => {
     const mine = sc.of(u.id), s = streakSummary(u.id);
     return { role: 'student', class: { id: c.id, name: c.name, school: c.school, grade: c.grade, teacher: c.teacher }, next: open[0] || null, due: open, notices: news, mine: { done: mine.done, sets: sc.sets, avg: mine.avg }, streak: { current: s.current, longest: s.longest, total: s.total, studied: s.studied, state: s.state, week: s.week, next: s.next } };
   }
-  const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); return { ...x, members: s.members, done: s.done, avg: s.avg }; });
+  const contests = contestRows(u, '(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR c.class_id=?)', c.id, c.id).map(x => { const s = classContestStats(c.id, x.id); const up = unifiedContestProgress(x.id, c.id); return { ...x, members: up.members, done: up.done, avg: s.avg }; });
   const act = all(`SELECT u.id FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active'`, c.id);
   const att = classAttendance(c.id);
   const submitted = one(`SELECT count(DISTINCT a.user_id || '/' || a.set_id) n FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests cc ON cc.id=s.contest_id WHERE (cc.id IN (SELECT contest_id FROM contest_classes WHERE class_id=?) OR cc.class_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL`, c.id, c.id).n;
@@ -617,8 +618,14 @@ def('classOverview', ANY, (u, d) => {
   };
 });
 def('joinClass', S, (u, d) => {
-  limit('join' + u.id, 15, 6e5); const c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code || '').trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng.');
-  if (one('SELECT 1 FROM members WHERE class_id=? AND user_id=?', c.id, u.id)) throw new E('Bạn đã vào hoặc đang chờ duyệt ở lớp này.'); run("INSERT INTO members VALUES(?,?,'pending',?)", c.id, u.id, now()); notify(c.teacher_id, 'pending', `Học sinh xin vào lớp ${c.name}`, `${u.name} vừa gửi yêu cầu vào lớp. Mở tab Học sinh của lớp để duyệt.`, `join:${c.id}:${u.id}`); return { name: c.name };
+  limit('join' + u.id, 15, 6e5); const c = one('SELECT * FROM classes WHERE code=? AND archived=0', String(d.code || '').trim().toUpperCase()); if (!c) throw new E('Mã lớp không đúng hoặc đã hết hiệu lực.');
+  const icfg = one('SELECT require_approval, expires_at FROM class_invite_cfg WHERE class_id=?', c.id);
+  if (icfg?.expires_at && now() > icfg.expires_at) throw new E('Mã mời vào lớp đã hết hạn.');
+  if (one('SELECT 1 FROM members WHERE class_id=? AND user_id=?', c.id, u.id)) throw new E('Bạn đã vào hoặc đang chờ duyệt ở lớp này.');
+  const stt = icfg && icfg.require_approval === 0 ? 'active' : 'pending';
+  run("INSERT INTO members VALUES(?,?,?,?)", c.id, u.id, stt, now());
+  if (stt === 'pending') notify(c.teacher_id, 'pending', `Học sinh xin vào lớp ${c.name}`, `${u.name} vừa gửi yêu cầu vào lớp. Mở tab Học sinh của lớp để duyệt.`, `join:${c.id}:${u.id}`);
+  return { name: c.name, status: stt };
 });
 def('approveMember', T, (u, d) => { cls(u, d.class_id); const m = one("SELECT * FROM members WHERE class_id=? AND user_id=? AND status='pending'", d.class_id, d.user_id); if (!m) deny(); tx(() => { if (d.ok) { run("UPDATE members SET status='active',joined=? WHERE class_id=? AND user_id=?", now(), d.class_id, d.user_id); run("UPDATE users SET status='active' WHERE id=? AND status='pending'", d.user_id); } else run('DELETE FROM members WHERE class_id=? AND user_id=?', d.class_id, d.user_id); }); if (d.ok) { const c = one('SELECT name FROM classes WHERE id=?', d.class_id); notify(d.user_id, 'pending', `Bạn đã vào lớp ${c?.name || ''}`, 'Giáo viên đã duyệt yêu cầu vào lớp của bạn.', `join:${d.class_id}:${d.user_id}`); } log(u, d.ok ? 'duyệt học sinh' : 'từ chối học sinh', d.user_id); });
 /* --- Xóa người dùng (tính năng 5): "Xóa khỏi lớp" chỉ gỡ thành viên,
@@ -3576,6 +3583,15 @@ def('a108Control', T, (u, d) => a108Control(u, d || {}));
 def('a108Answer', ANY, (u, d) => a108Answer(u, d || {}));
 def('a108State', ANY, (u, d) => a108State(u, d || {}));
 def('a108ExportXlsx', T, (u, d) => a108ExportXlsx(u, d || {}));
+/* --- Nâng cấp Lớp của tôi (Đợt 1) --- */
+def('classClone', T, (u, d) => classClone(u, d || {}));
+def('classRotateCode', T, (u, d) => classRotateCode(u, d || {}));
+def('classStudentMetaList', T, (u, d) => classStudentMetaList(u, d || {}));
+def('classStudentMetaSave', T, (u, d) => classStudentMetaSave(u, d || {}));
+def('classStudentBulkAction', T, (u, d) => classStudentBulkAction(u, d || {}));
+def('classStudentProfile', T, (u, d) => classStudentProfile(u, d || {}));
+def('classAssignmentsMatrix', T, (u, d) => classAssignmentsMatrix(u, d || {}));
+def('studentMyClassHub', S, (u, d) => studentMyClassHub(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

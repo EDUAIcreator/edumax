@@ -1720,3 +1720,22 @@ html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
 .d2-svg{width:100%;height:auto;display:block}
 .d2-pin{position:absolute;transform:translate(-50%,-50%);padding:4px 9px;border-radius:999px;border:2px solid #1D4E89;background:#fff;color:#1D4E89;font-weight:700;font-size:.82rem;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.18)}
 .d2-pin.done{background:#16A34A;border-color:#15803D;color:#fff}
+
+
+/* --- Nâng cấp Lớp của tôi (Đợt 1: 4 cột Bài giao, Ma trận HS x Bài, Học sinh 6 tab) --- */
+.ch-4col{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+.ch-col{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ch-col-h{display:flex;justify-content:space-between;align-items:center;padding:2px 4px}
+.ch-asg-it{padding:10px 12px;margin:0}
+.ch-matrix-wrap{overflow:auto;max-height:540px}
+.ch-matrix th,.ch-matrix td{white-space:nowrap;padding:8px 10px}
+.ch-sticky-col{position:sticky;left:0;background:var(--card);z-index:2;border-right:1px solid var(--line)}
+.ch-cell{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:.82rem;font-weight:600}
+.ch-st-none{background:var(--soft);color:var(--mut)}
+.ch-st-doing{background:#FEF3C7;color:#92400E}
+.ch-st-sub{background:#DBEAFE;color:#1E40AF}
+.ch-st-late{background:#FEE2E2;color:#991B1B}
+.ch-st-grd{background:#DCFCE7;color:#166534}
+.ch-stu-tabs{overflow-x:auto;flex-wrap:nowrap}
+@media (max-width:960px){.ch-4col{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:639px){.ch-4col{grid-template-columns:1fr}}
