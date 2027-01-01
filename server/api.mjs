@@ -39,6 +39,7 @@ import { arenaTheoryList, arenaTheorySave, arenaTheoryDelete, arenaTheoryImportE
 import { newsList, newsGet, newsSave, newsDelete, newsRestore, newsMarkRead, newsReadStatus, newsReact, newsCommentAdd, newsCommentModerate, eventList, eventSave, eventDelete, eventJoin, eventParticipants, eventExportXlsx, todayHubSummary } from './today-hub.mjs';
 import { peachCreate, peachList, peachState, peachPick, peachControl, peachExportXlsx } from './peach-tree.mjs';
 import { minigamePresets, minigameCreate, minigameList, minigameGet, minigameSubmit, minigameToggle } from './minigames.mjs';
+import { a108Catalog, a108AdminToggle, a108YccdList, a108YccdImport, a108SetList, a108SetSave, a108ReportQuestion, a108Create, a108Join, a108Control, a108Answer, a108State, a108ExportXlsx } from './arena-108.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -3561,6 +3562,20 @@ def('minigameList', ANY, u => minigameList(u));
 def('minigameGet', ANY, (u, d) => minigameGet(u, d || {}));
 def('minigameSubmit', ANY, (u, d) => minigameSubmit(u, d || {}));
 def('minigameToggle', T, (u, d) => minigameToggle(u, d || {}));
+/* --- Đấu trường 108 trò chơi học tập (Đợt 1: 10 bộ máy 1,2,3,4,5,6,7,8,14,15) --- */
+def('a108Catalog', ANY, (u, d) => a108Catalog(u, d || {}));
+def('a108AdminToggle', 'a', (u, d) => a108AdminToggle(u, d || {}));
+def('a108YccdList', ANY, (u, d) => a108YccdList(u, d || {}));
+def('a108YccdImport', 'a', (u, d) => a108YccdImport(u, d || {}));
+def('a108SetList', ANY, (u, d) => a108SetList(u, d || {}));
+def('a108SetSave', T, (u, d) => a108SetSave(u, d || {}));
+def('a108ReportQuestion', ANY, (u, d) => a108ReportQuestion(u, d || {}));
+def('a108Create', ANY, (u, d) => a108Create(u, d || {}));
+def('a108Join', ANY, (u, d) => a108Join(u, d || {}));
+def('a108Control', T, (u, d) => a108Control(u, d || {}));
+def('a108Answer', ANY, (u, d) => a108Answer(u, d || {}));
+def('a108State', ANY, (u, d) => a108State(u, d || {}));
+def('a108ExportXlsx', T, (u, d) => a108ExportXlsx(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

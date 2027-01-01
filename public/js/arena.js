@@ -9,6 +9,7 @@ import { $, api, html, put, st, ic, modal, toast, head, empty, esc, rich, qimg, 
 import { t, tStr } from './i18n.js';
 import { avatarSvg } from './golden.js';
 import { C as CM, stopClassTimers, loadClassData, loadTheoryItems, renderClassLobby, renderTheoryBank, drawClassMatch, startClassPoll, buildClassHandlers } from './arena-class.js';
+import { A as A108, stopA108Timers, loadA108Catalog, renderA108Lobby, startA108Poll, buildA108Handlers } from './arena-108.js';
 
 const STORE_KEY = 'arena-match';
 const AL = 'ABCD';
@@ -69,15 +70,22 @@ const stopTimers = () => { if (!S) return; if (S.poll) clearInterval(S.poll); if
 export async function arena(m, _a, qs) {
   stopTimers();
   stopClassTimers();
+  stopA108Timers();
   const isStu = st.me?.role === 'student';
   const [home, topics, rooms] = isStu
     ? await Promise.all([api('arenaHome'), api('arenaTopics'), api('arenaRooms')])
     : [null, [], { count: 0 }];
-  await Promise.all([loadClassData(), loadTheoryItems()]);
+  await Promise.all([loadA108Catalog(), loadClassData(), loadTheoryItems()]);
   const urlCode = String(qs?.get('ma') || '').trim().toUpperCase();
-  S = { home, topics, rooms, isStu, tab: isStu && !urlCode ? 'class' : 'class', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null, cuedReveal: null, cuedResult: null };
-  // Nếu học sinh quét QR (?ma=CODE), tự động vào phòng ngay
-  if (urlCode) {
+  const a108Code = String(qs?.get('a108') || '').trim().toUpperCase();
+  S = { home, topics, rooms, isStu, tab: '108', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null, cuedReveal: null, cuedResult: null };
+  if (a108Code) {
+    try {
+      const r = await api('a108Join', { code: a108Code });
+      A108.sessionId = r.id; A108.state = null;
+      startA108Poll(m, arenaSoundBtn());
+    } catch (e) { toast(e.message, true); drawLobby(m); }
+  } else if (urlCode) {
     try {
       const r = await api('arenaClassJoin', { code: urlCode });
       CM.matchId = r.match_id; CM.state = null;
@@ -92,11 +100,13 @@ export async function arena(m, _a, qs) {
     drawLobby(m);
   }
   const classHandlers = buildClassHandlers(m, () => drawLobby(m), arenaSoundBtn());
+  const a108Handlers = buildA108Handlers(m, () => drawLobby(m), arenaSoundBtn());
   return {
     ...classHandlers,
-    stop: () => { stopTimers(); stopClassTimers(); },
-    tab: el => { stopTimers(); stopClassTimers(); CM.matchId = null; S.tab = el.dataset.k; S.match = null; S.st = null; drawLobby(m); },
-    refresh: async () => { stopTimers(); if (S.isStu) { S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); } await loadClassData(); drawLobby(m); },
+    ...a108Handlers,
+    stop: () => { stopTimers(); stopClassTimers(); stopA108Timers(); },
+    tab: el => { stopTimers(); stopClassTimers(); stopA108Timers(); CM.matchId = null; A108.sessionId = null; S.tab = el.dataset.k; S.match = null; S.st = null; drawLobby(m); },
+    refresh: async () => { stopTimers(); if (S.isStu) { S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); } await Promise.all([loadA108Catalog(), loadClassData()]); drawLobby(m); },
     soonCreate: () => toast(tStr('arena.create_soon')),
     soonJoin: () => {
       modal({
@@ -200,11 +210,12 @@ function drawLobby(m) {
     </div>
   </div>` : ''}
   <div class="tabs" role="tablist">
+    <button role="tab" data-a="tab" data-k="108" aria-selected="${S.tab === '108'}">108 Trò chơi (${A108.readyCount} sẵn sàng)</button>
     <button role="tab" data-a="tab" data-k="class" aria-selected="${S.tab === 'class'}">Trận trên lớp (15')</button>
     <button role="tab" data-a="tab" data-k="theory" aria-selected="${S.tab === 'theory'}">Kho Lý thuyết (${CM.items.length})</button>
     ${S.isStu ? html`<button role="tab" data-a="tab" data-k="bot" aria-selected="${S.tab === 'bot'}">${t('arena.bot')}</button>` : ''}
   </div>
-  ${S.tab === 'class' ? renderClassLobby(arenaSoundBtn()) : S.tab === 'theory' ? renderTheoryBank() : html`
+  ${S.tab === '108' ? renderA108Lobby(arenaSoundBtn()) : S.tab === 'class' ? renderClassLobby(arenaSoundBtn()) : S.tab === 'theory' ? renderTheoryBank() : html`
   <div class="card mt" id="arenaBotSetup">
     <h2>${t('arena.bot')}</h2>
     <p class="mut sm">${t('arena.bot_note')} · ${t('arena.bot_win_pts', { count: 5 })} · ${t('arena.bot_draw_pts', { count: 2 })} · ${t('arena.bot_loss_pts', { count: 1 })}</p>
