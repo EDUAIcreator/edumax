@@ -641,10 +641,10 @@ export function saveCatalogRoom(u, d) {
   const name = String(d.name || '').trim();
   if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
   const location = String(d.location || '').trim().slice(0, 120);
-  const colsN = Math.max(1, Math.min(6, Number(d.cols_n) || (Number(d.capacity) > 24 ? 4 : 3)));
+  const colsN = Math.max(1, Math.min(6, Number(d.cols_n) || 4));
   const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk) || 2));
-  const cap = Math.max(1, Math.min(48, Number(d.capacity) || 24));
-  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n) || 4));
+  const cap = Math.max(1, Math.min(48, Number(d.capacity) || 40));
+  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n) || 5));
   const computers = Math.max(0, Math.min(48, Number(d.computers) || 0));
   const broken = parseBroken(d.broken_seats);
   const t = now();
@@ -780,10 +780,10 @@ export function saveTermRoom(u, d) {
   const name = String(d.name || cat?.name || '').trim();
   if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
   const location = String(d.location ?? cat?.location ?? '').trim().slice(0, 120);
-  const cap = Math.max(1, Math.min(48, Number(d.capacity ?? cat?.capacity ?? 24) || 24));
-  const colsN = Math.max(1, Math.min(6, Number(d.cols_n ?? cat?.cols_n ?? (cap > 24 ? 4 : 3)) || 3));
+  const cap = Math.max(1, Math.min(48, Number(d.capacity ?? cat?.capacity ?? 40) || 40));
+  const colsN = Math.max(1, Math.min(6, Number(d.cols_n ?? cat?.cols_n ?? 4) || 4));
   const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk ?? cat?.seats_per_desk ?? 2) || 2));
-  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n ?? cat?.rows_n ?? 4) || 4));
+  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n ?? cat?.rows_n ?? 5) || 5));
   const broken = d.broken_seats !== undefined ? parseBroken(d.broken_seats) : (cat ? J(cat.broken_seats, []) : []);
   const isSupport = d.is_support ? 1 : 0;
   const p1 = d.proctor1_id ? String(d.proctor1_id) : null;
@@ -865,7 +865,7 @@ export function autoAssignRooms(u, d) {
   // Nếu chưa có phòng thường và không ép use_existing -> tự tạo đúng ceil(N / maxPer) phòng
   if (!normalRooms.length && !d.use_existing) {
     const need = Math.max(1, Math.ceil(normalStus.length / maxPer));
-    const colsN = maxPer > 24 ? 4 : 3, spd = 2, rowsN = Math.max(1, Math.ceil(maxPer / (colsN * spd)));
+    const colsN = 4, spd = 2, rowsN = Math.max(5, Math.ceil(maxPer / (colsN * spd)));
     tx(() => {
       for (let i = 1; i <= need; i++) {
         const rid = uid();

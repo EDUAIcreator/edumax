@@ -86,26 +86,35 @@ export function printSubmitSheet(term, rooms, { school = '' } = {}) {
   return openPrintDoc(`Danh sách ký nộp bài — ${term.title}`, pages);
 }
 
-/** 3. Sơ đồ chỗ ngồi A4. */
+/** 3. Sơ đồ chỗ ngồi A4 (vẽ đúng theo từng Dãy × Bàn × Ghế có lối đi). */
 export function printSeatingChart(term, room, seats, { school = '', sessionLabel = '' } = {}) {
-  const rowsN = Number(room.rows_n) || 4, colsN = Number(room.cols_n) || 3, spd = Number(room.seats_per_desk) || 2;
+  const rowsN = Number(room.rows_n) || 5, colsN = Number(room.cols_n) || 4, spd = Number(room.seats_per_desk) || 2;
   const totalCols = colsN * spd;
   const broken = new Set(room.broken_seats || []);
   const bySeat = new Map(seats.filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
-  let cells = '';
-  for (let no = 1; no <= rowsN * totalCols; no++) {
-    if (broken.has(no)) cells += `<div class="seat-box broken"><div class="sn"><span>Chỗ ${no}</span></div><div>Hỏng</div></div>`;
-    else {
-      const s = bySeat.get(no);
-      cells += s
-        ? `<div class="seat-box"><div class="sn"><span>Chỗ ${no}</span><span class="mono">${esc(s.variant_code || '')}</span></div><div class="mono">${esc(s.sbd || '')}</div><div class="nm">${esc(s.name)}</div><div>${esc(s.class_name || '')}</div></div>`
-        : `<div class="seat-box"><div class="sn"><span>Chỗ ${no}</span></div><div style="color:#94a3b8">Trống</div></div>`;
+  let colHtml = '';
+  for (let d = 0; d < colsN; d++) {
+    let desks = '';
+    for (let r = 0; r < rowsN; r++) {
+      let pair = '';
+      for (let k = 0; k < spd; k++) {
+        const no = r * totalCols + (d * spd + k) + 1;
+        if (broken.has(no)) pair += `<div class="seat-box broken"><div class="sn"><span>#${no}</span></div><div>Hỏng</div></div>`;
+        else {
+          const s = bySeat.get(no);
+          pair += s
+            ? `<div class="seat-box"><div class="sn"><span>#${no}</span><span class="mono">${esc(s.variant_code || '')}</span></div><div class="mono">${esc(s.sbd || '')}</div><div class="nm">${esc(s.name)}</div><div>${esc(s.class_name || '')}</div></div>`
+            : `<div class="seat-box"><div class="sn"><span>#${no}</span></div><div style="color:#94a3b8">Trống</div></div>`;
+        }
+      }
+      desks += `<div style="margin-bottom:6px"><div style="font-size:8pt;color:#64748b;margin-bottom:2px">Bàn ${r + 1}</div><div style="display:grid;grid-template-columns:repeat(${spd},minmax(0,1fr));gap:4px">${pair}</div></div>`;
     }
+    colHtml += `<div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px;background:#fff"><div style="text-align:center;font-weight:700;font-size:10pt;margin-bottom:6px;border-bottom:1px solid #e2e8f0;padding-bottom:3px">Dãy ${d + 1}</div>${desks}</div>`;
   }
   const html = `<section>
-    ${docHeader(school, term, `Sơ đồ chỗ ngồi — ${room.name}`, sessionLabel || (room.location || ''))}
+    ${docHeader(school, term, `Sơ đồ chỗ ngồi — ${room.name} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)`, sessionLabel || (room.location || ''))}
     <div class="room-stage"><div class="room-door">Cửa ra vào</div><div class="room-board">BẢNG</div><div class="room-desk">Bàn giám thị</div></div>
-    <div class="seat-grid" style="grid-template-columns:repeat(${totalCols},minmax(0,1fr))">${cells}</div>
+    <div style="display:grid;grid-template-columns:repeat(${colsN},minmax(0,1fr));gap:12px">${colHtml}</div>
   </section>`;
   return openPrintDoc(`Sơ đồ chỗ ngồi ${room.name} — ${term.title}`, html);
 }

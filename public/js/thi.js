@@ -104,22 +104,30 @@ function downloadTermIcs(tm) {
 
 function studentSeatMapHtml(tm) {
   if (!tm.room_grid || !tm.seat_no) return '';
-  const { rows_n, cols_n, seats_per_desk, broken_seats } = tm.room_grid;
-  const totalCols = (Number(cols_n) || 3) * (Number(seats_per_desk) || 2);
-  const totalSlots = (Number(rows_n) || 4) * totalCols;
-  const broken = new Set(broken_seats || []);
-  const cells = [];
-  for (let no = 1; no <= totalSlots; no++) {
-    const mine = no === Number(tm.seat_no);
-    const brk = broken.has(no);
-    cells.push(html`<div class="thi-seat ${mine ? 'sel' : brk ? 'broken' : 'empty'}" style="min-height:46px;cursor:default">
-      <div class="thi-seat-top"><span>#${no}</span></div>
-      ${mine ? html`<div class="thi-seat-name">${t('thi.my_seat_label')}</div>` : brk ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : ''}
-    </div>`);
+  const rowsN = Number(tm.room_grid.rows_n) || 5, colsN = Number(tm.room_grid.cols_n) || 4, spd = Number(tm.room_grid.seats_per_desk) || 2;
+  const totalCols = colsN * spd;
+  const broken = new Set(tm.room_grid.broken_seats || []);
+  const colBlocks = [];
+  for (let d = 0; d < colsN; d++) {
+    const desks = [];
+    for (let r = 0; r < rowsN; r++) {
+      const pair = [];
+      for (let k = 0; k < spd; k++) {
+        const no = r * totalCols + (d * spd + k) + 1;
+        const mine = no === Number(tm.seat_no);
+        const brk = broken.has(no);
+        pair.push(html`<div class="thi-seat ${mine ? 'sel' : brk ? 'broken' : 'empty'}" style="min-height:46px;cursor:default">
+          <div class="thi-seat-top"><span>#${no}</span></div>
+          ${mine ? html`<div class="thi-seat-name">${t('thi.my_seat_label')}</div>` : brk ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : ''}
+        </div>`);
+      }
+      desks.push(html`<div class="thi-desk-pair" style="grid-template-columns:repeat(${spd},minmax(0,1fr))">${pair}</div>`);
+    }
+    colBlocks.push(html`<div class="thi-col"><div class="thi-col-h">Dãy ${d + 1}</div>${desks}</div>`);
   }
-  return html`<div class="mt"><h3>${t('thi.my_seat_only')} — ${tm.room_name}</h3>
+  return html`<div class="mt"><h3>${t('thi.my_seat_only')} — ${tm.room_name} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)</h3>
     <div class="thi-stage"><div class="thi-door">${t('thi.seat_door')}</div><div class="thi-board">${t('thi.seat_board')}</div><div class="thi-desk">${t('thi.seat_desk')}</div></div>
-    <div class="tw"><div class="thi-seat-grid" style="grid-template-columns:repeat(${totalCols},minmax(0,1fr))">${cells}</div></div></div>`;
+    <div class="tw"><div class="thi-aisles" style="grid-template-columns:repeat(${colsN},minmax(180px,1fr))">${colBlocks}</div></div></div>`;
 }
 
 /* ---------- Màn hình Học sinh: "Lịch thi của tôi" ---------- */
@@ -473,20 +481,31 @@ export async function thiPage(m, a, qs) {
       const rm = seatData?.room || null;
       const seats = seatData?.seats || [];
       const bySeat = new Map(seats.filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
-      const totalCols = rm ? (Number(rm.cols_n) || 3) * (Number(rm.seats_per_desk) || 2) : 6;
-      const totalSlots = rm ? (Number(rm.rows_n) || 4) * totalCols : 0;
+      const rowsN = rm ? (Number(rm.rows_n) || 5) : 5;
+      const colsN = rm ? (Number(rm.cols_n) || 4) : 4;
+      const spd = rm ? (Number(rm.seats_per_desk) || 2) : 2;
+      const totalCols = colsN * spd;
       const broken = new Set(rm?.broken_seats || []);
-      const cells = [];
+      const colBlocks = [];
       const ATT_TAG = s => s?.attendance === 'present' ? tag(tStr('thi.att_present'), 'ok')
         : s?.attendance === 'absent' ? tag(tStr('thi.att_absent'), 'bad')
         : s?.attendance === 'late' ? tag(tStr('thi.att_late'), 'warn') : '';
-      for (let no = 1; no <= totalSlots; no++) {
-        const isBroken = broken.has(no), s = bySeat.get(no);
-        const cls = isBroken ? 'broken' : s ? (s.locked ? 'locked' : '') : 'empty';
-        cells.push(html`<div class="thi-seat ${cls} ${pickedSeat === no ? 'sel' : ''}" data-seat="${no}" draggable="${!attMode && !isBroken && !!s && !s.locked}">
-          <div class="thi-seat-top"><span>#${no}</span><span>${s?.variant_code ? html`<b class="mono">${s.variant_code}</b>` : ''}${!attMode && s ? html` <button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
-          ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono" style="font-size:12px">${s.sbd || ''}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>${ATT_TAG(s)}` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
-        </div>`);
+      for (let d = 0; d < colsN; d++) {
+        const desks = [];
+        for (let r = 0; r < rowsN; r++) {
+          const pair = [];
+          for (let k = 0; k < spd; k++) {
+            const no = r * totalCols + (d * spd + k) + 1;
+            const isBroken = broken.has(no), s = bySeat.get(no);
+            const cls = isBroken ? 'broken' : s ? (s.locked ? 'locked' : '') : 'empty';
+            pair.push(html`<div class="thi-seat ${cls} ${pickedSeat === no ? 'sel' : ''}" data-seat="${no}" draggable="${!attMode && !isBroken && !!s && !s.locked}">
+              <div class="thi-seat-top"><span>#${no}</span><span>${s?.variant_code ? html`<b class="mono">${s.variant_code}</b>` : ''}${!attMode && s ? html` <button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
+              ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono" style="font-size:12px">${s.sbd || ''}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>${ATT_TAG(s)}` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
+            </div>`);
+          }
+          desks.push(html`<div class="thi-desk-wrap"><span class="thi-desk-lbl">Bàn ${r + 1}</span><div class="thi-desk-pair" style="grid-template-columns:repeat(${spd},minmax(0,1fr))">${pair}</div></div>`);
+        }
+        colBlocks.push(html`<div class="thi-col"><div class="thi-col-h">Dãy ${d + 1}</div>${desks}</div>`);
       }
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
@@ -509,8 +528,8 @@ export async function thiPage(m, a, qs) {
             <label class="f"><span>${t('thi.seat_variants')}</span><input id="seatVars" value="101, 102, 103, 104"></label>
           </div>
           <div class="row mb"><button type="button" class="btn pri" data-a="arrangeSeats">${t('thi.seat_arrange')}</button><small class="mut">${t('thi.seat_hint')}</small></div>
-          <div class="thi-stage"><div class="thi-door">${t('thi.seat_door')}</div><div class="thi-board">${t('thi.seat_board')}</div><div class="thi-desk">${t('thi.seat_desk')}</div></div>
-          <div class="tw"><div class="thi-seat-grid" id="seatGrid" style="grid-template-columns:repeat(${totalCols},minmax(0,1fr))">${cells}</div></div>` : html`<p class="mut">${t('thi.step_miss_rooms', { n: curTerm.steps[0].count })}</p>`}
+          <div class="thi-stage"><div class="thi-door">${t('thi.seat_door')}</div><div class="thi-board">${t('thi.seat_board')} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)</div><div class="thi-desk">${t('thi.seat_desk')}</div></div>
+          <div class="tw"><div class="thi-aisles" id="seatGrid" style="grid-template-columns:repeat(${colsN},minmax(220px,1fr))">${colBlocks}</div></div>` : html`<p class="mut">${t('thi.step_miss_rooms', { n: curTerm.steps[0].count })}</p>`}
         </div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     }
 
@@ -678,7 +697,7 @@ export async function thiPage(m, a, qs) {
         body: html`
           ${catRooms.length ? html`<label class="f"><span>${t('thi.rooms_catalog')}</span><select name="room_id">${opts([['', '— Nhập mới —'], ...catRooms.map(c => [c.id, `${c.name} (${c.capacity} chỗ)`])], '')}</select></label>` : ''}
           <div class="fg"><label class="f"><span>${t('thi.room_name')}</span><input name="name" placeholder="Phòng 01" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location" placeholder="Dãy A, tầng 2"></label></div>
-          <div class="fg"><label class="f"><span>${t('thi.room_cap')} (≤ 48)</span><input type="number" name="capacity" value="24" min="1" max="48"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="4" min="1" max="12"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="3" min="1" max="6"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_cap')} (≤ 48)</span><input type="number" name="capacity" value="40" min="1" max="48"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="5" min="1" max="12"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="4" min="1" max="6"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
           <label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" placeholder="vd 3, 12"></label>
           <div class="fg"><label class="f"><span>${t('thi.room_p1')}</span><select name="proctor1_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label><label class="f"><span>${t('thi.room_p2')}</span><select name="proctor2_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label></div>
           <label class="chk"><input type="checkbox" name="is_support"><span>${t('thi.room_support')}</span></label>`,
