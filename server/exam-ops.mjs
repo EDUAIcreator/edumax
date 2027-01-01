@@ -145,6 +145,8 @@ for (const [tbl, col, def] of [
   ['exam_terms', 'sbd_printed', 'INTEGER DEFAULT 0'],
   ['exam_term_students', 'sbd_pin', 'INTEGER DEFAULT 0'],
   ['exam_term_students', 'prev_sbd', "TEXT DEFAULT ''"],
+  ['exam_term_sessions', 'scope', "TEXT NOT NULL DEFAULT 'common'"],
+  ['exam_term_sessions', 'class_ids', "TEXT NOT NULL DEFAULT '[]'"],
 ]) {
   if (!one(`SELECT 1 FROM pragma_table_info('${tbl}') WHERE name=?`, col)) run(`ALTER TABLE ${tbl} ADD COLUMN ${col} ${def}`);
 }
@@ -430,12 +432,21 @@ export function toggleTermStudent(u, d) {
   return { added: true, sbd: nextSbd };
 }
 
-/* ---------- 2. LỊCH THI & PHÁT HIỆN TRÙNG ---------- */
+/* ---------- 2. LỊCH THI (Thi chung & Thi riêng theo lớp) & PHÁT HIỆN TRÙNG ---------- */
 const overlap = (a1, a2, b1, b2) => a1 < b2 && b1 < a2;
+
+function sessionAppliesTo(sess, stu) {
+  const sc = sess.scope === 'class' ? 'class' : 'common';
+  if (sc === 'class') {
+    const cids = Array.isArray(sess.class_ids) ? sess.class_ids : J(sess.class_ids, []);
+    return !!stu.class_id && cids.includes(String(stu.class_id));
+  }
+  return sess.grade == null || Number(stu.grade) === Number(sess.grade);
+}
 
 export function detectConflicts(termId) {
   const sessions = all('SELECT * FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date, start_time', termId);
-  const students = all(`SELECT ts.user_id, u.name, c.grade FROM exam_term_students ts JOIN users u ON u.id=ts.user_id LEFT JOIN classes c ON c.id=ts.class_id WHERE ts.term_id=? AND ts.removed=0`, termId);
+  const students = all(`SELECT ts.user_id, ts.class_id, u.name, c.grade FROM exam_term_students ts JOIN users u ON u.id=ts.user_id LEFT JOIN classes c ON c.id=ts.class_id WHERE ts.term_id=? AND ts.removed=0`, termId);
   const conflicts = [];
   for (let i = 0; i < sessions.length; i++) {
     for (let j = i + 1; j < sessions.length; j++) {
@@ -444,23 +455,20 @@ export function detectConflicts(termId) {
       const a1 = toMin(a.start_time), a2 = a1 + Number(a.duration_min || 60);
       const b1 = toMin(b.start_time), b2 = b1 + Number(b.duration_min || 60);
       if (!overlap(a1, a2, b1, b2)) continue;
-      // Kiểm trùng học sinh: cùng khối (hoặc một buổi áp chung mọi khối)
-      const sameGrade = a.grade == null || b.grade == null || Number(a.grade) === Number(b.grade);
-      if (sameGrade) {
-        const affected = students.filter(s => (a.grade == null || Number(s.grade) === Number(a.grade)) && (b.grade == null || Number(s.grade) === Number(b.grade)));
-        if (affected.length) {
-          conflicts.push({
-            kind: 'student',
-            date: a.exam_date,
-            sessions: [a.id, b.id],
-            message: `Trùng giờ ${affected.length} học sinh: ${a.subject_name} (${a.start_time}) và ${b.subject_name} (${b.start_time}) ngày ${a.exam_date}.`,
-            count: affected.length,
-          });
-        }
+      // Kiểm trùng học sinh thực tế: chỉ báo trùng khi có học sinh thuộc CẢ HAI buổi thi (hỗ trợ Thi chung + Thi riêng từng lớp)
+      const affected = students.filter(s => sessionAppliesTo(a, s) && sessionAppliesTo(b, s));
+      if (affected.length) {
+        conflicts.push({
+          kind: 'student',
+          date: a.exam_date,
+          sessions: [a.id, b.id],
+          message: `Trùng giờ ${affected.length} học sinh: ${a.subject_name} (${a.start_time}) và ${b.subject_name} (${b.start_time}) ngày ${a.exam_date}.`,
+          count: affected.length,
+        });
       }
-      // Kiểm trùng phòng & giám thị (nếu đã phân phòng)
-      const rooms = all('SELECT id, name, proctor1_id, proctor2_id FROM exam_term_rooms WHERE term_id=?', termId);
-      if (rooms.length && sameGrade) {
+      // Kiểm trùng phòng chung (chỉ cảnh báo khi cả 2 buổi đều là Thi chung cùng khối hoặc cùng lớp)
+      const rooms = all('SELECT id FROM exam_term_rooms WHERE term_id=?', termId);
+      if (rooms.length && affected.length) {
         conflicts.push({
           kind: 'room',
           date: a.exam_date,
@@ -475,9 +483,18 @@ export function detectConflicts(termId) {
 
 export function listTermSessions(u, d) {
   const term = termOf(u, d.term_id);
+  const clsMap = new Map(all('SELECT id, name FROM classes').map(c => [c.id, c.name]));
   const sessions = all(`SELECT s.*, c.title contest_title, c.open_at contest_open_at
     FROM exam_term_sessions s LEFT JOIN contests c ON c.id=s.contest_id
-    WHERE s.term_id=? ORDER BY s.exam_date, s.start_time`, term.id);
+    WHERE s.term_id=? ORDER BY s.exam_date, s.start_time`, term.id).map(s => {
+    const cids = J(s.class_ids, []);
+    return {
+      ...s,
+      scope: s.scope === 'class' ? 'class' : 'common',
+      class_ids: cids,
+      class_names: cids.map(id => clsMap.get(id)).filter(Boolean),
+    };
+  });
   return {
     term: hydrateTerm(term),
     sessions,
@@ -496,7 +513,12 @@ export function saveTermSession(u, d) {
   if (!IS_TIME(arriveTime) || !IS_TIME(startTime)) throw new E('Giờ có mặt / giờ làm bài phải dạng HH:MM.');
   const duration = Math.max(5, Math.min(360, Number(d.duration_min) || 60));
   const mode = ['paper', 'lab', 'online'].includes(d.mode) ? d.mode : 'paper';
-  const grade = (d.grade === null || d.grade === undefined || d.grade === '') ? null : Number(d.grade);
+  const scope = d.scope === 'class' ? 'class' : 'common';
+  const classIds = scope === 'class'
+    ? [...new Set((Array.isArray(d.class_ids) ? d.class_ids : []).map(String).filter(Boolean))]
+    : [];
+  if (scope === 'class' && !classIds.length) throw new E('Chọn ít nhất một lớp cho buổi thi riêng.');
+  const grade = scope === 'class' ? null : ((d.grade === null || d.grade === undefined || d.grade === '') ? null : Number(d.grade));
   let contestId = d.contest_id ? String(d.contest_id) : null;
   if (contestId) {
     const c = one('SELECT id, owner FROM contests WHERE id=?', contestId);
@@ -509,8 +531,8 @@ export function saveTermSession(u, d) {
   if (id) {
     const cur = one('SELECT * FROM exam_term_sessions WHERE id=? AND term_id=?', id, term.id);
     if (!cur) DENY();
-    run(`UPDATE exam_term_sessions SET subject_id=?,subject_name=?,grade=?,exam_date=?,arrive_time=?,start_time=?,duration_min=?,mode=?,contest_id=?,notes=?,updated=? WHERE id=?`,
-      d.subject_id || null, subjectName, grade, examDate, arriveTime, startTime, duration, mode, contestId, notes, t, id);
+    run(`UPDATE exam_term_sessions SET subject_id=?,subject_name=?,grade=?,scope=?,class_ids=?,exam_date=?,arrive_time=?,start_time=?,duration_min=?,mode=?,contest_id=?,notes=?,updated=? WHERE id=?`,
+      d.subject_id || null, subjectName, grade, scope, JSON.stringify(classIds), examDate, arriveTime, startTime, duration, mode, contestId, notes, t, id);
     // Hỏi trước khi đổi giờ mở đề: CHỈ đổi contests.open_at khi client truyền sync_contest_time=true!
     if (contestId && d.sync_contest_time === true) {
       const openMs = Date.parse(`${examDate}T${startTime}:00+07:00`);
@@ -519,15 +541,46 @@ export function saveTermSession(u, d) {
         contestUpdated = true;
       }
     }
-    auditTerm(term.id, u, 'sửa buổi thi', `${subjectName} ${examDate} ${startTime}${contestUpdated ? ' (đồng bộ giờ mở đề)' : ''}`);
+    auditTerm(term.id, u, 'sửa buổi thi', `${subjectName} (${scope}) ${examDate} ${startTime}${contestUpdated ? ' (đồng bộ giờ mở đề)' : ''}`);
   } else {
     id = uid();
-    run(`INSERT INTO exam_term_sessions(id,term_id,subject_id,subject_name,grade,exam_date,arrive_time,start_time,duration_min,mode,contest_id,notes,created,updated)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      id, term.id, d.subject_id || null, subjectName, grade, examDate, arriveTime, startTime, duration, mode, contestId, notes, t, t);
-    auditTerm(term.id, u, 'thêm buổi thi', `${subjectName} ${examDate} ${startTime}`);
+    run(`INSERT INTO exam_term_sessions(id,term_id,subject_id,subject_name,grade,scope,class_ids,exam_date,arrive_time,start_time,duration_min,mode,contest_id,notes,created,updated)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, term.id, d.subject_id || null, subjectName, grade, scope, JSON.stringify(classIds), examDate, arriveTime, startTime, duration, mode, contestId, notes, t, t);
+    auditTerm(term.id, u, 'thêm buổi thi', `${subjectName} (${scope}) ${examDate} ${startTime}`);
   }
   return { id, contestUpdated, conflicts: detectConflicts(term.id) };
+}
+
+/** Lập nhanh lịch thi riêng cho nhiều lớp cùng một môn (mỗi lớp một ngày/giờ riêng). */
+export function saveClassSessionsBatch(u, d) {
+  const term = termOf(u, d.term_id);
+  const subjectName = String(d.subject_name || '').trim();
+  if (!subjectName || subjectName.length > 100) throw new E('Nhập tên môn thi.');
+  const duration = Math.max(5, Math.min(360, Number(d.duration_min) || 60));
+  const mode = ['paper', 'lab', 'online'].includes(d.mode) ? d.mode : 'paper';
+  const items = Array.isArray(d.items) ? d.items : [];
+  if (!items.length) throw new E('Nhập ít nhất một lớp có ngày giờ thi.');
+  const createdIds = [];
+  for (const it of items) {
+    if (!it.class_id || !IS_DATE(it.exam_date) || !IS_TIME(it.start_time)) continue;
+    const arrive = IS_TIME(it.arrive_time) ? it.arrive_time : it.start_time;
+    const res = saveTermSession(u, {
+      term_id: term.id,
+      subject_name: subjectName,
+      scope: 'class',
+      class_ids: [String(it.class_id)],
+      exam_date: it.exam_date,
+      arrive_time: arrive,
+      start_time: it.start_time,
+      duration_min: Number(it.duration_min) || duration,
+      mode,
+      notes: it.notes || '',
+    });
+    createdIds.push(res.id);
+  }
+  if (!createdIds.length) throw new E('Chưa có lớp nào có đủ ngày và giờ thi hợp lệ.');
+  return { created: createdIds.length, ids: createdIds, conflicts: detectConflicts(term.id) };
 }
 
 export function deleteTermSession(u, d) {
@@ -574,14 +627,18 @@ export function importTermSessions(u, d) {
 }
 
 export function exportTermSessionsXlsx(u, termId) {
-  const term = termOf(u, termId);
-  const list = all('SELECT * FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date, start_time', term.id);
+  const { term, sessions: list } = listTermSessions(u, { term_id: termId });
   const modeLbl = { paper: 'Giấy', lab: 'Phòng máy', online: 'Trực tuyến' };
   const buf = xlsxBuffer({
     name: 'Lich thi',
-    header: ['Môn', 'Khối', 'Ngày thi', 'Giờ có mặt', 'Giờ làm bài', 'Thời lượng (phút)', 'Hình thức', 'Ghi chú'],
-    widths: [22, 12, 14, 12, 12, 16, 14, 28],
-    rows: list.map(s => [s.subject_name, s.grade ? 'Khối ' + s.grade : 'Chung', s.exam_date, s.arrive_time, s.start_time, s.duration_min, modeLbl[s.mode] || s.mode, s.notes || '']),
+    header: ['Môn', 'Phạm vi', 'Khối / Lớp', 'Ngày thi', 'Giờ có mặt', 'Giờ làm bài', 'Thời lượng (phút)', 'Hình thức', 'Ghi chú'],
+    widths: [20, 12, 18, 13, 12, 12, 16, 14, 26],
+    rows: list.map(s => [
+      s.subject_name,
+      s.scope === 'class' ? 'Thi riêng' : 'Thi chung',
+      s.scope === 'class' ? (s.class_names || []).join(', ') : (s.grade ? 'Khối ' + s.grade : 'Chung mọi khối'),
+      s.exam_date, s.arrive_time, s.start_time, s.duration_min, modeLbl[s.mode] || s.mode, s.notes || '',
+    ]),
   });
   return { filename: `edumax-lich-thi-${term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
 }
@@ -2098,9 +2155,12 @@ export function studentExamOverview(u) {
   return {
     student_name: u.name,
     terms: myTerms.map(t => {
-      const sessions = all(`SELECT id, subject_name, grade, exam_date, arrive_time, start_time, duration_min, mode, contest_id, notes
-        FROM exam_term_sessions WHERE term_id=? AND (grade IS NULL OR grade=?)
-        ORDER BY exam_date ASC, start_time ASC`, t.id, t.grade ?? -1);
+      const allSess = all(`SELECT id, subject_name, grade, scope, class_ids, exam_date, arrive_time, start_time, duration_min, mode, contest_id, notes
+        FROM exam_term_sessions WHERE term_id=?
+        ORDER BY exam_date ASC, start_time ASC`, t.id);
+      const sessions = allSess
+        .filter(s => sessionAppliesTo(s, { class_id: t.class_id, grade: t.grade }))
+        .map(s => ({ id: s.id, subject_name: s.subject_name, grade: s.grade, scope: s.scope === 'class' ? 'class' : 'common', exam_date: s.exam_date, arrive_time: s.arrive_time, start_time: s.start_time, duration_min: s.duration_min, mode: s.mode, contest_id: s.contest_id, notes: s.notes }));
       const seat = one(`SELECT rs.seat_no, rs.variant_code, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats, r.broken_desks, r.door_pos, r.desk_pos
         FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
         WHERE rs.term_id=? AND rs.session_id='' AND rs.user_id=?`, t.id, u.id);

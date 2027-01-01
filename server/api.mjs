@@ -28,7 +28,7 @@ import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
-import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, previewSbdV2, applySbdV2, listSbdVersions, restoreSbdVersion, toggleSbdPin, exportSbdXlsx, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, applyRoomTemplate, auditRooms4x5x2, upgradeDraftRooms4x6x2, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
+import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, saveClassSessionsBatch, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, previewSbdV2, applySbdV2, listSbdVersions, restoreSbdVersion, toggleSbdPin, exportSbdXlsx, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, applyRoomTemplate, auditRooms4x5x2, upgradeDraftRooms4x6x2, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 /* --- Đấu trường (phần 1): Luyện với cá heo — bảng arena_* riêng, điểm đấu
@@ -3694,6 +3694,7 @@ def('examTermStudents', T, (u, d) => termStudents(u, d));
 def('toggleExamTermStudent', T, (u, d) => toggleTermStudent(u, d));
 def('examTermSessions', T, (u, d) => listTermSessions(u, d));
 def('saveExamTermSession', T, (u, d) => saveTermSession(u, d));
+def('saveExamClassSessions', T, (u, d) => saveClassSessionsBatch(u, d));
 def('deleteExamTermSession', T, (u, d) => deleteTermSession(u, d));
 def('importExamTermSessions', T, (u, d) => importTermSessions(u, d));
 def('exportExamTermSessions', T, (u, d) => exportTermSessionsXlsx(u, d.term_id));

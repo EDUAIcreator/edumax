@@ -192,11 +192,12 @@ export function printDeskLabels(term, rooms, { school = '' } = {}) {
   return openPrintDoc(`Nhãn dán bàn — ${term.title}`, `${docHeader(school, term, 'Nhãn dán bàn thi', `Tổng: ${allStus.length} nhãn`)}<div class="labels-grid">${labels}</div>`);
 }
 
-/** 6. Lịch thi toàn trường. */
+/** 6. Lịch thi toàn trường (phân biệt rõ Thi chung & Thi riêng theo lớp). */
 export function printSchoolSchedule(term, sessions, { school = '' } = {}) {
   const modeLbl = { paper: 'Giấy', lab: 'Phòng máy', online: 'Trực tuyến' };
-  const rows = (sessions || []).map((s, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(s.subject_name)}</b></td><td class="c">${s.grade ? 'Khối ' + s.grade : 'Chung'}</td><td class="c">${esc(s.exam_date)}</td><td class="c">${esc(s.arrive_time)}</td><td class="c">${esc(s.start_time)}</td><td class="c">${s.duration_min}'</td><td class="c">${esc(modeLbl[s.mode] || s.mode)}</td><td>${esc(s.notes || '')}</td></tr>`).join('');
-  return openPrintDoc(`Lịch thi — ${term.title}`, `${docHeader(school, term, 'Lịch thi toàn trường')}<table><thead><tr><th class="c">STT</th><th>Môn thi</th><th class="c">Khối</th><th class="c">Ngày thi</th><th class="c">Có mặt</th><th class="c">Làm bài</th><th class="c">Thời lượng</th><th class="c">Hình thức</th><th>Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>`);
+  const scopeLbl = s => s.scope === 'class' ? `Thi riêng (${(s.class_names || []).join(', ') || 'Lớp'})` : (s.grade ? `Thi chung · Khối ${s.grade}` : 'Thi chung');
+  const rows = (sessions || []).map((s, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(s.subject_name)}</b></td><td class="c">${esc(scopeLbl(s))}</td><td class="c">${esc(s.exam_date)}</td><td class="c">${esc(s.arrive_time)}</td><td class="c">${esc(s.start_time)}</td><td class="c">${s.duration_min}'</td><td class="c">${esc(modeLbl[s.mode] || s.mode)}</td><td>${esc(s.notes || '')}</td></tr>`).join('');
+  return openPrintDoc(`Lịch thi — ${term.title}`, `${docHeader(school, term, 'Lịch thi toàn trường')}<table><thead><tr><th class="c">STT</th><th>Môn thi</th><th class="c">Phạm vi / Lớp</th><th class="c">Ngày thi</th><th class="c">Có mặt</th><th class="c">Làm bài</th><th class="c">Thời lượng</th><th class="c">Hình thức</th><th>Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>`);
 }
 
 /** 7. Lịch giám thị. */

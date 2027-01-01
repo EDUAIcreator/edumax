@@ -335,6 +335,15 @@ const base = {
   'thi.audit_4x5_pub': '{n} rooms in Published terms use 4×5×2 (kept unchanged): {list}.',
   'thi.audit_4x5_btn': 'Upgrade Draft rooms to 4×6×2 & rearrange',
   'thi.audit_4x5_done': 'Upgraded {n} Draft rooms to 4×6×2 and rearranged seats.',
+  'thi.scope_label': 'Session scope',
+  'thi.scope_all': 'All',
+  'thi.scope_common': 'Common exam',
+  'thi.scope_class': 'Per-class exam',
+  'thi.scope_common_sub': 'Common (whole grade / term)',
+  'thi.scope_class_sub': 'Per-class (custom schedule per class)',
+  'thi.batch_class_sched': 'Schedule per class',
+  'thi.batch_class_help': 'Set a separate date and time for each class in this term. Blank dates are skipped.',
+  'thi.batch_class_done': 'Created {n} per-class exam sessions.',
 
   // --- Brand block at the top of the menu (12cef8d8) ---
   'app.brand_home': 'EduMax, back to home',

@@ -335,6 +335,15 @@ const base = {
   'thi.audit_4x5_pub': 'Có {n} phòng thuộc đợt Đã công bố đang dùng 4×5×2 (không tự đổi): {list}.',
   'thi.audit_4x5_btn': 'Cập nhật phòng Nháp lên 4×6×2 & xếp lại chỗ',
   'thi.audit_4x5_done': 'Đã cập nhật {n} phòng Nháp lên chuẩn 4×6×2 và xếp lại chỗ.',
+  'thi.scope_label': 'Phạm vi buổi thi',
+  'thi.scope_all': 'Tất cả',
+  'thi.scope_common': 'Thi chung',
+  'thi.scope_class': 'Thi riêng theo lớp',
+  'thi.scope_common_sub': 'Thi chung (cả khối / cả đợt)',
+  'thi.scope_class_sub': 'Thi riêng (chọn lớp có lịch riêng)',
+  'thi.batch_class_sched': 'Lập lịch riêng từng lớp',
+  'thi.batch_class_help': 'Nhập ngày và giờ thi riêng cho từng lớp trong đợt. Lớp bỏ trống ngày sẽ bỏ qua.',
+  'thi.batch_class_done': 'Đã tạo {n} buổi thi riêng theo lớp.',
 
   // --- Khối thương hiệu đầu menu (12cef8d8) ---
   'app.brand_home': 'EduMax, về trang đầu',

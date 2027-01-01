@@ -165,7 +165,7 @@ async function studentThiPage(m, a, qs) {
         <div class="row"><button type="button" class="btn min pri" data-a="savePng" data-i="${idx}">${t('thi.save_card_png')}</button><button type="button" class="btn min" data-a="saveIcs" data-i="${idx}">${t('thi.add_ics')}</button></div>
       </div>
       ${tm.sessions.length ? html`<div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
-        ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b></td><td>${s.exam_date}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
+        ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b> ${s.scope === 'class' ? tag(tStr('thi.scope_class'), 'p') : ''}</td><td>${s.exam_date}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
       </tbody></table></div>` : html`<p class="mut">${t('thi.no_sessions')}</p>`}
       ${studentSeatMapHtml(tm)}
     </section>`) : html`<div class="card"><p class="mut">${t('thi.student_empty')}</p></div>`}
@@ -186,7 +186,7 @@ function renderSessionsView(sessions, viewMode, refDate) {
     return html`<div class="card flat"><div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_grade')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th><th></th></tr></thead><tbody>
       ${sessions.map(s => html`<tr>
         <td><b>${s.subject_name}</b>${s.contest_title ? html`<small class="mut">${t('thi.linked_contest')}: ${s.contest_title}</small>` : ''}</td>
-        <td>${s.grade ? tStr('material.khoi') + ' ' + s.grade : tStr('thi.all_grades')}</td>
+        <td>${s.scope === 'class' ? html`${tag(tStr('thi.scope_class'), 'p')} <small>${(s.class_names || []).join(', ')}</small>` : html`${tag(tStr('thi.scope_common'), '')} <small class="mut">${s.grade ? tStr('material.khoi') + ' ' + s.grade : tStr('thi.all_grades')}</small>`}</td>
         <td>${s.exam_date}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td>
         <td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td>
         <td class="mut sm">${s.notes || '—'}</td>
@@ -214,7 +214,7 @@ function renderSessionsView(sessions, viewMode, refDate) {
     <div class="thi-cal-grid">${days.map(day => {
       const list = byDate.get(day) || [];
       return html`<div class="thi-cal-cell"><div class="thi-cal-d">${day.slice(8)}/${day.slice(5, 7)}</div>
-        ${list.map(s => html`<button type="button" class="thi-cal-ev" data-a="editSess" data-i="${s.id}"><b>${s.start_time} ${s.subject_name}</b><small>${s.grade ? 'K' + s.grade + ' · ' : ''}${s.duration_min}'</small></button>`)}
+        ${list.map(s => html`<button type="button" class="thi-cal-ev" data-a="editSess" data-i="${s.id}"><b>${s.start_time} ${s.subject_name}</b><small>${s.scope === 'class' ? ((s.class_names || []).join(',') + ' · ') : (s.grade ? 'K' + s.grade + ' · ' : '')}${s.duration_min}'</small></button>`)}
       </div>`;
     })}</div></div>`;
 }
@@ -241,7 +241,7 @@ export async function thiPage(m, a, qs) {
   if (termId && !terms.some(x => x.id === termId)) termId = terms[0]?.id || '';
   if (termId) try { sessionStorage.setItem('edumax-thi-term', termId); } catch { }
   const curTerm = terms.find(x => x.id === termId) || null;
-  let viewMode = qs.get('xem') || 'list';
+  let viewMode = qs.get('xem') || 'list', sessScopeFilter = 'all';
   let sbdPreview = null, sbdVersions = [];
   let sbdSelClasses = null, sbdOrder = null, sbdFormat = 'seq', sbdPrefix = '', sbdStart = 1, sbdDigits = 3, sbdStep = 1, sbdSuffix = '';
   let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null, audit4x5 = null;
@@ -364,13 +364,22 @@ export async function thiPage(m, a, qs) {
 
   const openSessionForm = s => {
     if (!curTerm) return;
-    modal({
+    const termCls = (curTerm.classes && curTerm.classes.length) ? curTerm.classes : activeClasses;
+    const initScope = s?.scope === 'class' ? 'class' : 'common';
+    const selCids = new Set(s?.class_ids || []);
+    const dlg = modal({
       title: s ? tStr('thi.edit_session') : tStr('thi.new_session'),
       wide: true,
       body: html`
         <div class="fg">
           <label class="f"><span>${t('thi.col_subject')}</span><input name="subject_name" list="subjList" value="${s?.subject_name || ''}" required><datalist id="subjList">${subjects.map(x => html`<option value="${x.name}"></option>`)}</datalist></label>
+          <label class="f"><span>${t('thi.scope_label')}</span><select name="scope" id="sessScopeSel">${opts([['common', tStr('thi.scope_common_sub')], ['class', tStr('thi.scope_class_sub')]], initScope)}</select></label>
+        </div>
+        <div id="sessCommonBox" style="${initScope === 'class' ? 'display:none' : ''}">
           <label class="f"><span>${t('thi.col_grade')}</span><select name="grade">${opts([['', tStr('thi.all_grades')], ...[6, 7, 8, 9, 10, 11, 12].map(g => [String(g), tStr('material.khoi') + ' ' + g])], s?.grade ? String(s.grade) : '')}</select></label>
+        </div>
+        <div id="sessClassBox" style="${initScope === 'class' ? '' : 'display:none'}">
+          <div class="f"><span>${t('thi.classes')}</span><div class="sbd-cls-chips">${termCls.map(c => html`<label class="sbd-cls-chip"><input type="checkbox" name="sc_${c.id}" ${selCids.has(c.id) ? 'checked' : ''}><span><b>${c.name}</b></span></label>`)}</div></div>
         </div>
         <div class="fg">
           <label class="f"><span>${t('thi.col_date')}</span><input type="date" name="exam_date" value="${s?.exam_date || curTerm.start_date || ''}" required></label>
@@ -386,11 +395,15 @@ export async function thiPage(m, a, qs) {
         <label class="f"><span>${t('thi.col_notes')}</span><textarea name="notes" rows="2">${s?.notes || ''}</textarea></label>`,
       okText: tStr('common.save'),
       ok: async f => {
+        const sc = f.scope === 'class' ? 'class' : 'common';
+        const class_ids = sc === 'class' ? termCls.filter(c => f['sc_' + c.id]).map(c => c.id) : [];
         await api('saveExamTermSession', {
           id: s?.id,
           term_id: curTerm.id,
           subject_name: f.subject_name,
-          grade: f.grade || null,
+          scope: sc,
+          class_ids,
+          grade: sc === 'class' ? null : (f.grade || null),
           exam_date: f.exam_date,
           arrive_time: f.arrive_time,
           start_time: f.start_time,
@@ -401,6 +414,47 @@ export async function thiPage(m, a, qs) {
           notes: f.notes,
         });
         toast(tStr('thi.saved'));
+        reload();
+      },
+    });
+    const selEl = $('#sessScopeSel', dlg);
+    if (selEl) selEl.addEventListener('change', () => {
+      const isCls = selEl.value === 'class';
+      const cb = $('#sessCommonBox', dlg), lb = $('#sessClassBox', dlg);
+      if (cb) cb.style.display = isCls ? 'none' : '';
+      if (lb) lb.style.display = isCls ? '' : 'none';
+    });
+  };
+
+  const openBatchClassModal = () => {
+    if (!curTerm) return;
+    const termCls = (curTerm.classes && curTerm.classes.length) ? curTerm.classes : activeClasses;
+    modal({
+      title: tStr('thi.batch_class_sched'),
+      wide: true,
+      body: html`
+        <p class="mut sm" style="margin-bottom:10px">${t('thi.batch_class_help')}</p>
+        <div class="fg">
+          <label class="f"><span>${t('thi.col_subject')}</span><input name="subject_name" list="subjList2" required><datalist id="subjList2">${subjects.map(x => html`<option value="${x.name}"></option>`)}</datalist></label>
+          <label class="f"><span>${t('thi.col_dur')}</span><input type="number" name="duration_min" min="5" max="360" value="45" required></label>
+          <label class="f"><span>${t('thi.col_mode')}</span><select name="mode">${opts([['paper', tStr('thi.mode_paper')], ['lab', tStr('thi.mode_lab')], ['online', tStr('thi.mode_online')]], 'paper')}</select></label>
+        </div>
+        <div class="tw"><table><thead><tr><th>${t('mobile.lop')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
+          ${termCls.map(c => html`<tr>
+            <td><b>${c.name}</b></td>
+            <td><input type="date" name="d_${c.id}" value="${curTerm.start_date || ''}" style="min-width:130px"></td>
+            <td><input type="time" name="a_${c.id}" value="07:15"></td>
+            <td><input type="time" name="s_${c.id}" value="07:30"></td>
+            <td><input name="n_${c.id}" placeholder="Phòng / ghi chú"></td>
+          </tr>`)}
+        </tbody></table></div>`,
+      okText: tStr('common.save'),
+      ok: async f => {
+        const items = termCls
+          .filter(c => f['d_' + c.id] && f['s_' + c.id])
+          .map(c => ({ class_id: c.id, exam_date: f['d_' + c.id], arrive_time: f['a_' + c.id] || f['s_' + c.id], start_time: f['s_' + c.id], notes: f['n_' + c.id] || '' }));
+        const r = await api('saveExamClassSessions', { term_id: curTerm.id, subject_name: f.subject_name, duration_min: Number(f.duration_min) || 45, mode: f.mode, items });
+        toast(tStr('thi.batch_class_done', { n: r.created }));
         reload();
       },
     });
@@ -429,14 +483,19 @@ export async function thiPage(m, a, qs) {
         </tbody></table></div></div>` : empty(tStr('thi.empty_terms'), tStr('thi.empty_terms_sub'), html`<button type="button" class="btn pri" data-a="newTerm">${t('thi.new_term')}</button>`)}`;
     } else if (tab === 'lich-thi') {
       const conflicts = termSessData?.conflicts || [];
-      const sessList = termSessData?.sessions || [];
+      const allSess = termSessData?.sessions || [];
+      const sessList = sessScopeFilter === 'all' ? allSess : allSess.filter(s => s.scope === sessScopeFilter);
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
         ${conflicts.length ? html`<div class="note bad" role="alert"><b>${t('thi.conflicts_title', { count: conflicts.length })}</b><ul>${conflicts.map(c => html`<li>${c.message}</li>`)}</ul></div>` : ''}
         <div class="row sp mb">
-          ${seg([['list', tStr('thi.view_list')], ['week', tStr('thi.view_week')], ['month', tStr('thi.view_month')]], viewMode, 'view')}
+          <div class="row">
+            ${seg([['list', tStr('thi.view_list')], ['week', tStr('thi.view_week')], ['month', tStr('thi.view_month')]], viewMode, 'view')}
+            ${seg([['all', tStr('thi.scope_all')], ['common', tStr('thi.scope_common')], ['class', tStr('thi.scope_class')]], sessScopeFilter, 'sessScope')}
+          </div>
           <div class="row">
             <button type="button" class="btn pri min" data-a="newSess">${ic('plus')}${t('thi.new_session')}</button>
+            <button type="button" class="btn min" data-a="batchClassSess">${t('thi.batch_class_sched')}</button>
             <button type="button" class="btn min" data-a="impSess">${t('thi.import_xlsx')}</button>
             <button type="button" class="btn min" data-a="expSess">${t('thi.export_xlsx')}</button>
           </div>
@@ -896,6 +955,8 @@ export async function thiPage(m, a, qs) {
     attToggle: b => { attMode = b.dataset.k === 'att'; pickedSeat = null; renderMain(); },
     pickTerm: b => { try { sessionStorage.setItem('edumax-thi-term', b.value); } catch { } location.hash = `#/thi?tab=${tab}&dot=${b.value}`; },
     view: b => { viewMode = b.dataset.k; renderMain(); },
+    sessScope: b => { sessScopeFilter = b.dataset.k; renderMain(); },
+    batchClassSess: () => openBatchClassModal(),
     newTerm: () => openTermForm(null),
     editTerm: b => openTermForm(terms.find(x => x.id === b.dataset.i)),
     stuTerm: b => openStudentsModal(terms.find(x => x.id === b.dataset.i)),
