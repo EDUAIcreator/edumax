@@ -1517,10 +1517,10 @@ export function deleteTermRoom(u, d) {
  *    nếu false (mặc định khi chưa có phòng) tự tạo đủ số phòng P01, P02... */
 export function autoAssignRooms(u, d) {
   const term = termOf(u, d.term_id);
-  const maxPer = Math.max(1, Math.min(48, Number(d.max_per_room) || 24));
   const { perClassOnly } = termPerClassInfo(term.id);
+  const maxPer = d.one_room_per_class ? 48 : Math.max(1, Math.min(48, Number(d.max_per_room) || 24));
   // Đã thi riêng theo lớp thì phòng mỗi lớp phải riêng, tuyệt đối không trộn các lớp với nhau
-  const mode = perClassOnly ? 'class' : (['sbd', 'class', 'mix'].includes(d.mode) ? d.mode : 'sbd');
+  const mode = (perClassOnly || d.one_room_per_class) ? 'class' : (['sbd', 'class', 'mix'].includes(d.mode) ? d.mode : 'sbd');
   const balance = !!d.balance;
   const students = all(`SELECT ts.user_id, ts.sbd, ts.sbd_num, ts.class_id, ts.support_room, u.name, c.name class_name
     FROM exam_term_students ts JOIN users u ON u.id=ts.user_id LEFT JOIN classes c ON c.id=ts.class_id
@@ -1903,10 +1903,18 @@ function ensureSessionSeatCopy(termId, sessionId, roomId) {
   if (!sessionId) return;
   const has = one('SELECT 1 FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=?', termId, sessionId, roomId);
   if (has) return;
-  // Sao chép danh sách phân phòng gốc sang sơ đồ riêng của buổi thi này
-  const base = all("SELECT user_id, seat_no, variant_code, locked FROM exam_term_room_students WHERE term_id=? AND session_id='' AND room_id=?", termId, roomId);
+  // Nếu buổi thi là Thi riêng theo lớp -> chỉ sao chép học sinh thuộc đúng lớp của buổi thi đó
+  const sess = one('SELECT scope, class_ids FROM exam_term_sessions WHERE id=? AND term_id=?', sessionId, termId);
+  const sessCls = sess?.scope === 'class' ? new Set(J(sess.class_ids, []).map(String)) : null;
+  const base = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, rs.locked, ts.class_id
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    WHERE rs.term_id=? AND rs.session_id='' AND rs.room_id=?`, termId, roomId);
   tx(() => {
-    for (const r of base) run('INSERT OR IGNORE INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no,variant_code,locked) VALUES(?,?,?,?,?,?,?)', termId, sessionId, roomId, r.user_id, r.seat_no, r.variant_code || '', r.locked || 0);
+    for (const r of base) {
+      if (sessCls && (!r.class_id || !sessCls.has(String(r.class_id)))) continue;
+      run('INSERT OR IGNORE INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no,variant_code,locked) VALUES(?,?,?,?,?,?,?)', termId, sessionId, roomId, r.user_id, r.seat_no, r.variant_code || '', r.locked || 0);
+    }
   });
 }
 
@@ -1938,6 +1946,8 @@ export function getSeating(u, d) {
   const uCap = usableCap(room);
   const overCapacity = Math.max(0, rows.length - uCap);
   const variantConflictSeats = findVariantConflicts(room, rows);
+  const classNamesInRoom = [...new Set(rows.map(r => r.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  const mixedClasses = classNamesInRoom.length > 1;
   return {
     term: hydrateTerm(term),
     session_id: sid,
@@ -1945,8 +1955,8 @@ export function getSeating(u, d) {
       ...room,
       broken_seats: J(room.broken_seats, []),
       broken_desks: J(room.broken_desks, []),
-      door_pos: room.door_pos || 'left',
-      desk_pos: room.desk_pos || 'right',
+      door_pos: room.door_pos || 'right',
+      desk_pos: room.desk_pos || 'left',
       ver: Number(room.ver) || 1,
       usable_capacity: uCap,
       is_support: !!room.is_support,
@@ -1954,6 +1964,8 @@ export function getSeating(u, d) {
     seats: rows.map(r => ({ ...r, locked: !!r.locked })),
     overCapacity,
     variantConflictSeats,
+    mixedClasses,
+    classNamesInRoom,
     attendanceCounts: attendanceSummary(rows),
   };
 }

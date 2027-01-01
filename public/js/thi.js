@@ -747,6 +747,7 @@ export async function thiPage(m, a, qs) {
 
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
+        ${seatData?.mixedClasses ? html`<div class="note warn" role="alert">${t('thi.seat_mixed_warn', { n: seatData.classNamesInRoom.length, list: seatData.classNamesInRoom.join(', ') })} <button type="button" class="btn min pri" data-a="splitByClass">${t('thi.seat_split_class_btn')}</button></div>` : ''}
         ${seatData?.overCapacity ? html`<div class="note bad" role="alert">${t('thi.rooms_short_warn', { n: seatData.overCapacity })}</div>` : ''}
         ${seatWarn ? html`<div class="note warn">${seatWarn}</div>` : ''}
         ${rm && projectorMode ? html`<div class="thi-proj-wrap">
@@ -1164,8 +1165,15 @@ export async function thiPage(m, a, qs) {
       toast(tStr('thi.saved')); reload();
     },
     roomsByClass: async () => {
-      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: 'class', balance: true });
-      toast(tStr('thi.saved')); reload();
+      const r = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 48, mode: 'class', balance: true });
+      toast(tStr('thi.seat_split_done', { n: r.rooms.length })); reload();
+    },
+    splitByClass: async () => {
+      const r = await api('autoAssignExamRooms', { term_id: curTerm.id, one_room_per_class: true, mode: 'class', balance: true });
+      const firstId = r.rooms[0]?.id || '';
+      if (firstId) try { sessionStorage.setItem('edumax-thi-room', firstId); } catch { }
+      toast(tStr('thi.seat_split_done', { n: r.rooms.length }));
+      location.hash = `#/thi?tab=so-do&dot=${curTerm.id}${firstId ? '&phong=' + firstId : ''}`;
     },
     balanceRooms: async () => {
       termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: $('#rmMode')?.value || 'sbd', balance: true });

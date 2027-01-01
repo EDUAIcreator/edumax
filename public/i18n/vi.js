@@ -346,6 +346,9 @@ const base = {
   'thi.batch_class_help': 'Nhập ngày và giờ thi riêng cho từng lớp trong đợt. Lớp bỏ trống ngày sẽ bỏ qua.',
   'thi.batch_class_done': 'Đã tạo {n} buổi thi riêng theo lớp.',
   'thi.rooms_per_class_note': 'Đợt thi riêng theo lớp — phòng thi luôn chia riêng từng lớp, không trộn các lớp với nhau.',
+  'thi.seat_mixed_warn': 'Phòng này đang có {n} lớp ngồi chung ({list}).',
+  'thi.seat_split_class_btn': 'Tách mỗi lớp 1 sơ đồ riêng',
+  'thi.seat_split_done': 'Đã tách thành {n} phòng riêng theo từng lớp — mỗi lớp 1 sơ đồ chỗ ngồi.',
 
   // --- Khối thương hiệu đầu menu (12cef8d8) ---
   'app.brand_home': 'EduMax, về trang đầu',

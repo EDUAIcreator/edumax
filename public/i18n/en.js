@@ -346,6 +346,9 @@ const base = {
   'thi.batch_class_help': 'Set a separate date and time for each class in this term. Blank dates are skipped.',
   'thi.batch_class_done': 'Created {n} per-class exam sessions.',
   'thi.rooms_per_class_note': 'Per-class exam term — rooms are strictly separated by class with no mixing.',
+  'thi.seat_mixed_warn': 'This room currently mixes {n} classes ({list}).',
+  'thi.seat_split_class_btn': 'Split into 1 chart per class',
+  'thi.seat_split_done': 'Split into {n} dedicated rooms — 1 seating chart per class.',
 
   // --- Brand block at the top of the menu (12cef8d8) ---
   'app.brand_home': 'EduMax, back to home',
