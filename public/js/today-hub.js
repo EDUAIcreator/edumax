@@ -2,6 +2,7 @@
 // Tin tức đầy đủ (soạn, hẹn giờ, xem trước, Em đã đọc, cảm xúc, bình luận duyệt, thùng rác) & Sự kiện (tham gia, Excel).
 import { $, api, html, put, raw, st, modal, toast, esc, rich, dt, confirm } from './core.js';
 import { getLang } from './i18n.js';
+import { openPeachTreeModal, openCreatePeachModal, renderPeachShowcaseCard } from './peach-tree.js';
 
 const CAT_LBL = { notice: 'Thông báo', article: 'Bài viết', honor: 'Gương học tốt', activity: 'Hoạt động' };
 const REACT_META = [['like', '👍'], ['heart', '❤️'], ['clap', '👏'], ['star', '⭐']];
@@ -215,6 +216,7 @@ export function renderEventsTab(H) {
   const tc = isTc();
   const items = H.events || [];
   return html`
+  ${renderPeachShowcaseCard(H.peaches)}
   <div class="card">
     <div class="row sp" style="flex-wrap:wrap;gap:8px">
       <div>
@@ -441,7 +443,7 @@ function openEventModal(ev, classes, onSaved) {
  * 6. BỘ HANDLERS DÙNG CHUNG CHO CẢ TRANG HÔM NAY HỌC SINH & GIÁO VIÊN
  * ========================================================================= */
 export function createHubController(redraw) {
-  const H = { tab: 'viec', sum: null, news: [], events: [], classes: [], newsCat: '', newsTrash: false };
+  const H = { tab: 'viec', sum: null, news: [], events: [], peaches: [], classes: [], newsCat: '', newsTrash: false };
 
   const loadSummary = async () => {
     H.sum = await api('todayHubSummary').catch(() => null);
@@ -451,8 +453,16 @@ export function createHubController(redraw) {
     H.news = r.items || [];
   };
   const loadEvents = async () => {
-    const r = await api('eventList').catch(() => ({ items: [] }));
+    const [r, pt] = await Promise.all([
+      api('eventList').catch(() => ({ items: [] })),
+      api('peachList').catch(() => ({ items: [] })),
+    ]);
     H.events = r.items || [];
+    H.peaches = pt.items || [];
+  };
+  const loadPeaches = async () => {
+    const pt = await api('peachList').catch(() => ({ items: [] }));
+    H.peaches = pt.items || [];
   };
   const ensureClasses = async () => {
     if (!isTc() || H.classes.length) return;
@@ -540,7 +550,16 @@ export function createHubController(redraw) {
       a.download = r.filename || 'su-kien.xlsx';
       a.click();
     },
+    ptOpenTree: el => openPeachTreeModal(el.dataset.id, async () => { await loadPeaches(); redraw(); }),
+    ptOpenCreate: async () => {
+      await ensureClasses();
+      openCreatePeachModal(H.classes, async newId => {
+        await loadPeaches();
+        redraw();
+        if (newId) openPeachTreeModal(newId, async () => { await loadPeaches(); redraw(); });
+      });
+    },
   };
 
-  return { H, loadSummary, loadNews, loadEvents, handlers };
+  return { H, loadSummary, loadNews, loadEvents, loadPeaches, handlers };
 }

@@ -21,6 +21,7 @@ import { streakCardHtml } from './streak-ui.js';
 import { tasksCardHtml } from './tasks-ui.js';
 import { todayStyledTitle, todayTabsBar, renderTodayHighlights, renderNewsTab, renderEventsTab, createHubController } from './today-hub.js';
 import { renderStudentHero, renderTeacherHero, renderRealMarquee, renderAssignedVibrant, renderExploreGrid, renderNewsEventsShowcase, renderClassPodium, renderHonorStrip, toggleCalmMode, activateTodayEffects } from './today-vibrant.js';
+import { renderPeachShowcaseCard } from './peach-tree.js';
 const GO = h => location.hash = h;
 
 /* Banner tin tức / sự kiện trên trang Hôm nay (mặc định ảnh Chúc mừng năm mới 2027, GV/Admin sửa trực tiếp). */
@@ -202,6 +203,7 @@ export async function today(m, _a, qs) {
       ${renderAssignedVibrant(d.assigned)}
       ${renderExploreGrid()}
       ${renderNewsEventsShowcase(hub.H.news, hub.H.events)}
+      ${renderPeachShowcaseCard(hub.H.peaches)}
       ${renderClassPodium(d)}
       ${renderHonorStrip(hub.H.news)}
       ${homeBannerHtml(bn)}
@@ -328,6 +330,7 @@ export async function teacherToday(m, _a, qs) {
       : html`
     ${renderTeacherHero(d, subLine)}
     ${todayTabsBar(tab, hub.H.sum)}
+    ${renderPeachShowcaseCard(hub.H.peaches)}
     ${homeBannerHtml(bn)}
     <div class="today-grid"><div class="span-l">
       <div class="card"><div class="row sp"><h2>${t('daily.open_contests')}</h2><a href="#/ky-thi">${t('daily.see_all')}</a></div>
@@ -361,7 +364,7 @@ export async function teacherToday(m, _a, qs) {
   const hub = createHubController(render);
   const initTab = qs?.get('tab');
   if (initTab === 'tin-tuc' || initTab === 'su-kien') hub.H.tab = initTab;
-  await Promise.all([load(), hub.loadSummary()]);
+  await Promise.all([load(), hub.loadSummary(), hub.loadPeaches()]);
   if (hub.H.tab === 'tin-tuc') await hub.loadNews();
   if (hub.H.tab === 'su-kien') await hub.loadEvents();
   render();

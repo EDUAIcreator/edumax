@@ -37,6 +37,7 @@ import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from '
 import { arenaHome, arenaTopics, arenaRooms, arenaBotStart, arenaBotAnswer, arenaBotState, arenaBotLeave, arenaResult, arenaBoard } from './arena.mjs';
 import { arenaTheoryList, arenaTheorySave, arenaTheoryDelete, arenaTheoryImportExam, arenaClassCreate, arenaClassJoin, arenaClassControl, arenaClassAnswer, arenaClassState, arenaClassList } from './arena-theory.mjs';
 import { newsList, newsGet, newsSave, newsDelete, newsRestore, newsMarkRead, newsReadStatus, newsReact, newsCommentAdd, newsCommentModerate, eventList, eventSave, eventDelete, eventJoin, eventParticipants, eventExportXlsx, todayHubSummary } from './today-hub.mjs';
+import { peachCreate, peachList, peachState, peachPick, peachControl, peachExportXlsx } from './peach-tree.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -3545,6 +3546,13 @@ def('eventDelete', T, (u, d) => eventDelete(u, d || {}));
 def('eventJoin', ANY, (u, d) => eventJoin(u, d || {}));
 def('eventParticipants', T, (u, d) => eventParticipants(u, d || {}));
 def('eventExportXlsx', T, (u, d) => eventExportXlsx(u, d || {}));
+/* --- Cây đào hái lì xì (Đợt 2) --- */
+def('peachCreate', T, (u, d) => peachCreate(u, d || {}));
+def('peachList', ANY, u => peachList(u));
+def('peachState', ANY, (u, d) => peachState(u, d || {}));
+def('peachPick', ANY, (u, d) => peachPick(u, d || {}));
+def('peachControl', T, (u, d) => peachControl(u, d || {}));
+def('peachExportXlsx', T, (u, d) => peachExportXlsx(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });
