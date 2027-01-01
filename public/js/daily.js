@@ -19,6 +19,7 @@ import { streakCardHtml } from './streak-ui.js';
 /* --- Chuỗi học tập (mục 3): thẻ "Nhiệm vụ hôm nay" — 3 việc nhỏ do máy chủ
    chọn theo tình hình của em, hoàn thành chỉ tính khi việc học thật xảy ra. --- */
 import { tasksCardHtml } from './tasks-ui.js';
+import { todayStyledTitle, todayTabsBar, renderTodayHighlights, renderNewsTab, renderEventsTab, createHubController } from './today-hub.js';
 const GO = h => location.hash = h;
 
 /* Banner tin tức / sự kiện trên trang Hôm nay (mặc định ảnh Chúc mừng năm mới 2027, GV/Admin sửa trực tiếp). */
@@ -175,31 +176,48 @@ const taskLine = p => {
 };
 const projectCards = ps => !ps?.length ? '' : html`<section class="card span-l" data-testid="my-projects"><div class="row sp"><h2>${t('collab.du_an_cua_em')}</h2><a href="#/du-an">${t('daily.see_all')}</a></div><ul class="list">${ps.map(p => html`<li><div class="grow"><a href="#/du-an/${p.id}"><b lang="vi" data-user-content>${p.title}</b></a><span class="sub"><span lang="vi" data-user-content>${p.group_name}</span> · <span lang="vi" data-user-content>${p.class_name}</span></span><span class="sub">${taskLine(p)}</span><span class="sub">${p.due ? t('collab.han_gan_nhat', { date: day(p.due) }) : t('collab.chua_co_han')}</span></div><a class="btn min pri" href="#/du-an/${p.id}">${t('collab.mo_du_an')}</a></li>`)}</ul></section>`;
 
-export async function today(m) {
+export async function today(m, _a, qs) {
   const [d, s, tk, bn] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null), api('dailyTasks').catch(() => null), api('homeBanner').catch(() => null)]);
   if (!d) {
-    put(m, html`${head(tStr('daily.today'), tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`);
+    put(m, html`${todayStyledTitle(tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`);
     return { retry: () => reload() };
   }
   const first = st.me?.name?.split(' ').at(-1) || '';
   const hour = new Date(Date.now() + 7 * 36e5).getUTCHours();
   const greet = hour < 11 ? tStr('daily.greet_morning') : hour < 13 ? tStr('daily.greet_noon') : hour < 18 ? tStr('daily.greet_afternoon') : tStr('daily.greet_evening');
   const examLine = d.exam ? (d.exam.daysLeft === 0 ? tStr('daily.today_is_exam') : tStr('daily.days_to_exam', { days: d.exam.daysLeft, suffix: d.exam.official ? '' : tStr('daily.tentative_paren') })) : '';
-  put(m, html`${head(`${greet}${first ? ', ' + first : ''}`, `${wdStr(d)}, ${fmtDate(d.day)}${examLine ? ' · ' + examLine : ''}`)}
-  ${homeBannerHtml(bn)}
-  <div class="today-grid">
-    ${assignedCard(d.assigned)}
-    ${nextCard(d.nextAction)}
-    ${checkCard(d.checklist)}
-    ${streakBlock(s)}
-    ${tasksBlock(tk)}
-    ${weakCard(d.weakTopics)}
-    ${contCard(d.continueLearning)}
-    ${top5Card(d.classTop5)}
-    ${projectCards(d.myProjects)}
-    ${collabCard(d.classes)}
-  </div>`);
+  const subLine = `${greet}${first ? ', ' + first : ''} · ${wdStr(d)}, ${fmtDate(d.day)}${examLine ? ' · ' + examLine : ''}`;
+
+  const render = () => {
+    const tab = hub.H.tab;
+    const body = tab === 'tin-tuc' ? renderNewsTab(hub.H) : tab === 'su-kien' ? renderEventsTab(hub.H) : html`
+      ${homeBannerHtml(bn)}
+      <div class="today-grid">
+        ${assignedCard(d.assigned)}
+        ${renderTodayHighlights(hub.H.sum)}
+        ${nextCard(d.nextAction)}
+        ${checkCard(d.checklist)}
+        ${streakBlock(s)}
+        ${tasksBlock(tk)}
+        ${weakCard(d.weakTopics)}
+        ${contCard(d.continueLearning)}
+        ${top5Card(d.classTop5)}
+        ${projectCards(d.myProjects)}
+        ${collabCard(d.classes)}
+      </div>`;
+    put(m, html`${todayStyledTitle(subLine)}${todayTabsBar(tab, hub.H.sum)}${body}`);
+  };
+
+  const hub = createHubController(render);
+  const initTab = qs?.get('tab');
+  if (initTab === 'tin-tuc' || initTab === 'su-kien') hub.H.tab = initTab;
+  await hub.loadSummary();
+  if (hub.H.tab === 'tin-tuc') await hub.loadNews();
+  if (hub.H.tab === 'su-kien') await hub.loadEvents();
+  render();
+
   return {
+    ...hub.handlers,
     retry: () => reload(),
     hideStreak: async () => { await api('setPrefs', { ...st.me.prefs, hideStreak: true }); st.me.prefs.hideStreak = true; reload(); },
     showStreak: async () => { await api('setPrefs', { ...st.me.prefs, hideStreak: false }); st.me.prefs.hideStreak = false; reload(); },
@@ -280,7 +298,7 @@ export async function rankSection(el) {
 /* ================= Trang Hôm nay — giáo viên (phần 5) ================= */
 const fmtD = d => d ? fmtDate(d) : '';
 
-export async function teacherToday(m) {
+export async function teacherToday(m, _a, qs) {
   let d, bn = null, err = null, edDate = '', edOfficial = false;
   const load = async () => {
     try {
@@ -289,14 +307,17 @@ export async function teacherToday(m) {
     } catch (e) { err = e; }
   };
   const render = () => {
-    if (!d) { put(m, html`${head(tStr('daily.today'), tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), err?.message || tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`); return; }
+    if (!d) { put(m, html`${todayStyledTitle(tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), err?.message || tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`); return; }
+    const tab = hub.H.tab;
+    const subLine = `${wdStr(d)} · ${fmtDate(d.day)}${d.isAdmin ? tStr('daily.admin_suffix') : ''}`;
     const expiring = [...d.expiringToday.contests.map(c => ({ ...c, kind: tStr('daily.kind_exam'), href: '#/ky-thi/' + c.id, at: c.close_at })), ...d.expiringToday.essays.map(e => ({ ...e, kind: tStr('daily.kind_essay'), href: '#/tu-luan/' + e.id, at: e.due }))];
-    put(m, html`${head(tStr('daily.today'), `${wdStr(d)} · ${fmtDate(d.day)}${d.isAdmin ? tStr('daily.admin_suffix') : ''}`)}
+    const body = tab === 'tin-tuc' ? renderNewsTab(hub.H) : tab === 'su-kien' ? renderEventsTab(hub.H) : html`
     ${homeBannerHtml(bn)}
     <div class="today-grid"><div class="span-l">
       <div class="card"><div class="row sp"><h2>${t('daily.open_contests')}</h2><a href="#/ky-thi">${t('daily.see_all')}</a></div>
         ${d.openContests.length ? html`<ul class="list">${d.openContests.slice(0, 6).map(c => html`<li><div class="grow"><a href="#/ky-thi/${c.id}" lang="vi" data-user-content>${c.title}</a><span class="sub">${c.class_name ? html`<span lang="vi" data-user-content>${c.class_name}</span>` : ''}${c.code ? t('daily.code_suffix', { code: c.code }) : ''}</span></div><span class="mut sm">${t('daily.submitted_count', { done: c.done, total: c.members })}${c.doing ? t('daily.doing_count', { doing: c.doing }) : ''}</span></li>`)}</ul>` : empty(tStr('daily.no_exams_open'), tStr('daily.no_exams_hint'), html`<a class="btn pri" href="#/ky-thi/moi">${t('daily.assign_btn')}</a>`)}
       </div>
+      ${renderTodayHighlights(hub.H.sum)}
       <div class="card"><h2>${t('daily.expiring_title')}</h2>
         ${expiring.length ? html`<ul class="list">${expiring.map(x => html`<li><div class="grow"><a href="${x.href}" lang="vi" data-user-content>${x.title}</a><span class="sub">${x.kind}${x.class_name ? html` · <span lang="vi" data-user-content>${x.class_name}</span>` : ''}</span></div><span class="mut sm">${dt(x.at)}</span></li>`)}</ul>` : html`<p class="mut">${t('daily.no_expiring')}</p>`}
       </div>
@@ -317,11 +338,19 @@ export async function teacherToday(m) {
         <button class="btn pri" data-a="saveExamDate">${t('daily.save_exam_date')}</button>
       </div>
       <p class="mut sm">${t('daily.exam_date_hint')}</p></div>` : ''}
-    </div></div>`);
+    </div></div>`;
+    put(m, html`${todayStyledTitle(subLine)}${todayTabsBar(tab, hub.H.sum)}${body}`);
   };
-  await load(); render();
+  const hub = createHubController(render);
+  const initTab = qs?.get('tab');
+  if (initTab === 'tin-tuc' || initTab === 'su-kien') hub.H.tab = initTab;
+  await Promise.all([load(), hub.loadSummary()]);
+  if (hub.H.tab === 'tin-tuc') await hub.loadNews();
+  if (hub.H.tab === 'su-kien') await hub.loadEvents();
+  render();
   return {
-    retry: async () => { await load(); render(); },
+    ...hub.handlers,
+    retry: async () => { await load(); await hub.loadSummary(); render(); },
     editBanner: () => openBannerEditor(bn, saved => { bn = saved; render(); }),
     examDateCh: el => { edDate = el.value; },
     examOfficialCh: el => { edOfficial = el.checked; },

@@ -36,6 +36,7 @@ import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from '
  * (candidates) nhưng không dùng lại mục Đề hôm nay. --- */
 import { arenaHome, arenaTopics, arenaRooms, arenaBotStart, arenaBotAnswer, arenaBotState, arenaBotLeave, arenaResult, arenaBoard } from './arena.mjs';
 import { arenaTheoryList, arenaTheorySave, arenaTheoryDelete, arenaTheoryImportExam, arenaClassCreate, arenaClassJoin, arenaClassControl, arenaClassAnswer, arenaClassState, arenaClassList } from './arena-theory.mjs';
+import { newsList, newsGet, newsSave, newsDelete, newsRestore, newsMarkRead, newsReadStatus, newsReact, newsCommentAdd, newsCommentModerate, eventList, eventSave, eventDelete, eventJoin, eventParticipants, eventExportXlsx, todayHubSummary } from './today-hub.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -3526,6 +3527,24 @@ def('arenaClassControl', T, (u, d) => arenaClassControl(u, d || {}));
 def('arenaClassAnswer', ANY, (u, d) => arenaClassAnswer(u, d || {}));
 def('arenaClassState', ANY, (u, d) => arenaClassState(u, d || {}));
 def('arenaClassList', ANY, u => arenaClassList(u));
+/* --- Danh mục Hôm nay (Đợt 1): Tin tức & Sự kiện --- */
+def('todayHubSummary', ANY, u => todayHubSummary(u));
+def('newsList', ANY, (u, d) => newsList(u, d || {}));
+def('newsGet', ANY, (u, d) => newsGet(u, d || {}));
+def('newsSave', T, (u, d) => newsSave(u, d || {}));
+def('newsDelete', T, (u, d) => newsDelete(u, d || {}));
+def('newsRestore', T, (u, d) => newsRestore(u, d || {}));
+def('newsMarkRead', ANY, (u, d) => newsMarkRead(u, d || {}));
+def('newsReadStatus', T, (u, d) => newsReadStatus(u, d || {}));
+def('newsReact', ANY, (u, d) => newsReact(u, d || {}));
+def('newsCommentAdd', ANY, (u, d) => newsCommentAdd(u, d || {}));
+def('newsCommentModerate', T, (u, d) => newsCommentModerate(u, d || {}));
+def('eventList', ANY, u => eventList(u));
+def('eventSave', T, (u, d) => eventSave(u, d || {}));
+def('eventDelete', T, (u, d) => eventDelete(u, d || {}));
+def('eventJoin', ANY, (u, d) => eventJoin(u, d || {}));
+def('eventParticipants', T, (u, d) => eventParticipants(u, d || {}));
+def('eventExportXlsx', T, (u, d) => eventExportXlsx(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

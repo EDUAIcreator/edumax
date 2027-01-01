@@ -1477,3 +1477,44 @@ body.exam-lock .side,body.exam-lock .top,body.exam-lock .mob-nav,body.exam-lock 
   .arena-360 .arena-big-btn{min-height:48px;padding:10px 12px;font-size:.98rem}
   .arena-360 .arena-submit-btn{width:100%;min-height:48px;font-size:1.05rem}
 }
+
+
+/* --- Danh mục Hôm nay (Đợt 1): Chữ cách điệu (2.1 KB OFL subset), 3 tab, Tin tức & Sự kiện --- */
+@font-face{
+  font-family:'HomNayScript';
+  src:url('/fonts/homnay-script.woff2') format('woff2');
+  font-weight:700;
+  font-style:normal;
+  font-display:swap;
+}
+.homnay-head{margin:0 0 12px}
+.homnay-title-wrap{position:relative;display:inline-flex;align-items:center;gap:8px;padding-bottom:10px;color:#1D4E89}
+html[data-dark="1"] .homnay-title-wrap{color:#7CB4F8}
+html[data-theme="6"] .homnay-title-wrap{color:#B3261E}
+html[data-theme="6"][data-dark="1"] .homnay-title-wrap{color:#F87171}
+.homnay-script{font-family:'HomNayScript',Georgia,cursive;font-size:clamp(2rem,4vw,2.65rem);font-weight:700;line-height:1.15;margin:0;color:currentColor;letter-spacing:.01em}
+.homnay-sun{flex:none}
+.homnay-brush{position:absolute;left:0;bottom:0;width:100%;height:12px;color:currentColor;opacity:.85}
+.homnay-peach{display:none;position:absolute;left:0;bottom:-2px;width:100%;height:18px}
+html[data-theme="6"] .homnay-sun,html[data-theme="6"] .homnay-brush{display:none}
+html[data-theme="6"] .homnay-peach{display:block}
+/* Trong menu: cùng kiểu chữ viết tay nhưng cỡ vừa phải, không cao hơn các mục khác */
+.nav a.nav-homnay .nav-lbl{font-family:'HomNayScript',Georgia,cursive;font-size:1.18em;line-height:1;font-weight:700}
+/* Chấm đỏ tab có tin mới / sự kiện đang mở */
+.homnay-tabs button{position:relative}
+.tab-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#DC2626;margin-left:6px;vertical-align:middle}
+/* Khối 2 tin mới + 1 sự kiện trên Việc hôm nay */
+.hn-hl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.hn-mini-card{padding:10px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--soft);transition:border-color .15s}
+.hn-mini-card:hover{border-color:var(--p)}
+.hn-mini-ev{border-left:4px solid var(--p)}
+/* Thẻ Tin tức & Sự kiện */
+.hn-cover{width:100%;max-height:260px;object-fit:cover;border-radius:10px;margin-bottom:10px}
+.hn-body{line-height:1.6;white-space:pre-wrap}
+.hn-cmt{padding:8px 10px;margin-top:6px;border-radius:8px;background:var(--soft);border:1px solid var(--bd)}
+.hn-cmt.pending{border-style:dashed;opacity:.85}
+.hn-ev-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+@media (max-width:639px){
+  .hn-ev-grid{grid-template-columns:1fr}
+  .homnay-script{font-size:2rem}
+}

@@ -61,3 +61,8 @@ thức Toán/Lý/Hóa/Sinh/Tin trong đề, phương án, lời giải, bài là
 phiên bản 0.16.47, tải từ jsdelivr) thêm năm 2026-12-27 để hiển thị phương
 trình hóa học `\ce{...}`. Không dùng CDN lúc chạy — mọi file đều lưu sẵn
 trong dự án, chỉ tải từ jsdelivr một lần khi lấy file về.
+
+## Dancing Script (subset "Hôm nay" / "Today")
+- File: `public/fonts/homnay-script.woff2`
+- Source: Google Fonts (`Dancing Script` Bold 700, subsetted to glyphs for "Hôm nay" and "Today")
+- License: SIL Open Font License 1.1 (OFL-1.1)
