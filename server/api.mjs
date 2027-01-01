@@ -40,7 +40,7 @@ import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, 
 
 migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu trước nếu có dữ liệu cũ)
 // --- Làm đề (Phần 1): cấu hình kỳ thi (mẫu, lượt, định hướng, công bố riêng) ---
-import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shufflePartsOf } from './exam-config.mjs';
+import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shuffleAttemptOrder, mentionedLetters } from './exam-config.mjs';
 import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
 import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Bảng Chăm học (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
@@ -905,6 +905,9 @@ function cleanQs(u, list) {
     // (xem grading.mjs); các warn khác chỉ hiện lúc rà soát, không lưu. Sửa chữ
     // trong trình soạn sẽ xóa warn ở client (exam.js) rồi lưu lại không còn warn.
     if (Array.isArray(q.warn) && q.warn.includes('Có công thức hoặc hình cần làm lại')) r.warn = ['Có công thức hoặc hình cần làm lại'];
+    // --- Đảo câu nâng cao (Tính năng 3, 28/12): khóa vị trí + nhóm đoạn chung.
+    if (q.locked === true) r.locked = true;
+    const stem = String(q.stem ?? '').trim().slice(0, 40); if (stem) r.stem = stem;
     if (q.type === 'mc' || q.type === 'tf') r.options = (Array.isArray(q.options) ? q.options : []).slice(0, 8).map(big);
     if (q.type === 'mc') r.answer = Number.isInteger(q.answer) ? q.answer : null; if (q.type === 'tf') r.answer = (Array.isArray(q.answer) ? q.answer : []).slice(0, 8).map(x => typeof x === 'boolean' ? x : null); if (q.type === 'short') r.answer = str(q.answer, 1000); if (q.type === 'essay') { r.guide = big(q.guide); /* R-022: ô điểm để trống (null/không có/chuỗi rỗng) là "chia đều phần còn lại", KHÔNG phải 0 — Number(null) = 0 trước đây biến câu chưa ghi điểm thành 0 điểm rồi essayPointProblems báo lệch. Chỉ chuỗi số thật mới thành điểm. */ const raw = q.pts, blank = raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === ''), p = blank ? null : Number(raw); r.pts = (p === null || !Number.isFinite(p)) ? null : Math.max(0, Math.min(10, Math.round(p * 100) / 100)); } return r;
   });
@@ -1259,19 +1262,23 @@ export function finish(a, reason, at) {
 }
 export function sweep() { maybeDailyBackup(); /* --- Xóa người dùng (tính năng 5): báo trước 3 ngày + tự xóa sau 30 ngày (lỗi không chặn sweep) --- */ try { sweepTrashUsers(); } catch (e) { console.error('trash sweep', e); } /* --- Bản lưu chia lại nhóm Collab (mục 1, 28/12): tự xóa bản lưu quá 30 ngày (lỗi không chặn sweep) --- */ try { sweepCollabSnapshots(); } catch (e) { console.error('collab snapshot sweep', e); } /* --- Trạng thái hoạt động: xóa chi tiết theo ngày quá 12 tháng (lỗi không chặn sweep) --- */ try { pruneActivity(); } catch (e) { console.error('activity prune', e); } /* --- Chuỗi học tập (phần 5): nhắc giữ chuỗi 19:00–20:30, tối đa 1 lần/ngày (lỗi không chặn sweep) --- */ try { sweepStreakReminders(); } catch (e) { console.error('streak remind sweep', e); } /* --- Bỏ "Đề hôm nay" (28/12): không còn tự tạo bộ đề lúc nửa đêm — ensureDailySets() đã gỡ khỏi sweep; bộ đề cũ vẫn giữ trong DB, chỉ không tạo thêm. --- */ for (const a of all('SELECT * FROM attempts WHERE submitted IS NULL AND deadline+?<?', GRACE, now())) finish(a, 'timeout', a.deadline); }
 const fresh = id => { let a = one('SELECT * FROM attempts WHERE id=?', id); if (a && !a.submitted && now() > a.deadline + GRACE) { finish(a, 'timeout', a.deadline); a = one('SELECT * FROM attempts WHERE id=?', id); } return a; };
-const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const ORD = ['mc', 'tf', 'short', 'essay'];
+/** Xếp lại danh sách phần theo thứ tự phần đã đảo của lượt làm (ord.po);
+ * lượt cũ không có po thì giữ thứ tự I→IV. */
+const orderParts = (parts, po) => {
+  if (!Array.isArray(po) || !po.length) return parts;
+  const at = k => { const i = po.indexOf(k); return i < 0 ? 99 : i; };
+  return [...parts].sort((a, b) => at(a.part) - at(b.part));
+};
 function begin(u, s, kind, branch, deadline, cfg = null) {
   const cur = one('SELECT * FROM attempts WHERE set_id=? AND user_id=? AND kind=? AND submitted IS NULL', s.id, u.id, kind);
   if (cur && !fresh(cur.id).submitted) { ensureSession(cur.id); return { id: cur.id }; } // --- Chờ chấm C (B): bài đang mở thì KHÔNG tạo phiên mới (tải lại/đổi máy vẫn là một phiên); chỉ tạo khi chưa có phiên mở (vừa mở lại) ---
   const qs = J(s.content), br = branches(qs); if (br.length === 2 && !br.includes(branch)) throw new E('Vui lòng chọn nhánh ICT hoặc CS.');
-  // --- Chia đề thành 4 phần theo loại câu + đảo trong từng phần (Chloe 21:51/21:54):
-  // đảo câu hỏi và đáp án chỉ trong phạm vi từng phần, không đảo xuyên phần;
-  // đáp án đúng đi theo đáp án qua cơ chế ord có sẵn (o[q.id] lưu thứ tự gốc). ---
-  const sp = shufflePartsOf(cfg, s.shuffle);
-  let list = ORD.flatMap(t => { const x = activeQs(qs, branch).filter(q => q.type === t); return sp[typePartOf({ type: t })].q ? mix(x) : x; }); const o = {};
-  for (const q of list) { if (!sp[typePartOf(q)].o) continue; if (q.type === 'mc' || q.type === 'tf') o[q.id] = mix(q.options.map((_, i) => i)); }
-  const id = uid(); run('INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,branch,config) VALUES(?,?,?,?,?,?,?,?,?)', id, s.id, u.id, kind, now(), deadline, JSON.stringify({ q: list.map(q => q.id), o }), br.length === 2 ? branch : null, cfg ? JSON.stringify(cfg) : null);
+  // --- Đảo câu nâng cao (Tính năng 3, 28/12): đảo trong từng phần, khóa vị
+  // trí, khối đoạn chung, phương án khóa, không đảo câu nhắc tới chữ; thứ tự
+  // lưu vào attempts.ord (q, o, po) nên mỗi học sinh cố định một thứ tự.
+  // Chấm vẫn theo mã câu/mã phương án gốc (client lưu chỉ số gốc o.i). ---
+  const ord = shuffleAttemptOrder(qs, branch, cfg, s.shuffle);
+  const id = uid(); run('INSERT INTO attempts(id,set_id,user_id,kind,started,deadline,ord,branch,config) VALUES(?,?,?,?,?,?,?,?,?)', id, s.id, u.id, kind, now(), deadline, JSON.stringify(ord), br.length === 2 ? branch : null, cfg ? JSON.stringify(cfg) : null);
   ensureSession(id); // --- Chờ chấm C (B): phiên làm đầu tiên, started = giờ máy chủ ---
   return { id };
 }
@@ -1359,7 +1366,7 @@ def('attempt', ANY, (u, d) => {
   // câu hiện (tối đa 5 phút) — học sinh không mất giờ vì đề tải lỗi. ---
   let deadline = a.deadline;
   if (!a.loaded_at) { const gap = Math.max(0, Math.min(now() - a.started, 300000)); deadline = a.deadline + gap; run('UPDATE attempts SET loaded_at=?,deadline=? WHERE id=? AND loaded_at IS NULL', now(), deadline, a.id); }
-  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : a.kind === 'daily' ? 'Đề hôm nay' : 'Luyện tập' /* --- Đề hôm nay (phần 2) --- */, now: now(), subject: one('SELECT name FROM subjects WHERE id=?', s.subject_id)?.name || null, deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: typePartGroups(content, J(s.groups), a.branch), questions, broken };
+  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : a.kind === 'daily' ? 'Đề hôm nay' : 'Luyện tập' /* --- Đề hôm nay (phần 2) --- */, now: now(), subject: one('SELECT name FROM subjects WHERE id=?', s.subject_id)?.name || null, deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: orderParts(typePartGroups(content, J(s.groups), a.branch), o.po), questions, broken };
 });
 def('saveAttempt', ANY, (u, d) => {
   const a = mine(u, d.id); if (a.submitted) return { submitted: true }; const qs = new Map(J(setOf(a.set_id).content).map(q => [q.id, q])), ok = new Set(J(a.ord).q), sv = J(a.saved), ts = J(a.times);
@@ -1431,7 +1438,7 @@ def('result', ANY, (u, d) => {
   // phần I/II/III/IV thay vì theo định hướng môn Tin (I/II/IIb) như trước. ---
   const parts = show ? (() => { const m = new Map(); for (const q of rq.filter(x => !x.broken)) { const p = typePartOf(q), d = r.detail[q.id], e = m.get(p) || { key: p, label: TYPE_PART_LABELS[p], pts: 0, max: 0, correct: 0, total: 0 }; e.pts = Math.round((e.pts + (d?.pts || 0)) * 100) / 100; e.max = Math.round((e.max + (d?.max || 0)) * 100) / 100; if (d?.pct === 100) e.correct++; e.total++; m.set(p, e); } return [...m.values()]; })() : null;
   const work = a.submitted ? workMs(a.id) : null;
-  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, published: !!a.published, reveal: s.reveal, reveal_at: a.kind === 'daily' && a.submitted && !show21 ? revealAt(a.submitted) : undefined, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? (boss || !a.room_graded || a.published ? a.score : null) : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, work_ms: work, work_label: work === null ? null : formatWork(work), work_incomplete: workIncomplete(a.id), sessions: a.submitted ? sessionsOf(a.id).map(x => ({ started: x.started, ended: x.ended, end_reason: x.end_reason, leaves: x.leaves, away_ms: x.away_ms })) : undefined, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? rq.map(q => q.broken ? q : { ...q, given: sv[q.id] ?? null, key: keys[q.id], ...r.detail[q.id], comment: (boss || a.published) ? (cm[q.id] || null) : null }) : null, broken };
+  return { id: a.id, title: s.c_title || s.title, sub: s.title, kind: a.kind, code: s.code, contest_id: s.contest_id, exam_id: s.contest_id ? null : s.exam_id, student: st, boss, show, published: !!a.published, reveal: s.reveal, reveal_at: a.kind === 'daily' && a.submitted && !show21 ? revealAt(a.submitted) : undefined, started: a.started, submitted: a.submitted, reason: a.reason, score: a.submitted ? (boss || !a.room_graded || a.published ? a.score : null) : null, auto: r.auto, correct: show ? r.correct : null, total: r.total, pending: r.pending, branch: a.branch, parts, work_ms: work, work_label: work === null ? null : formatWork(work), work_incomplete: workIncomplete(a.id), sessions: a.submitted ? sessionsOf(a.id).map(x => ({ started: x.started, ended: x.ended, end_reason: x.end_reason, leaves: x.leaves, away_ms: x.away_ms })) : undefined, events: boss ? all('SELECT type,at,dur FROM events WHERE attempt_id=? ORDER BY at', a.id) : undefined, questions: show ? rq.map(q => q.broken ? q : { ...q, given: sv[q.id] ?? null, key: keys[q.id], explainWarn: !!(keys[q.id]?.explain && mentionedLetters(keys[q.id].explain).length && o.o?.[q.id] && o.o[q.id].some((v, i) => v !== i)), ...r.detail[q.id], comment: (boss || a.published) ? (cm[q.id] || null) : null }) : null, broken };
 });
 /* --- Chờ chấm C: gradeEssay chạy trong transaction, đọc lại manual trong
  *  transaction trước khi UPDATE — hai giáo viên chấm 2 câu khác nhau của

@@ -7,7 +7,7 @@ export const DEFAULT_CONFIG = {
   template: 'custom', mode: 'exam', score_mode: 'best', max_attempts: 1,
   wait_min: 0, late_min: null, remind_mins: [10, 5, 1],
   branch_mode: 'student', branch: null, branch_by_class: {},
-  display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, allow_back: true,
+  display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, shuffle_part_order: false, allow_back: true,
   reveal_score: null, reveal_answers: null, reveal_explain: null, reveal_analysis: null,
 };
 export const TEMPLATES = [
@@ -65,6 +65,7 @@ export function configForm(cfg, templates = []) {
   <h3>${t('lamde.dao_cau_hoi_va_dap_an')}</h3>
   <p class="mut sm">${t('lamde.chi_dao_trong_pham_vi_tung')}</p>
   <div class="tw"><table><thead><tr><th>${t('lamde.phan')}</th><th>${t('lamde.dao_cau_hoi')}</th><th>${t('lamde.dao_dap_an')}</th></tr></thead><tbody>${TYPE_PARTS.map(p => { const sp = shuffleParts(cfg)[p.key]; const hasOpts = p.type === 'mc' || p.type === 'tf'; return html`<tr><td>${typePartLabel(p)}</td><td><label class="chk"><input type="checkbox" data-change="cfgsp" data-p="${p.key}" data-k="q" ${sp.q ? 'checked' : ''}><span>${t('lamde.dao_thu_tu_cau')}</span></label></td><td>${hasOpts ? html`<label class="chk"><input type="checkbox" data-change="cfgsp" data-p="${p.key}" data-k="o" ${sp.o ? 'checked' : ''}><span>${p.type === 'mc' ? tStr('lamde.dao_cac_phuong_an') : tStr('lamde.dao_thu_tu_cac_y')}</span></label>` : html`<span class="mut sm">${t('lamde.no_answers_shuffle')}</span>`}</td></tr>`; })}</tbody></table></div>
+  <div class="row mt" style="flex-wrap:wrap">${chk('shuffle_part_order', tStr('lamde.dao_thu_tu_phan'), cfg.shuffle_part_order === true, tStr('lamde.dao_thu_tu_phan_help'))}</div>
   <h3>${t('lamde.sau_khi_nop_cong_bo_rieng')}</h3>
   <div class="fg"><label class="f"><span>${t('lamde.score_label')}</span><select data-change="cfgf" data-k="reveal_score">${opts(revealOpts(false), cfg.reveal_score ?? '')}</select></label>
   <label class="f"><span>${t('lamde.dap_an')}</span><select data-change="cfgf" data-k="reveal_answers">${opts(revealOpts(true), cfg.reveal_answers ?? '')}</select></label></div>
@@ -189,15 +190,25 @@ export function shuffleParts(cfg) {
   return { I: { q, o }, II: { q, o: false }, III: { q, o: false }, IV: { q, o: false } };
 }
 export function anyShuffle(cfg) {
+  if (cfg?.shuffle_part_order === true) return true;
   if (cfg?.shuffle_parts && typeof cfg.shuffle_parts === 'object') return Object.values(cfg.shuffle_parts).some(v => v?.q || v?.o);
   return cfg?.shuffle_q === true;
 }
+/** Một dòng cảnh báo đảo (từ configCheck.shuffle) — dịch lúc hiển thị. */
+export function shuffleWarnText(w) {
+  if (w.kind === 'letter-option') return tHtml('lamde.warn_letter_option', { no: w.no, letters: (w.letters || []).join(', ') });
+  if (w.kind === 'letter-explain') return tHtml('lamde.warn_letter_explain', { no: w.no, letters: (w.letters || []).join(', ') });
+  if (w.kind === 'locked-option') return tHtml('lamde.warn_locked_option', { no: w.no, text: w.text || '' });
+  if (w.kind === 'stem-split') return tHtml('lamde.warn_stem_split', { no: w.no, stem: w.stem || '' });
+  return '';
+}
 /** Câu tóm tắt đảo cho cột Tóm tắt của trang Tổ chức thi. */
 export function shuffleSummary(cfg) {
+  const po = cfg?.shuffle_part_order ? html`, ${tStr('lamde.dao_thu_tu_phan_sum')}` : '';
   if (cfg?.shuffle_parts && typeof cfg.shuffle_parts === 'object') {
     const q = TYPE_PARTS.filter(p => cfg.shuffle_parts[p.key]?.q).map(p => p.key);
     const o = TYPE_PARTS.filter(p => cfg.shuffle_parts[p.key]?.o).map(p => p.key);
-    return html`${q.length ? html`, đảo câu hỏi (phần ${q.join(', ')})` : ''}${o.length ? html`, đảo đáp án (phần ${o.join(', ')})` : ''}`;
+    return html`${q.length ? html`, đảo câu hỏi (phần ${q.join(', ')})` : ''}${o.length ? html`, đảo đáp án (phần ${o.join(', ')})` : ''}${po}`;
   }
-  return html`${cfg.shuffle_q ? ', đảo câu' : ''}${cfg.shuffle_o ? ', đảo phương án' : ''}`;
+  return html`${cfg.shuffle_q ? ', đảo câu' : ''}${cfg.shuffle_o ? ', đảo phương án' : ''}${po}`;
 }

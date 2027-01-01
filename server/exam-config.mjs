@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG = {
   template: 'custom', mode: 'exam', score_mode: 'best', max_attempts: 1,
   wait_min: 0, late_min: null, remind_mins: [10, 5, 1],
   branch_mode: 'student', branch: null, branch_by_class: {},
-  display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, allow_back: true,
+  display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, shuffle_part_order: false, allow_back: true,
   reveal_score: null, reveal_answers: null, reveal_explain: null, reveal_analysis: null,
 };
 export const TEMPLATES = [
@@ -62,7 +62,7 @@ export function normalizeConfig(input = {}, legacy = {}) {
   if (d.branch_by_class && typeof d.branch_by_class === 'object')
     for (const [k, v] of Object.entries(d.branch_by_class)) if (['ICT', 'CS'].includes(v)) cfg.branch_by_class[k] = v;
   if (d.display === 'one') cfg.display = 'one';
-  cfg.shuffle_q = d.shuffle_q === true; cfg.shuffle_o = d.shuffle_o !== false; cfg.shuffle_parts = normalizeShuffleParts(d.shuffle_parts); cfg.allow_back = d.allow_back !== false;
+  cfg.shuffle_q = d.shuffle_q === true; cfg.shuffle_o = d.shuffle_o !== false; cfg.shuffle_parts = normalizeShuffleParts(d.shuffle_parts); cfg.shuffle_part_order = d.shuffle_part_order === true; cfg.allow_back = d.allow_back !== false;
   for (const k of ['reveal_score', 'reveal_answers', 'reveal_explain', 'reveal_analysis'])
     if (['after', 'closed', 'never'].includes(d[k])) cfg[k] = d[k];
   // Mẫu có sẵn chỉ điền giá trị mặc định cho các mục chưa được chỉ định.
@@ -121,7 +121,7 @@ export function configProblems(exam, cfg) {
     if (unlinked) problems.push(`${unlinked}/${qs.length} câu chưa gắn chủ đề/yêu cầu cần đạt`);
   } else topicNote = 'Chưa có danh mục chủ đề/yêu cầu cần đạt — gắn chủ đề sau khi có danh mục.';
   const t = totalPoints(qs, g);
-  return { problems, topicNote, total: t.total, equal: t.equal, counts: { questions: qs.length, branches: branches(qs) } };
+  return { problems, topicNote, total: t.total, equal: t.equal, counts: { questions: qs.length, branches: branches(qs) }, shuffle: shuffleWarnings(qs, cfg) };
 }
 
 /* ---------- Chia phần (Phần I / Phần II chung / Phần II định hướng) ---------- */
@@ -214,8 +214,162 @@ export function shufflePartsOf(cfg, setShuffle) {
 }
 /** Có công tắc đảo nào đang bật không (để ghi cờ shuffle của kỳ thi). */
 export function anyShuffle(cfg) {
+  if (cfg?.shuffle_part_order === true) return true;
   if (cfg?.shuffle_parts && typeof cfg.shuffle_parts === 'object') return Object.values(cfg.shuffle_parts).some(v => v?.q || v?.o);
   return cfg?.shuffle_q === true;
+}
+
+/* ---------- Đảo câu nâng cao (Tính năng 3, 28/12) — NÂNG CẤP của đảo theo
+ * phần (21:54), không làm lại: vẫn đảo trong từng phần, vẫn lưu thứ tự cố
+ * định theo lượt làm trong attempts.ord, vẫn chấm theo mã câu/mã phương án
+ * gốc (client lưu chỉ số gốc o.i, grading.mjs so với key.answer gốc).
+ * Thêm: (1) khóa vị trí từng câu (q.locked) — câu bị khóa không đổi chỗ,
+ * đoạn giữa hai câu khóa đảo độc lập; (2) nhóm đoạn chung (q.stem, hoặc
+ * cùng hình q.image) — các câu cùng nhóm đi liền nhau, đúng thứ tự, được
+ * đảo như một khối; (3) phương án khóa — "Tất cả các đáp án trên", "Cả A
+ * và B", "Không có đáp án đúng"… giữ nguyên vị trí khi đảo phương án;
+ * (4) phương án nhắc tới chữ A/B/C/D ("phương án B", "chọn C") thì KHÔNG
+ * đảo phương án của câu đó, báo giáo viên; (5) lời giải nhắc tới chữ
+ * ("chọn B là đúng") thì báo giáo viên — ở trang kết quả đáp án đúng vẫn
+ * hiện ở vị trí mới (thẻ "Đáp án"); (6) đổi thứ tự các phần
+ * (cfg.shuffle_part_order, mặc định tắt); tự luận mặc định không đảo. */
+const normTxt = s => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Các mẫu phương án khóa (so trên văn bản đã chuẩn hóa). Chỉ áp cho trắc
+ * nghiệm — ý Đúng/Sai là mệnh đề, không có phương án "tất cả". */
+const LOCKED_OPTION_RES = [
+  /tất cả (các )?(đáp án|phương án|câu trả lời)( trên)?( đều)?( đúng)?/,
+  /tất cả đều đúng/, /không có đáp án (nào )?đúng/, /không có phương án (nào )?đúng/,
+  /không có câu trả lời đúng/, /^(cả )?a và b( đều đúng)?$/,
+  /\ba và b đều đúng\b/, /\ba, ?b đều đúng\b/,
+  /all of the above/, /all of these/, /none of the above/, /none of these/,
+];
+/** Chỉ số các phương án khóa của một câu trắc nghiệm. */
+export function lockedOptionIndices(q) {
+  if (q?.type !== 'mc' || !Array.isArray(q.options)) return [];
+  const out = [];
+  q.options.forEach((o, i) => { if (LOCKED_OPTION_RES.some(re => re.test(normTxt(o)))) out.push(i); });
+  return out;
+}
+/** Các chữ A–D mà một đoạn văn bản nhắc tới như "phương án B", "chọn C",
+ * "đáp án A", "câu D", "ý B". Trả về mảng chữ đã sắp xếp, rỗng nếu không có. */
+const LETTER_REF_RES = [
+  /(phương án|đáp án)( đúng)?( là)?\s*:?\s*([a-d])\b/,
+  /\b(chọn|option|answer|choice)\s*:?\s*([a-d])\b/, /(câu|ý|statement)\s+([a-d])\b/,
+];
+export function mentionedLetters(text) {
+  const t = normTxt(text), found = new Set();
+  for (const re of LETTER_REF_RES) { const m = t.match(new RegExp(re.source, 'g')); if (m) for (const x of m) { const l = x.match(/([a-d])\b\s*$/)?.[1] || x.match(/([a-d])\b/)?.[1]; if (l) found.add(l.toUpperCase()); } }
+  return [...found].sort();
+}
+/** Khóa nhóm đoạn chung của một câu: q.stem do giáo viên đặt (cùng mã =
+ * cùng đoạn văn/hình/mã), nếu không có thì cùng hình cũng tính là cùng nhóm. */
+export function stemKeyOf(q) {
+  const s = String(q?.stem ?? '').trim();
+  if (s) return 'stem:' + s;
+  if (q?.image) return 'img:' + q.image;
+  return null;
+}
+/** Công tắc đảo hiệu lực khi chỉ có cấu hình (dùng cho cảnh báo trước khi
+ * giao — không có cờ shuffle của bộ đề, đề cũ suy từ shuffle_q). */
+function effectiveShuffleParts(cfg) {
+  if (cfg?.shuffle_parts && typeof cfg.shuffle_parts === 'object') return shufflePartsOf(cfg, false);
+  const q = cfg?.shuffle_q === true, o = q && cfg?.shuffle_o !== false;
+  return { I: { q, o }, II: { q, o: false }, III: { q, o: false }, IV: { q, o: false } };
+}
+/** Cảnh báo đảo cho giáo viên trước khi giao (configCheck): mỗi mục
+ * { no, qid, kind, letters?, text?, stem? } — no là số thứ tự câu trong đề
+ * gốc (đúng thứ tự giáo viên thấy ở trình soạn). Không chặn giao bài. */
+export function shuffleWarnings(questions, cfg) {
+  const qs = questions || [], sp = effectiveShuffleParts(cfg), out = [];
+  qs.forEach((q, idx) => {
+    const no = idx + 1, part = typePartOf(q), sw = sp[part];
+    if ((q.type === 'mc' || q.type === 'tf') && sw?.o) {
+      const locked = new Set(lockedOptionIndices(q));
+      if (q.type === 'mc') for (const j of locked) out.push({ no, qid: q.id, kind: 'locked-option', text: q.options[j] });
+      const letters = new Set();
+      (q.options || []).forEach((o, j) => { if (!locked.has(j)) mentionedLetters(o).forEach(l => letters.add(l)); });
+      if (letters.size) out.push({ no, qid: q.id, kind: 'letter-option', letters: [...letters].sort() });
+    }
+    if (q.explain && (q.type === 'mc' || q.type === 'tf') && sw?.o) {
+      const letters = mentionedLetters(q.explain);
+      if (letters.length) out.push({ no, qid: q.id, kind: 'letter-explain', letters });
+    }
+  });
+  // Cùng mã đoạn nhưng không liền nhau: chỉ giữ thứ tự trong từng đoạn.
+  const runs = new Map(); let prev = null;
+  qs.forEach((q, idx) => {
+    const k = stemKeyOf(q);
+    if (!k) { prev = null; return; }
+    if (k !== prev) { runs.set(k, (runs.get(k) || 0) + 1); prev = k; }
+  });
+  for (const [k, n] of runs) {
+    if (n < 2) continue;
+    const i = qs.findIndex(q => stemKeyOf(q) === k), q = qs[i];
+    if (effectiveShuffleParts(cfg)[typePartOf(q)]?.q) out.push({ no: i + 1, qid: q.id, kind: 'stem-split', stem: k.slice(5) });
+  }
+  return out;
+}
+const mixArr = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]]; } return a; };
+/** Đảo một đoạn câu không bị khóa chặn: các khối cùng đoạn chung đi như một
+ * khối (giữ thứ tự trong khối), các câu lẻ đảo tự do. */
+function shuffleSegment(seg) {
+  if (seg.length < 2) return [...seg];
+  const units = [];
+  for (let i = 0; i < seg.length;) {
+    const k = stemKeyOf(seg[i]);
+    if (!k) { units.push([seg[i]]); i++; continue; }
+    const run = [seg[i]]; let j = i + 1;
+    while (j < seg.length && stemKeyOf(seg[j]) === k) { run.push(seg[j]); j++; }
+    units.push(run); i = j;
+  }
+  return mixArr(units).flat();
+}
+/** Đảo câu hỏi trong một phần: câu khóa giữ đúng vị trí, đoạn giữa hai câu
+ * khóa đảo độc lập (khối đoạn chung không bị câu khóa chẻ đôi). */
+function shufflePartQuestions(part, sw) {
+  if (!sw?.q || part.length < 2) return [...part];
+  const out = [];
+  let seg = [];
+  const flush = () => { out.push(...shuffleSegment(seg)); seg = []; };
+  for (const q of part) { if (q.locked === true) { flush(); out.push(q); } else seg.push(q); }
+  flush();
+  return out;
+}
+/** Thứ tự hiển thị các phương án của một câu (mảng chỉ số gốc theo vị trí
+ * hiện): phương án khóa giữ nguyên vị trí; câu có phương án nhắc tới chữ
+ * thì không đảo (trả null = giữ nguyên); ít hơn 2 phương án đảo được cũng
+ * giữ nguyên. Trả null khi thứ tự không đổi. */
+function shuffleOptions(q) {
+  const n = (q.options || []).length;
+  if (n < 2) return null;
+  const locked = new Set(q.type === 'mc' ? lockedOptionIndices(q) : []);
+  const hasLetter = (q.options || []).some((o, j) => !locked.has(j) && mentionedLetters(o).length > 0);
+  if (hasLetter) return null;
+  const movable = [...Array(n).keys()].filter(i => !locked.has(i));
+  if (movable.length < 2) return null;
+  const perm = mixArr(movable), out = [...Array(n).keys()];
+  let k = 0;
+  for (let pos = 0; pos < n; pos++) { if (locked.has(pos)) continue; out[pos] = perm[k++]; }
+  return out.every((v, i) => v === i) ? null : out;
+}
+/** Thứ tự làm bài của một lượt: { q: [id câu theo thứ tự hiện], o: { qid:
+ * [chỉ số gốc theo vị trí hiện] }, po: [thứ tự các phần, vd ['II','I']] }.
+ * Thứ tự này lưu vào attempts.ord nên mỗi học sinh cố định một thứ tự —
+ * tải lại trang hay đổi máy vẫn như cũ (begin trả lại lượt đang mở). */
+export function shuffleAttemptOrder(questions, branch, cfg, setShuffle) {
+  const sp = shufflePartsOf(cfg, setShuffle);
+  const qs = activeQs(questions || [], branch);
+  const present = TYPE_PARTS.map(p => p.key).filter(k => qs.some(q => typePartOf(q) === k));
+  const po = cfg?.shuffle_part_order === true ? mixArr(present) : present;
+  const o = {}, qIds = [];
+  for (const key of po) {
+    const part = qs.filter(q => typePartOf(q) === key);
+    for (const q of shufflePartQuestions(part, sp[key])) {
+      qIds.push(q.id);
+      if ((q.type === 'mc' || q.type === 'tf') && sp[key]?.o) { const p = shuffleOptions(q); if (p) o[q.id] = p; }
+    }
+  }
+  return { q: qIds, o, po };
 }
 
 /* ---------- Cơ chế 5 trạng thái câu — DÙNG CHUNG với agent "màu trạng thái câu" (Phần B) ----------

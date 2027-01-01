@@ -14,6 +14,12 @@ export function normQuestion(q, i = 0) {
   const id = typeof q.id === 'string' && /^[\w-]{1,40}$/.test(q.id) ? q.id : 'q' + i;
   const out = { id, type, text: String(q.text ?? ''), explain: String(q.explain ?? ''), branch: ['ICT', 'CS'].includes(q.branch) ? q.branch : 'common', image: q.image || null };
   if (Array.isArray(q.warn)) out.warn = q.warn.filter(x => typeof x === 'string');
+  // --- Đảo câu nâng cao (Tính năng 3, 28/12): giữ khóa vị trí + nhóm đoạn
+  // chung khi đọc lại (giống cleanQs lúc lưu). Trước đây normQuestion gọt
+  // mất hai trường này nên exam()/copyExam()/snap() đều mất locked/stem:
+  // câu khóa không còn khóa, nhóm đoạn không còn đi liền nhau.
+  if (q.locked === true) out.locked = true;
+  const stem = String(q.stem ?? '').trim().slice(0, 40); if (stem) out.stem = stem;
   if (type === 'mc' || type === 'tf') {
     out.options = Array.isArray(q.options) ? q.options.map(o => String(o ?? '')) : [];
     out.answer = type === 'mc'
@@ -103,7 +109,7 @@ export function examProblems(qs, groups) {
 export function split(qs) {
   const content = [], keys = {};
   for (const q of arr(qs)) {
-    content.push({ id: q.id, type: q.type, text: q.text, options: q.options || [], branch: q.branch || 'common', image: q.image || null, ...(q.type === 'essay' ? { pts: q.pts ?? null } : {}) });
+    content.push({ id: q.id, type: q.type, text: q.text, options: q.options || [], branch: q.branch || 'common', image: q.image || null, ...(q.locked ? { locked: true } : {}), ...(q.stem ? { stem: q.stem } : {}), ...(q.type === 'essay' ? { pts: q.pts ?? null } : {}) });
     keys[q.id] = { answer: q.answer ?? null, explain: q.explain || '', guide: q.guide || '' };
   }
   return { content, keys };
