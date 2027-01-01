@@ -31,20 +31,37 @@ const STEP_LBL = {
   seating: 'thi.step_seating',
 };
 
+const shortClassName = name => String(name || '').replace(/\s*[-–—]\s*[^-–—]+$/, '').trim() || String(name || '');
+const fmtDateVn = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso || ''); };
+const formatSessionOption = s => {
+  if (!s) return '';
+  const clsPart = s.scope === 'class' && s.class_names?.length
+    ? s.class_names.map(shortClassName).join(', ')
+    : 'Thi chung';
+  return `${clsPart} · ${s.subject_name} · ${fmtDateVn(s.exam_date)} ${s.start_time}`;
+};
+const PAT_LBL = {
+  snake: 'Theo SBD (chữ S)',
+  row: 'Theo hàng ngang',
+  random: 'Ngẫu nhiên',
+  interleave: 'Xen kẽ lớp',
+  manual: 'Đã chỉnh tay',
+};
+
 function stepsBarHtml(term) {
   if (!term?.steps) return '';
   return html`<div class="thi-steps" role="list" aria-label="${t('thi.steps_aria')}">
-    ${term.steps.map((s, i) => html`<div class="thi-step ${s.ok ? 'ok' : ''}" role="listitem">
+    ${term.steps.map((s, i) => html`<div class="thi-step ${s.ok ? 'ok' : ''} ${s.key === 'seating' ? 'clickable' : ''}" role="listitem" ${s.key === 'seating' ? 'data-a="goStep5Missing" title="Bấm để mở phòng còn thiếu chỗ hoặc mã đề"' : ''}>
       <span class="thi-step-n">${i + 1}</span>
       <div class="grow">
         <b>${t(STEP_LBL[s.key])}</b>
-        <small>${s.ok
-          ? t('thi.step_done', { count: s.count })
+        <small>${s.key === 'seating'
+          ? `Chỗ ngồi ${s.count}/${s.total ?? s.count} · Mã đề ${s.coded ?? 0}/${s.total ?? s.count}`
+          : s.ok ? t('thi.step_done', { count: s.count })
           : s.key === 'students' ? t('thi.step_miss_students')
           : s.key === 'schedule' ? t('thi.step_miss_schedule')
           : s.key === 'sbd' ? t('thi.step_miss_sbd', { n: s.missing })
-          : s.key === 'rooms' ? (s.shortSeats ? t('thi.step_short_seats', { n: s.shortSeats }) : t('thi.step_miss_rooms', { n: s.missing }))
-          : t('thi.step_miss_seating', { n: s.missing })}</small>
+          : (s.shortSeats ? t('thi.step_short_seats', { n: s.shortSeats }) : t('thi.step_miss_rooms', { n: s.missing }))}</small>
       </div>
     </div>`)}
   </div>`;
@@ -247,7 +264,18 @@ export async function thiPage(m, a, qs) {
   let sbdSelClasses = null, sbdOrder = null, sbdFormat = 'seq', sbdPrefix = '', sbdStart = 1, sbdDigits = 3, sbdStep = 1, sbdSuffix = '';
   let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null, audit4x5 = null;
   let selRoomId = qs.get('phong') || sessionStorage.getItem('edumax-thi-room') || '';
-  let selSessId = qs.get('buoi') || '';
+  let selSessId = qs.get('buoi') || sessionStorage.getItem('edumax-thi-sess') || '';
+  const getRoomSessionsMap = () => seatData?.room_sessions || termRoomsData?.room_sessions || termSessData?.room_sessions || {};
+  const getSessionRoomsMap = () => seatData?.session_rooms || termRoomsData?.session_rooms || termSessData?.session_rooms || {};
+  const syncSeatUrl = () => {
+    if (!curTerm || tab !== 'so-do') return;
+    try {
+      if (selRoomId) sessionStorage.setItem('edumax-thi-room', selRoomId);
+      if (selSessId) sessionStorage.setItem('edumax-thi-sess', selSessId);
+    } catch { }
+    const nextHash = `#/thi?tab=so-do&dot=${curTerm.id}${selRoomId ? '&phong=' + selRoomId : ''}${curTerm.seating_mode === 'per_session' && selSessId ? '&buoi=' + selSessId : ''}`;
+    if (location.hash !== nextHash) history.replaceState(null, '', nextHash);
+  };
   let lastRoomMove = null, undoStack = [], redoStack = [], pickedSeat = null, seatWarn = '', attMode = false;
   let rotated = false, colorMode = 'variant', seatSearch = '', projectorMode = false, projShowNames = false, zoomAisle = null;
   /* Hàng đợi điểm danh offline khi mạng yếu */
@@ -288,8 +316,21 @@ export async function thiPage(m, a, qs) {
     if (!selRoomId || !termRoomsData.rooms.some(r => r.id === selRoomId)) selRoomId = termRoomsData.rooms[0]?.id || '';
     if (selRoomId) try { sessionStorage.setItem('edumax-thi-room', selRoomId); } catch { }
     if (tab === 'so-do' && selRoomId) {
-      if (curTerm.seating_mode === 'per_session' && !selSessId) selSessId = termSessData?.sessions?.[0]?.id || '';
+      if (curTerm.seating_mode === 'per_session') {
+        const rsMap = termRoomsData?.room_sessions || termSessData?.room_sessions || {};
+        const validForRoom = rsMap[selRoomId] || [];
+        // Nếu URL không chỉ định ?buoi= cụ thể, hoặc buổi lưu tạm không thuộc phòng này -> tự chọn đúng buổi của phòng
+        if (!qs.get('buoi') && (!selSessId || (validForRoom.length && !validForRoom.includes(selSessId)))) {
+          selSessId = validForRoom[0] || termSessData?.sessions?.[0]?.id || '';
+        } else if (!selSessId) {
+          selSessId = validForRoom[0] || termSessData?.sessions?.[0]?.id || '';
+        }
+      } else {
+        selSessId = '';
+      }
       seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId });
+      if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
+      syncSeatUrl();
     }
   }
 
@@ -729,7 +770,7 @@ export async function thiPage(m, a, qs) {
               } else {
                 pair.push(html`<div class="${cls}" data-seat="${no}" title="${tip}" draggable="${!attMode && !isBroken && !!s && !s.locked && !isCompact}">
                   <div class="thi-seat-top"><span class="thi-seat-no">${no}</span><span style="display:inline-flex;align-items:center;gap:2px">${s?.variant_code ? html`<span class="thi-var-badge mono">${s.variant_code}</span>` : ''}${!attMode && s ? html`<button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
-                  ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div><div class="mono thi-seat-sbd">${shortSbd}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>${ATT_TAG(s)}</div>` : ''}
+                  ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div><div class="mono thi-seat-sbd">${shortSbd}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${shortClassName(s.class_name)}</div>${ATT_TAG(s)}</div>` : ''}
                 </div>`);
               }
             }
@@ -746,14 +787,28 @@ export async function thiPage(m, a, qs) {
       const rightStg = (rm?.desk_pos || 'left') === 'left' ? html`<div class="thi-door">${doorLbl}</div>` : html`<div class="thi-desk">${deskLbl}</div>`;
       const stageHtml = html`<div class="thi-stage ${rotated ? 'bottom' : ''}">${rotated ? rightStg : leftStg}<div class="thi-board">${t('thi.seat_board')} · ${colsN}×${rowsN}×${spd}</div>${rotated ? leftStg : rightStg}</div>`;
 
+      const allSessions = termSessData?.sessions || [];
+      const rsMap = getRoomSessionsMap();
+      const srMap = getSessionRoomsMap();
+      const curSessObj = allSessions.find(s => s.id === selSessId) || null;
+      const curSessLbl = curSessObj ? formatSessionOption(curSessObj) : '';
+      const isMismatch = !!seatData?.sessionMismatch;
+      const sugSessObj = allSessions.find(s => s.id === seatData?.suggestedSessionId) || null;
+      const visibleRooms = (curTerm.seating_mode === 'per_session' && selSessId && (srMap[selSessId] || []).length)
+        ? rooms.filter(r => (srMap[selSessId] || []).includes(r.id) || r.id === selRoomId)
+        : rooms;
+      const patUsed = seatData?.patternUsed || '';
+      const patBadgeText = patUsed ? (PAT_LBL[patUsed] || patUsed) : 'Chưa rõ kiểu xếp';
+      const varsDefault = seatData?.variantsUsed || '101, 102, 103, 104';
+
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
         ${seatData?.mixedClasses ? html`<div class="note warn" role="alert">${t('thi.seat_mixed_warn', { n: seatData.classNamesInRoom.length, list: seatData.classNamesInRoom.join(', ') })} <button type="button" class="btn min pri" data-a="splitByClass">${t('thi.seat_split_class_btn')}</button></div>` : ''}
         ${seatData?.overCapacity ? html`<div class="note bad" role="alert">${t('thi.rooms_short_warn', { n: seatData.overCapacity })}</div>` : ''}
         ${seatWarn ? html`<div class="note warn">${seatWarn}</div>` : ''}
-        ${rm && projectorMode ? html`<div class="thi-proj-wrap">
+        ${rm && !isMismatch && projectorMode ? html`<div class="thi-proj-wrap">
           <div class="row sp mb">
-            <div><h2 style="margin:0">${rm.name} — ${curTerm.title}</h2><small class="mut">${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</small></div>
+            <div><h2 style="margin:0">${rm.name} — ${curTerm.title}</h2><small class="mut">${curSessLbl ? curSessLbl + ' · ' : ''}${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</small></div>
             <div class="row">
               <label class="chk" style="margin:0"><input type="checkbox" data-change="toggleProjNames" ${projShowNames ? 'checked' : ''}><span>${t('thi.seat_proj_names')}</span></label>
               <button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
@@ -768,38 +823,49 @@ export async function thiPage(m, a, qs) {
         </div>` : ''}
         <div class="card">
           <div class="thi-toolbar">
-            <div class="row">
-              <select data-change="pickRoom" style="width:auto;min-width:160px;font-weight:700">${opts(rooms.map(r => [r.id, `${r.name} (${r.students.length})`]), selRoomId)}</select>
-              ${seg([['edit', tStr('thi.edit_mode')], ['att', tStr('thi.att_mode')]], attMode ? 'att' : 'edit', 'attToggle')}
-              ${curTerm.seating_mode === 'per_session' && termSessData?.sessions?.length ? html`<select data-change="pickSess" style="width:auto">${opts(termSessData.sessions.map(s => [s.id, `${s.subject_name} (${s.exam_date} ${s.start_time})`]), selSessId)}</select>` : ''}
+            <div class="row wrap">
+              <select data-change="pickRoom" style="width:auto;min-width:155px;font-weight:700">${opts(visibleRooms.map(r => [r.id, `${r.name} (${r.students.length})`]), selRoomId)}</select>
+              ${!isMismatch ? seg([['edit', tStr('thi.edit_mode')], ['att', tStr('thi.att_mode')]], attMode ? 'att' : 'edit', 'attToggle') : ''}
+              ${curTerm.seating_mode === 'per_session' && allSessions.length ? html`<select data-change="pickSess" style="width:auto;max-width:340px">${opts(allSessions.map(s => [s.id, formatSessionOption(s)]), selSessId)}</select>` : ''}
             </div>
-            <div class="row">
+            <div class="row wrap">
               ${undoStack.length ? html`<button type="button" class="btn min" data-a="undoSeat">${t('thi.seat_undo')}</button>` : ''}
               ${redoStack.length ? html`<button type="button" class="btn min" data-a="redoSeat">${t('thi.seat_redo')}</button>` : ''}
-              ${rm ? html`<button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
+              ${rm && !isMismatch ? html`<button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
                 <button type="button" class="btn min" data-a="openProj">${t('thi.seat_projector')}</button>
                 <button type="button" class="btn min pri" data-a="printSeatMenu">${t('thi.print_seat')}</button>` : ''}
             </div>
           </div>
-          ${rm ? html`
+          ${rm && isMismatch ? html`
+            <div class="note warn mt" style="padding:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+              <div>
+                <b style="font-size:1.05rem">Phòng này không thi buổi này</b>
+                <div class="mut sm mt">Phòng <b>${rm.name}</b> không có lịch thi ở buổi <b>${curSessLbl || 'đang chọn'}</b>.${sugSessObj ? html` Buổi thi đúng của phòng này là <b>${formatSessionOption(sugSessObj)}</b>.` : ''}</div>
+              </div>
+              ${sugSessObj ? html`<button type="button" class="btn pri" data-a="openCorrectSess" data-i="${sugSessObj.id}">Mở đúng buổi →</button>` : ''}
+            </div>
+          ` : rm ? html`
           <div class="thi-subbar">
-            <div class="row">
+            <div class="row wrap">
               ${seg([['variant', tStr('thi.seat_color_variant')], ['class', tStr('thi.seat_color_class')], ['att', tStr('thi.seat_color_att')]], colorMode, 'seatColor')}
               <span class="thi-att-pill">${t('thi.seat_att_bar', { present: attCnt.present, total: attCnt.total, late: attCnt.late, absent: attCnt.absent })}</span>
+              <span class="badge ${patUsed === 'manual' ? 'warn' : ''}" title="Kiểu xếp thực tế của sơ đồ hiện tại">Kiểu xếp: <b>${patBadgeText}</b></span>
             </div>
             <input id="seatSearchIn" type="search" value="${seatSearch}" placeholder="${t('thi.seat_search_ph')}" style="max-width:220px;min-height:36px;padding:6px 10px">
           </div>
           <div class="thi-arrange-bar">
-            <select id="seatPat" aria-label="${t('thi.seat_pattern')}">${opts([['snake', tStr('thi.pat_snake')], ['row', tStr('thi.pat_row')], ['random', tStr('thi.pat_random')], ['interleave', tStr('thi.pat_interleave')]], 'snake')}</select>
-            <input id="seatVars" value="101, 102, 103, 104" aria-label="${t('thi.seat_variants')}" style="width:165px" placeholder="101, 102, 103, 104">
+            <select id="seatPat" aria-label="${t('thi.seat_pattern')}">${opts([['snake', tStr('thi.pat_snake')], ['row', tStr('thi.pat_row')], ['random', tStr('thi.pat_random')], ['interleave', tStr('thi.pat_interleave')]], ['snake', 'row', 'random', 'interleave'].includes(patUsed) ? patUsed : 'snake')}</select>
+            <input id="seatVars" value="${varsDefault}" aria-label="${t('thi.seat_variants')}" style="width:155px" placeholder="101, 102, 103, 104">
             <button type="button" class="btn pri min" data-a="arrangeSeats">${t('thi.seat_arrange')}</button>
+            <button type="button" class="btn min" data-a="assignVariantsOnly" title="Giữ nguyên chỗ ngồi, chỉ gán mã đề không trùng cạnh/trước sau/qua lối đi">Chỉ gán mã đề</button>
             ${seg([['shared', tStr('thi.seat_mode_shared')], ['per_session', tStr('thi.seat_mode_session')]], curTerm.seating_mode || 'shared', 'seatMode')}
             <small class="mut" style="margin-left:auto">${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</small>
           </div>
           ${zoomAisle !== null ? html`<div class="row mb"><button type="button" class="btn min pri" data-a="unzoomAisle">${t('thi.seat_zoom_all')}</button></div>` : (isCompact ? html`<p class="mut sm" style="margin-bottom:8px">${t('thi.seat_mobile_hint')}</p>` : '')}
+          <div class="thi-scroll-hint">← Kéo ngang trong khung để xem đủ ${colsN} dãy →</div>
           <div class="thi-room-canvas">
             ${!rotated ? stageHtml : ''}
-            <div class="tw"><div class="thi-aisles ${isCompact ? 'compact' : ''} ${zoomAisle !== null ? 'zoomed' : ''}" id="seatGrid" style="grid-template-columns:repeat(${zoomAisle !== null ? 1 : colsN},minmax(${isCompact ? '0' : '195px'},1fr))">${buildAisleBlocks(false)}</div></div>
+            <div class="tw thi-seat-tw"><div class="thi-aisles ${isCompact ? 'compact' : ''} ${zoomAisle !== null ? 'zoomed' : ''}" id="seatGrid" style="grid-template-columns:repeat(${zoomAisle !== null ? 1 : colsN},minmax(${isCompact ? '0' : '150px'},1fr))">${buildAisleBlocks(false)}</div></div>
             ${rotated ? stageHtml : ''}
           </div>
           <p class="mut sm mt" style="margin-bottom:0">${t('thi.seat_hint')}</p>` : html`<p class="mut">${t('thi.step_miss_rooms', { n: curTerm.steps[0].count })}</p>`}
@@ -1257,7 +1323,26 @@ export async function thiPage(m, a, qs) {
       termRoomsData = await api('examTermRooms', { term_id: curTerm.id });
       renderMain();
     },
-    goSeat: b => { try { sessionStorage.setItem('edumax-thi-room', b.dataset.i); } catch { } location.hash = `#/thi?tab=so-do&dot=${curTerm.id}&phong=${b.dataset.i}`; },
+    goSeat: b => {
+      const rid = b.dataset.i;
+      const firstSess = (getRoomSessionsMap()[rid] || [])[0] || '';
+      try { sessionStorage.setItem('edumax-thi-room', rid); if (firstSess) sessionStorage.setItem('edumax-thi-sess', firstSess); } catch { }
+      location.hash = `#/thi?tab=so-do&dot=${curTerm.id}&phong=${rid}${curTerm.seating_mode === 'per_session' && firstSess ? '&buoi=' + firstSess : ''}`;
+    },
+    goStep5Missing: () => {
+      const s5 = curTerm?.steps?.find(x => x.key === 'seating');
+      const rid = s5?.firstMissingRoomId || selRoomId || termRoomsData?.rooms?.[0]?.id || '';
+      const sid = s5?.firstMissingSessionId || (rid ? (getRoomSessionsMap()[rid] || [])[0] : '') || '';
+      location.hash = `#/thi?tab=so-do&dot=${curTerm.id}${rid ? '&phong=' + rid : ''}${curTerm.seating_mode === 'per_session' && sid ? '&buoi=' + sid : ''}`;
+    },
+    openCorrectSess: async b => {
+      selSessId = b.dataset.i || '';
+      pickedSeat = null; zoomAisle = null; undoStack = []; redoStack = [];
+      syncSeatUrl();
+      seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId });
+      if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
+      renderMain();
+    },
     expRooms: async () => { const r = await api('exportExamTermRooms', { term_id: curTerm.id }); dlXlsx(r); },
     printMenu: b => {
       const rooms = termRoomsData?.rooms || [], sess = termSessData?.sessions || [];
@@ -1271,8 +1356,28 @@ export async function thiPage(m, a, qs) {
         [tStr('thi.print_proctor'), () => checkPop(printProctorSchedule(curTerm, rooms))],
       ]);
     },
-    pickRoom: async b => { selRoomId = b.value; pickedSeat = null; zoomAisle = null; undoStack = []; redoStack = []; try { sessionStorage.setItem('edumax-thi-room', selRoomId); } catch { } seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); renderMain(); },
-    pickSess: async b => { selSessId = b.value; pickedSeat = null; zoomAisle = null; undoStack = []; redoStack = []; seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); renderMain(); },
+    pickRoom: async b => {
+      selRoomId = b.value; pickedSeat = null; zoomAisle = null; undoStack = []; redoStack = []; seatWarn = '';
+      if (curTerm.seating_mode === 'per_session') {
+        const rSess = getRoomSessionsMap()[selRoomId] || [];
+        if (rSess.length && !rSess.includes(selSessId)) selSessId = rSess[0];
+      }
+      syncSeatUrl();
+      seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId });
+      if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
+      renderMain();
+    },
+    pickSess: async b => {
+      selSessId = b.value; pickedSeat = null; zoomAisle = null; undoStack = []; redoStack = []; seatWarn = '';
+      if (curTerm.seating_mode === 'per_session') {
+        const sRooms = getSessionRoomsMap()[selSessId] || [];
+        if (sRooms.length && !sRooms.includes(selRoomId)) selRoomId = sRooms[0];
+      }
+      syncSeatUrl();
+      seatData = await api('examSeating', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId });
+      if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
+      renderMain();
+    },
     seatMode: async b => { await api('setExamSeatingMode', { term_id: curTerm.id, seating_mode: b.dataset.k }); reload(); },
     seatColor: b => { colorMode = b.dataset.k; renderMain(); },
     rotateSeat: () => { rotated = !rotated; renderMain(); },
@@ -1281,22 +1386,83 @@ export async function thiPage(m, a, qs) {
     toggleProjNames: b => { projShowNames = !!b.checked; renderMain(); },
     unzoomAisle: () => { zoomAisle = null; renderMain(); },
     arrangeSeats: async () => {
-      if (!selRoomId) return;
-      const runArr = async (confirmPub = false) => {
-        const r = await api('autoArrangeExamSeats', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId, pattern: $('#seatPat')?.value || 'snake', variants: $('#seatVars')?.value || '', confirm_published: confirmPub });
-        seatData = r; seatWarn = [r.capacityWarning, r.variantWarning].filter(Boolean).join(' '); pickedSeat = null; undoStack = []; redoStack = [];
-        toast(tStr('thi.saved'));
-        renderMain();
-      };
-      if (curTerm.status === 'published') confirm(tStr('thi.tab_seating'), tStr('thi.seat_pub_confirm'), tStr('thi.seat_arrange'), () => runArr(true));
-      else await runArr(false);
+      if (!selRoomId || seatData?.sessionMismatch) return;
+      const pattern = $('#seatPat')?.value || 'snake';
+      const variants = $('#seatVars')?.value || '';
+      let pv;
+      try {
+        pv = await api('autoArrangeExamSeats', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId, pattern, variants, preview: true });
+      } catch (e) { toast(e.message || tStr('common.error'), true); return; }
+      const sessObj = (termSessData?.sessions || []).find(s => s.id === selSessId);
+      modal({
+        title: `Xem trước xếp chỗ — ${pv.room_name}`,
+        okText: 'Lưu sơ đồ này',
+        body: html`
+          ${pv.isPublished ? html`<div class="note bad mb"><b>Đợt thi đã công bố!</b> Lưu sẽ đổi chỗ của <b>${pv.changedCount} học sinh</b> (giữ nguyên ${pv.lockedCount} em đã khóa chỗ).</div>` : ''}
+          <ul class="list">
+            <li><span>Phòng / Buổi</span><b>${pv.room_name}${sessObj ? ' · ' + formatSessionOption(sessObj) : ''}</b></li>
+            <li><span>Kiểu xếp</span><b>${PAT_LBL[pv.pattern] || pv.pattern}</b></li>
+            <li><span>Mã đề</span><b>${pv.variants.length ? pv.variants.join(', ') : 'Không gán'}</b></li>
+            <li><span>Sĩ số / Ghế khả dụng</span><b>${pv.totalStudents} / ${pv.usableCap} ghế</b></li>
+            <li><span>Số em đổi chỗ / Giữ khóa</span><b>${pv.changedCount} đổi chỗ · ${pv.lockedCount} giữ khóa</b></li>
+          </ul>
+          ${pv.variantWarning ? html`<div class="note warn mt">${pv.variantWarning}</div>` : ''}
+        `,
+        ok: async () => {
+          const r = await api('autoArrangeExamSeats', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId, pattern, variants, confirm_published: true });
+          if (r.beforeSnapshot?.length) { undoStack.push({ type: 'snapshot', room_id: selRoomId, session_id: selSessId, snapshot: r.beforeSnapshot }); redoStack = []; }
+          seatData = r;
+          if (r.term?.steps) curTerm.steps = r.term.steps;
+          seatWarn = [r.capacityWarning, r.variantWarning].filter(Boolean).join(' ');
+          pickedSeat = null;
+          toast(`Đã xếp chỗ ${r.room?.name || ''} (${r.changedCount ?? 0} em đổi chỗ). Có thể bấm Hoàn tác.`);
+          renderMain();
+        },
+      });
+    },
+    assignVariantsOnly: async () => {
+      if (!selRoomId || seatData?.sessionMismatch) return;
+      const variants = $('#seatVars')?.value || '';
+      let pv;
+      try {
+        pv = await api('assignExamVariantsOnly', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId, variants, preview: true });
+      } catch (e) { toast(e.message || tStr('common.error'), true); return; }
+      const sessObj = (termSessData?.sessions || []).find(s => s.id === selSessId);
+      modal({
+        title: `Xem trước gán mã đề — ${pv.room_name}`,
+        okText: 'Lưu mã đề (giữ nguyên chỗ)',
+        body: html`
+          ${pv.isPublished ? html`<div class="note warn mb"><b>Đợt thi đã công bố:</b> Giữ nguyên 100% chỗ ngồi, chỉ cập nhật mã đề cho <b>${pv.changedCount} em</b>.</div>` : ''}
+          <ul class="list">
+            <li><span>Phòng / Buổi</span><b>${pv.room_name}${sessObj ? ' · ' + formatSessionOption(sessObj) : ''}</b></li>
+            <li><span>Chỗ ngồi</span><b>Giữ nguyên 100% (0 em đổi chỗ)</b></li>
+            <li><span>Mã đề áp dụng</span><b>${pv.variants.join(', ')}</b></li>
+            <li><span>Số em được gán / cập nhật mã</span><b>${pv.changedCount} / ${pv.totalSeated} em</b></li>
+          </ul>
+          ${pv.variantWarning ? html`<div class="note warn mt">${pv.variantWarning}</div>` : html`<div class="note ok mt">✓ Đã kiểm tra: cùng bàn, trước sau và qua lối đi đều khác mã đề.</div>`}
+        `,
+        ok: async () => {
+          const r = await api('assignExamVariantsOnly', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId, variants, confirm_published: true });
+          if (r.beforeSnapshot?.length) { undoStack.push({ type: 'snapshot', room_id: selRoomId, session_id: selSessId, snapshot: r.beforeSnapshot }); redoStack = []; }
+          seatData = r;
+          if (r.term?.steps) curTerm.steps = r.term.steps;
+          seatWarn = r.variantWarning || '';
+          toast(`Đã gán mã đề cho ${r.room?.name || ''} (giữ nguyên chỗ ngồi).`);
+          renderMain();
+        },
+      });
     },
     undoSeat: async () => {
       const op = undoStack.pop();
       if (!op) return;
-      seatData = await api('swapExamSeats', { term_id: curTerm.id, room_id: op.room_id, session_id: op.session_id, seat_a: op.a, seat_b: op.b, ver: seatData?.room?.ver, confirm_published: curTerm.status === 'published' });
-      redoStack.push(op);
-      toast(tStr('thi.saved'));
+      if (op.type === 'snapshot') {
+        seatData = await api('restoreExamSeatingSnapshot', { term_id: curTerm.id, room_id: op.room_id, session_id: op.session_id, snapshot: op.snapshot });
+      } else {
+        seatData = await api('swapExamSeats', { term_id: curTerm.id, room_id: op.room_id, session_id: op.session_id, seat_a: op.a, seat_b: op.b, ver: seatData?.room?.ver, confirm_published: curTerm.status === 'published' });
+        redoStack.push(op);
+      }
+      if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
+      toast('Đã hoàn tác sơ đồ chỗ ngồi.');
       renderMain();
     },
     redoSeat: async () => {
@@ -1304,14 +1470,15 @@ export async function thiPage(m, a, qs) {
       if (!op) return;
       seatData = await api('swapExamSeats', { term_id: curTerm.id, room_id: op.room_id, session_id: op.session_id, seat_a: op.a, seat_b: op.b, ver: seatData?.room?.ver, confirm_published: curTerm.status === 'published' });
       undoStack.push(op);
+      if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
       toast(tStr('thi.saved'));
       renderMain();
     },
     printSeatMenu: b => {
-      if (!seatData?.room) return;
+      if (!seatData?.room || seatData?.sessionMismatch) return;
       const rmFull = (termRoomsData?.rooms || []).find(x => x.id === seatData.room.id) || seatData.room;
       const sess = (termSessData?.sessions || []).find(s => s.id === selSessId) || termSessData?.sessions?.[0];
-      const sessLbl = sess ? `${sess.subject_name} · ${sess.exam_date} ${sess.start_time}` : '';
+      const sessLbl = sess ? formatSessionOption(sess) : '';
       const checkPop = ok => { if (!ok) toast(tStr('thi.popup_blocked'), true); };
       menu(b, [
         [tStr('thi.print_seat_door'), () => checkPop(printSeatingChart(curTerm, rmFull, seatData.seats, { sessionLabel: sessLbl, mode: 'door' }))],

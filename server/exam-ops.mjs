@@ -33,6 +33,15 @@ run(`CREATE TABLE IF NOT EXISTS exam_terms(
   updated INTEGER NOT NULL,
   published_at INTEGER
 )`);
+run(`CREATE TABLE IF NOT EXISTS exam_seating_meta(
+  term_id TEXT NOT NULL REFERENCES exam_terms(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL DEFAULT '',
+  room_id TEXT NOT NULL REFERENCES exam_term_rooms(id) ON DELETE CASCADE,
+  pattern_used TEXT NOT NULL DEFAULT '',
+  variants_used TEXT NOT NULL DEFAULT '',
+  updated INTEGER NOT NULL,
+  PRIMARY KEY(term_id, session_id, room_id)
+)`);
 run(`CREATE TABLE IF NOT EXISTS exam_term_students(
   term_id TEXT NOT NULL REFERENCES exam_terms(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -197,23 +206,137 @@ export function termOf(u, termId) {
   return r;
 }
 
+/* ---------- Nối phòng với đúng buổi thi theo lớp dự thi ---------- */
+export function roomSessionLinks(termId) {
+  const rooms = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', termId);
+  const sessions = all('SELECT * FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date, start_time', termId);
+  const baseRows = all(`SELECT rs.room_id, ts.class_id, c.grade
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE rs.term_id=? AND rs.session_id=''`, termId);
+  const existingSessPairs = new Set(
+    all("SELECT DISTINCT room_id, session_id FROM exam_term_room_students WHERE term_id=? AND session_id<>''", termId)
+      .map(r => `${r.room_id}|${r.session_id}`)
+  );
+  const roomClassMap = new Map(rooms.map(r => [r.id, new Set()]));
+  const roomGradeMap = new Map(rooms.map(r => [r.id, new Set()]));
+  for (const r of baseRows) {
+    if (r.class_id && roomClassMap.has(r.room_id)) roomClassMap.get(r.room_id).add(String(r.class_id));
+    if (r.grade != null && roomGradeMap.has(r.room_id)) roomGradeMap.get(r.room_id).add(Number(r.grade));
+  }
+  const roomSessionsMap = {};
+  const sessionRoomsMap = {};
+  for (const r of rooms) roomSessionsMap[r.id] = [];
+  for (const s of sessions) sessionRoomsMap[s.id] = [];
+
+  for (const s of sessions) {
+    const scope = s.scope === 'class' ? 'class' : 'common';
+    const sCls = new Set(J(s.class_ids, []).map(String));
+    for (const r of rooms) {
+      let match = false;
+      if (existingSessPairs.has(`${r.id}|${s.id}`)) {
+        match = true;
+      } else if (scope === 'class') {
+        const rCls = roomClassMap.get(r.id);
+        for (const cid of sCls) if (rCls?.has(cid)) { match = true; break; }
+      } else {
+        // Thi chung: mọi phòng trong đợt đều thi buổi này (nếu buổi giới hạn khối thì kiểm theo khối)
+        const rGrd = roomGradeMap.get(r.id);
+        match = !s.grade || !rGrd?.size || rGrd.has(Number(s.grade));
+      }
+      if (match) {
+        roomSessionsMap[r.id].push(s.id);
+        sessionRoomsMap[s.id].push(r.id);
+      }
+    }
+  }
+  return { roomSessionsMap, sessionRoomsMap, rooms, sessions, roomClassMap };
+}
+
 /* ---------- Tiến độ 5 bước của một đợt thi ---------- */
 export function termSteps(termId) {
+  const termRow = one('SELECT seating_mode FROM exam_terms WHERE id=?', termId);
+  const seatingMode = termRow?.seating_mode || 'shared';
   const students = all('SELECT user_id, sbd FROM exam_term_students WHERE term_id=? AND removed=0', termId);
-  const sessions = all('SELECT id FROM exam_term_sessions WHERE term_id=?', termId);
-  const rooms = all('SELECT id, capacity FROM exam_term_rooms WHERE term_id=?', termId);
-  const seated = all("SELECT DISTINCT user_id FROM exam_term_room_students WHERE term_id=? AND session_id='' AND seat_no IS NOT NULL", termId);
+  const sessions = all('SELECT id, scope, class_ids, grade FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date, start_time', termId);
+  const rooms = all('SELECT id, capacity FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', termId);
   const inRoom = all("SELECT DISTINCT user_id FROM exam_term_room_students WHERE term_id=? AND session_id=''", termId);
   const missingSbd = students.filter(s => !s.sbd).length;
   const totalCap = rooms.reduce((a, r) => a + (Number(r.capacity) || 0), 0);
   const missingRoom = Math.max(0, students.length - inRoom.length);
-  const missingSeat = Math.max(0, students.length - seated.length);
+
+  // Bước 5: đếm chính xác theo từng phòng & buổi, tách riêng Chỗ ngồi và Mã đề
+  let totalExpected = 0, seatedTotal = 0, codedTotal = 0;
+  let firstMissingRoomId = '', firstMissingSessionId = '';
+
+  if (seatingMode === 'per_session' && sessions.length && rooms.length) {
+    const { roomSessionsMap } = roomSessionLinks(termId);
+    const sessById = new Map(sessions.map(s => [s.id, s]));
+    const baseByRoom = new Map();
+    for (const r of all(`SELECT rs.room_id, rs.user_id, rs.seat_no, rs.variant_code, ts.class_id
+      FROM exam_term_room_students rs
+      JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+      WHERE rs.term_id=? AND rs.session_id=''`, termId)) {
+      if (!baseByRoom.has(r.room_id)) baseByRoom.set(r.room_id, []);
+      baseByRoom.get(r.room_id).push(r);
+    }
+    const perPair = new Map();
+    for (const r of all(`SELECT rs.room_id, rs.session_id, rs.user_id, rs.seat_no, rs.variant_code
+      FROM exam_term_room_students rs
+      JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+      WHERE rs.term_id=? AND rs.session_id<>''`, termId)) {
+      const k = `${r.room_id}|${r.session_id}`;
+      if (!perPair.has(k)) perPair.set(k, []);
+      perPair.get(k).push(r);
+    }
+    for (const rm of rooms) {
+      const sids = roomSessionsMap[rm.id] || [];
+      for (const sid of sids) {
+        const sObj = sessById.get(sid);
+        const sCls = sObj?.scope === 'class' ? new Set(J(sObj.class_ids, []).map(String)) : null;
+        const k = `${rm.id}|${sid}`;
+        let pairRows = perPair.get(k);
+        if (!pairRows) {
+          pairRows = (baseByRoom.get(rm.id) || []).filter(r => !sCls || (r.class_id && sCls.has(String(r.class_id))));
+        }
+        const exp = pairRows.length;
+        const st = pairRows.filter(x => x.seat_no != null).length;
+        const cd = pairRows.filter(x => x.seat_no != null && String(x.variant_code || '').trim() !== '').length;
+        totalExpected += exp;
+        seatedTotal += st;
+        codedTotal += cd;
+        if (!firstMissingRoomId && (st < exp || cd < exp)) {
+          firstMissingRoomId = rm.id;
+          firstMissingSessionId = sid;
+        }
+      }
+    }
+  } else {
+    const baseAll = all(`SELECT rs.room_id, rs.user_id, rs.seat_no, rs.variant_code
+      FROM exam_term_room_students rs
+      JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+      WHERE rs.term_id=? AND rs.session_id=''`, termId);
+    totalExpected = students.length;
+    seatedTotal = baseAll.filter(x => x.seat_no != null).length;
+    codedTotal = baseAll.filter(x => x.seat_no != null && String(x.variant_code || '').trim() !== '').length;
+    for (const rm of rooms) {
+      const rRows = baseAll.filter(x => x.room_id === rm.id);
+      if (rRows.some(x => x.seat_no == null || !String(x.variant_code || '').trim())) {
+        firstMissingRoomId = rm.id;
+        break;
+      }
+    }
+  }
+
+  const missingSeat = Math.max(0, totalExpected - seatedTotal);
+  const missingCode = Math.max(0, totalExpected - codedTotal);
   return [
     { key: 'students', ok: students.length > 0, count: students.length, missing: students.length ? 0 : 1 },
     { key: 'schedule', ok: sessions.length > 0, count: sessions.length, missing: sessions.length ? 0 : 1 },
     { key: 'sbd', ok: students.length > 0 && missingSbd === 0, count: students.length - missingSbd, missing: missingSbd },
     { key: 'rooms', ok: students.length > 0 && rooms.length > 0 && missingRoom === 0 && totalCap >= students.length, count: rooms.length, missing: missingRoom, shortSeats: Math.max(0, students.length - totalCap) },
-    { key: 'seating', ok: students.length > 0 && missingSeat === 0, count: seated.length, missing: missingSeat },
+    { key: 'seating', ok: totalExpected > 0 && missingSeat === 0 && missingCode === 0, count: seatedTotal, total: totalExpected, coded: codedTotal, missing: missingSeat, missingCode, firstMissingRoomId, firstMissingSessionId },
   ];
 }
 
@@ -495,9 +618,12 @@ export function listTermSessions(u, d) {
       class_names: cids.map(id => clsMap.get(id)).filter(Boolean),
     };
   });
+  const links = roomSessionLinks(term.id);
   return {
     term: hydrateTerm(term),
     sessions,
+    room_sessions: links.roomSessionsMap,
+    session_rooms: links.sessionRoomsMap,
     conflicts: detectConflicts(term.id),
   };
 }
@@ -1450,6 +1576,7 @@ export function listTermRooms(u, d) {
     if (lastN < Math.ceil(firstN * 0.6)) suggestBalance = true;
   }
   const { hasPerClass, perClassOnly } = termPerClassInfo(term.id);
+  const links = roomSessionLinks(term.id);
   return {
     term: hydrateTerm(term),
     rooms: hydrated,
@@ -1458,6 +1585,8 @@ export function listTermRooms(u, d) {
     suggestBalance,
     hasPerClass,
     perClassOnly,
+    room_sessions: links.roomSessionsMap,
+    session_rooms: links.sessionRoomsMap,
     warnings: roomWarnings(term.id),
     proctors: listProctors(u),
   };
@@ -1933,7 +2062,41 @@ export function getSeating(u, d) {
   const term = termOf(u, d.term_id);
   const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
   if (!room) DENY();
+  const links = roomSessionLinks(term.id);
   const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  const roomValidSessions = links.roomSessionsMap[room.id] || [];
+  const uCap = usableCap(room);
+
+  // Kiểm tra phòng có thi buổi đang chọn không (ở chế độ sơ đồ theo từng buổi)
+  if (term.seating_mode === 'per_session' && sid && links.sessions.length && !roomValidSessions.includes(sid)) {
+    return {
+      term: hydrateTerm(term),
+      session_id: sid,
+      sessionMismatch: true,
+      suggestedSessionId: roomValidSessions[0] || '',
+      room_sessions: links.roomSessionsMap,
+      session_rooms: links.sessionRoomsMap,
+      room: {
+        ...room,
+        broken_seats: J(room.broken_seats, []),
+        broken_desks: J(room.broken_desks, []),
+        door_pos: room.door_pos || 'right',
+        desk_pos: room.desk_pos || 'left',
+        ver: Number(room.ver) || 1,
+        usable_capacity: uCap,
+        is_support: !!room.is_support,
+      },
+      seats: [],
+      overCapacity: 0,
+      variantConflictSeats: [],
+      mixedClasses: false,
+      classNamesInRoom: [],
+      patternUsed: '',
+      variantsUsed: '',
+      attendanceCounts: { present: 0, absent: 0, late: 0, unmarked: 0, total: 0 },
+    };
+  }
+
   if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
   const rows = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, rs.locked, rs.attendance, rs.att_note,
     ts.sbd, u.name, c.name class_name
@@ -1943,14 +2106,18 @@ export function getSeating(u, d) {
     LEFT JOIN classes c ON c.id=ts.class_id
     WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?
     ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, sid, room.id);
-  const uCap = usableCap(room);
   const overCapacity = Math.max(0, rows.length - uCap);
   const variantConflictSeats = findVariantConflicts(room, rows);
   const classNamesInRoom = [...new Set(rows.map(r => r.class_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   const mixedClasses = classNamesInRoom.length > 1;
+  const meta = one('SELECT pattern_used, variants_used FROM exam_seating_meta WHERE term_id=? AND session_id=? AND room_id=?', term.id, sid, room.id);
   return {
     term: hydrateTerm(term),
     session_id: sid,
+    sessionMismatch: false,
+    suggestedSessionId: roomValidSessions[0] || '',
+    room_sessions: links.roomSessionsMap,
+    session_rooms: links.sessionRoomsMap,
     room: {
       ...room,
       broken_seats: J(room.broken_seats, []),
@@ -1966,25 +2133,32 @@ export function getSeating(u, d) {
     variantConflictSeats,
     mixedClasses,
     classNamesInRoom,
+    patternUsed: meta?.pattern_used || '',
+    variantsUsed: meta?.variants_used || '',
     attendanceCounts: attendanceSummary(rows),
   };
 }
 
-/** Xếp chỗ tự động theo 4 kiểu (snake/row/random/interleave) + mỗi bàn 1 em trước, thừa ngồi đôi từ bàn đầu xuống + mã đề gắn chỗ. */
+/** Xếp chỗ tự động theo 4 kiểu (snake/row/random/interleave) + hỗ trợ xem trước (preview) + Hoàn tác + giữ khóa chỗ. */
 export function autoArrangeSeats(u, d) {
   const term = termOf(u, d.term_id);
-  if (term.status === 'published' && d.confirm_published !== true) {
+  const preview = d.preview === true;
+  if (!preview && term.status === 'published' && d.confirm_published !== true) {
     throw new E('Đợt thi đã công bố — xác nhận trước khi thay đổi sơ đồ chỗ ngồi.', 400, 'published_locked');
   }
   const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
   if (!room) DENY();
+  const links = roomSessionLinks(term.id);
   const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (term.seating_mode === 'per_session' && sid && links.sessions.length && !(links.roomSessionsMap[room.id] || []).includes(sid)) {
+    throw new E('Phòng này không thi buổi này — hãy chọn đúng buổi của phòng trước khi xếp chỗ.', 400, 'session_mismatch');
+  }
   if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
   const pattern = ['snake', 'row', 'column', 'random', 'interleave'].includes(d.pattern) ? d.pattern : 'snake';
   const variants = (Array.isArray(d.variants) ? d.variants : String(d.variants || '').split(/[,\s;]+/)).map(x => String(x || '').trim()).filter(Boolean);
 
-  const rowsN = Number(room.rows_n) || 5, spd = Number(room.seats_per_desk) || 2;
-  const stus = all(`SELECT rs.user_id, rs.seat_no, rs.locked, ts.sbd, ts.sbd_num, ts.class_id, u.name
+  const rowsN = Number(room.rows_n) || 6, spd = Number(room.seats_per_desk) || 2;
+  const stus = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, rs.locked, ts.sbd, ts.sbd_num, ts.class_id, u.name
     FROM exam_term_room_students rs
     JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
     JOIN users u ON u.id=rs.user_id
@@ -1992,6 +2166,14 @@ export function autoArrangeSeats(u, d) {
 
   const uCap = usableCap(room);
   const overCapacity = Math.max(0, stus.length - uCap);
+  if (overCapacity > 0) {
+    throw new E(`Phòng ${uCap} ghế khả dụng, có ${stus.length} em (thừa ${overCapacity} em) — hãy tách bớt học sinh sang phòng khác hoặc sửa sức chứa trước khi xếp chỗ.`, 400, 'over_capacity');
+  }
+  if (!stus.length) {
+    throw new E('Phòng này chưa có học sinh trong buổi đang chọn.', 400, 'empty_room');
+  }
+
+  const beforeSnapshot = stus.map(s => ({ user_id: s.user_id, seat_no: s.seat_no, variant_code: s.variant_code || '', locked: !!s.locked }));
   const lockedSeats = new Set(stus.filter(s => s.locked && s.seat_no).map(s => Number(s.seat_no)));
   const freeStus = stus.filter(s => !(s.locked && s.seat_no));
   const seatOrder = selectSeatsForRoom(room, freeStus.length, lockedSeats, pattern);
@@ -2012,30 +2194,150 @@ export function autoArrangeSeats(u, d) {
   }
 
   const seatToUser = new Map();
+  const oldSeatByUser = new Map(stus.map(s => [s.user_id, s.seat_no == null ? null : Number(s.seat_no)]));
   for (const s of stus) if (s.locked && s.seat_no) seatToUser.set(Number(s.seat_no), s.user_id);
   for (let i = 0; i < freeStus.length && i < seatOrder.length; i++) seatToUser.set(seatOrder[i], freeStus[i].user_id);
 
-  tx(() => {
-    for (const s of freeStus) run('UPDATE exam_term_room_students SET seat_no=NULL,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', '', term.id, sid, room.id, s.user_id);
-    for (const [no, uid2] of seatToUser) {
-      const vc = variantForSeat(no, rowsN, spd, variants);
-      run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', no, vc, term.id, sid, room.id, uid2);
-    }
-    run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', now(), room.id);
-  });
-
-  const out = getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid });
+  const proposedRows = [];
+  let changedCount = 0;
+  for (const [no, uid2] of seatToUser) {
+    const vc = variantForSeat(no, rowsN, spd, variants);
+    proposedRows.push({ user_id: uid2, seat_no: no, variant_code: vc });
+    if (oldSeatByUser.get(uid2) !== no) changedCount++;
+  }
+  const conflicts = findVariantConflicts(room, proposedRows);
   let variantWarning = '';
-  if (variants.length && out.variantConflictSeats.length) {
-    variantWarning = `Cảnh báo: có ${out.variantConflictSeats.length} chỗ trùng mã đề với chỗ ngồi cạnh/trước sau (cần đủ 4 mã đề).`;
+  if (variants.length && conflicts.length) {
+    variantWarning = `Cảnh báo: có ${conflicts.length} chỗ trùng mã đề với chỗ ngồi cạnh/trước sau (cần đủ 4 mã đề).`;
   } else if (variants.length === 1) {
     variantWarning = 'Chỉ có 1 mã đề — không thể tránh trùng mã giữa các em ngồi cạnh nhau.';
   } else if (variants.length > 0 && variants.length < 4 && stus.length > 1) {
     variantWarning = `Đang dùng ${variants.length} mã đề (khuyên dùng 4 mã để tách cả hàng chéo).`;
   }
-  const capacityWarning = overCapacity > 0 ? `Phòng quá sức chứa: thừa ${overCapacity} học sinh so với ${uCap} chỗ khả dụng.` : '';
+
+  if (preview) {
+    return {
+      preview: true,
+      room_id: room.id,
+      room_name: room.name,
+      session_id: sid,
+      pattern,
+      variants,
+      totalStudents: stus.length,
+      usableCap: uCap,
+      changedCount,
+      lockedCount: lockedSeats.size,
+      conflictCount: conflicts.length,
+      variantWarning,
+      isPublished: term.status === 'published',
+    };
+  }
+
+  const t = now();
+  tx(() => {
+    for (const s of freeStus) run('UPDATE exam_term_room_students SET seat_no=NULL,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', '', term.id, sid, room.id, s.user_id);
+    for (const p of proposedRows) {
+      run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', p.seat_no, p.variant_code, term.id, sid, room.id, p.user_id);
+    }
+    run(`INSERT INTO exam_seating_meta(term_id,session_id,room_id,pattern_used,variants_used,updated) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(term_id,session_id,room_id) DO UPDATE SET pattern_used=excluded.pattern_used, variants_used=excluded.variants_used, updated=excluded.updated`,
+      term.id, sid, room.id, pattern, variants.join(', '), t);
+    run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', t, room.id);
+  });
+
+  const out = getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid });
   auditTerm(term.id, u, 'xếp chỗ ngồi', `${room.name} (${pattern}${variants.length ? ', mã ' + variants.join('/') : ''})`);
-  return { ...out, variantWarning, capacityWarning };
+  return { ...out, variantWarning, capacityWarning: '', changedCount, beforeSnapshot };
+}
+
+/** Chỉ gán mã đề — GIỮ NGUYÊN 100% chỗ ngồi hiện có. */
+export function assignVariantsOnly(u, d) {
+  const term = termOf(u, d.term_id);
+  const preview = d.preview === true;
+  if (!preview && term.status === 'published' && d.confirm_published !== true) {
+    throw new E('Đợt thi đã công bố — xác nhận trước khi gán lại mã đề.', 400, 'published_locked');
+  }
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
+  if (!room) DENY();
+  const links = roomSessionLinks(term.id);
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (term.seating_mode === 'per_session' && sid && links.sessions.length && !(links.roomSessionsMap[room.id] || []).includes(sid)) {
+    throw new E('Phòng này không thi buổi này — hãy chọn đúng buổi của phòng.', 400, 'session_mismatch');
+  }
+  if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
+  const variants = (Array.isArray(d.variants) ? d.variants : String(d.variants || '').split(/[,\s;]+/)).map(x => String(x || '').trim()).filter(Boolean);
+  if (!variants.length) throw new E('Nhập ít nhất 1 mã đề (ví dụ: 101, 102, 103, 104).');
+
+  const rowsN = Number(room.rows_n) || 6, spd = Number(room.seats_per_desk) || 2;
+  const stus = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, rs.locked
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?`, term.id, sid, room.id);
+  const seated = stus.filter(s => s.seat_no != null);
+  if (!seated.length) throw new E('Phòng này chưa có học sinh nào được xếp chỗ để gán mã đề.');
+
+  const beforeSnapshot = stus.map(s => ({ user_id: s.user_id, seat_no: s.seat_no, variant_code: s.variant_code || '', locked: !!s.locked }));
+  const proposed = seated.map(s => ({
+    user_id: s.user_id,
+    seat_no: Number(s.seat_no),
+    old_code: s.variant_code || '',
+    variant_code: variantForSeat(Number(s.seat_no), rowsN, spd, variants),
+  }));
+  const changedCount = proposed.filter(p => p.old_code !== p.variant_code).length;
+  const conflicts = findVariantConflicts(room, proposed);
+  let variantWarning = '';
+  if (conflicts.length) variantWarning = `Cảnh báo: có ${conflicts.length} chỗ trùng mã đề với chỗ ngồi cạnh/trước sau (cần đủ 4 mã đề).`;
+  else if (variants.length < 4 && seated.length > 1) variantWarning = `Đang dùng ${variants.length} mã đề (khuyên dùng 4 mã để tách cả hàng chéo).`;
+
+  if (preview) {
+    return {
+      preview: true,
+      room_id: room.id,
+      room_name: room.name,
+      session_id: sid,
+      variants,
+      totalSeated: seated.length,
+      changedCount,
+      conflictCount: conflicts.length,
+      variantWarning,
+      isPublished: term.status === 'published',
+    };
+  }
+
+  const t = now();
+  tx(() => {
+    for (const p of proposed) {
+      run('UPDATE exam_term_room_students SET variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', p.variant_code, term.id, sid, room.id, p.user_id);
+    }
+    const prevMeta = one('SELECT pattern_used FROM exam_seating_meta WHERE term_id=? AND session_id=? AND room_id=?', term.id, sid, room.id);
+    run(`INSERT INTO exam_seating_meta(term_id,session_id,room_id,pattern_used,variants_used,updated) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(term_id,session_id,room_id) DO UPDATE SET variants_used=excluded.variants_used, updated=excluded.updated`,
+      term.id, sid, room.id, prevMeta?.pattern_used || '', variants.join(', '), t);
+    run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', t, room.id);
+  });
+  const out = getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid });
+  auditTerm(term.id, u, 'gán mã đề giữ nguyên chỗ', `${room.name} (${variants.join('/')})`);
+  return { ...out, variantWarning, changedCount, beforeSnapshot };
+}
+
+/** Hoàn tác nhanh về ảnh chụp trước khi xếp chỗ hoặc gán mã đề. */
+export function restoreSeatingSnapshot(u, d) {
+  const term = termOf(u, d.term_id);
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
+  if (!room) DENY();
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  const snap = Array.isArray(d.snapshot) ? d.snapshot : [];
+  if (!snap.length) throw new E('Không có dữ liệu để hoàn tác.');
+  const t = now();
+  tx(() => {
+    for (const item of snap) {
+      run('UPDATE exam_term_room_students SET seat_no=?, variant_code=?, locked=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?',
+        item.seat_no == null ? null : Number(item.seat_no), String(item.variant_code || ''), item.locked ? 1 : 0, term.id, sid, room.id, String(item.user_id));
+    }
+    run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', t, room.id);
+  });
+  auditTerm(term.id, u, 'hoàn tác sơ đồ', room.name);
+  return getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid });
 }
 
 /** Đổi chỗ ngồi: MÃ ĐỀ GẮN VỚI CHỖ (không đổi mã đề của ghế), hỗ trợ chống ghi đè đồng thời (ver). */
@@ -2073,6 +2375,9 @@ export function swapSeats(u, d) {
   tx(() => {
     if (ra) run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', b, varForB, term.id, sid, room.id, ra.user_id);
     if (rb) run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', a, varForA, term.id, sid, room.id, rb.user_id);
+    run(`INSERT INTO exam_seating_meta(term_id,session_id,room_id,pattern_used,variants_used,updated) VALUES(?,?,?,?,?,?)
+      ON CONFLICT(term_id,session_id,room_id) DO UPDATE SET pattern_used='manual', updated=excluded.updated`,
+      term.id, sid, room.id, 'manual', '', now());
     run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', now(), room.id);
   });
   auditTerm(term.id, u, 'đổi chỗ ngồi', `${room.name}: chỗ ${a} ↔ ${b}`);
