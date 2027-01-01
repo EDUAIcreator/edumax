@@ -120,8 +120,10 @@ function essayDays(userId) {
 /** Ngày đủ điều kiện nhờ ôn câu sai: ôn đủ 5 câu đến hạn, hoặc ôn hết số câu
  * đến hạn nếu hôm đó còn ít hơn 5. Số câu đến hạn của một ngày được dựng lại
  * chính xác: câu đã ôn hôm đó + câu ôn muộn hơn mà hạn lúc ôn vẫn <= ngày đó
- * + câu vẫn đang đến hạn (chưa thuộc, hạn <= ngày đó). */
-function mistakeDays(userId) {
+ * + câu vẫn đang đến hạn (chưa thuộc, hạn <= ngày đó).
+ * (export để mục 3 — Nhiệm vụ mỗi ngày — dùng chung luật tính chuỗi: ôn đủ
+ * câu đến hạn trong ngày thì nhiệm vụ "Ôn câu sai" xong.) */
+export function mistakeDays(userId) {
   const revs = all(`SELECT mistake_id,due,at FROM mistake_reviews WHERE user_id=?`, userId);
   const byDay = new Map();
   for (const r of revs) { const d = vnDay(r.at); (byDay.get(d) || byDay.set(d, new Set()).get(d)).add(r.mistake_id); }

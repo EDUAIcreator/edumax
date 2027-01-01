@@ -19,6 +19,8 @@ import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { examToDocx, simpleDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word; simpleDocx: bảng đáp án + phiếu trả lời (Trộn đề)
 import { scanText } from './formula.mjs';
 import { streakSummary, recordMistakeReview, isDay, celebrationInfo, streakPageData, sanitizeStreakPrefs, sanitizePace, sweepStreakReminders, recordActivity, vnDay } from './streak.mjs';
+/* --- Chuỗi học tập (mục 3): Nhiệm vụ mỗi ngày (server/tasks.mjs). --- */
+import { tasksFor, swapTask } from './tasks.mjs';
 import { treeFor, listTrees, saveTopic, deleteTopic, saveReq, deleteReq, setPrereq, delPrereq, rowsToRecords, importRecords, parseCsv as parseKCsv, linkItems, unlinkItems, linksFor, examsForReq, studentMap, skipTask, classMastery } from './knowledge.mjs';
 import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendance, studentDetail, nudgeStudents, teacherAttention, myActivity, everLoggedIn } from './activity.mjs';
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
@@ -1049,7 +1051,6 @@ function contestRows(u, where, ...p) {
 }
 function best(cid) { const rows = all("SELECT a.user_id,a.set_id,max(a.score) s FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NOT NULL GROUP BY a.user_id,a.set_id", cid), v = rows.map(r => r.s).filter(x => x !== null).sort((a, b) => a - b), n = v.length; return { users: new Set(rows.map(r => r.user_id)).size, avg: n ? v.reduce((a, b) => a + b, 0) / n : null, median: n ? (v[(n - 1) >> 1] + v[n >> 1]) / 2 : null, max: n ? v[n - 1] : null, min: n ? v[0] : null, scores: v }; }
 def('contests', ANY, u => { sweep(); return u.role === 'student' ? contestRows(u, "(c.id IN (SELECT contest_id FROM contest_classes WHERE class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active')) OR c.class_id IN (SELECT class_id FROM members WHERE user_id=? AND status='active') OR c.id IN (SELECT s.contest_id FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.user_id=? AND a.kind='contest'))", u.id, u.id, u.id) : contestRows(u, adm(u) ? '1=1 OR c.owner=?' : 'c.owner=?', u.id); });
-def('contest', T, (u, d) => { const c = own(u, 'contests', d.id); return { id: c.id, title: c.title, sets: all('SELECT id,title,content FROM sets WHERE contest_id=? ORDER BY pos', c.id) }; });
 /** Một hàm máy chủ chung — danh sách bài đang mở của học sinh (Mở đề,
  * 28/12). Dùng chung cho `home`, `todayData` (qua `home`), `classOverview`,
  * `#/ky-thi` (qua `contests` + trường `group`/`attemptsLeft` ở contestRows).
@@ -1909,6 +1910,11 @@ def('streakCelebrate', 's', u => {
 /* --- Chuỗi học tập (phần 4): dữ liệu "Trang chuỗi của em" — lịch tháng,
    bộ sưu tập huy hiệu, lựa chọn màu thẻ/phụ kiện. `month` là YYYY-MM. --- */
 def('streakPage', 's', (u, d) => streakPageData(u.id, d?.month));
+/* --- Chuỗi học tập (mục 3): Nhiệm vụ mỗi ngày — 3 việc nhỏ theo tình hình
+ * của em; hoàn thành chỉ tính khi việc học thật xảy ra (server/tasks.mjs).
+ * Đổi 1 nhiệm vụ được 1 lần/ngày. --- */
+def('dailyTasks', 's', u => tasksFor(u.id));
+def('taskSwap', 's', (u, d) => swapTask(u.id, d.slot));
 def('studentStreak', 'ta', (u, d) => {
   const t = one(`SELECT * FROM users WHERE id=? AND role='student'`, d.user_id); if (!t) deny();
   if (!adm(u) && !one(`SELECT 1 FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.teacher_id=?`, t.id, u.id)) deny();

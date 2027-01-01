@@ -1152,3 +1152,25 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 .kl-hist .card{margin-bottom:12px}
 @media(max-width:480px){.lh-bulkbar{position:static}.lh-sel{top:6px;left:6px}}
 /* ================= Điều chỉnh khối lớp (tính năng 1, 28/12) — hết ================= */
+/* ================= Nhiệm vụ mỗi ngày (mục 3 chuỗi học tập) — bắt đầu ================= */
+/* Hình vẽ phẳng, bo mềm, xanh biển / san hô / vàng nắng. Chỉ chuyển động
+ * bằng transform và opacity (không có animation chạy liên tục ở đây). */
+.task-card h2{margin:0}
+.task-prog{margin:12px 0 4px}
+.task-prog i{background:#ffb52e}
+.task-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.task-item{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.task-item.done{border-color:var(--ok);background:var(--oks)}
+.task-ic{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:var(--mut);border:2px solid var(--line);margin-top:1px}
+.task-item.done .task-ic{color:var(--on);background:var(--ok);border-color:var(--ok)}
+.task-item .grow{min-width:0;flex:1}
+.task-item .grow b{display:block;overflow-wrap:anywhere;font-size:15.5px}
+.task-item .grow small{display:block;margin-top:2px}
+.task-item.done .grow b{color:var(--mut);text-decoration:line-through;text-decoration-thickness:1px}
+.task-acts{display:flex;flex-direction:column;gap:6px;align-items:flex-end;flex:none}
+.task-go{min-height:36px}
+.task-done-mark{color:var(--ok);font-weight:700;white-space:nowrap;padding:8px 2px}
+.task-swap-note{margin:12px 0 0}
+.task-alldone{margin:12px 0 0;font-weight:700;color:var(--ok)}
+@media(max-width:480px){.task-item{flex-wrap:wrap}.task-acts{flex-direction:row;width:100%;justify-content:flex-end}}
+/* ================= Nhiệm vụ mỗi ngày (mục 3 chuỗi học tập) — hết ================= */

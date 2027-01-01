@@ -16,6 +16,9 @@ import { avatarSvg } from './golden.js'; // --- Bảng Chăm học (phần 4): �
 /* --- Chuỗi học tập (mục 2): thẻ cá heo dùng chung với trang Tổng quan — số
    lấy từ action `streak` riêng, một nguồn tính duy nhất (server/streak.mjs). --- */
 import { streakCardHtml } from './streak-ui.js';
+/* --- Chuỗi học tập (mục 3): thẻ "Nhiệm vụ hôm nay" — 3 việc nhỏ do máy chủ
+   chọn theo tình hình của em, hoàn thành chỉ tính khi việc học thật xảy ra. --- */
+import { tasksCardHtml } from './tasks-ui.js';
 const GO = h => location.hash = h;
 const WD = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 /* Thứ trong tuần: giữ chuỗi máy chủ ở chế độ VI (khớp đúng), chỉ tính lại ở chế độ EN. */
@@ -58,6 +61,11 @@ const streakBlock = s => {
   return raw(streakCardHtml(s, 'span-r'));
 };
 
+/* (e2) Nhiệm vụ mỗi ngày (mục 3): thẻ riêng dưới thẻ chuỗi, cùng cột phải.
+ * Chỉ hiện ở trang Hôm nay — đang làm bài thi (#/lam-bai) là trang khác nên
+ * không bao giờ hiện trong phòng thi. Số liệu từ action `dailyTasks`. */
+const tasksBlock = tk => raw(tasksCardHtml(tk));
+
 /* (g) Chủ đề nên luyện — ẩn khi chưa đủ dữ liệu. */
 const weakCard = topics => !topics?.length ? '' : html`<section class="card span-l"><h2>${t('daily.weak_topics')}</h2><ul class="list today-daily">${topics.map(tp => html`<li><div class="grow"><b lang="vi" data-user-content>${tp.name}</b><span class="sub">${t('daily.weak_meta', { subject: esc(tp.subject), grade: tp.grade, correct: tp.correct, total: tp.total, pct: Math.round(tp.correct / tp.total * 100) })}</span><div class="prog"><i style="width:${Math.round(tp.correct / tp.total * 100)}%"></i></div></div><button class="btn min pri" data-a="practice" data-req="${tp.req_id}">${t('daily.practice_10')}</button></li>`)}</ul></section>`;
 
@@ -89,7 +97,7 @@ const taskLine = p => {
 const projectCards = ps => !ps?.length ? '' : html`<section class="card span-l" data-testid="my-projects"><div class="row sp"><h2>${t('collab.du_an_cua_em')}</h2><a href="#/du-an">${t('daily.see_all')}</a></div><ul class="list">${ps.map(p => html`<li><div class="grow"><a href="#/du-an/${p.id}"><b lang="vi" data-user-content>${p.title}</b></a><span class="sub"><span lang="vi" data-user-content>${p.group_name}</span> · <span lang="vi" data-user-content>${p.class_name}</span></span><span class="sub">${taskLine(p)}</span><span class="sub">${p.due ? t('collab.han_gan_nhat', { date: day(p.due) }) : t('collab.chua_co_han')}</span></div><a class="btn min pri" href="#/du-an/${p.id}">${t('collab.mo_du_an')}</a></li>`)}</ul></section>`;
 
 export async function today(m) {
-  const [d, s] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null)]);
+  const [d, s, tk] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null), api('dailyTasks').catch(() => null)]);
   if (!d) {
     put(m, html`${head(tStr('daily.today'), tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`);
     return { retry: () => reload() };
@@ -104,6 +112,7 @@ export async function today(m) {
     ${checkCard(d.checklist)}
     ${assignedCard(d.assigned)}
     ${streakBlock(s)}
+    ${tasksBlock(tk)}
     ${weakCard(d.weakTopics)}
     ${contCard(d.continueLearning)}
     ${top5Card(d.classTop5)}
@@ -117,6 +126,10 @@ export async function today(m) {
     /* --- Chuỗi học tập (mục 2): đổi nhịp Nhẹ 1 / Vừa 2 / Bứt phá 3. --- */
     stkPace: async b => { await api('setPrefs', { streakPace: +b.dataset.pace }); st.me.prefs.streakPace = +b.dataset.pace; reload(); },
     practice: async b => { const r = await api('practiceReq', { req_id: b.dataset.req }); GO('#/lam-bai/' + r.id); },
+    /* --- Chuỗi học tập (mục 3): đổi 1 nhiệm vụ (1 lần/ngày) + mở bộ luyện
+       của chủ đề yếu (bộ đề tạo khi bấm, không tạo sẵn). --- */
+    taskSwap: async b => { await api('taskSwap', { slot: +b.dataset.slot }); reload(); },
+    taskPractice: async b => { const r = await api('practiceReq', { req_id: b.dataset.req }); GO('#/lam-bai/' + r.id); },
   };
 }
 
