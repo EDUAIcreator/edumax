@@ -157,4 +157,15 @@ test('235 em khối 10 (5 lớp), phòng 24 chỗ -> 10 phòng không thiếu/tr
   assert.equal(stuClient.status, 403);
   await stuClient('examSeating', { term_id: term.id, room_id: p01.id }, true);
   assert.equal(stuClient.status, 403);
+
+  // 8. Phòng tối đa 48 học sinh ngồi: 235 em / 48 chỗ -> 5 phòng (48x4 + 43), xếp đủ 48 chỗ không trùng mã đề kề
+  const term48 = await admin('saveExamTerm', { title: 'Thi HK1 Phòng 48', school_year: '2026-2027', grades: [10], class_ids: clsIds, start_date: '2027-01-15', end_date: '2027-01-20' });
+  await admin('generateExamSbd', { term_id: term48.id, prefix: '', start: 200001, digits: 6 });
+  const r48 = await admin('autoAssignExamRooms', { term_id: term48.id, max_per_room: 48, mode: 'sbd' });
+  assert.equal(r48.rooms.length, 5, '235 em / 48 chỗ phải ra đúng 5 phòng');
+  assert.equal(r48.rooms[0].students.length, 48);
+  assert.equal(r48.rooms[0].rows_n * r48.rooms[0].cols_n * r48.rooms[0].seats_per_desk, 48, 'lưới phòng 48 phải đủ 48 chỗ (6x4x2)');
+  const s48 = await admin('autoArrangeExamSeats', { term_id: term48.id, room_id: r48.rooms[0].id, pattern: 'snake', variants: ['101', '102', '103', '104'] });
+  assert.equal(s48.seats.filter(x => x.seat_no).length, 48, 'phải xếp đủ cả 48 em vào sơ đồ');
+  assert.equal(s48.variantWarning, '');
 });

@@ -447,7 +447,7 @@ export async function thiPage(m, a, qs) {
         <div class="card">
           <h2>${t('thi.rooms_auto_title')}</h2>
           <div class="fg">
-            <label class="f"><span>${t('thi.rooms_max')}</span><input id="rmMax" type="number" min="1" max="200" value="24"></label>
+            <label class="f"><span>${t('thi.rooms_max')} (≤ 48)</span><input id="rmMax" type="number" min="1" max="48" value="24"></label>
             <label class="f"><span>${t('thi.rooms_mode')}</span><select id="rmMode">${opts([['sbd', tStr('thi.rmode_sbd')], ['class', tStr('thi.rmode_class')], ['mix', tStr('thi.rmode_mix')]], 'sbd')}</select></label>
           </div>
           <div class="row">
@@ -523,6 +523,8 @@ export async function thiPage(m, a, qs) {
       if (leg) S.schedule(leg, a, qs).catch(() => {});
     }
     if (tab === 'so-do') {
+      const rm = seatData?.room || null;
+      const bySeat = new Map((seatData?.seats || []).filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
       const grid = $('#seatGrid', m);
       if (grid && rm) {
         let dragFrom = null;
@@ -676,7 +678,7 @@ export async function thiPage(m, a, qs) {
         body: html`
           ${catRooms.length ? html`<label class="f"><span>${t('thi.rooms_catalog')}</span><select name="room_id">${opts([['', '— Nhập mới —'], ...catRooms.map(c => [c.id, `${c.name} (${c.capacity} chỗ)`])], '')}</select></label>` : ''}
           <div class="fg"><label class="f"><span>${t('thi.room_name')}</span><input name="name" placeholder="Phòng 01" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location" placeholder="Dãy A, tầng 2"></label></div>
-          <div class="fg"><label class="f"><span>${t('thi.room_cap')}</span><input type="number" name="capacity" value="24" min="1" max="200"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="4" min="1" max="20"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="3" min="1" max="10"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_cap')} (≤ 48)</span><input type="number" name="capacity" value="24" min="1" max="48"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="4" min="1" max="12"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="3" min="1" max="6"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
           <label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" placeholder="vd 3, 12"></label>
           <div class="fg"><label class="f"><span>${t('thi.room_p1')}</span><select name="proctor1_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label><label class="f"><span>${t('thi.room_p2')}</span><select name="proctor2_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label></div>
           <label class="chk"><input type="checkbox" name="is_support"><span>${t('thi.room_support')}</span></label>`,
@@ -692,7 +694,7 @@ export async function thiPage(m, a, qs) {
         title: `${tStr('material.sua')} — ${r.name}`, wide: true,
         body: html`
           <div class="fg"><label class="f"><span>${t('thi.room_name')}</span><input name="name" value="${r.name}" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location" value="${r.location || ''}"></label></div>
-          <div class="fg"><label class="f"><span>${t('thi.room_cap')}</span><input type="number" name="capacity" value="${r.capacity}" min="1" max="200"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="${r.rows_n}" min="1" max="20"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="${r.cols_n}" min="1" max="10"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="${r.seats_per_desk}" min="1" max="4"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_cap')} (≤ 48)</span><input type="number" name="capacity" value="${r.capacity}" min="1" max="48"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="${r.rows_n}" min="1" max="12"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="${r.cols_n}" min="1" max="6"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="${r.seats_per_desk}" min="1" max="4"></label></div>
           <label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" value="${(r.broken_seats || []).join(', ')}"></label>
           <div class="fg"><label class="f"><span>${t('thi.room_p1')}</span><select name="proctor1_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], r.proctor1_id || '')}</select></label><label class="f"><span>${t('thi.room_p2')}</span><select name="proctor2_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], r.proctor2_id || '')}</select></label></div>
           <label class="chk"><input type="checkbox" name="is_support" ${r.is_support ? 'checked' : ''}><span>${t('thi.room_support')}</span></label>`,

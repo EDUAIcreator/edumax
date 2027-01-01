@@ -641,11 +641,11 @@ export function saveCatalogRoom(u, d) {
   const name = String(d.name || '').trim();
   if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
   const location = String(d.location || '').trim().slice(0, 120);
-  const rowsN = Math.max(1, Math.min(20, Number(d.rows_n) || 4));
-  const colsN = Math.max(1, Math.min(10, Number(d.cols_n) || 3));
+  const colsN = Math.max(1, Math.min(6, Number(d.cols_n) || (Number(d.capacity) > 24 ? 4 : 3)));
   const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk) || 2));
-  const cap = Math.max(1, Math.min(200, Number(d.capacity) || (rowsN * colsN * spd)));
-  const computers = Math.max(0, Math.min(200, Number(d.computers) || 0));
+  const cap = Math.max(1, Math.min(48, Number(d.capacity) || 24));
+  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n) || 4));
+  const computers = Math.max(0, Math.min(48, Number(d.computers) || 0));
   const broken = parseBroken(d.broken_seats);
   const t = now();
   let id = d.id ? String(d.id) : null;
@@ -780,10 +780,10 @@ export function saveTermRoom(u, d) {
   const name = String(d.name || cat?.name || '').trim();
   if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
   const location = String(d.location ?? cat?.location ?? '').trim().slice(0, 120);
-  const rowsN = Math.max(1, Math.min(20, Number(d.rows_n ?? cat?.rows_n ?? 4) || 4));
-  const colsN = Math.max(1, Math.min(10, Number(d.cols_n ?? cat?.cols_n ?? 3) || 3));
+  const cap = Math.max(1, Math.min(48, Number(d.capacity ?? cat?.capacity ?? 24) || 24));
+  const colsN = Math.max(1, Math.min(6, Number(d.cols_n ?? cat?.cols_n ?? (cap > 24 ? 4 : 3)) || 3));
   const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk ?? cat?.seats_per_desk ?? 2) || 2));
-  const cap = Math.max(1, Math.min(200, Number(d.capacity ?? cat?.capacity ?? (rowsN * colsN * spd)) || 24));
+  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n ?? cat?.rows_n ?? 4) || 4));
   const broken = d.broken_seats !== undefined ? parseBroken(d.broken_seats) : (cat ? J(cat.broken_seats, []) : []);
   const isSupport = d.is_support ? 1 : 0;
   const p1 = d.proctor1_id ? String(d.proctor1_id) : null;
@@ -823,7 +823,7 @@ export function deleteTermRoom(u, d) {
  *    nếu false (mặc định khi chưa có phòng) tự tạo đủ số phòng P01, P02... */
 export function autoAssignRooms(u, d) {
   const term = termOf(u, d.term_id);
-  const maxPer = Math.max(1, Math.min(200, Number(d.max_per_room) || 24));
+  const maxPer = Math.max(1, Math.min(48, Number(d.max_per_room) || 24));
   const mode = ['sbd', 'class', 'mix'].includes(d.mode) ? d.mode : 'sbd';
   const balance = !!d.balance;
   const students = all(`SELECT ts.user_id, ts.sbd, ts.sbd_num, ts.class_id, ts.support_room, u.name, c.name class_name
@@ -865,7 +865,7 @@ export function autoAssignRooms(u, d) {
   // Nếu chưa có phòng thường và không ép use_existing -> tự tạo đúng ceil(N / maxPer) phòng
   if (!normalRooms.length && !d.use_existing) {
     const need = Math.max(1, Math.ceil(normalStus.length / maxPer));
-    const rowsN = Math.ceil(maxPer / 6) || 4, colsN = 3, spd = 2;
+    const colsN = maxPer > 24 ? 4 : 3, spd = 2, rowsN = Math.max(1, Math.ceil(maxPer / (colsN * spd)));
     tx(() => {
       for (let i = 1; i <= need; i++) {
         const rid = uid();
@@ -913,15 +913,21 @@ export function autoAssignRooms(u, d) {
     let cursor = 0;
     for (let i = 0; i < normalRooms.length; i++) {
       const r = normalRooms[i];
+      const brk = new Set(J(r.broken_seats, []));
+      let seatNo = 1;
       for (let k = 0; k < quotas[i] && cursor < normalStus.length; k++) {
         const stu = normalStus[cursor++];
-        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id) VALUES(?,'',?,?)", term.id, r.id, stu.user_id);
+        while (brk.has(seatNo)) seatNo++;
+        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, r.id, stu.user_id, seatNo++);
       }
     }
     if (supportRoom) {
       const sCap = usableCap(supportRoom);
+      const brk = new Set(J(supportRoom.broken_seats, []));
+      let seatNo = 1;
       for (let k = 0; k < Math.min(sCap, supportStus.length); k++) {
-        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id) VALUES(?,'',?,?)", term.id, supportRoom.id, supportStus[k].user_id);
+        while (brk.has(seatNo)) seatNo++;
+        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, supportRoom.id, supportStus[k].user_id, seatNo++);
       }
     }
   });
