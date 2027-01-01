@@ -61,6 +61,7 @@ const base = {
   'auth.login.username': 'Tên đăng nhập',
   'auth.login.password': 'Mật khẩu',
   'auth.login.submit': 'Đăng nhập',
+  'auth.login.empty': 'Vui lòng nhập tên đăng nhập và mật khẩu.',
   'auth.login.busy': 'Đang đăng nhập…',
   'auth.login.register_link': 'Đăng ký tài khoản học sinh',
   'auth.login.forgot': 'Quên mật khẩu? Nhờ giáo viên của lớp hoặc quản trị viên cấp lại.',

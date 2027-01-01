@@ -61,6 +61,7 @@ const base = {
   'auth.login.username': 'Username',
   'auth.login.password': 'Password',
   'auth.login.submit': 'Sign in',
+  'auth.login.empty': 'Please enter your username and password.',
   'auth.login.busy': 'Signing in…',
   'auth.login.register_link': 'Create a student account',
   'auth.login.forgot': 'Forgot your password? Ask your class teacher or an admin to reset it.',

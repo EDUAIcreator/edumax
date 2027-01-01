@@ -109,7 +109,7 @@ dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px))
 .login .caps{display:block;color:var(--warn);font-weight:600;font-size:13.5px;margin-top:4px}
 .ferr{background:var(--bads);color:var(--bad);border-radius:10px;padding:10px 12px;font-weight:600;margin:0 0 12px}
 .login-tools{position:absolute;top:14px;right:14px;z-index:20;display:flex;gap:8px;align-items:flex-start}
-.login-tools .tool{height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 4px 14px rgba(16,35,61,.12);cursor:pointer}
+.login-tools .tool{display:inline-flex;align-items:center;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;text-decoration:none;box-shadow:0 4px 14px rgba(16,35,61,.12);cursor:pointer}
 .login-tools .ic{height:38px;width:38px;background:var(--card);border:1px solid var(--line);box-shadow:0 4px 14px rgba(16,35,61,.12)}
 .theme-wrap{position:relative}
 .theme-pop{position:absolute;top:calc(100% + 8px);right:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 34px rgba(16,35,61,.22);z-index:30}
