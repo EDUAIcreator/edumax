@@ -19,12 +19,14 @@ const dobVi = iso => iso ? String(iso).split('-').reverse().join('/') : '';
 
 const PRINT_CSS = `
 @page { size: A4; margin: 14mm 12mm 16mm 12mm; @bottom-right { content: "Trang " counter(page) " / " counter(pages); font-size: 10pt; color: #475569; } @bottom-left { content: "EduMax · In ngày ${todayVi()}"; font-size: 10pt; color: #475569; } }
+@page landscape { size: A4 landscape; margin: 9mm 10mm 10mm 10mm; @bottom-right { content: "Trang " counter(page) " / " counter(pages); font-size: 9pt; color: #475569; } @bottom-left { content: "EduMax · In ngày ${todayVi()}"; font-size: 9pt; color: #475569; } }
+.a4-land { page: landscape; }
 * { box-sizing: border-box; }
-body { font-family: "Be Vietnam Pro", "Segoe UI", Arial, sans-serif; color: #111; margin: 0; font-size: 11pt; line-height: 1.4; }
-.doc-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #1e293b; padding-bottom: 8px; margin-bottom: 12px; }
-.doc-head h1 { font-size: 15pt; margin: 0 0 2px; text-transform: uppercase; }
-.doc-head p { margin: 0; font-size: 10.5pt; color: #334155; }
-.doc-meta { text-align: right; font-size: 10pt; color: #334155; }
+body { font-family: "Be Vietnam Pro", "Segoe UI", Arial, sans-serif; color: #111; margin: 0; font-size: 11pt; line-height: 1.35; }
+.doc-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #1e293b; padding-bottom: 6px; margin-bottom: 8px; }
+.doc-head h1 { font-size: 14pt; margin: 0 0 2px; text-transform: uppercase; }
+.doc-head p { margin: 0; font-size: 10pt; color: #334155; }
+.doc-meta { text-align: right; font-size: 9.5pt; color: #334155; }
 .page-break { page-break-before: always; break-before: page; }
 table { width: 100%; border-collapse: collapse; margin-top: 8px; }
 thead { display: table-header-group; }
@@ -33,32 +35,45 @@ th, td { border: 1px solid #334155; padding: 6px 8px; text-align: left; }
 th { background: #f1f5f9; font-weight: 700; font-size: 10.5pt; }
 td.c, th.c { text-align: center; }
 .mono { font-family: Consolas, ui-monospace, monospace; font-weight: 700; letter-spacing: .04em; }
-.sign-box { display: flex; justify-content: space-between; margin-top: 22px; page-break-inside: avoid; }
+.sign-box { display: flex; justify-content: space-between; margin-top: 18px; page-break-inside: avoid; }
 .sign-box > div { width: 42%; text-align: center; }
-.sign-box b { display: block; margin-bottom: 48px; }
+.sign-box b { display: block; margin-bottom: 42px; }
 .cards-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .exam-card { border: 1.5px solid #1e293b; border-radius: 8px; padding: 10px 12px; page-break-inside: avoid; break-inside: avoid; }
 .exam-card h3 { margin: 0 0 4px; font-size: 12pt; text-transform: uppercase; text-align: center; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
 .exam-card .kv { display: flex; justify-content: space-between; font-size: 10.5pt; margin: 3px 0; }
 .labels-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.desk-label { border: 1.5px dashed #334155; border-radius: 6px; padding: 8px; text-align: center; page-break-inside: avoid; break-inside: avoid; }
-.desk-label .sbd { font-size: 16pt; font-weight: 800; letter-spacing: .06em; margin: 2px 0; }
-.room-stage { display: flex; justify-content: space-between; align-items: center; margin: 8px 0 12px; }
-.room-board { flex: 1; text-align: center; border: 2px solid #1e293b; padding: 6px; font-weight: 700; margin: 0 12px; background: #f8fafc; }
-.room-door, .room-desk { border: 1px solid #475569; padding: 6px 10px; font-size: 9.5pt; font-weight: 600; }
-.seat-grid { display: grid; gap: 6px; }
-.seat-box { border: 1px solid #334155; border-radius: 5px; padding: 5px 6px; min-height: 54px; font-size: 9.5pt; }
-.seat-box.broken { background: #e2e8f0; color: #64748b; text-align: center; }
-.seat-box .sn { font-size: 8.5pt; color: #475569; display: flex; justify-content: space-between; }
-.seat-box .nm { font-weight: 700; margin-top: 2px; }
+.desk-label { border: 1.5px dashed #334155; border-radius: 6px; padding: 10px 8px; text-align: center; page-break-inside: avoid; break-inside: avoid; }
+.desk-label .seat-big { font-size: 20pt; font-weight: 900; line-height: 1.1; color: #0f172a; }
+.desk-label .sbd { font-size: 15pt; font-weight: 800; letter-spacing: .06em; margin: 3px 0; }
+.room-stage { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 8px; gap: 10px; }
+.room-board { flex: 1; text-align: center; border: 2px solid #1e293b; padding: 4px; font-weight: 800; font-size: 10pt; background: #f8fafc; letter-spacing: .08em; }
+.room-door, .room-desk { border: 1px solid #475569; padding: 4px 8px; font-size: 8.5pt; font-weight: 700; border-radius: 4px; }
+.seat-box { border: 1px solid #334155; border-radius: 4px; padding: 3px 5px; min-height: 46px; font-size: 8.2pt; line-height: 1.2; background: #fff; }
+.seat-box.v0 { background: #eff6ff; }
+.seat-box.v1 { background: #f0fdf4; }
+.seat-box.v2 { background: #fefce8; }
+.seat-box.v3 { background: #fdf2f8; }
+.seat-box.empty { border-style: dashed; color: #94a3b8; }
+.seat-box.broken { background: #e2e8f0; color: #64748b; text-align: center; border-style: dashed; }
+.seat-box .sn { font-size: 7.5pt; color: #475569; display: flex; justify-content: space-between; align-items: center; }
+.seat-box .sbd-b { font-size: 9pt; font-weight: 800; }
+.seat-box .nm { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat-box .sub { font-size: 7.5pt; color: #334155; display: flex; justify-content: space-between; }
+.land-foot { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 8px; padding-top: 6px; border-top: 1px solid #cbd5e1; font-size: 8.5pt; }
+.land-sign { display: flex; gap: 36px; text-align: center; }
+.land-sign > div { min-width: 120px; }
+.land-sign b { display: block; margin-bottom: 24px; }
+.v-chip { display: inline-block; border: 1px solid #334155; border-radius: 3px; padding: 1px 6px; margin-right: 6px; font-weight: 700; font-size: 8pt; }
 .noprint { margin: 12px; text-align: center; }
 @media print { .noprint { display: none !important; } }
 `;
 
-function openPrintDoc(title, bodyHtml) {
+function openPrintDoc(title, bodyHtml, { landscape = false } = {}) {
   const w = window.open('', '_blank');
   if (!w) return false;
-  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS}</style></head><body><div class="noprint"><button onclick="window.print()" style="padding:8px 18px;font-size:14px;font-weight:700;cursor:pointer">In / Lưu PDF khổ A4</button></div>${bodyHtml}</body></html>`);
+  const pageOverride = landscape ? '@page { size: A4 landscape; margin: 9mm 10mm 10mm 10mm; }' : '';
+  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS}${pageOverride}</style></head><body><div class="noprint"><button onclick="window.print()" style="padding:8px 18px;font-size:14px;font-weight:700;cursor:pointer">In / Lưu PDF khổ A4${landscape ? ' ngang' : ''}</button></div>${bodyHtml}</body></html>`);
   w.document.close();
   return true;
 }
@@ -86,37 +101,62 @@ export function printSubmitSheet(term, rooms, { school = '' } = {}) {
   return openPrintDoc(`Danh sách ký nộp bài — ${term.title}`, pages);
 }
 
-/** 3. Sơ đồ chỗ ngồi A4 (vẽ đúng theo từng Dãy × Bàn × Ghế có lối đi). */
-export function printSeatingChart(term, room, seats, { school = '', sessionLabel = '' } = {}) {
+/** 3. Sơ đồ chỗ ngồi A4 NGANG vừa 1 trang (2 bản: 'door' dán cửa & 'proctor' giám thị). */
+export function printSeatingChart(term, room, seats, { school = '', sessionLabel = '', mode = 'proctor', proctor1 = '', proctor2 = '' } = {}) {
   const rowsN = Number(room.rows_n) || 5, colsN = Number(room.cols_n) || 4, spd = Number(room.seats_per_desk) || 2;
-  const totalCols = colsN * spd;
   const broken = new Set(room.broken_seats || []);
+  for (const dk of (room.broken_desks || [])) {
+    for (let k = 1; k <= spd; k++) broken.add((dk - 1) * spd + k);
+  }
   const bySeat = new Map(seats.filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
+  const distinctVars = [...new Set(seats.map(s => s.variant_code).filter(Boolean))].sort();
+  const varIdx = new Map(distinctVars.map((v, i) => [v, i % 4]));
+  const isDoor = mode === 'door';
+
   let colHtml = '';
   for (let d = 0; d < colsN; d++) {
     let desks = '';
     for (let r = 0; r < rowsN; r++) {
       let pair = '';
       for (let k = 0; k < spd; k++) {
-        const no = r * totalCols + (d * spd + k) + 1;
+        const no = d * (rowsN * spd) + r * spd + k + 1;
         if (broken.has(no)) pair += `<div class="seat-box broken"><div class="sn"><span>#${no}</span></div><div>Hỏng</div></div>`;
         else {
           const s = bySeat.get(no);
-          pair += s
-            ? `<div class="seat-box"><div class="sn"><span>#${no}</span><span class="mono">${esc(s.variant_code || '')}</span></div><div class="mono">${esc(s.sbd || '')}</div><div class="nm">${esc(s.name)}</div><div>${esc(s.class_name || '')}</div></div>`
-            : `<div class="seat-box"><div class="sn"><span>#${no}</span></div><div style="color:#94a3b8">Trống</div></div>`;
+          if (s) {
+            const vCls = !isDoor && s.variant_code && varIdx.has(s.variant_code) ? 'v' + varIdx.get(s.variant_code) : '';
+            pair += isDoor
+              ? `<div class="seat-box"><div class="sn"><span>#${no}</span></div><div class="mono sbd-b">${esc(s.sbd || '')}</div><div class="nm">${esc(s.name)}</div></div>`
+              : `<div class="seat-box ${vCls}"><div class="sn"><span>#${no}</span><span class="mono">${esc(s.variant_code || '')}</span></div><div class="mono sbd-b">${esc(s.sbd || '')}</div><div class="nm">${esc(s.name)}</div><div class="sub"><span>${esc(s.class_name || '')}</span><span>☐</span></div></div>`;
+          } else {
+            pair += `<div class="seat-box empty"><div class="sn"><span>#${no}</span></div><div>Trống</div></div>`;
+          }
         }
       }
-      desks += `<div style="margin-bottom:6px"><div style="font-size:8pt;color:#64748b;margin-bottom:2px">Bàn ${r + 1}</div><div style="display:grid;grid-template-columns:repeat(${spd},minmax(0,1fr));gap:4px">${pair}</div></div>`;
+      desks += `<div style="margin-bottom:4px"><div style="font-size:7pt;color:#64748b;margin-bottom:1px">Bàn ${r + 1}</div><div style="display:grid;grid-template-columns:repeat(${spd},minmax(0,1fr));gap:3px">${pair}</div></div>`;
     }
-    colHtml += `<div style="border:1px solid #cbd5e1;border-radius:6px;padding:6px;background:#fff"><div style="text-align:center;font-weight:700;font-size:10pt;margin-bottom:6px;border-bottom:1px solid #e2e8f0;padding-bottom:3px">Dãy ${d + 1}</div>${desks}</div>`;
+    colHtml += `<div style="border:1px solid #94a3b8;border-radius:6px;padding:4px 5px;background:#fff"><div style="text-align:center;font-weight:800;font-size:9pt;margin-bottom:4px;border-bottom:1px solid #e2e8f0;padding-bottom:2px">Dãy ${d + 1} (${d * rowsN * spd + 1}–${(d + 1) * rowsN * spd})</div>${desks}</div>`;
   }
-  const html = `<section>
-    ${docHeader(school, term, `Sơ đồ chỗ ngồi — ${room.name} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)`, sessionLabel || (room.location || ''))}
-    <div class="room-stage"><div class="room-door">Cửa ra vào</div><div class="room-board">BẢNG</div><div class="room-desk">Bàn giám thị</div></div>
-    <div style="display:grid;grid-template-columns:repeat(${colsN},minmax(0,1fr));gap:12px">${colHtml}</div>
+  const p1 = proctor1 || room.proctor1_name || '..................';
+  const p2 = proctor2 || room.proctor2_name || '..................';
+  const doorLbl = { left: 'Cửa (trái)', right: 'Cửa (phải)', front: 'Cửa (trước)', back: 'Cửa (sau)' }[room.door_pos || 'left'] || 'Cửa ra vào';
+  const deskLbl = 'Bàn giám thị';
+  const leftStage = (room.desk_pos || 'right') === 'left' ? `<div class="room-desk">${deskLbl}</div>` : `<div class="room-door">${doorLbl}</div>`;
+  const rightStage = (room.desk_pos || 'right') === 'left' ? `<div class="room-door">${doorLbl}</div>` : `<div class="room-desk">${deskLbl}</div>`;
+  const legend = !isDoor && distinctVars.length
+    ? `<div><b>Chú thích mã đề:</b> ${distinctVars.map((v, i) => `<span class="v-chip" style="background:${['#eff6ff', '#f0fdf4', '#fefce8', '#fdf2f8'][i % 4]}">Mã ${esc(v)}</span>`).join('')}</div>`
+    : `<div><b>Ghi chú:</b> Sĩ số ${seats.length} học sinh · ${colsN} dãy × ${rowsN} bàn × ${spd} ghế</div>`;
+
+  const html = `<section class="a4-land">
+    ${docHeader(school, term, `Sơ đồ chỗ ngồi (${isDoor ? 'Bản dán cửa' : 'Bản giám thị'}) — ${room.name}`, `${sessionLabel ? sessionLabel + ' · ' : ''}${room.location ? room.location + ' · ' : ''}Sĩ số: ${seats.length} · GT1: ${p1} · GT2: ${p2}`)}
+    <div class="room-stage">${leftStage}<div class="room-board">BẢNG</div>${rightStage}</div>
+    <div style="display:grid;grid-template-columns:repeat(${colsN},minmax(0,1fr));gap:10px">${colHtml}</div>
+    <div class="land-foot">
+      ${legend}
+      <div class="land-sign"><div><b>Giám thị 1</b>(${esc(p1)})</div><div><b>Giám thị 2</b>(${esc(p2)})</div></div>
+    </div>
   </section>`;
-  return openPrintDoc(`Sơ đồ chỗ ngồi ${room.name} — ${term.title}`, html);
+  return openPrintDoc(`Sơ đồ chỗ ngồi ${room.name} (${isDoor ? 'Dán cửa' : 'Giám thị'}) — ${term.title}`, html, { landscape: true });
 }
 
 /** 4. Thẻ dự thi (lưới 2 cột trên A4). */
@@ -134,14 +174,15 @@ export function printExamCards(term, rooms, sessions, { school = '' } = {}) {
   return openPrintDoc(`Thẻ dự thi — ${term.title}`, `${docHeader(school, term, 'Thẻ dự thi học sinh', `Tổng: ${allStus.length} thẻ`)}<div class="cards-grid">${cards}</div>`);
 }
 
-/** 5. Nhãn dán bàn (lưới 3 cột trên A4). */
+/** 5. Nhãn dán bàn (số chỗ to, SBD đậm, họ tên — lưới 3 cột trên A4). */
 export function printDeskLabels(term, rooms, { school = '' } = {}) {
   const allStus = rooms.flatMap(r => r.students.map(s => ({ ...s, room_name: r.name })));
   const labels = allStus.map(s => `<div class="desk-label">
-    <div style="font-size:9.5pt;color:#475569">${esc(s.room_name)} · Chỗ ${s.seat_no ?? '—'}</div>
+    <div style="font-size:9pt;color:#475569">${esc(s.room_name)}</div>
+    <div class="seat-big">CHỖ ${s.seat_no ?? '—'}</div>
     <div class="sbd mono">${esc(s.sbd || '—')}</div>
-    <div style="font-weight:700">${esc(s.name)}</div>
-    <div style="font-size:9.5pt">${esc(s.class_name || '')}</div>
+    <div style="font-weight:700;font-size:11pt">${esc(s.name)}</div>
+    <div style="font-size:9pt;color:#334155">${esc(s.class_name || '')}</div>
   </div>`).join('');
   return openPrintDoc(`Nhãn dán bàn — ${term.title}`, `${docHeader(school, term, 'Nhãn dán bàn thi', `Tổng: ${allStus.length} nhãn`)}<div class="labels-grid">${labels}</div>`);
 }

@@ -116,15 +116,17 @@ test('235 em khối 10 (5 lớp), phòng 24 chỗ -> 10 phòng không thiếu/tr
   // 4. Xếp chỗ tự động (chữ S) với 4 mã đề -> không có chỗ hỏng bị xếp, không có 2 em cạnh/trước/sau trùng mã đề
   const seat4 = await admin('autoArrangeExamSeats', { term_id: term.id, room_id: p01.id, pattern: 'snake', variants: ['101', '102', '103', '104'] });
   assert.equal(seat4.variantWarning, '');
+  assert.deepEqual(seat4.variantConflictSeats, []);
   const bySeat = new Map(seat4.seats.filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
   assert.ok(!bySeat.has(3) && !bySeat.has(12), 'không được xếp học sinh vào chỗ hỏng 3 hoặc 12');
-  const totalCols = 6;
+  // Số chỗ cố định theo dãy: seatNo = d * (rowsN * spd) + r * spd + k + 1
+  const seatAt = (r, c) => bySeat.get(Math.floor(c / 2) * (4 * 2) + r * 2 + (c % 2) + 1);
   for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < totalCols; c++) {
-      const cur = bySeat.get(r * totalCols + c + 1);
+    for (let c = 0; c < 6; c++) {
+      const cur = seatAt(r, c);
       if (!cur) continue;
-      if (c > 0) { const left = bySeat.get(r * totalCols + c); if (left) assert.notEqual(cur.variant_code, left.variant_code, 'ngồi cạnh không được trùng mã đề'); }
-      if (r > 0) { const up = bySeat.get((r - 1) * totalCols + c + 1); if (up) assert.notEqual(cur.variant_code, up.variant_code, 'ngồi trước/sau không được trùng mã đề'); }
+      if (c > 0) { const left = seatAt(r, c - 1); if (left) assert.notEqual(cur.variant_code, left.variant_code, 'ngồi cạnh không được trùng mã đề'); }
+      if (r > 0) { const up = seatAt(r - 1, c); if (up) assert.notEqual(cur.variant_code, up.variant_code, 'ngồi trước/sau không được trùng mã đề'); }
     }
   }
   // 1 mã đề -> phải có cảnh báo

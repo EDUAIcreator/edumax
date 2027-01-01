@@ -116,6 +116,18 @@ run(`CREATE TABLE IF NOT EXISTS exam_term_audit(
   detail TEXT DEFAULT '',
   at INTEGER NOT NULL
 )`);
+/* --- Migration cột nâng cấp Sơ đồ chỗ ngồi (cửa, bàn GT, bàn hỏng, phiên bản chống ghi đè) --- */
+for (const [tbl, col, def] of [
+  ['exam_rooms_catalog', 'door_pos', "TEXT DEFAULT 'left'"],
+  ['exam_rooms_catalog', 'desk_pos', "TEXT DEFAULT 'right'"],
+  ['exam_rooms_catalog', 'broken_desks', "TEXT DEFAULT '[]'"],
+  ['exam_term_rooms', 'door_pos', "TEXT DEFAULT 'left'"],
+  ['exam_term_rooms', 'desk_pos', "TEXT DEFAULT 'right'"],
+  ['exam_term_rooms', 'broken_desks', "TEXT DEFAULT '[]'"],
+  ['exam_term_rooms', 'ver', 'INTEGER DEFAULT 1'],
+]) {
+  if (!one(`SELECT 1 FROM pragma_table_info('${tbl}') WHERE name=?`, col)) run(`ALTER TABLE ${tbl} ADD COLUMN ${col} ${def}`);
+}
 
 const J = (s, def = []) => { try { const v = JSON.parse(s); return v ?? def; } catch { return def; } };
 const adm = u => u.role === 'admin';
@@ -630,10 +642,17 @@ const parseBroken = v => {
 
 export function listCatalogRooms(u) {
   if (!isTeacher(u)) DENY();
+  // Tự đảm bảo luôn có mẫu "Phòng chuẩn 4 x 5 x 2" dùng chung
+  if (!one("SELECT 1 FROM exam_rooms_catalog WHERE name='Phòng chuẩn 4 x 5 x 2'")) {
+    const t = now();
+    run(`INSERT INTO exam_rooms_catalog(id,name,location,capacity,rows_n,cols_n,seats_per_desk,computers,broken_seats,door_pos,desk_pos,broken_desks,owner,created,updated)
+      VALUES(?,?,?,?,?,?,?,?,?,?,'right','[]',?,?,?)`,
+      'tpl-4x5x2', 'Phòng chuẩn 4 x 5 x 2', 'Phòng chuẩn 20 bàn · 40 chỗ', 40, 5, 4, 2, 0, '[]', 'left', u.id, t, t);
+  }
   const rows = adm(u)
-    ? all('SELECT * FROM exam_rooms_catalog ORDER BY name')
-    : all('SELECT * FROM exam_rooms_catalog WHERE owner=? ORDER BY name', u.id);
-  return rows.map(r => ({ ...r, broken_seats: J(r.broken_seats, []) }));
+    ? all('SELECT * FROM exam_rooms_catalog ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, name', 'tpl-4x5x2')
+    : all('SELECT * FROM exam_rooms_catalog WHERE owner=? OR id=? ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END, name', u.id, 'tpl-4x5x2', 'tpl-4x5x2');
+  return rows.map(r => ({ ...r, broken_seats: J(r.broken_seats, []), broken_desks: J(r.broken_desks, []), door_pos: r.door_pos || 'left', desk_pos: r.desk_pos || 'right' }));
 }
 
 export function saveCatalogRoom(u, d) {
@@ -643,23 +662,46 @@ export function saveCatalogRoom(u, d) {
   const location = String(d.location || '').trim().slice(0, 120);
   const colsN = Math.max(1, Math.min(6, Number(d.cols_n) || 4));
   const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk) || 2));
-  const cap = Math.max(1, Math.min(48, Number(d.capacity) || 40));
-  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n) || 5));
-  const computers = Math.max(0, Math.min(48, Number(d.computers) || 0));
+  const rowsN = Math.max(1, Math.min(12, Number(d.rows_n) || 5));
+  const maxGrid = rowsN * colsN * spd;
+  const cap = Math.max(1, Math.min(maxGrid, Number(d.capacity) || maxGrid));
+  const computers = Math.max(0, Math.min(maxGrid, Number(d.computers) || 0));
   const broken = parseBroken(d.broken_seats);
+  const brokenDesks = parseBroken(d.broken_desks);
+  const doorPos = ['left', 'right', 'front', 'back'].includes(d.door_pos) ? d.door_pos : 'left';
+  const deskPos = ['left', 'right'].includes(d.desk_pos) ? d.desk_pos : 'right';
   const t = now();
   let id = d.id ? String(d.id) : null;
   if (id) {
     const cur = one('SELECT * FROM exam_rooms_catalog WHERE id=?', id);
     if (!cur || (!adm(u) && cur.owner !== u.id)) DENY();
-    run('UPDATE exam_rooms_catalog SET name=?,location=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,computers=?,broken_seats=?,updated=? WHERE id=?',
-      name, location, cap, rowsN, colsN, spd, computers, JSON.stringify(broken), t, id);
+    run('UPDATE exam_rooms_catalog SET name=?,location=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,computers=?,broken_seats=?,door_pos=?,desk_pos=?,broken_desks=?,updated=? WHERE id=?',
+      name, location, cap, rowsN, colsN, spd, computers, JSON.stringify(broken), doorPos, deskPos, JSON.stringify(brokenDesks), t, id);
   } else {
     id = uid();
-    run('INSERT INTO exam_rooms_catalog(id,name,location,capacity,rows_n,cols_n,seats_per_desk,computers,broken_seats,owner,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-      id, name, location, cap, rowsN, colsN, spd, computers, JSON.stringify(broken), u.id, t, t);
+    run('INSERT INTO exam_rooms_catalog(id,name,location,capacity,rows_n,cols_n,seats_per_desk,computers,broken_seats,door_pos,desk_pos,broken_desks,owner,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      id, name, location, cap, rowsN, colsN, spd, computers, JSON.stringify(broken), doorPos, deskPos, JSON.stringify(brokenDesks), u.id, t, t);
   }
-  return { id, name, location, capacity: cap, rows_n: rowsN, cols_n: colsN, seats_per_desk: spd, computers, broken_seats: broken };
+  return { id, name, location, capacity: cap, rows_n: rowsN, cols_n: colsN, seats_per_desk: spd, computers, broken_seats: broken, broken_desks: brokenDesks, door_pos: doorPos, desk_pos: deskPos };
+}
+
+/** Áp dụng một mẫu phòng (vd "Phòng chuẩn 4 x 5 x 2") cho nhiều phòng trong đợt cùng lúc. */
+export function applyRoomTemplate(u, d) {
+  const term = termOf(u, d.term_id);
+  const tpl = one('SELECT * FROM exam_rooms_catalog WHERE id=?', String(d.template_id || 'tpl-4x5x2'));
+  if (!tpl) throw new E('Không tìm thấy mẫu phòng.', 404);
+  const roomIds = Array.isArray(d.room_ids) && d.room_ids.length
+    ? d.room_ids.map(String)
+    : all('SELECT id FROM exam_term_rooms WHERE term_id=? AND is_support=0', term.id).map(r => r.id);
+  const t = now();
+  tx(() => {
+    for (const rid of roomIds) {
+      run('UPDATE exam_term_rooms SET room_id=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,broken_seats=?,door_pos=?,desk_pos=?,broken_desks=?,ver=coalesce(ver,1)+1,updated=? WHERE id=? AND term_id=?',
+        tpl.id, tpl.capacity, tpl.rows_n, tpl.cols_n, tpl.seats_per_desk, tpl.broken_seats || '[]', tpl.door_pos || 'left', tpl.desk_pos || 'right', tpl.broken_desks || '[]', t, rid, term.id);
+    }
+  });
+  auditTerm(term.id, u, 'áp mẫu phòng', `${tpl.name} → ${roomIds.length} phòng`);
+  return { applied: roomIds.length, template: tpl.name };
 }
 
 export function deleteCatalogRoom(u, d) {
@@ -670,9 +712,25 @@ export function deleteCatalogRoom(u, d) {
   return { deleted: true };
 }
 
+function brokenSeatSet(room) {
+  const broken = new Set(J(room.broken_seats, []));
+  const bDesks = J(room.broken_desks, []);
+  const spd = Number(room.seats_per_desk) || 2;
+  // Bàn hỏng theo chỉ số bàn 1..20 (theo dãy: dãy 1 bàn 1-5 -> ghế 1-10, dãy 2 bàn 6-10 -> ghế 11-20...)
+  for (const dk of bDesks) {
+    const base = (dk - 1) * spd;
+    for (let k = 1; k <= spd; k++) broken.add(base + k);
+  }
+  return broken;
+}
 function usableCap(room) {
-  const broken = J(room.broken_seats, []);
-  return Math.max(0, Number(room.capacity || 24) - broken.length);
+  const rowsN = Number(room.rows_n) || 5, colsN = Number(room.cols_n) || 4, spd = Number(room.seats_per_desk) || 2;
+  const maxGrid = rowsN * colsN * spd;
+  const cap = Math.min(Number(room.capacity || maxGrid), maxGrid);
+  const broken = brokenSeatSet(room);
+  let valid = 0;
+  for (let no = 1; no <= cap; no++) if (!broken.has(no)) valid++;
+  return valid;
 }
 
 /** Danh sách giáo viên/quản trị có thể làm giám thị. */
@@ -748,6 +806,10 @@ export function listTermRooms(u, d) {
     return {
       ...r,
       broken_seats: J(r.broken_seats, []),
+      broken_desks: J(r.broken_desks, []),
+      door_pos: r.door_pos || 'left',
+      desk_pos: r.desk_pos || 'right',
+      ver: Number(r.ver) || 1,
       is_support: !!r.is_support,
       usable_capacity: usableCap(r),
       proctor1_name: p1?.name || '',
@@ -780,11 +842,15 @@ export function saveTermRoom(u, d) {
   const name = String(d.name || cat?.name || '').trim();
   if (!name || name.length > 80) throw new E('Nhập tên phòng thi.');
   const location = String(d.location ?? cat?.location ?? '').trim().slice(0, 120);
-  const cap = Math.max(1, Math.min(48, Number(d.capacity ?? cat?.capacity ?? 40) || 40));
   const colsN = Math.max(1, Math.min(6, Number(d.cols_n ?? cat?.cols_n ?? 4) || 4));
   const spd = Math.max(1, Math.min(4, Number(d.seats_per_desk ?? cat?.seats_per_desk ?? 2) || 2));
-  const rowsN = Math.max(Math.ceil(cap / (colsN * spd)), Math.min(12, Number(d.rows_n ?? cat?.rows_n ?? 5) || 5));
+  const rowsN = Math.max(1, Math.min(12, Number(d.rows_n ?? cat?.rows_n ?? 5) || 5));
+  const maxGrid = rowsN * colsN * spd;
+  const cap = Math.max(1, Math.min(maxGrid, Number(d.capacity ?? cat?.capacity ?? maxGrid) || maxGrid));
   const broken = d.broken_seats !== undefined ? parseBroken(d.broken_seats) : (cat ? J(cat.broken_seats, []) : []);
+  const brokenDesks = d.broken_desks !== undefined ? parseBroken(d.broken_desks) : (cat ? J(cat.broken_desks, []) : []);
+  const doorPos = ['left', 'right', 'front', 'back'].includes(d.door_pos) ? d.door_pos : (cat?.door_pos || 'left');
+  const deskPos = ['left', 'right'].includes(d.desk_pos) ? d.desk_pos : (cat?.desk_pos || 'right');
   const isSupport = d.is_support ? 1 : 0;
   const p1 = d.proctor1_id ? String(d.proctor1_id) : null;
   const p2 = d.proctor2_id ? String(d.proctor2_id) : null;
@@ -793,14 +859,14 @@ export function saveTermRoom(u, d) {
   if (id) {
     const cur = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', id, term.id);
     if (!cur) DENY();
-    run('UPDATE exam_term_rooms SET name=?,location=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,broken_seats=?,proctor1_id=?,proctor2_id=?,is_support=?,updated=? WHERE id=?',
-      name, location, cap, rowsN, colsN, spd, JSON.stringify(broken), p1, p2, isSupport, t, id);
+    run('UPDATE exam_term_rooms SET name=?,location=?,capacity=?,rows_n=?,cols_n=?,seats_per_desk=?,broken_seats=?,door_pos=?,desk_pos=?,broken_desks=?,proctor1_id=?,proctor2_id=?,is_support=?,ver=coalesce(ver,1)+1,updated=? WHERE id=?',
+      name, location, cap, rowsN, colsN, spd, JSON.stringify(broken), doorPos, deskPos, JSON.stringify(brokenDesks), p1, p2, isSupport, t, id);
     auditTerm(term.id, u, 'sửa phòng thi', name);
   } else {
     id = uid();
     const pos = one('SELECT coalesce(max(pos),0) m FROM exam_term_rooms WHERE term_id=?', term.id).m + 1;
-    run('INSERT INTO exam_term_rooms(id,term_id,room_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,proctor1_id,proctor2_id,is_support,pos,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      id, term.id, cat?.id || null, name, location, cap, rowsN, colsN, spd, JSON.stringify(broken), p1, p2, isSupport, pos, t);
+    run('INSERT INTO exam_term_rooms(id,term_id,room_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,door_pos,desk_pos,broken_desks,proctor1_id,proctor2_id,is_support,pos,ver,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)',
+      id, term.id, cat?.id || null, name, location, cap, rowsN, colsN, spd, JSON.stringify(broken), doorPos, deskPos, JSON.stringify(brokenDesks), p1, p2, isSupport, pos, t);
     auditTerm(term.id, u, 'thêm phòng thi', name);
   }
   return { id, warnings: roomWarnings(term.id) };
@@ -862,15 +928,16 @@ export function autoAssignRooms(u, d) {
   let normalRooms = existing.filter(r => !r.is_support);
   let supportRoom = existing.find(r => r.is_support) || null;
 
-  // Nếu chưa có phòng thường và không ép use_existing -> tự tạo đúng ceil(N / maxPer) phòng
+  // Nếu chưa có phòng thường và không ép use_existing -> tự tạo đúng ceil(N / maxPer) phòng chuẩn 4x5x2 (40 chỗ)
   if (!normalRooms.length && !d.use_existing) {
     const need = Math.max(1, Math.ceil(normalStus.length / maxPer));
     const colsN = 4, spd = 2, rowsN = Math.max(5, Math.ceil(maxPer / (colsN * spd)));
+    const roomCap = rowsN * colsN * spd;
     tx(() => {
       for (let i = 1; i <= need; i++) {
         const rid = uid();
-        run('INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,is_support,pos,updated) VALUES(?,?,?,?,?,?,?,?,?,0,?,?)',
-          rid, term.id, `Phòng ${String(i).padStart(2, '0')}`, '', maxPer, rowsN, colsN, spd, '[]', i, t);
+        run("INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,door_pos,desk_pos,broken_desks,is_support,pos,ver,updated) VALUES(?,?,?,?,?,?,?,?,?,'left','right','[]',0,?,1,?)",
+          rid, term.id, `Phòng ${String(i).padStart(2, '0')}`, '', roomCap, rowsN, colsN, spd, '[]', i, t);
       }
     });
     existing = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
@@ -878,7 +945,7 @@ export function autoAssignRooms(u, d) {
   }
   if (supportStus.length && !supportRoom && !d.use_existing) {
     const rid = uid();
-    run('INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,is_support,pos,updated) VALUES(?,?,?,?,?,?,?,?,?,1,99,?)',
+    run("INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,door_pos,desk_pos,broken_desks,is_support,pos,ver,updated) VALUES(?,?,?,?,?,?,?,?,?,'left','right','[]',1,99,1,?)",
       rid, term.id, 'Phòng hỗ trợ', '', Math.max(supportStus.length, 6), 3, 2, 1, '[]', t);
     supportRoom = one('SELECT * FROM exam_term_rooms WHERE id=?', rid);
   }
@@ -913,21 +980,17 @@ export function autoAssignRooms(u, d) {
     let cursor = 0;
     for (let i = 0; i < normalRooms.length; i++) {
       const r = normalRooms[i];
-      const brk = new Set(J(r.broken_seats, []));
-      let seatNo = 1;
-      for (let k = 0; k < quotas[i] && cursor < normalStus.length; k++) {
+      const seatList = selectSeatsForRoom(r, quotas[i], new Set(), 'snake');
+      for (let k = 0; k < seatList.length && cursor < normalStus.length; k++) {
         const stu = normalStus[cursor++];
-        while (brk.has(seatNo)) seatNo++;
-        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, r.id, stu.user_id, seatNo++);
+        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, r.id, stu.user_id, seatList[k]);
       }
     }
     if (supportRoom) {
-      const sCap = usableCap(supportRoom);
-      const brk = new Set(J(supportRoom.broken_seats, []));
-      let seatNo = 1;
-      for (let k = 0; k < Math.min(sCap, supportStus.length); k++) {
-        while (brk.has(seatNo)) seatNo++;
-        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, supportRoom.id, supportStus[k].user_id, seatNo++);
+      const sCap = Math.min(usableCap(supportRoom), supportStus.length);
+      const seatList = selectSeatsForRoom(supportRoom, sCap, new Set(), 'snake');
+      for (let k = 0; k < seatList.length && k < supportStus.length; k++) {
+        run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, supportRoom.id, supportStus[k].user_id, seatList[k]);
       }
     }
   });
@@ -964,7 +1027,138 @@ export function setSupportStudent(u, d) {
   return { ok: true };
 }
 
-/* ---------- 5. SƠ ĐỒ CHỖ NGỒI & MÃ ĐỀ KHÔNG TRÙNG KỀ (Đợt 2) ---------- */
+/* ---------- 5. SƠ ĐỒ CHỖ NGỒI & MÃ ĐỀ GẮN VỚI CHỖ (4 x 5 x 2) ---------- */
+/** Quy ước số chỗ cố định theo dãy (1..40 với phòng chuẩn 4×5×2):
+ *  Dãy 1: 1-10, Dãy 2: 11-20, Dãy 3: 21-30, Dãy 4: 31-40 (từ bàn đầu xuống, trái sang phải). */
+export function seatNoOf(d, r, k, rowsN, spd) {
+  return d * (rowsN * spd) + r * spd + k + 1;
+}
+export function seatCoord(seatNo, rowsN, spd) {
+  const perAisle = rowsN * spd;
+  const d = Math.floor((seatNo - 1) / perAisle);
+  const rem = (seatNo - 1) % perAisle;
+  const r = Math.floor(rem / spd);
+  const k = rem % spd;
+  return { d, r, k, c: d * spd + k };
+}
+
+/** Mã đề gắn với VỊ TRÍ CHỖ NGỒI (không gắn với học sinh).
+ *  4 mã: tiling 2x2 [(r%2)*2 + (c%2)] đảm bảo cùng bàn, trước-sau, qua lối đi, và cả đường chéo đều khác mã. */
+export function variantForSeat(seatNo, rowsN, spd, variants) {
+  if (!variants || !variants.length) return '';
+  const { r, c } = seatCoord(seatNo, rowsN, spd);
+  if (variants.length === 4) return variants[(r % 2) * 2 + (c % 2)];
+  if (variants.length === 3) return variants[(r * 2 + c) % 3];
+  if (variants.length === 2) return variants[(r + c) % 2];
+  return variants[(r * 2 + c) % variants.length];
+}
+
+/** Phát hiện tất cả ghế có mã đề trùng với ghế kề (cùng bàn, qua lối đi, trước/sau). */
+export function findVariantConflicts(room, seats) {
+  const rowsN = Number(room.rows_n) || 5, spd = Number(room.seats_per_desk) || 2;
+  const grid = new Map();
+  for (const s of seats) {
+    if (!s.seat_no || !s.variant_code) continue;
+    const { r, c } = seatCoord(Number(s.seat_no), rowsN, spd);
+    grid.set(`${r}:${c}`, { seat_no: Number(s.seat_no), v: String(s.variant_code) });
+  }
+  const bad = new Set();
+  for (const [k, cur] of grid) {
+    const [r, c] = k.split(':').map(Number);
+    for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const nb = grid.get(`${r + dr}:${c + dc}`);
+      if (nb && nb.v === cur.v) { bad.add(cur.seat_no); bad.add(nb.seat_no); }
+    }
+  }
+  return [...bad].sort((a, b) => a - b);
+}
+
+/** Chọn danh sách số ghế tối ưu cho `count` học sinh:
+ *  - Ưu tiên mỗi bàn 1 em trước (≤20 em -> 100% ngồi đơn).
+ *  - Nếu thừa (> số bàn khả dụng), xếp ngồi đôi từ bàn đầu (r=0) xuống (vd 24 em = 16 bàn đơn + 4 bàn đầu đôi).
+ *  - Sau khi chốt tập ghế sử dụng, trả về thứ tự ghế theo pattern ('snake' chữ S, 'row' hàng ngang, 'column', 'random', 'interleave'). */
+export function selectSeatsForRoom(room, count, lockedSeats = new Set(), pattern = 'snake') {
+  const rowsN = Number(room.rows_n) || 5, colsN = Number(room.cols_n) || 4, spd = Number(room.seats_per_desk) || 2;
+  const maxGrid = rowsN * colsN * spd;
+  const cap = Math.min(Number(room.capacity || maxGrid), maxGrid);
+  const broken = brokenSeatSet(room);
+  const need = Math.max(0, count);
+  if (!need) return [];
+
+  // Danh sách các ghế còn trống trên từng bàn (d, r)
+  const deskAvail = (d, r) => {
+    const arr = [];
+    for (let k = 0; k < spd; k++) {
+      const no = seatNoOf(d, r, k, rowsN, spd);
+      if (no <= cap && !broken.has(no) && !lockedSeats.has(no)) arr.push(no);
+    }
+    return arr;
+  };
+
+  // Thứ tự duyệt bàn để chọn ghế đầu tiên (1 em/bàn) theo pattern
+  const deskOrder = [];
+  if (pattern === 'row') {
+    for (let r = 0; r < rowsN; r++) for (let d = 0; d < colsN; d++) deskOrder.push([d, r]);
+  } else if (pattern === 'column') {
+    for (let d = 0; d < colsN; d++) for (let r = 0; r < rowsN; r++) deskOrder.push([d, r]);
+  } else {
+    // 'snake', 'random', 'interleave': dãy 1 trên xuống, dãy 2 dưới lên...
+    for (let d = 0; d < colsN; d++) {
+      for (let step = 0; step < rowsN; step++) deskOrder.push([d, d % 2 === 0 ? step : rowsN - 1 - step]);
+    }
+  }
+
+  const chosen = new Set();
+  // Bước 1: mỗi bàn tối đa 1 ghế (ưu tiên bàn chưa có ghế khóa)
+  const lockedDesk = new Set();
+  for (const sno of lockedSeats) {
+    const { d, r } = seatCoord(sno, rowsN, spd);
+    lockedDesk.add(`${d}:${r}`);
+  }
+  for (const [d, r] of deskOrder) {
+    if (chosen.size >= need) break;
+    if (lockedDesk.has(`${d}:${r}`)) continue;
+    const av = deskAvail(d, r);
+    if (av.length) chosen.add(av[0]);
+  }
+  // Bước 2: nếu còn thừa -> ngồi đôi (hoặc 3,4) từ bàn đầu (r=0) xuống, trái sang phải
+  for (let round = 0; round < spd && chosen.size < need; round++) {
+    for (let r = 0; r < rowsN && chosen.size < need; r++) {
+      for (let d = 0; d < colsN && chosen.size < need; d++) {
+        for (const no of deskAvail(d, r)) {
+          if (!chosen.has(no)) { chosen.add(no); break; }
+        }
+      }
+    }
+  }
+
+  // Bước 3: sắp thứ tự các ghế đã chọn theo pattern để gán SBD mượt mà
+  const ordered = [];
+  if (pattern === 'row') {
+    for (let r = 0; r < rowsN; r++) for (let d = 0; d < colsN; d++) for (let k = 0; k < spd; k++) {
+      const no = seatNoOf(d, r, k, rowsN, spd);
+      if (chosen.has(no)) ordered.push(no);
+    }
+  } else if (pattern === 'column') {
+    for (let d = 0; d < colsN; d++) for (let r = 0; r < rowsN; r++) for (let k = 0; k < spd; k++) {
+      const no = seatNoOf(d, r, k, rowsN, spd);
+      if (chosen.has(no)) ordered.push(no);
+    }
+  } else {
+    // 'snake', 'random', 'interleave'
+    for (let d = 0; d < colsN; d++) {
+      for (let step = 0; step < rowsN; step++) {
+        const r = d % 2 === 0 ? step : rowsN - 1 - step;
+        for (let k = 0; k < spd; k++) {
+          const no = seatNoOf(d, r, k, rowsN, spd);
+          if (chosen.has(no)) ordered.push(no);
+        }
+      }
+    }
+  }
+  return ordered;
+}
+
 export function setSeatingMode(u, d) {
   const term = termOf(u, d.term_id);
   const mode = d.seating_mode === 'per_session' ? 'per_session' : 'shared';
@@ -984,6 +1178,17 @@ function ensureSessionSeatCopy(termId, sessionId, roomId) {
   });
 }
 
+function attendanceSummary(seats) {
+  let present = 0, absent = 0, late = 0, unmarked = 0;
+  for (const s of seats) {
+    if (s.attendance === 'present') present++;
+    else if (s.attendance === 'absent') absent++;
+    else if (s.attendance === 'late') late++;
+    else unmarked++;
+  }
+  return { present, absent, late, unmarked, total: seats.length };
+}
+
 export function getSeating(u, d) {
   const term = termOf(u, d.term_id);
   const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
@@ -998,59 +1203,54 @@ export function getSeating(u, d) {
     LEFT JOIN classes c ON c.id=ts.class_id
     WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?
     ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, sid, room.id);
+  const uCap = usableCap(room);
+  const overCapacity = Math.max(0, rows.length - uCap);
+  const variantConflictSeats = findVariantConflicts(room, rows);
   return {
     term: hydrateTerm(term),
     session_id: sid,
-    room: { ...room, broken_seats: J(room.broken_seats, []), is_support: !!room.is_support },
+    room: {
+      ...room,
+      broken_seats: J(room.broken_seats, []),
+      broken_desks: J(room.broken_desks, []),
+      door_pos: room.door_pos || 'left',
+      desk_pos: room.desk_pos || 'right',
+      ver: Number(room.ver) || 1,
+      usable_capacity: uCap,
+      is_support: !!room.is_support,
+    },
     seats: rows.map(r => ({ ...r, locked: !!r.locked })),
+    overCapacity,
+    variantConflictSeats,
+    attendanceCounts: attendanceSummary(rows),
   };
 }
 
-/** Xếp chỗ tự động theo 4 kiểu + gán mã đề không trùng cạnh/trước/sau. */
+/** Xếp chỗ tự động theo 4 kiểu (snake/row/random/interleave) + mỗi bàn 1 em trước, thừa ngồi đôi từ bàn đầu xuống + mã đề gắn chỗ. */
 export function autoArrangeSeats(u, d) {
   const term = termOf(u, d.term_id);
+  if (term.status === 'published' && d.confirm_published !== true) {
+    throw new E('Đợt thi đã công bố — xác nhận trước khi thay đổi sơ đồ chỗ ngồi.', 400, 'published_locked');
+  }
   const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
   if (!room) DENY();
   const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
   if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
-  const pattern = ['snake', 'column', 'random', 'interleave'].includes(d.pattern) ? d.pattern : 'snake';
+  const pattern = ['snake', 'row', 'column', 'random', 'interleave'].includes(d.pattern) ? d.pattern : 'snake';
   const variants = (Array.isArray(d.variants) ? d.variants : String(d.variants || '').split(/[,\s;]+/)).map(x => String(x || '').trim()).filter(Boolean);
 
-  const rowsN = Number(room.rows_n) || 4, colsN = Number(room.cols_n) || 3, spd = Number(room.seats_per_desk) || 2;
-  const totalCols = colsN * spd;
-  const totalSlots = rowsN * totalCols;
-  const broken = new Set(J(room.broken_seats, []));
-
+  const rowsN = Number(room.rows_n) || 5, spd = Number(room.seats_per_desk) || 2;
   const stus = all(`SELECT rs.user_id, rs.seat_no, rs.locked, ts.sbd, ts.sbd_num, ts.class_id, u.name
     FROM exam_term_room_students rs
     JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
     JOIN users u ON u.id=rs.user_id
     WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?`, term.id, sid, room.id);
 
+  const uCap = usableCap(room);
+  const overCapacity = Math.max(0, stus.length - uCap);
   const lockedSeats = new Set(stus.filter(s => s.locked && s.seat_no).map(s => Number(s.seat_no)));
   const freeStus = stus.filter(s => !(s.locked && s.seat_no));
-
-  // Tạo thứ tự số ghế (1..totalSlots) theo lưới (r: 0..rowsN-1, c: 0..totalCols-1)
-  // Quy ước: seatNo = r * totalCols + c + 1
-  const seatOrder = [];
-  if (pattern === 'snake') {
-    for (let c = 0; c < totalCols; c++) {
-      for (let step = 0; step < rowsN; step++) {
-        const r = c % 2 === 0 ? step : rowsN - 1 - step;
-        const no = r * totalCols + c + 1;
-        if (!broken.has(no) && !lockedSeats.has(no)) seatOrder.push(no);
-      }
-    }
-  } else if (pattern === 'column') {
-    for (let c = 0; c < totalCols; c++) {
-      for (let r = 0; r < rowsN; r++) {
-        const no = r * totalCols + c + 1;
-        if (!broken.has(no) && !lockedSeats.has(no)) seatOrder.push(no);
-      }
-    }
-  } else {
-    for (let no = 1; no <= totalSlots; no++) if (!broken.has(no) && !lockedSeats.has(no)) seatOrder.push(no);
-  }
+  const seatOrder = selectSeatsForRoom(room, freeStus.length, lockedSeats, pattern);
 
   // Sắp xếp danh sách học sinh tự do
   if (pattern === 'random') {
@@ -1067,65 +1267,69 @@ export function autoArrangeSeats(u, d) {
     freeStus.sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || String(a.sbd || '').localeCompare(String(b.sbd || '')) || compareViName(a.name, b.name));
   }
 
-  // Gán chỗ + gán mã đề sao cho kề trái/phải/trước/sau khác mã khi đủ mã
   const seatToUser = new Map();
   for (const s of stus) if (s.locked && s.seat_no) seatToUser.set(Number(s.seat_no), s.user_id);
   for (let i = 0; i < freeStus.length && i < seatOrder.length; i++) seatToUser.set(seatOrder[i], freeStus[i].user_id);
 
-  let variantWarning = '';
-  const seatToVar = new Map();
-  if (variants.length) {
-    if (variants.length < 2) variantWarning = 'Chỉ có 1 mã đề — không thể tránh trùng mã giữa các em ngồi cạnh nhau.';
-    let conflictCount = 0;
-    for (let r = 0; r < rowsN; r++) {
-      for (let c = 0; c < totalCols; c++) {
-        const no = r * totalCols + c + 1;
-        if (!seatToUser.has(no)) continue;
-        const used = new Set();
-        if (c > 0 && seatToVar.has(r * totalCols + (c - 1) + 1)) used.add(seatToVar.get(r * totalCols + (c - 1) + 1));
-        if (r > 0 && seatToVar.has((r - 1) * totalCols + c + 1)) used.add(seatToVar.get((r - 1) * totalCols + c + 1));
-        // Ưu tiên chọn mã xoay vòng theo (r*2 + c) không nằm trong `used`
-        const startIdx = (r * 2 + c) % variants.length;
-        let pick = null;
-        for (let k = 0; k < variants.length; k++) {
-          const cand = variants[(startIdx + k) % variants.length];
-          if (!used.has(cand)) { pick = cand; break; }
-        }
-        if (!pick) { pick = variants[startIdx]; conflictCount++; }
-        seatToVar.set(no, pick);
-      }
-    }
-    if (conflictCount && !variantWarning) variantWarning = `Không đủ số mã đề để tránh trùng ở ${conflictCount} vị trí.`;
-  }
-
   tx(() => {
     for (const s of freeStus) run('UPDATE exam_term_room_students SET seat_no=NULL,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', '', term.id, sid, room.id, s.user_id);
     for (const [no, uid2] of seatToUser) {
-      const vc = seatToVar.get(no) || '';
+      const vc = variantForSeat(no, rowsN, spd, variants);
       run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', no, vc, term.id, sid, room.id, uid2);
     }
+    run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', now(), room.id);
   });
+
+  const out = getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid });
+  let variantWarning = '';
+  if (variants.length && out.variantConflictSeats.length) {
+    variantWarning = `Cảnh báo: có ${out.variantConflictSeats.length} chỗ trùng mã đề với chỗ ngồi cạnh/trước sau (cần đủ 4 mã đề).`;
+  } else if (variants.length === 1) {
+    variantWarning = 'Chỉ có 1 mã đề — không thể tránh trùng mã giữa các em ngồi cạnh nhau.';
+  } else if (variants.length > 0 && variants.length < 4 && stus.length > 1) {
+    variantWarning = `Đang dùng ${variants.length} mã đề (khuyên dùng 4 mã để tách cả hàng chéo).`;
+  }
+  const capacityWarning = overCapacity > 0 ? `Phòng quá sức chứa: thừa ${overCapacity} học sinh so với ${uCap} chỗ khả dụng.` : '';
   auditTerm(term.id, u, 'xếp chỗ ngồi', `${room.name} (${pattern}${variants.length ? ', mã ' + variants.join('/') : ''})`);
-  return { ...getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid }), variantWarning };
+  return { ...out, variantWarning, capacityWarning };
 }
 
+/** Đổi chỗ ngồi: MÃ ĐỀ GẮN VỚI CHỖ (không đổi mã đề của ghế), hỗ trợ chống ghi đè đồng thời (ver). */
 export function swapSeats(u, d) {
   const term = termOf(u, d.term_id);
+  if (term.status === 'published' && d.confirm_published !== true) {
+    throw new E('Đợt thi đã công bố — xác nhận trước khi đổi chỗ.', 400, 'published_locked');
+  }
   const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(d.room_id || ''), term.id);
   if (!room) DENY();
+  if (d.ver != null && Number(d.ver) !== Number(room.ver || 1)) {
+    throw new E('Sơ đồ vừa được người khác thay đổi. Vui lòng tải lại trước khi đổi chỗ.', 409, 'seat_conflict');
+  }
   const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
   if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
   const a = Number(d.seat_a), b = Number(d.seat_b);
-  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1 || a === b) throw new E('Số chỗ không hợp lệ.');
-  const broken = new Set(J(room.broken_seats, []));
-  if (broken.has(a) || broken.has(b)) throw new E('Không thể xếp học sinh vào chỗ hỏng.');
-  const ra = one('SELECT user_id, locked FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND seat_no=?', term.id, sid, room.id, a);
-  const rb = one('SELECT user_id, locked FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND seat_no=?', term.id, sid, room.id, b);
+  const rowsN = Number(room.rows_n) || 5, colsN = Number(room.cols_n) || 4, spd = Number(room.seats_per_desk) || 2;
+  const maxGrid = rowsN * colsN * spd;
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1 || a > maxGrid || b > maxGrid || a === b) throw new E('Số chỗ không hợp lệ.');
+  const broken = brokenSeatSet(room);
+  if (broken.has(a) || broken.has(b)) throw new E('Không thể xếp học sinh vào chỗ/bàn hỏng.');
+  const ra = one('SELECT user_id, variant_code, locked FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND seat_no=?', term.id, sid, room.id, a);
+  const rb = one('SELECT user_id, variant_code, locked FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND seat_no=?', term.id, sid, room.id, b);
   if (ra?.locked || rb?.locked) throw new E('Chỗ ngồi đã khóa — mở khóa trước khi đổi chỗ.');
   if (!ra && !rb) throw new E('Cả hai chỗ đều đang trống.');
+
+  // Mã đề gắn với chỗ: nếu đổi 2 em -> mỗi em nhận mã đề của chỗ đích; nếu chuyển sang chỗ trống -> tính mã đề theo chỗ đích
+  let varForA = ra?.variant_code || '';
+  let varForB = rb?.variant_code || '';
+  if (!ra || !rb) {
+    const roomVars = [...new Set(all("SELECT variant_code FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND variant_code<>''", term.id, sid, room.id).map(x => x.variant_code))].sort();
+    if (!rb && roomVars.length) varForB = variantForSeat(b, rowsN, spd, roomVars);
+    if (!ra && roomVars.length) varForA = variantForSeat(a, rowsN, spd, roomVars);
+  }
   tx(() => {
-    if (ra) run('UPDATE exam_term_room_students SET seat_no=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', b, term.id, sid, room.id, ra.user_id);
-    if (rb) run('UPDATE exam_term_room_students SET seat_no=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', a, term.id, sid, room.id, rb.user_id);
+    if (ra) run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', b, varForB, term.id, sid, room.id, ra.user_id);
+    if (rb) run('UPDATE exam_term_room_students SET seat_no=?,variant_code=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', a, varForA, term.id, sid, room.id, rb.user_id);
+    run('UPDATE exam_term_rooms SET ver=coalesce(ver,1)+1, updated=? WHERE id=?', now(), room.id);
   });
   auditTerm(term.id, u, 'đổi chỗ ngồi', `${room.name}: chỗ ${a} ↔ ${b}`);
   return { swapped: [a, b], ...getSeating(u, { term_id: term.id, room_id: room.id, session_id: sid }) };
@@ -1276,7 +1480,21 @@ export function proctorRoomSeating(u, d) {
     LEFT JOIN classes c ON c.id=ts.class_id
     WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?
     ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, sid, room.id);
-  return { term: { id: term.id, title: term.title, status: term.status, seating_mode: term.seating_mode }, session_id: sid, room: { ...room, broken_seats: J(room.broken_seats, []) }, seats: rows };
+  return {
+    term: { id: term.id, title: term.title, status: term.status, seating_mode: term.seating_mode },
+    session_id: sid,
+    room: {
+      ...room,
+      broken_seats: J(room.broken_seats, []),
+      broken_desks: J(room.broken_desks, []),
+      door_pos: room.door_pos || 'left',
+      desk_pos: room.desk_pos || 'right',
+      ver: Number(room.ver) || 1,
+      usable_capacity: usableCap(room),
+    },
+    seats: rows,
+    attendanceCounts: attendanceSummary(rows),
+  };
 }
 
 export function markExamAttendance(u, d) {
@@ -1310,7 +1528,7 @@ export function studentExamOverview(u) {
       const sessions = all(`SELECT id, subject_name, grade, exam_date, arrive_time, start_time, duration_min, mode, contest_id, notes
         FROM exam_term_sessions WHERE term_id=? AND (grade IS NULL OR grade=?)
         ORDER BY exam_date ASC, start_time ASC`, t.id, t.grade ?? -1);
-      const seat = one(`SELECT rs.seat_no, rs.variant_code, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats
+      const seat = one(`SELECT rs.seat_no, rs.variant_code, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats, r.broken_desks, r.door_pos, r.desk_pos
         FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
         WHERE rs.term_id=? AND rs.session_id='' AND rs.user_id=?`, t.id, u.id);
       return {
@@ -1324,7 +1542,11 @@ export function studentExamOverview(u) {
         room_name: seat?.room_name || '',
         location: seat?.location || '',
         seat_no: seat?.seat_no ?? null,
-        room_grid: seat ? { rows_n: seat.rows_n, cols_n: seat.cols_n, seats_per_desk: seat.seats_per_desk, broken_seats: J(seat.broken_seats, []) } : null,
+        room_grid: seat ? {
+          rows_n: seat.rows_n, cols_n: seat.cols_n, seats_per_desk: seat.seats_per_desk,
+          broken_seats: J(seat.broken_seats, []), broken_desks: J(seat.broken_desks, []),
+          door_pos: seat.door_pos || 'left', desk_pos: seat.desk_pos || 'right',
+        } : null,
         sessions,
       };
     }),
