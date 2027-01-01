@@ -122,7 +122,7 @@ export const classHeaderHtml = (c, s) => {
 };
 export const showQr = c => modal({
   title: t('class.qr_title', { name: esc(c.name) }), cancel: t('common.close'),
-  body: html`<div style="text-align:center">${qrSvg(joinUrl(c.code), 220)}</div><p class="mut" style="text-align:center">${t('class.qr_hint', { code: c.code })}</p><p style="text-align:center"><a href="${joinUrl(c.code)}">${joinUrl(c.code)}</a></p>`,
+  body: html`<div style="text-align:center">${raw(qrSvg(joinUrl(c.code), 220))}</div><p class="mut" style="text-align:center">${t('class.qr_hint', { code: c.code })}</p><p style="text-align:center"><a href="${joinUrl(c.code)}">${joinUrl(c.code)}</a></p>`,
 });
 
 /* ---------- Tab Tổng quan ---------- */

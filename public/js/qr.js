@@ -158,8 +158,8 @@ export function qrMatrix(text) {
  *  `px` là kích thước hiển thị; quiet zone 4 ô theo đặc tả. */
 export function qrSvg(text, px = 120) {
   const { size, modules } = qrMatrix(text);
-  const q = 4, n = size + q * 2, cell = px / n;
+  const q = 4, n = size + q * 2;
   let rects = '';
-  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (modules[r][c]) rects += `<rect x="${((c + q) * cell).toFixed(2)}" y="${((r + q) * cell).toFixed(2)}" width="${cell.toFixed(2)}" height="${cell.toFixed(2)}"/>`;
-  return `<svg class="qr" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}" role="img" aria-label="${ts('qr.ma_qr_tham_gia_lop')}" xmlns="http://www.w3.org/2000/svg"><rect width="${px}" height="${px}" fill="#fff"/>${rects}</svg>`;
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (modules[r][c]) rects += `<rect x="${c + q}" y="${r + q}" width="1" height="1"/>`;
+  return `<svg class="qr" width="${px}" height="${px}" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="${ts('qr.ma_qr_tham_gia_lop')}" xmlns="http://www.w3.org/2000/svg"><rect width="${n}" height="${n}" fill="#fff"/><g fill="#000">${rects}</g></svg>`;
 }

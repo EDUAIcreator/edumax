@@ -50,6 +50,7 @@ test('tĩnh: các lỗi ReferenceError, thoát HTML, i18n và listener leak đã
   assert.ok(ap.includes("tStr('app.load_failed_sub') + ' ('"), 'app.js phải dùng tStr khi nối chuỗi với +');
   const lh = src('public/js/lop-hoc.js');
   assert.ok(lh.includes('esc(c.nextDue.title)') && lh.includes('esc(c.name)'), 'lop-hoc.js phải esc dữ liệu người dùng trong t()');
+  assert.ok(lh.includes('raw(qrSvg(joinUrl(c.code), 220))'), 'lop-hoc.js phải bọc qrSvg trong raw() để vẽ SVG thay vì hiện chữ <svg>');
   const gd = src('public/js/golden.js');
   assert.ok(!gd.includes("okText: tStr('common.close'), ok: () => { }"), 'golden.js không hiện thừa cả Hủy và Đóng');
 });
