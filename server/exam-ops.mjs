@@ -7,6 +7,7 @@
  *   cho lớp mình dạy; học sinh chỉ xem thông tin của CHÍNH MÌNH khi đợt Đã công bố. */
 import { all, one, run, tx, uid, now } from './db.mjs';
 import { E, log } from './auth.mjs';
+import { notify } from './notify.mjs';
 import { parsePaste, parseCsv } from './schedule.mjs';
 import { parseXlsx } from './knowledge.mjs';
 import { xlsxBuffer } from './xlsx.mjs';
@@ -1151,9 +1152,144 @@ export function exportTermRoomsXlsx(u, termId) {
   return { filename: `edumax-phong-thi-${data.term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
 }
 
-/* ---------- 6. MÀN HÌNH HỌC SINH ("Lịch thi của tôi") — BẢO MẬT TUYỆT ĐỐI ---------- */
-/** Học sinh CHỈ nhận được đợt thi ĐÃ CÔNG BỐ có tên CHÍNH MÌNH, kèm SBD và buổi thi
- *  của khối/lớp mình — tuyệt đối không trả danh sách hay SBD của bạn khác. */
+/* ---------- 6. CÔNG BỐ, KIỂM TRA TRƯỚC CÔNG BỐ, ĐIỂM DANH & GIÁM THỊ (Đợt 3) ---------- */
+
+/** Kiểm tra trước khi công bố: thiếu SBD, chưa có phòng, trùng chỗ, phòng quá tải, phòng thiếu giám thị. */
+export function prePublishCheck(u, d) {
+  const term = termOf(u, d.term_id);
+  const students = all('SELECT user_id, sbd FROM exam_term_students WHERE term_id=? AND removed=0', term.id);
+  const rooms = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
+  const inRoom = all("SELECT room_id, user_id, seat_no FROM exam_term_room_students WHERE term_id=? AND session_id=''", term.id);
+  const sessions = all('SELECT id FROM exam_term_sessions WHERE term_id=?', term.id);
+  const missingSbd = students.filter(s => !s.sbd).length;
+  const inRoomIds = new Set(inRoom.map(r => r.user_id));
+  const missingRoom = students.filter(s => !inRoomIds.has(s.user_id)).length;
+  // Kiểm trùng chỗ trong cùng phòng
+  const seenSeat = new Set();
+  let dupSeats = 0;
+  for (const r of inRoom) {
+    if (r.seat_no == null) continue;
+    const k = `${r.room_id}:${r.seat_no}`;
+    if (seenSeat.has(k)) dupSeats++; else seenSeat.add(k);
+  }
+  const overloadedRooms = [];
+  const missingProctors = [];
+  for (const rm of rooms) {
+    const cnt = inRoom.filter(x => x.room_id === rm.id).length;
+    if (cnt > usableCap(rm)) overloadedRooms.push(`${rm.name} (${cnt}/${usableCap(rm)})`);
+    if (cnt > 0 && !rm.proctor1_id && !rm.proctor2_id) missingProctors.push(rm.name);
+  }
+  const issues = [];
+  if (!students.length) issues.push('Đợt thi chưa có học sinh nào.');
+  if (!sessions.length) issues.push('Chưa có buổi thi nào trong lịch.');
+  if (missingSbd) issues.push(`Còn ${missingSbd} học sinh chưa có số báo danh.`);
+  if (missingRoom) issues.push(`Còn ${missingRoom} học sinh chưa được xếp phòng.`);
+  if (dupSeats) issues.push(`Có ${dupSeats} vị trí bị trùng chỗ ngồi.`);
+  if (overloadedRooms.length) issues.push(`Phòng quá tải: ${overloadedRooms.join(', ')}.`);
+  if (missingProctors.length) issues.push(`Phòng chưa phân giám thị: ${missingProctors.join(', ')}.`);
+  return {
+    ok: issues.length === 0,
+    totalStudents: students.length,
+    missingSbd,
+    missingRoom,
+    dupSeats,
+    overloadedRooms,
+    missingProctors,
+    issues,
+  };
+}
+
+/** Công bố đợt thi: khóa SBD, chuyển trạng thái 'published'. CHỈ gửi thông báo khi send_notify === true. */
+export function publishExamTerm(u, d) {
+  const term = termOf(u, d.term_id);
+  const t = now();
+  run("UPDATE exam_terms SET status='published',sbd_locked=1,published_at=coalesce(published_at,?),updated=? WHERE id=?", t, t, term.id);
+  let notified = 0;
+  if (d.send_notify === true) {
+    const stus = all('SELECT user_id, sbd FROM exam_term_students WHERE term_id=? AND removed=0', term.id);
+    for (const s of stus) {
+      const r = notify(s.user_id, 'exam', `Đã công bố lịch thi: ${term.title}`, `Em đã có lịch thi và số báo danh${s.sbd ? ' (' + s.sbd + ')' : ''}. Mở mục "Lịch thi của tôi" để xem chi tiết.`, `exampub:${term.id}:${s.user_id}`);
+      if (r?.changes === 1) notified++;
+    }
+  }
+  auditTerm(term.id, u, 'công bố đợt thi', d.send_notify ? `đã gửi thông báo cho ${notified} em` : 'không gửi thông báo');
+  return { status: 'published', notified, term: hydrateTerm(one('SELECT * FROM exam_terms WHERE id=?', term.id)) };
+}
+
+/** Gửi thông báo thay đổi (phòng/giờ) cho danh sách học sinh bị ảnh hưởng — chỉ khi giáo viên bấm gửi. */
+export function notifyTermChange(u, d) {
+  const term = termOf(u, d.term_id);
+  const msg = String(d.message || '').trim().slice(0, 400);
+  if (!msg) throw new E('Nhập nội dung thông báo thay đổi.');
+  const ids = [...new Set((Array.isArray(d.user_ids) ? d.user_ids : []).map(String).filter(Boolean))].slice(0, 500);
+  const validIds = new Set(all('SELECT user_id FROM exam_term_students WHERE term_id=? AND removed=0', term.id).map(r => r.user_id));
+  const batchRef = `examchg:${term.id}:${now()}`;
+  let sent = 0;
+  for (const uid2 of ids) {
+    if (!validIds.has(uid2)) continue;
+    const r = notify(uid2, 'exam', `Cập nhật lịch thi: ${term.title}`, msg, `${batchRef}:${uid2}`);
+    if (r?.changes === 1) sent++;
+  }
+  auditTerm(term.id, u, 'gửi thông báo thay đổi', `${sent} học sinh: ${msg.slice(0, 120)}`);
+  return { sent };
+}
+
+/** Giám thị chỉ xem được phòng mình được phân (quản trị / chủ đợt xem toàn bộ). */
+function canProctorRoom(u, termId, roomId) {
+  if (!isTeacher(u)) DENY();
+  const term = one('SELECT * FROM exam_terms WHERE id=?', String(termId || ''));
+  const room = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', String(roomId || ''), String(termId || ''));
+  if (!term || !room) DENY();
+  if (adm(u) || term.owner === u.id || room.proctor1_id === u.id || room.proctor2_id === u.id) return { term, room };
+  DENY();
+}
+
+export function myProctorRooms(u) {
+  if (!isTeacher(u)) DENY();
+  const rooms = adm(u)
+    ? all(`SELECT r.*, t.title term_title, t.status term_status, t.seating_mode FROM exam_term_rooms r JOIN exam_terms t ON t.id=r.term_id ORDER BY t.created DESC, r.pos, r.name`)
+    : all(`SELECT r.*, t.title term_title, t.status term_status, t.seating_mode FROM exam_term_rooms r JOIN exam_terms t ON t.id=r.term_id WHERE t.owner=? OR r.proctor1_id=? OR r.proctor2_id=? ORDER BY t.created DESC, r.pos, r.name`, u.id, u.id, u.id);
+  return rooms.map(r => {
+    const cnt = one("SELECT count(*) n FROM exam_term_room_students WHERE term_id=? AND session_id='' AND room_id=?", r.term_id, r.id).n;
+    const p1 = r.proctor1_id ? one('SELECT name FROM users WHERE id=?', r.proctor1_id)?.name || '' : '';
+    const p2 = r.proctor2_id ? one('SELECT name FROM users WHERE id=?', r.proctor2_id)?.name || '' : '';
+    const sessions = all('SELECT id, subject_name, exam_date, arrive_time, start_time, duration_min FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date, start_time', r.term_id);
+    return { id: r.id, term_id: r.term_id, term_title: r.term_title, term_status: r.term_status, seating_mode: r.seating_mode, name: r.name, location: r.location, capacity: r.capacity, usable_capacity: usableCap(r), student_count: cnt, proctor1_name: p1, proctor2_name: p2, sessions };
+  });
+}
+
+export function proctorRoomSeating(u, d) {
+  const { term, room } = canProctorRoom(u, d.term_id, d.room_id);
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
+  const rows = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, rs.locked, rs.attendance, rs.att_note, rs.att_at,
+    ts.sbd, u.name, c.name class_name
+    FROM exam_term_room_students rs
+    JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+    JOIN users u ON u.id=rs.user_id
+    LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?
+    ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, sid, room.id);
+  return { term: { id: term.id, title: term.title, status: term.status, seating_mode: term.seating_mode }, session_id: sid, room: { ...room, broken_seats: J(room.broken_seats, []) }, seats: rows };
+}
+
+export function markExamAttendance(u, d) {
+  const { term, room } = canProctorRoom(u, d.term_id, d.room_id);
+  const sid = term.seating_mode === 'per_session' ? String(d.session_id || '') : '';
+  if (sid) ensureSessionSeatCopy(term.id, sid, room.id);
+  const uid2 = String(d.user_id || '');
+  const status = ['', 'present', 'absent', 'late'].includes(String(d.status || '')) ? String(d.status || '') : 'present';
+  const note = String(d.note || '').trim().slice(0, 200);
+  const ex = one('SELECT user_id FROM exam_term_room_students WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?', term.id, sid, room.id, uid2);
+  if (!ex) DENY();
+  run('UPDATE exam_term_room_students SET attendance=?,att_note=?,att_at=?,att_by=? WHERE term_id=? AND session_id=? AND room_id=? AND user_id=?',
+    status, note, now(), u.id, term.id, sid, room.id, uid2);
+  return { ok: true, user_id: uid2, attendance: status, att_note: note };
+}
+
+/* ---------- 7. MÀN HÌNH HỌC SINH ("Lịch thi của tôi") — BẢO MẬT TUYỆT ĐỐI ---------- */
+/** Học sinh CHỈ nhận được đợt thi ĐÃ CÔNG BỐ có tên CHÍNH MÌNH, kèm SBD, buổi thi
+ *  và cấu trúc lưới phòng (CHỈ tô chỗ của em đó — tuyệt đối không gửi tên/SBD bạn khác). */
 export function studentExamOverview(u) {
   if (u.role !== 'student') return { terms: [] };
   const myTerms = all(`SELECT t.id, t.title, t.school_year, t.start_date, t.end_date, ts.sbd, ts.class_id, c.name class_name, c.grade
@@ -1163,11 +1299,12 @@ export function studentExamOverview(u) {
     WHERE t.status='published'
     ORDER BY t.start_date ASC, t.created DESC`, u.id);
   return {
+    student_name: u.name,
     terms: myTerms.map(t => {
       const sessions = all(`SELECT id, subject_name, grade, exam_date, arrive_time, start_time, duration_min, mode, contest_id, notes
         FROM exam_term_sessions WHERE term_id=? AND (grade IS NULL OR grade=?)
         ORDER BY exam_date ASC, start_time ASC`, t.id, t.grade ?? -1);
-      const seat = one(`SELECT rs.seat_no, rs.variant_code, r.name room_name, r.location
+      const seat = one(`SELECT rs.seat_no, rs.variant_code, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats
         FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
         WHERE rs.term_id=? AND rs.session_id='' AND rs.user_id=?`, t.id, u.id);
       return {
@@ -1181,6 +1318,7 @@ export function studentExamOverview(u) {
         room_name: seat?.room_name || '',
         location: seat?.location || '',
         seat_no: seat?.seat_no ?? null,
+        room_grid: seat ? { rows_n: seat.rows_n, cols_n: seat.cols_n, seats_per_desk: seat.seats_per_desk, broken_seats: J(seat.broken_seats, []) } : null,
         sessions,
       };
     }),

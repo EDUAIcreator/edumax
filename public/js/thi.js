@@ -50,10 +50,83 @@ function stepsBarHtml(term) {
   </div>`;
 }
 
+/* ---------- Thẻ dự thi PNG & file lịch .ics cho Học sinh (Đợt 3) ---------- */
+function downloadCardPng(studentName, tm) {
+  const c = document.createElement('canvas');
+  c.width = 780; c.height = 440;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fffdf9'; ctx.fillRect(0, 0, 780, 440);
+  ctx.strokeStyle = '#1d4e89'; ctx.lineWidth = 6; ctx.strokeRect(12, 12, 756, 416);
+  ctx.fillStyle = '#1d4e89'; ctx.fillRect(12, 12, 756, 78);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('THẺ DỰ THI · EDUMAX', 36, 54);
+  ctx.font = '16px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(tm.title + (tm.school_year ? ' · ' + tm.school_year : ''), 36, 78);
+  ctx.fillStyle = '#17212e'; ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Họ và tên: ' + (studentName || ''), 36, 136);
+  ctx.fillStyle = '#b91c1c'; ctx.font = 'bold 34px Consolas, monospace';
+  ctx.fillText('SBD: ' + (tm.sbd || '—'), 36, 186);
+  ctx.fillStyle = '#17212e'; ctx.font = '20px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(`Lớp: ${tm.class_name || '—'}   ·   Phòng: ${tm.room_name || '—'}   ·   Chỗ: ${tm.seat_no ?? '—'}`, 36, 228);
+  if (tm.location) ctx.fillText(`Địa điểm: ${tm.location}`, 36, 260);
+  ctx.fillStyle = '#475569'; ctx.font = 'bold 16px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Lịch thi:', 36, 300);
+  ctx.font = '15px "Segoe UI", Arial, sans-serif';
+  (tm.sessions || []).slice(0, 4).forEach((s, i) => {
+    ctx.fillText(`• ${s.subject_name}: ${s.exam_date} · Có mặt ${s.arrive_time} · Làm bài ${s.start_time} (${s.duration_min}')`, 44, 326 + i * 24);
+  });
+  c.toBlob(blob => { if (blob) save(`the-du-thi-${tm.sbd || tm.id.slice(0, 6)}.png`, blob, 'image/png'); });
+}
+
+function downloadTermIcs(tm) {
+  const pad = n => String(n).padStart(2, '0');
+  const toIcsUtc = (dateStr, hm, addMin = 0) => {
+    const ms = Date.parse(`${dateStr}T${hm}:00+07:00`) + addMin * 60000;
+    const d = new Date(ms);
+    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
+  };
+  const escIcs = s => String(s || '').replace(/[\\,;]/g, m => '\\' + m).replace(/\r?\n/g, '\\n');
+  const evs = (tm.sessions || []).map(s => [
+    'BEGIN:VEVENT',
+    `UID:edumax-${tm.id}-${s.id}@edumax.id.vn`,
+    `DTSTAMP:${toIcsUtc(s.exam_date, s.start_time)}`,
+    `DTSTART:${toIcsUtc(s.exam_date, s.arrive_time)}`,
+    `DTEND:${toIcsUtc(s.exam_date, s.start_time, Number(s.duration_min) || 60)}`,
+    `SUMMARY:${escIcs(`Thi ${s.subject_name} — ${tm.title}`)}`,
+    `LOCATION:${escIcs([tm.room_name, tm.location].filter(Boolean).join(' - '))}`,
+    `DESCRIPTION:${escIcs(`SBD: ${tm.sbd || '—'} · Chỗ: ${tm.seat_no ?? '—'} · Làm bài: ${s.start_time} (${s.duration_min} phút)${s.notes ? ' · ' + s.notes : ''}`)}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:Sắp đến giờ thi EduMax', 'END:VALARM',
+    'END:VEVENT',
+  ].join('\r\n')).join('\r\n');
+  const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//EduMax//Thi//VI\r\n${evs}\r\nEND:VCALENDAR\r\n`;
+  save(`lich-thi-${tm.id.slice(0, 6)}.ics`, ics, 'text/calendar;charset=utf-8');
+}
+
+function studentSeatMapHtml(tm) {
+  if (!tm.room_grid || !tm.seat_no) return '';
+  const { rows_n, cols_n, seats_per_desk, broken_seats } = tm.room_grid;
+  const totalCols = (Number(cols_n) || 3) * (Number(seats_per_desk) || 2);
+  const totalSlots = (Number(rows_n) || 4) * totalCols;
+  const broken = new Set(broken_seats || []);
+  const cells = [];
+  for (let no = 1; no <= totalSlots; no++) {
+    const mine = no === Number(tm.seat_no);
+    const brk = broken.has(no);
+    cells.push(html`<div class="thi-seat ${mine ? 'sel' : brk ? 'broken' : 'empty'}" style="min-height:46px;cursor:default">
+      <div class="thi-seat-top"><span>#${no}</span></div>
+      ${mine ? html`<div class="thi-seat-name">${t('thi.my_seat_label')}</div>` : brk ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : ''}
+    </div>`);
+  }
+  return html`<div class="mt"><h3>${t('thi.my_seat_only')} — ${tm.room_name}</h3>
+    <div class="thi-stage"><div class="thi-door">${t('thi.seat_door')}</div><div class="thi-board">${t('thi.seat_board')}</div><div class="thi-desk">${t('thi.seat_desk')}</div></div>
+    <div class="tw"><div class="thi-seat-grid" style="grid-template-columns:repeat(${totalCols},minmax(0,1fr))">${cells}</div></div></div>`;
+}
+
 /* ---------- Màn hình Học sinh: "Lịch thi của tôi" ---------- */
 async function studentThiPage(m, a, qs) {
   const d = await api('myExamSchedule');
   const terms = d.terms || [];
+  const stuName = d.student_name || st.me?.name || '';
   const nowMs = Date.now();
   const upcoming = [];
   for (const tm of terms) {
@@ -72,17 +145,23 @@ async function studentThiPage(m, a, qs) {
 
   put(m, html`${head(tStr('nav.my_exam_schedule'), tStr('thi.student_sub'))}
     ${nextEv ? html`<div class="card thi-next"><div class="row sp"><div><span class="tag ok">${t('thi.next_exam')}</span><h2 class="mt" style="margin-bottom:4px">${nextEv.subject_name}</h2><p class="mut sm">${nextEv.term.title} · ${nextEv.exam_date} · ${t('thi.arrive')} ${nextEv.arrive_time} · ${t('thi.start')} ${nextEv.start_time} (${nextEv.duration_min}')</p></div><div class="thi-cd"><b>${cdText}</b>${nextEv.term.sbd ? html`<small>${t('thi.sbd')}: <span class="mono">${nextEv.term.sbd}</span></small>` : ''}</div></div></div>` : ''}
-    ${terms.length ? terms.map(tm => html`<section class="card">
-      <div class="row sp"><div><h2>${tm.title}</h2><p class="mut sm">${tm.school_year || ''}${tm.class_name ? ' · ' + tm.class_name : ''}${tm.sbd ? html` · <b>${t('thi.sbd')}: <span class="mono">${tm.sbd}</span></b>` : ''}${tm.room_name ? html` · ${t('thi.room')}: <b>${tm.room_name}</b>` : ''}${tm.seat_no ? html` · ${t('thi.seat')}: <b>${tm.seat_no}</b>` : ''}</p></div></div>
+    ${terms.length ? terms.map((tm, idx) => html`<section class="card">
+      <div class="row sp"><div><h2>${tm.title}</h2><p class="mut sm">${tm.school_year || ''}${tm.class_name ? ' · ' + tm.class_name : ''}${tm.sbd ? html` · <b>${t('thi.sbd')}: <span class="mono">${tm.sbd}</span></b>` : ''}${tm.room_name ? html` · ${t('thi.room')}: <b>${tm.room_name}</b>` : ''}${tm.seat_no ? html` · ${t('thi.seat')}: <b>${tm.seat_no}</b>` : ''}</p></div>
+        <div class="row"><button type="button" class="btn min pri" data-a="savePng" data-i="${idx}">${t('thi.save_card_png')}</button><button type="button" class="btn min" data-a="saveIcs" data-i="${idx}">${t('thi.add_ics')}</button></div>
+      </div>
       ${tm.sessions.length ? html`<div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
         ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b></td><td>${s.exam_date}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
       </tbody></table></div>` : html`<p class="mut">${t('thi.no_sessions')}</p>`}
+      ${studentSeatMapHtml(tm)}
     </section>`) : html`<div class="card"><p class="mut">${t('thi.student_empty')}</p></div>`}
     <div id="legacySched"></div>`);
   // Giữ lịch thi cũ (#/lich-thi) ngay bên dưới để không mất dữ liệu cũ
   const leg = $('#legacySched', m);
   if (leg) { try { await S.schedule(leg, a, qs); } catch { } }
-  return {};
+  return {
+    savePng: b => { const tm = terms[+b.dataset.i]; if (tm) downloadCardPng(stuName, tm); },
+    saveIcs: b => { const tm = terms[+b.dataset.i]; if (tm) downloadTermIcs(tm); },
+  };
 }
 
 /* ---------- Lịch thi theo Tháng / Tuần / Danh sách ---------- */
@@ -152,7 +231,24 @@ export async function thiPage(m, a, qs) {
   let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null;
   let selRoomId = qs.get('phong') || sessionStorage.getItem('edumax-thi-room') || '';
   let selSessId = qs.get('buoi') || '';
-  let lastRoomMove = null, lastSeatSwap = null, pickedSeat = null, seatWarn = '';
+  let lastRoomMove = null, lastSeatSwap = null, pickedSeat = null, seatWarn = '', attMode = false;
+  /* Hàng đợi điểm danh offline khi mạng yếu */
+  const ATT_Q_KEY = 'edumax-thi-att-queue';
+  const flushAttQueue = async () => {
+    let q = [];
+    try { q = JSON.parse(localStorage.getItem(ATT_Q_KEY) || '[]'); } catch { q = []; }
+    if (!q.length) return;
+    const rem = [];
+    let okN = 0;
+    for (const item of q) {
+      try { await api('markExamAttendance', item); okN++; } catch { rem.push(item); }
+    }
+    try { if (rem.length) localStorage.setItem(ATT_Q_KEY, JSON.stringify(rem)); else localStorage.removeItem(ATT_Q_KEY); } catch { }
+    if (okN) toast(tStr('thi.att_synced', { n: okN }));
+  };
+  const onOnlineAtt = () => { flushAttQueue(); };
+  addEventListener('online', onOnlineAtt);
+  flushAttQueue();
 
   if (curTerm && (tab === 'lich-thi' || tab === 'so-do' || tab === 'phong-thi')) termSessData = await api('examTermSessions', { term_id: curTerm.id });
   if (curTerm && tab === 'sbd') termStuData = await api('examTermStudents', { term_id: curTerm.id });
@@ -295,6 +391,7 @@ export async function thiPage(m, a, qs) {
             <td><div class="row">
               <button type="button" class="btn min" data-a="editTerm" data-i="${tm.id}">${t('material.sua')}</button>
               <button type="button" class="btn min" data-a="stuTerm" data-i="${tm.id}">${t('thi.students_btn')}</button>
+              ${tm.status === 'draft' ? html`<button type="button" class="btn min pri" data-a="pubTerm" data-i="${tm.id}">${t('thi.publish_btn')}</button>` : ''}
               <button type="button" class="btn min" data-a="cloneTerm" data-i="${tm.id}">${t('thi.clone')}</button>
               ${tm.status !== 'published' ? html`<button type="button" class="btn min dan" data-a="delTerm" data-i="${tm.id}">${t('music.xoa')}</button>` : ''}
             </div></td>
@@ -380,12 +477,15 @@ export async function thiPage(m, a, qs) {
       const totalSlots = rm ? (Number(rm.rows_n) || 4) * totalCols : 0;
       const broken = new Set(rm?.broken_seats || []);
       const cells = [];
+      const ATT_TAG = s => s?.attendance === 'present' ? tag(tStr('thi.att_present'), 'ok')
+        : s?.attendance === 'absent' ? tag(tStr('thi.att_absent'), 'bad')
+        : s?.attendance === 'late' ? tag(tStr('thi.att_late'), 'warn') : '';
       for (let no = 1; no <= totalSlots; no++) {
         const isBroken = broken.has(no), s = bySeat.get(no);
         const cls = isBroken ? 'broken' : s ? (s.locked ? 'locked' : '') : 'empty';
-        cells.push(html`<div class="thi-seat ${cls} ${pickedSeat === no ? 'sel' : ''}" data-seat="${no}" draggable="${!isBroken && !!s && !s.locked}">
-          <div class="thi-seat-top"><span>#${no}</span><span>${s?.variant_code ? html`<b class="mono">${s.variant_code}</b>` : ''}${s ? html` <button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
-          ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono" style="font-size:12px">${s.sbd || ''}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
+        cells.push(html`<div class="thi-seat ${cls} ${pickedSeat === no ? 'sel' : ''}" data-seat="${no}" draggable="${!attMode && !isBroken && !!s && !s.locked}">
+          <div class="thi-seat-top"><span>#${no}</span><span>${s?.variant_code ? html`<b class="mono">${s.variant_code}</b>` : ''}${!attMode && s ? html` <button type="button" class="thi-lock-btn" data-lock="${s.user_id}" data-v="${s.locked ? 0 : 1}" title="${s.locked ? tStr('thi.seat_unlocked') : tStr('thi.seat_locked')}">${s.locked ? '🔒' : '🔓'}</button>` : ''}</span></div>
+          ${isBroken ? html`<div class="thi-seat-sub">${t('thi.seat_broken')}</div>` : s ? html`<div class="mono" style="font-size:12px">${s.sbd || ''}</div><div class="thi-seat-name">${s.name}</div><div class="thi-seat-sub">${s.class_name || ''}</div>${ATT_TAG(s)}` : html`<div class="thi-seat-sub">${t('thi.seat_empty')}</div>`}
         </div>`);
       }
       body = curTerm ? html`
@@ -396,6 +496,7 @@ export async function thiPage(m, a, qs) {
             <div class="row">
               <select data-change="pickRoom" style="width:auto;min-width:170px">${opts(rooms.map(r => [r.id, `${r.name} (${r.students.length})`]), selRoomId)}</select>
               ${seg([['shared', tStr('thi.seat_mode_shared')], ['per_session', tStr('thi.seat_mode_session')]], curTerm.seating_mode || 'shared', 'seatMode')}
+              ${seg([['edit', tStr('thi.edit_mode')], ['att', tStr('thi.att_mode')]], attMode ? 'att' : 'edit', 'attToggle')}
               ${curTerm.seating_mode === 'per_session' && termSessData?.sessions?.length ? html`<select data-change="pickSess" style="width:auto">${opts(termSessData.sessions.map(s => [s.id, `${s.subject_name} (${s.exam_date} ${s.start_time})`]), selSessId)}</select>` : ''}
             </div>
             <div class="row">
@@ -451,6 +552,32 @@ export async function thiPage(m, a, qs) {
           const c = e.target.closest('[data-seat]');
           if (!c || c.classList.contains('broken')) return;
           const no = +c.dataset.seat;
+          if (attMode) {
+            const stu = bySeat.get(no);
+            if (!stu) return;
+            modal({
+              title: `${tStr('thi.att_mode')} — ${stu.name} (${stu.sbd || '#' + no})`,
+              body: html`<label class="f"><span>${t('thi.status')}</span><select name="status">${opts([['present', tStr('thi.att_present')], ['late', tStr('thi.att_late')], ['absent', tStr('thi.att_absent')], ['', tStr('thi.att_none')]], stu.attendance || 'present')}</select></label>
+                <label class="f"><span>${t('thi.att_note')}</span><input name="note" value="${stu.att_note || ''}" maxlength="200"></label>`,
+              okText: tStr('common.save'),
+              ok: async f => {
+                const payload = { term_id: curTerm.id, room_id: rm.id, session_id: selSessId, user_id: stu.user_id, status: f.status, note: f.note };
+                try {
+                  await api('markExamAttendance', payload);
+                  stu.attendance = f.status; stu.att_note = f.note;
+                  toast(tStr('thi.saved'));
+                } catch {
+                  let q = []; try { q = JSON.parse(localStorage.getItem(ATT_Q_KEY) || '[]'); } catch { }
+                  q.push(payload);
+                  try { localStorage.setItem(ATT_Q_KEY, JSON.stringify(q)); } catch { }
+                  stu.attendance = f.status; stu.att_note = f.note;
+                  toast(tStr('thi.att_offline_saved'));
+                }
+                renderMain();
+              },
+            });
+            return;
+          }
           if (pickedSeat === null) { pickedSeat = no; renderMain(); }
           else if (pickedSeat === no) { pickedSeat = null; renderMain(); }
           else { const from = pickedSeat; pickedSeat = null; await doSwap(from, no); }
@@ -461,7 +588,26 @@ export async function thiPage(m, a, qs) {
 
   renderMain();
   return {
+    stop: () => { removeEventListener('online', onOnlineAtt); },
     tab: b => goTab(b.dataset.k),
+    pubTerm: async b => {
+      const id = b.dataset.i;
+      const chk = await api('examPrePublishCheck', { term_id: id });
+      modal({
+        title: tStr('thi.publish_title'),
+        wide: true,
+        body: html`
+          ${chk.ok ? html`<div class="note ok">${t('thi.publish_ok')}</div>` : html`<div class="note warn"><ul>${chk.issues.map(x => html`<li>${x}</li>`)}</ul></div>`}
+          <label class="chk mt"><input type="checkbox" name="send_notify"><span>${t('thi.publish_send_notify')}</span></label>`,
+        okText: tStr('thi.publish_confirm'),
+        ok: async f => {
+          const r = await api('publishExamTerm', { term_id: id, send_notify: !!f.send_notify });
+          toast(tStr('thi.published_done', { n: r.notified }));
+          reload();
+        },
+      });
+    },
+    attToggle: b => { attMode = b.dataset.k === 'att'; pickedSeat = null; renderMain(); },
     pickTerm: b => { try { sessionStorage.setItem('edumax-thi-term', b.value); } catch { } location.hash = `#/thi?tab=${tab}&dot=${b.value}`; },
     view: b => { viewMode = b.dataset.k; renderMain(); },
     newTerm: () => openTermForm(null),

@@ -28,7 +28,7 @@ import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
-import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, swapSeats, toggleSeatLock, exportTermRoomsXlsx } from './exam-ops.mjs';
+import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 /* --- Đấu trường (phần 1): Luyện với cá heo — bảng arena_* riêng, điểm đấu
@@ -3715,4 +3715,10 @@ def('autoArrangeExamSeats', T, (u, d) => autoArrangeSeats(u, d));
 def('swapExamSeats', T, (u, d) => swapSeats(u, d));
 def('toggleExamSeatLock', T, (u, d) => toggleSeatLock(u, d));
 def('exportExamTermRooms', T, (u, d) => exportTermRoomsXlsx(u, d.term_id));
+def('examPrePublishCheck', T, (u, d) => prePublishCheck(u, d));
+def('publishExamTerm', T, (u, d) => publishExamTerm(u, d));
+def('notifyExamTermChange', T, (u, d) => notifyTermChange(u, d));
+def('myProctorRooms', T, u => myProctorRooms(u));
+def('proctorRoomSeating', T, (u, d) => proctorRoomSeating(u, d));
+def('markExamAttendance', T, (u, d) => markExamAttendance(u, d));
 def('myExamSchedule', S, u => studentExamOverview(u));
