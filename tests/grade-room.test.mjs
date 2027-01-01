@@ -91,8 +91,10 @@ test('phòng chấm: đủ 4 câu, điểm tự động 5, gợi ý máy theo t�
   assert.equal(e1.max, 2.5);
   // Từ khóa guide: định, luật, bảo, toàn, năng, lượng, công, suất, hiệu (9).
   // Bài làm khớp 7, thiếu suất + hiệu → 2,5 × 7/9 làm tròn 0,25 = 2,0.
+  // (Guide không tách mốc "(x đ)" nên engine mới dùng đường fallback theo
+  // tỉ lệ phủ như cũ — basis 'keywords-fallback'.)
   assert.equal(e1.sugg.points, 2); assert.equal(e1.sugg.matched.length, 7);
-  assert.deepEqual(e1.sugg.missing, ['suất', 'hiệu']); assert.equal(e1.sugg.basis, 'keywords');
+  assert.deepEqual(e1.sugg.missing, ['suất', 'hiệu']); assert.equal(e1.sugg.basis, 'keywords-fallback');
   assert.equal(e1.rubric, null);
   const e2 = r.questions.find(q => q.id === 'qes-02');
   assert.equal(e2.sugg, null); // không có guide → máy không gợi ý

@@ -125,17 +125,22 @@ test('A5: duyệt hàng loạt — duyệt bài đủ điểm, bỏ qua bài thi
   assert.deepEqual(b.approved.map(x => x.ref_id), [P1], 'chỉ duyệt bài đủ điểm');
   assert.equal(b.skipped.length, 1, 'bài thiếu điểm bị bỏ qua');
   assert.equal(await pendingItem(P1), undefined, 'P1 rời Chờ chấm');
-  assert.ok(await pendingItem(P2), 'P2 vẫn chờ chấm');
+  /* --- Chấm hàng loạt (phần 3, 30/12 — yêu cầu 19): chỉ lượt tính điểm
+   *  hiện trong Chờ chấm. Lượt 1 của hs-a2 (T2) đã chấm điểm 6,0 > điểm tự
+   *  động 2,5 của lượt 2 nên lượt 2 ẩn khỏi Chờ chấm — nhưng vẫn ở trạng
+   *  thái chờ trong dữ liệu, không bị duyệt nhầm. --- */
+  assert.equal(await pendingItem(P2), undefined, 'P2 ẩn khỏi Chờ chấm (lượt 1 là lượt tính điểm)');
+  assert.equal(db.prepare('SELECT grade_state FROM attempts WHERE id=?').get(P2).grade_state, 'pending', 'P2 vẫn chờ chấm trong dữ liệu, không bị duyệt nhầm');
 });
 
-test('A6: hai lượt nộp độc lập — duyệt lượt 1 không ảnh hưởng lượt 2', async () => {
+test('A6: hai lượt nộp — chỉ lượt tính điểm hiện trong Chờ chấm, lượt còn lại ẩn (không xóa)', async () => {
   const pg = await A('pendingGrading', {});
   const mine = pg.items.filter(x => x.student.username === 'hs-a2');
-  assert.equal(mine.length, 1, 'hs-a2 chỉ còn 1 bài chờ');
-  assert.equal(mine[0].id, P2, 'đó là lượt 2');
-  assert.equal(mine[0].round, 2, 'ghi rõ Lượt 2');
+  assert.equal(mine.length, 0, 'hs-a2 không còn bài chờ: lượt 1 đã chấm là lượt tính điểm, lượt 2 ẩn');
   assert.equal(db.prepare('SELECT grade_state FROM attempts WHERE id=?').get(T2).grade_state, 'graded', 'lượt 1 vẫn đã chấm');
-  assert.equal(db.prepare('SELECT grade_state FROM attempts WHERE id=?').get(P2).grade_state, 'pending', 'lượt 2 vẫn chờ chấm');
+  assert.equal(db.prepare('SELECT grade_state FROM attempts WHERE id=?').get(P2).grade_state, 'pending', 'lượt 2 vẫn chờ chấm trong dữ liệu (chỉ ẩn khỏi Chờ chấm)');
+  const res = await A('result', { id: P2 });
+  assert.equal(res.id, P2, 'lượt ẩn vẫn xem được ở kết quả, không bị xóa');
 });
 
 test('A7: hai giáo viên chấm cùng lúc không ghi đè nhau; chấm tiêu chí + chấm trực tiếp cùng trạng thái', async () => {
@@ -171,9 +176,12 @@ test('A8: gợi ý của máy không tạo nháp, không đổi trạng thái', 
   assert.ok(withSugg.length >= 1, 'phòng chấm có gợi ý máy cho ít nhất 1 câu');
   const drafts = db.prepare('SELECT count(*) n FROM grade_drafts WHERE kind=? AND ref_id=?').get('attempt', T4).n;
   assert.equal(drafts, 0, 'chỉ xem gợi ý thì không tạo nháp');
-  const it = await pendingItem(T4);
-  assert.equal(it.state, 'pending', 'trạng thái vẫn chờ chấm');
-  assert.equal(it.done, 0, 'chưa câu nào có điểm');
+  /* --- Chấm hàng loạt (phần 3, 30/12 — yêu cầu 19): lượt 2 ẩn khỏi Chờ
+   *  chấm vì lượt 1 (T1, đã chấm 8,5) là lượt tính điểm; trạng thái tính
+   *  trực tiếp vẫn 'pending', không bị gợi ý máy đổi. (Cột đệm grade_state
+   *  của bài chưa từng chạm là NULL nên không assert cột đó ở đây.) --- */
+  assert.equal(await pendingItem(T4), undefined, 'lượt 2 ẩn khỏi Chờ chấm (lượt 1 là lượt tính điểm)');
+  assert.equal(room.state, 'pending', 'trạng thái vẫn chờ chấm');
 });
 
 test('B1: làm 10 phút, hôm sau mở lại làm 5 phút -> hiện 15 phút; 65 phút hiện "1 giờ 5 phút"', async () => {

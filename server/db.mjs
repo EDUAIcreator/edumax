@@ -142,10 +142,17 @@ if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='loaded_
 db.exec(`CREATE TABLE IF NOT EXISTS take_errors(id INTEGER PRIMARY KEY AUTOINCREMENT, attempt_id TEXT REFERENCES attempts(id) ON DELETE CASCADE, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, contest_id TEXT, set_id TEXT, code TEXT, qpos INTEGER, kind TEXT, message TEXT, ua TEXT, app TEXT, at INTEGER);
 CREATE INDEX IF NOT EXISTS i_te_att ON take_errors(attempt_id);
 CREATE INDEX IF NOT EXISTS i_te_con ON take_errors(contest_id, at);`);
+// --- Chấm hàng loạt P1 (30/12): hướng dẫn chấm đã sửa theo từng ý —
+// giáo viên sửa một lần, dùng cho cả lớp (server/guide-points.mjs).
+db.exec(`CREATE TABLE IF NOT EXISTS guide_points(kind TEXT, target_id TEXT, question_id TEXT, points TEXT, updated INTEGER, by_id TEXT, PRIMARY KEY(kind,target_id,question_id));`);
 // --- Lịch thi (server/schedule.mjs): bảng mới + migration, giữ dữ liệu cũ ---
 db.exec(`CREATE TABLE IF NOT EXISTS sched_sessions(id TEXT PRIMARY KEY, class_id TEXT REFERENCES classes(id) ON DELETE CASCADE, title TEXT NOT NULL, subject_id TEXT REFERENCES subjects(id), start_at INTEGER NOT NULL, duration_min INTEGER NOT NULL DEFAULT 60, room TEXT DEFAULT '', notes TEXT DEFAULT '', items TEXT DEFAULT '', remind TEXT NOT NULL DEFAULT '["1d","1h"]', created_by TEXT REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1, cancelled INTEGER DEFAULT 0, created INTEGER, updated INTEGER);
 CREATE INDEX IF NOT EXISTS i_sched_class ON sched_sessions(class_id, start_at);
 CREATE TABLE IF NOT EXISTS sched_state(key TEXT PRIMARY KEY, ver TEXT, notified_open INTEGER DEFAULT 0);
+/* --- Chấm hàng loạt P2 (30/12): lưu kết quả chấm thử 5 bài của giáo viên
+ *  để so độ lệch với máy (bulkTrialSubmit). --- */
+CREATE TABLE IF NOT EXISTS bulk_trials(id TEXT PRIMARY KEY, kind TEXT, target_id TEXT, qid TEXT, grader_id TEXT, ref_id TEXT, machine_cents INTEGER, teacher_cents INTEGER, at INTEGER);
+CREATE INDEX IF NOT EXISTS i_bt_grader ON bulk_trials(grader_id, qid, at);
 -- Web Push (server/push.mjs): đăng ký thiết bị nhận nhắc lịch thi --
 CREATE TABLE IF NOT EXISTS push_subs(id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, device TEXT DEFAULT '', created INTEGER, UNIQUE(user_id, endpoint));
 CREATE INDEX IF NOT EXISTS i_push_user ON push_subs(user_id);`);
@@ -173,6 +180,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS class_pins(user_id TEXT NOT NULL REFERENCES 
    node scripts/backup.mjs --force. --- */
 if (!db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='school_year'").get()) db.exec("ALTER TABLE classes ADD COLUMN school_year TEXT");
 db.exec(`CREATE TABLE IF NOT EXISTS class_promotions(id TEXT PRIMARY KEY, by_id TEXT REFERENCES users(id), created INTEGER, data TEXT NOT NULL, undone INTEGER DEFAULT 0, undone_at INTEGER)`);
+/* --- Chấm hàng loạt (phần 3, 30/12): đợt chấm + nhật ký. Sao lưu trước khi
+ *  thêm bảng: node scripts/backup.mjs --force. grade_batches: một đợt duyệt
+ *  (status draft → approved → published, hoặc undone khi hoàn tác).
+ *  grade_batch_items: từng (bài, câu) trong đợt — điểm máy, điểm cuối, điểm
+ *  trước đợt (để hoàn tác trả đúng) + nhận xét trước đợt. grade_audit: nhật
+ *  ký ai/lúc nào/điểm máy/điểm cuối/lý do cho mọi bước của đợt. --- */
+db.exec(`CREATE TABLE IF NOT EXISTS grade_batches(id TEXT PRIMARY KEY, kind TEXT, assignment_id TEXT, class_id TEXT, grader_id TEXT, status TEXT, created INTEGER, updated INTEGER, item_count INTEGER, note TEXT)`);
+db.exec(`CREATE TABLE IF NOT EXISTS grade_batch_items(batch_id TEXT, kind TEXT, ref_id TEXT, qid TEXT, machine_cents INTEGER, final_cents INTEGER, prev_cents INTEGER, prev_comment TEXT, status TEXT, PRIMARY KEY(batch_id,kind,ref_id,qid))`);
+db.exec(`CREATE TABLE IF NOT EXISTS grade_audit(id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT, kind TEXT, ref_id TEXT, qid TEXT, grader_id TEXT, action TEXT, machine_cents INTEGER, final_cents INTEGER, reason TEXT, at INTEGER)`);
 /* --- Song ngữ (phần a): ngôn ngữ giao diện theo tài khoản ('vi' mặc định),
  *  để máy khác cũng đúng. Tài khoản cũ chưa có thì mặc định 'vi'.
  *  Sao lưu trước khi thêm cột: node scripts/backup.mjs --force. --- */

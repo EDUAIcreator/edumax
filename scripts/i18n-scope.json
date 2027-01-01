@@ -1,14 +1,1 @@
-{
-  "files": [
-    "public/js/app.js",
-    "public/js/core.js",
-    "public/js/i18n.js",
-    "public/js/cho-cham.js"
-  ],
-  "fragments": [
-    "student",
-    "teacher",
-    "shell",
-    "formula"
-  ]
-}
+{"files":["public/js/app.js","public/js/core.js","public/js/i18n.js","public/js/cho-cham.js","public/js/bulk-grade.js","public/js/grade-room.js"],"fragments":["student","teacher","shell","formula","bulk"]}

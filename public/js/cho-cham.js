@@ -10,7 +10,10 @@
  * Mọi chuỗi giao diện qua t()/tStr() — không viết chữ Việt cứng trong file
  * này (test i18n quét public/js). */
 import { $, $$, api, html, put, empty, dt, seg, opts, fold, ic, esc, gentleOn, modal, toast, guard } from './core.js';
+/* --- Chấm hàng loạt P2 (30/12): nút "Chấm tất cả theo gợi ý" mở bảng xem trước. --- */
+import { openBulkGrade } from './bulk-grade.js';
 import { t, tStr, fmtNum } from './i18n.js';
+import { mountBulkBatches } from './bulk-batches.js'; /* --- Chấm hàng loạt (phần 3, 30/12): mục "Đợt chấm" --- */
 import { avatarHtml } from './avatar.js';
 
 /* --- Huy hiệu số trên mục menu "Chờ chấm": ẩn khi bằng 0. Giáo viên chấm
@@ -151,11 +154,15 @@ export async function choCham(m, a, qs) {
     const left = filtered(d.left);
     put($('#ccLeft'), d.left.length ? html`<h2 class="mt" id="ccLeftTitle">${t('cho_cham.left_title')} (${left.length})</h2><p class="mut sm">${t('cho_cham.left_sub')}</p>${left.length ? leftTableHtml(left) : html`<p class="mut">${t('cho_cham.empty_filter')}</p>`}` : '');
     put($('#ccReview'), reviewList.length ? html`<section class="card cc-review"><h2>${t('cho_cham.review_title')} (${reviewList.length})</h2><p class="mut sm">${t('cho_cham.review_sub', { count: reviewList.length })}</p>${reviewCards(reviewList)}<div class="row"><button type="button" class="btn pri" data-a="batch">${t('cho_cham.batch_approve')}</button></div></section>` : '');
+    refreshBatches(); // mục "Đợt chấm" theo đúng bộ lọc lớp/bài đang chọn
   };
+  /* --- Chấm hàng loạt (phần 3, 30/12): mục "Đợt chấm" — gắn sau khi trang
+   *  đã vẽ xong; renderMain() gọi lại refreshBatches() mỗi lần đổi lọc. --- */
+  let refreshBatches = () => {};
   const assignOpts = [['', t('cho_cham.filter_all_assignments')], ...[...new Map(d.items.map(it => [assignKey(it), it.title])).entries()].map(([k, v]) => [k, v])];
   const heroLine = tStr('cho_cham.hero_left', { count: total }) + (est() ? ', ' + est() : '');
   put(m, html`<div class="cc"><nav class="crumb" aria-label="${t('core.breadcrumb')}"><a href="#/">${t('nav.dashboard')}</a></nav>
-  <section class="cc-hero card" aria-labelledby="ccTitle">${dolphin(false)}<div class="grow"><h1 id="ccTitle">${t('cho_cham.title')}</h1><p>${heroLine}</p><p class="mut sm">${t('cho_cham.sugg_note')}</p><div class="row cc-hero-acts"><a class="btn pri" id="ccStart" href="#">${t('cho_cham.start')}</a><a class="btn" id="ccSugg" href="#">${t('cho_cham.grade_suggested')}</a><button type="button" class="btn min" data-g="gentle" aria-pressed="${gentleOn()}">${t('cho_cham.gentle')}</button></div></div></section>
+  <section class="cc-hero card" aria-labelledby="ccTitle">${dolphin(false)}<div class="grow"><h1 id="ccTitle">${t('cho_cham.title')}</h1><p>${heroLine}</p><p class="mut sm">${t('cho_cham.sugg_note')}</p><div class="row cc-hero-acts"><a class="btn pri" id="ccStart" href="#">${t('cho_cham.start')}</a><a class="btn" id="ccSugg" href="#">${t('cho_cham.grade_suggested')}</a><button type="button" class="btn" data-a="bulk">${t('bulk.open')}</button><button type="button" class="btn min" data-g="gentle" aria-pressed="${gentleOn()}">${t('cho_cham.gentle')}</button></div></div></section>
   <section class="cc-stats" aria-label="${t('cho_cham.title')}">
     <div class="card cc-stat"><span class="cc-stat-n amber cc-num">${total}</span><span>${t('cho_cham.stat_pending')}</span></div>
     <div class="card cc-stat"><span class="cc-stat-n green cc-num">${doneToday}</span><span>${t('cho_cham.stat_today')}</span></div>
@@ -169,8 +176,10 @@ export async function choCham(m, a, qs) {
   <label class="f" style="min-width:130px"><span>${t('cho_cham.sort')}</span><select data-change="sort" name="sort">${opts([['old', t('cho_cham.sort_old')], ['new', t('cho_cham.sort_new')], ['name', t('cho_cham.sort_name')]], F.sort)}</select></label>
   <label class="f grow" style="min-width:170px"><span>${t('cho_cham.search_ph')}</span><input type="search" name="q" data-input="q" aria-label="${t('cho_cham.search_ph')}"></label></div>
   <div class="row cc-chips" style="flex-wrap:wrap;gap:8px;margin-top:10px">${chip('img', 'cho_cham.filter_image')}${chip('late', 'cho_cham.filter_late')}${chip('sugg', 'cho_cham.filter_sugg')}${chip('review', 'cho_cham.filter_review')}</div></div>
-  <div id="ccReview"></div><div id="ccMain"></div><div id="ccLeft"></div></div>`);
+  <div id="ccReview"></div><div id="ccBatches"></div><div id="ccMain"></div><div id="ccLeft"></div></div>`);
   renderMain();
+  const batchAid = () => { const p = (F.assign || '').split(':'); return p.length === 2 ? p[1] : ''; };
+  refreshBatches = mountBulkBatches($('#ccBatches'), () => ({ class_id: F.c || '', assignment_id: batchAid() }));
   if (qs?.get('left') === '1') setTimeout(() => $('#ccLeftTitle')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   const pressIn = b => $$('button', b.closest('.seg')).forEach(x => x.setAttribute('aria-pressed', x === b));
   /* --- Chờ chấm C: duyệt hàng loạt — xem trước từng bài + từng câu rồi
@@ -193,6 +202,13 @@ export async function choCham(m, a, qs) {
   };
   return {
     batch: () => guard(batchApprove),
+    /* --- Chấm hàng loạt P2: phạm vi = bộ lọc hiện tại (lớp / đề / toàn bộ
+     *  đang lọc); duyệt xong thì tải lại toàn bộ trang. --- */
+    bulk: async () => {
+      const [k, aid] = F.assign ? F.assign.split(':') : [null, null];
+      const r = await openBulkGrade({ kind: k || null, assignmentId: aid || null, classId: F.c || null, qid: null });
+      if (r?.approved) await choCham(m, a, qs);
+    },
     flt: b => { F.c = b.value; renderMain(); },
     assign: b => { F.assign = b.value; renderMain(); },
     sort: b => { F.sort = b.value; renderMain(); },

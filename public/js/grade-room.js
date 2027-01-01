@@ -8,8 +8,11 @@
  * mở một bài thì có cảnh báo khóa, cùng lưu một câu thì bản sau bị từ chối
  * (ver lạc quan), không ghi đè lặng lẽ. Mọi chuỗi giao diện qua t()/tStr(). */
 import { $, $$, api, html, put, empty, seg, ic, esc, raw, rich, qimg, modal, toast, guard, onLeave } from './core.js';
+/* --- Chấm hàng loạt P2 (30/12): nút mở bảng xem trước, phạm vi = câu đang mở. --- */
+import { openBulkGrade } from './bulk-grade.js';
 import { t, tStr, fmtScore, fmtNum, fmtTime, parseScore } from './i18n.js';
 import { avatarHtml } from './avatar.js';
+import { openGuideEditor } from './guide-editor.js'; /* --- Chấm hàng loạt P1 (30/12): sửa hướng dẫn chấm theo từng ý --- */
 
 const STATUS = { pending: ['room.status_pending', 'amber'], draft: ['room.status_draft', 'blue'], review: ['room.status_awaiting', 'orange'], graded: ['room.status_graded', 'green'], published: ['room.status_published', 'green'] }; /* --- Chờ chấm C: trạng thái review = đã nhập đủ điểm, chỉ còn duyệt (cùng quy tắc máy chủ gradeStateOf). --- */
 const quickSteps = max => { const step = max > 4 ? 0.5 : 0.25, out = []; for (let v = 0; v <= max + 1e-9; v = Math.round((v + step) * 100) / 100) out.push(v); if (out[out.length - 1] !== max) out.push(max); return out; };
@@ -127,12 +130,24 @@ export async function gradeRoom(m, [kind, refId], qs) {
   const suggCard = q => {
     if (!q.sugg) return html`<div class="card gr-sugg none"><b>${t('room.sugg_title')}</b><p class="mut sm">${t('room.sugg_none')}</p></div>`;
     const s = q.sugg;
-    const basis = s.basis === 'blank' ? tStr('room.sugg_blank') : s.basis === 'auto' ? tStr('room.sugg_auto') : tStr('room.sugg_keywords', { pct: Math.round(s.coverage * 100) });
-    return html`<div class="card gr-sugg"><div class="row sp"><b>${t('room.sugg_title')}</b><b class="gr-sugg-n">${fmtScore(s.points)}</b></div>
+    const basis = s.basis === 'blank' ? tStr('room.sugg_blank') : s.basis === 'auto' ? tStr('room.sugg_auto') : s.basis === 'code-structure' ? tStr('sugg.code_note') : s.basis === 'no-guide' ? tStr('sugg.no_points') : tStr('room.sugg_keywords', { pct: Math.round(s.coverage * 100) });
+    const confKey = s.confidence === 'high' ? 'sugg.conf_high' : s.confidence === 'medium' ? 'sugg.conf_medium' : 'sugg.conf_low';
+    const neKey = s.nearEmpty?.nearEmpty ? { blank: 'sugg.near_empty_blank', 'too-short': 'sugg.near_empty_short', 'code-skeleton': 'sugg.near_empty_code', 'copied-question': 'sugg.near_empty_copied' }[s.nearEmpty.reason] : null;
+    return html`<div class="card gr-sugg"><div class="row sp"><b>${t('room.sugg_title')}</b><b class="gr-sugg-n">${s.points === null || s.points === undefined ? '—' : fmtScore(s.points)}</b></div>
     <p class="mut sm">${basis}</p>
-    ${s.matched?.length ? html`<p class="sm">${t('room.sugg_matched')}: <span lang="vi">${raw(s.matched.map(esc).join(', '))}</span></p>` : ''}
-    ${s.missing?.length ? html`<p class="sm">${t('room.sugg_missing')}: <span lang="vi">${raw(s.missing.map(esc).join(', '))}</span></p>` : ''}
-    ${!q.rubric ? html`<button type="button" class="btn min pri" data-a="usesugg">${t('room.sugg_use')}</button>` : html`<p class="mut sm">${t('room.sugg_rubric_note')}</p>`}</div>`;
+    ${s.needsReview ? html`<p><span class="gr-st orange">${t('sugg.needs_review')}</span> <span class="gr-st ${s.confidence === 'high' ? 'green' : s.confidence === 'medium' ? 'amber' : 'purple'}">${t(confKey)}</span></p>` : html`<p><span class="gr-st ${s.confidence === 'high' ? 'green' : s.confidence === 'medium' ? 'amber' : 'purple'}">${t(confKey)}</span></p>`}
+    ${neKey ? html`<p class="sm" role="note">${t(neKey)}</p>` : ''}
+    ${s.perPoint?.length ? html`<div class="gr-sugg-pts"><b class="sm">${t('sugg.per_point')}</b>${s.perPoint.map(p => html`<div class="gr-sugg-pt" style="margin:6px 0;padding:6px 0;border-top:1px solid var(--line,#e0e3e9)">
+      <div class="row sp"><span lang="vi">${p.met ? '✓' : p.score > 0 ? '◐' : '–'} ${p.text}</span><b>${p.score === null || p.score === undefined ? '—' : fmtNum(p.score)} / ${fmtNum(p.pts)}</b></div>
+      <div class="sm mut">${p.met ? t('sugg.point_met') : p.score > 0 ? t('sugg.point_partial') : t('sugg.point_missed')} · ${t(p.confidence === 'high' ? 'sugg.conf_high' : p.confidence === 'medium' ? 'sugg.conf_medium' : 'sugg.conf_low')}</div>
+      ${p.evidence?.length ? html`<p class="sm" lang="vi">${t('sugg.evidence')}: ${p.evidence.filter(e => !String(e).startsWith('negated:')).map(e => '“' + e + '”').join(' · ') || p.evidence.join(', ')}</p>` : ''}
+    </div>`)}</div>` : ''}
+    ${s.matched?.length && !s.perPoint?.length ? html`<p class="sm">${t('room.sugg_matched')}: <span lang="vi">${raw(s.matched.map(esc).join(', '))}</span></p>` : ''}
+    ${s.missing?.length && !s.perPoint?.length ? html`<p class="sm">${t('room.sugg_missing')}: <span lang="vi">${raw(s.missing.map(esc).join(', '))}</span></p>` : ''}
+    <div class="row">
+    ${!q.rubric && s.points !== null && s.points !== undefined ? html`<button type="button" class="btn min pri" data-a="usesugg">${t('room.sugg_use')}</button>` : !q.rubric ? html`<p class="mut sm">${t('sugg.no_points')}</p>` : html`<p class="mut sm">${t('room.sugg_rubric_note')}</p>`}
+    ${!q.rubric ? html`<button type="button" class="btn min" data-a="editguide">${t('sugg.edit_guide')}</button>` : ''}
+    </div></div>`;
   };
   const renderRight = () => {
     const el = $('#grRight'); if (!el || !S.d) return;
@@ -154,6 +169,7 @@ export async function gradeRoom(m, [kind, refId], qs) {
     <div class="gr-bank">${S.d.bank.map(b => html`<button type="button" class="btn min" data-a="bank" data-t="${esc(b.text)}">${b.text.length > 48 ? b.text.slice(0, 48) + '…' : b.text}</button>`)}</div>
     <div class="row"><button type="button" class="btn min" data-a="addbank">${t('room.comment_add')}</button><button type="button" class="btn min" data-a="preview">${t('room.comment_preview')}</button></div>
     <div class="row"><button type="button" class="btn pri grow" data-a="approve">${t('room.approve')}</button></div>
+    <div class="row"><button type="button" class="btn min grow" data-a="bulk">${t('bulk.open')}</button></div>
     <button type="button" class="btn pri gr-next" data-a="savenext">${t('room.save_next')}</button>
     </div>`);
     renderTotal();
@@ -418,6 +434,16 @@ export async function gradeRoom(m, [kind, refId], qs) {
     pts: b => { const q = curQ(); if (q) setPoints(q, +b.dataset.v); },
     level: b => { const q = curQ(); if (q) setLevels(q, b.dataset.c, b.dataset.l); },
     usesugg: () => { const q = curQ(); if (q) applySugg(q); },
+    editguide: async () => {
+      const q = curQ(); if (!q || q.rubric) return;
+      await guard(() => openGuideEditor({
+        kind: S.kind, targetId: S.d.assignment_id, qid: q.id, max: q.max, guide: q.key.guide || '',
+        onSaved: async () => {
+          const r = await api('resuggestQuestion', { kind: S.kind, ref_id: S.refId, qid: q.id });
+          q.sugg = r.sugg; renderRight();
+        },
+      }));
+    },
     bank: b => { const q = curQ(); if (!q) return; const tx = b.dataset.t; q._comment = (q._comment ? q._comment + '\n' : '') + tx; renderRight(); $('#grComment')?.focus(); scheduleSave(q); },
     addbank: () => modal({
       title: tStr('room.comment_new_title'),
@@ -433,6 +459,13 @@ export async function gradeRoom(m, [kind, refId], qs) {
     }),
     preview: () => openPreview(),
     approve: () => guard(approve), /* KHÔNG truyền nút vào guard: dispatcher ở app.js đã guard + disable nút, truyền nữa thì guard trong thấy nút disable và thoát luôn */
+    /* --- Chấm hàng loạt P2: phạm vi = câu đang mở trong phòng chấm; duyệt
+     *  xong thì tải lại bài đang mở (điểm + trạng thái mới). --- */
+    bulk: async () => {
+      const q = curQ();
+      const r = await openBulkGrade({ kind: S.kind, assignmentId: S.d.assignment_id, classId: S.d.class_id, qid: q?.id || null });
+      if (r?.approved) await loadWork(S.refId);
+    },
     savenext: () => guard(approveNext), /* (như trên) — nút "Duyệt và sang em tiếp theo" */
     viewimg: b => { const q = S.d.questions.find(x => x.id === b.dataset.q); if (q) openViewer(q, +b.dataset.i); },
     conflictkeep: async () => {

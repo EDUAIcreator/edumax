@@ -5,8 +5,16 @@ import { E, hash, check, code, tempPass, makeUser, nameOk, limit, log, validFull
 import { avatarDescriptor } from './avatar.mjs'; /* --- Lớp học (a): chỉ avatarDescriptor, chưa triển khai toàn bộ Ảnh đại diện --- */
 import { grade, examProblems, problems, split, branches, activeQs, answered, percent, normQuestions, normGroups } from './grading.mjs';
 import { suggestEssay, validPoints, scoreRubricPartial } from './grade-room.mjs'; /* --- Phòng chấm (phần B, 28/12): gợi ý máy + kiểm tra điểm nháp --- */
+import { getGuidePoints as loadGuidePoints, saveGuidePoints as storeGuidePoints, canGuide } from './guide-points.mjs'; /* --- Chấm hàng loạt P1 (30/12): hướng dẫn chấm sửa theo từng ý --- */
 import { workMs, workMsMap, workIncomplete, formatWork, ensureSession, closeSession, openSessionOf, sessionsOf, deadlineBase } from './attempt-time.mjs'; /* --- Chờ chấm C (phần B, 28/12): thời gian làm theo phiên --- */
+/* --- Chấm hàng loạt (phần 3, 30/12): lưu/công bố/hoàn tác đợt chấm. --- */
+import { undoBulkBatch, publishBulkBatch, listBulkBatches, batchDetail, changePublishedPoints, createBulkBatch, addBulkItems, finalizeBulkBatch } from './grade-batches.mjs';
+/* --- Chấm hàng loạt (phần 3, 30/12): chỉ giữ lượt tính điểm trong Chờ chấm
+ *  (scoringAttemptOf do P2 sở hữu trong server/bulk-grade.mjs — import chung ở dưới). --- */
 import { gradeStateOfAttempt, gradeStateOfEssay, refreshGradeStateAttempt, refreshGradeStateEssay } from './grade-state.mjs'; /* --- Chờ chấm C (28/12): một quy tắc trạng thái chấm duy nhất (xem server/grade-state.mjs) --- */
+/* --- Chấm hàng loạt P2 (30/12): gợi ý + phân nhóm + lượt tính điểm; hàm
+ *  đợt chấm của P3 (file thật server/grade-batches.mjs). --- */
+import { scoringAttemptOf, classifyItem, groupBulkItems, summarizeBulk, pickTrial } from './bulk-grade.mjs';
 import { readDocx, parseQuestions, textLines, unzip } from './docx.mjs';
 import { examToDocx } from './word.mjs'; // công thức (phần 2): xuất đề ra Word
 import { scanText } from './formula.mjs';
@@ -375,12 +383,27 @@ function pendingGrading(u, opts = {}) {
   // chung ở trên) — câu tự luận đã trả lời mà chưa có điểm tay hay nháp →
   // pending; bỏ trống → 0 điểm, không chờ; đủ điểm tay + còn nháp → review.
   const attempts = all(`SELECT a.*, s.contest_id, s.title set_title, s.content, s.answers skeys, s.groups, c.title contest_title, c.owner contest_owner, c.class_id contest_class_id, c.close_at contest_close, e.deleted exam_deleted, e.title exam_title FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id LEFT JOIN exams e ON e.id=s.exam_id WHERE a.kind='contest' AND a.submitted IS NOT NULL${isAdmin ? '' : ' AND c.owner=?'} ORDER BY a.submitted`, ...(isAdmin ? [] : [u.id]));
+  /* --- Chấm hàng loạt (phần 3, 30/12): chỉ lượt tính điểm vào Chờ chấm
+   *  (best/last theo cài đặt kỳ thi, qua scoringAttemptOf của P2); các lượt
+   *  còn lại ẩn khỏi Chờ chấm, KHÔNG xóa (vẫn xem ở giám sát/kết quả).
+   *  Tính một lần cho mọi (kỳ thi, học sinh) có bài trong danh sách. --- */
+  const scoringIds = new Set();
+  {
+    const seenPair = new Set();
+    for (const a of attempts) {
+      const pk = a.contest_id + ':' + a.user_id;
+      if (seenPair.has(pk)) continue; seenPair.add(pk);
+      const sc = scoringAttemptOf(a.contest_id, a.user_id);
+      if (sc) scoringIds.add(sc.id);
+    }
+  }
   const roundOf = new Map(); // (học sinh, bộ đề) → số lượt đã nộp (theo giờ nộp)
   for (const a of attempts) {
     if (a.exam_deleted) continue;
     const attributed = [...new Set([...(contestClasses.get(a.contest_id) || []), ...(a.contest_class_id ? [a.contest_class_id] : [])])];
     if (!attributed.some(cid => inScope.has(cid))) continue;
     const rk = a.user_id + '/' + a.set_id, round = (roundOf.get(rk) || 0) + 1; roundOf.set(rk, round);
+    if (!scoringIds.has(a.id)) continue; // lượt không tính điểm: ẩn khỏi Chờ chấm
     const stt = gradeStateOfAttempt(a, { content: a.content });
     /* --- Chờ chấm (phần A): tổng theo (bài, lớp) — đếm cả bài đã chấm. --- */
     for (const cid of attributed.filter(cid => inScope.has(cid) && memberSet.has(cid + ':' + a.user_id))) { const g = grpGet('attempt', a.contest_id, cid); g.total++; if (stt.state === 'graded' || stt.state === 'published') g.graded++; }
@@ -2398,8 +2421,16 @@ const roomQueue = (u, w, classId) => {
   const qStatus = stt => stt.state === 'pending' ? (stt.hasDraft ? 'draft' : 'pending') : stt.state;
   if (w.kind === 'attempt') {
     const bySet = new Map();
+    /* --- Chấm hàng loạt (phần 3, 30/12): hàng chờ chỉ giữ lượt tính điểm
+     *  (best/last theo cài đặt kỳ thi); lượt còn lại ẩn, không xóa. --- */
+    const scoringByUser = new Map();
+    const scoringOf = uid2 => {
+      if (!scoringByUser.has(uid2)) scoringByUser.set(uid2, scoringAttemptOf(w.assignmentId, uid2)?.id || null);
+      return scoringByUser.get(uid2);
+    };
     for (const a of all(`SELECT a.*,x.name,x.username FROM attempts a JOIN users x ON x.id=a.user_id WHERE a.set_id IN (SELECT id FROM sets WHERE contest_id=?) AND a.kind='contest' AND a.submitted IS NOT NULL ORDER BY a.submitted`, w.assignmentId)) {
       if (!inClass(a.user_id)) continue;
+      if (a.id !== scoringOf(a.user_id)) continue; // lượt không tính điểm: ẩn khỏi hàng chờ
       let s = bySet.get(a.set_id); if (!s) { s = setOf(a.set_id); bySet.set(a.set_id, s); }
       const stt = gradeStateOfAttempt(a, s);
       out.push({ ref_id: a.id, name: a.name, username: a.username, avatar: avatarDescriptor(u, a.user_id), status: qStatus(stt), published: !!a.published, review: !!(s.close_at && a.submitted > s.close_at), done: stt.done, total: stt.total, submitted: a.submitted });
@@ -2418,6 +2449,13 @@ const roomQueue = (u, w, classId) => {
 const roomQuestionMax = (w, q, r) => w.kind === 'attempt' ? r.detail[q.id].max : Number(q.max) || 0;
 const roomRubric = (u, w, q) => { const l = w.kind === 'attempt' ? linkOf('set', w.set.id, q.id) : linkOf('essay', w.essay.id, q.id); return l ? rubricOf(rubOf(u, l.rubric_id)) : null; };
 const roomDraftOut = d => d ? { points: d.points_cents === null ? null : d.points_cents / 100, levels: J(d.levels) || null, comment: d.comment || '', ver: d.ver, by: d.grader_id, updated: d.updated } : null;
+/** Hướng dẫn chấm đã lưu của một câu (nếu giáo viên đã sửa theo từng ý) —
+ *  chỉ lấy bản đã lưu, còn không thì suggestEssay tự tách từ hướng dẫn gốc.
+ *  Trả undefined khi chưa có bản lưu. */
+const savedGuide = (kind, targetId, qid, fallbackGuide, max) => {
+  const g = loadGuidePoints(kind, targetId, qid, fallbackGuide, max);
+  return g.source === 'saved' ? g.points : undefined;
+};
 /** Tải toàn bộ phòng chấm cho một bài làm: đề + bài làm + đáp án/thang điểm +
  *  gợi ý máy + nháp + điểm đã duyệt + hàng chờ + khóa. Điểm nháp chỉ hiện
  *  với giáo viên; học sinh không có đường nào đọc được bảng này. */
@@ -2440,7 +2478,7 @@ def('gradeRoom', T, (u, d) => {
       const ansText = q.type === 'essay' ? String(ans ?? '') : '';
       const imgs = q.type === 'essay' ? [...ansText.matchAll(/!\[.*?\]\(\/file\/([\w-]+)\)/g)].map(x => x[1]) : [];
       const sc = scoreRow('attempt', a.id, q.id);
-      questions.push({ id: q.id, type: q.type, text: q.text, image: q.image || null, options: q.options || [], max, answer: ans, images: imgs, key: { answer: keys[q.id]?.answer ?? null, explain: keys[q.id]?.explain || '', guide: keys[q.id]?.guide || '' }, rubric: roomRubric(u, w, q), draft, approved: q.type === 'essay' && typeof m[q.id] === 'number' ? { points: m[q.id], comment: cm[q.id] || '', levels: sc ? J(sc.levels) : null, rubricPublished: !!sc?.published } : null, sugg: q.type === 'essay' ? suggestEssay({ guide: keys[q.id]?.guide, explain: keys[q.id]?.explain }, ansText.replace(/!\[.*?\]\(.*?\)/g, ''), max) : { points: det.pts, basis: 'auto' } });
+      questions.push({ id: q.id, type: q.type, text: q.text, image: q.image || null, options: q.options || [], max, answer: ans, images: imgs, key: { answer: keys[q.id]?.answer ?? null, explain: keys[q.id]?.explain || '', guide: keys[q.id]?.guide || '' }, rubric: roomRubric(u, w, q), draft, approved: q.type === 'essay' && typeof m[q.id] === 'number' ? { points: m[q.id], comment: cm[q.id] || '', levels: sc ? J(sc.levels) : null, rubricPublished: !!sc?.published } : null, sugg: q.type === 'essay' ? suggestEssay({ guide: keys[q.id]?.guide, explain: keys[q.id]?.explain, text: q.text }, ansText.replace(/!\[.*?\]\(.*?\)/g, ''), max, savedGuide('attempt', w.assignmentId, q.id, keys[q.id]?.guide || '', max)) : { points: det.pts, basis: 'auto' } });
     }
     totalMax = 10; // tổng thang bài thi luôn 10 (xem totalPoints)
   } else {
@@ -2450,11 +2488,39 @@ def('gradeRoom', T, (u, d) => {
       const pts = draft?.points ?? (sc[q.id] !== undefined && sc[q.id] !== null && sc[q.id] !== '' ? Number(sc[q.id]) : null);
       essayMax = Math.round((essayMax + max) * 100) / 100; if (pts !== null) essayPart = Math.round((essayPart + pts) * 100) / 100;
       const rs = scoreRow(w.latest ? 'resub' : 'essaysub', cur.id, q.id);
-      questions.push({ id: q.id, type: 'essay', text: q.text, image: null, options: [], max, answer: a.text ?? '', images: (a.images || []).slice(0, 6), key: { answer: null, explain: '', guide: q.guide || '' }, rubric: roomRubric(u, w, q), draft, approved: sc[q.id] !== undefined && sc[q.id] !== null && sc[q.id] !== '' ? { points: Number(sc[q.id]), comment: cm[q.id] || '', levels: rs ? J(rs.levels) : null, rubricPublished: !!rs?.published } : null, sugg: suggestEssay(q, a.text || '', max) });
+      questions.push({ id: q.id, type: 'essay', text: q.text, image: null, options: [], max, answer: a.text ?? '', images: (a.images || []).slice(0, 6), key: { answer: null, explain: '', guide: q.guide || '' }, rubric: roomRubric(u, w, q), draft, approved: sc[q.id] !== undefined && sc[q.id] !== null && sc[q.id] !== '' ? { points: Number(sc[q.id]), comment: cm[q.id] || '', levels: rs ? J(rs.levels) : null, rubricPublished: !!rs?.published } : null, sugg: suggestEssay(q, a.text || '', max, savedGuide('essay', w.assignmentId, q.id, q.guide || '', max)) });
     }
     totalMax = essayMax;
   }
   return { kind: w.kind, ref_id: w.refId, assignment_id: w.assignmentId, class_id: w.classId, class_name: className, title: w.title, student: w.student, submitted: w.submitted, round: w.round ?? null, published: w.kind === 'attempt' ? !!w.attempt.published : !!w.sub.published, state: w.kind === 'attempt' ? gradeStateOfAttempt(w.attempt, w.set).state : gradeStateOfEssay(w.sub, w.essay).state, auto: Math.round(auto * 100) / 100, essayPart, essayMax, total: Math.round((auto + essayPart) * 100) / 100, totalMax, questions, queue, index: idx, bank: all('SELECT * FROM comment_bank WHERE owner=? ORDER BY created DESC', u.id), lock: lockMine ? { holder: null, mine: true } : lockInfo(w.kind, w.refId, u) };
+});
+/* --- Chấm hàng loạt P1 (30/12): hướng dẫn chấm sửa theo từng ý + gợi ý lại.
+ *  getGuidePoints: lấy bản đã lưu (hoặc tách từ hướng dẫn gốc) để mở trình
+ *  sửa. saveGuidePoints: lưu bản sửa — tổng lệch max thì lỗi, không lưu.
+ *  resuggestQuestion: gợi ý lại một câu sau khi sửa hướng dẫn (không lưu
+ *  điểm, chỉ trả sugg mới). Quyền sở hữu kỳ thi/bài kiểm ở canGuide. --- */
+def('getGuidePoints', T, (u, d) => {
+  if (!canGuide(u, d.kind, d.target_id)) deny();
+  const max = Number(d.max);
+  if (!Number.isFinite(max) || max <= 0 || max > 10) throw new E('Điểm tối đa của câu không hợp lệ.');
+  return loadGuidePoints(d.kind, d.target_id, d.question_id, d.guide || '', max);
+});
+def('saveGuidePoints', T, (u, d) => storeGuidePoints(u, d.kind, d.target_id, d.question_id, d.points, d.max));
+def('resuggestQuestion', T, (u, d) => {
+  const w = roomWork(u, d.kind, d.ref_id);
+  if (w.kind === 'attempt') {
+    const s = w.set, a = w.attempt, content = J(s.content), keys = J(s.answers), groups = J(s.groups), sv = J(a.saved), m = J(a.manual);
+    const r = grade(content, keys, groups, sv, a.branch, m);
+    const q = activeQs(content, a.branch).find(x => x.id === d.qid);
+    if (!q || q.type !== 'essay') throw new E('Không tìm thấy câu hỏi.');
+    const max = r.detail[q.id].max, ansText = String(sv[q.id] ?? '');
+    return { sugg: suggestEssay({ guide: keys[q.id]?.guide, explain: keys[q.id]?.explain, text: q.text }, ansText.replace(/!\[.*?\]\(.*?\)/g, ''), max, savedGuide('attempt', w.assignmentId, q.id, keys[q.id]?.guide || '', max)), max };
+  }
+  const e = w.essay, cur = w.latest || w.sub, ans = J(cur.answers) || {};
+  const q = J(e.questions).find(x => x.id === d.qid);
+  if (!q) throw new E('Không tìm thấy câu hỏi.');
+  const max = Number(q.max) || 0, a = ans[q.id] || {};
+  return { sugg: suggestEssay(q, a.text || '', max, savedGuide('essay', w.assignmentId, q.id, q.guide || '', max)), max };
 });
 /** Nhịp giữ khóa tư vấn (gọi mỗi phút khi đang mở phòng; không tải lại dữ liệu). */
 def('gradeLockPing', T, (u, d) => { const w = roomWork(u, d.kind, d.ref_id); return touchLock(w.kind, w.refId, u) ? { holder: null, mine: true } : lockInfo(w.kind, w.refId, u); });
@@ -2462,8 +2528,9 @@ def('releaseGradeLock', T, (u, d) => { const w = roomWork(u, d.kind, d.ref_id); 
 /** Tự lưu nháp một câu: điểm gõ tay, hoặc mức tiêu chí đã chọn (tổng tự cộng),
  *  kèm nhận xét. Lạc quan theo ver: nháp của người khác đã đổi ver thì từ
  *  chối (409, mã grade_conflict), không ghi đè. Không chạm điểm thật. */
-def('saveGradeDraft', T, (u, d) => {
-  const w = roomWork(u, d.kind, d.ref_id);
+/* --- Chấm hàng loạt P2 (30/12): helper chung ghi nháp một câu, tách từ def
+ *  saveGradeDraft (giữ nguyên hành vi + lỗi 409) để bulkApprove dùng chung. --- */
+const writeGradeDraft = (u, w, d) => {
   const qs = w.kind === 'attempt' ? J(w.set.content) : J(w.essay.questions);
   const q = qs.find(x => x.id === d.qid); if (!q) deny();
   const r = w.kind === 'attempt' ? grade(J(w.set.content), J(w.set.answers), J(w.set.groups), J(w.attempt.saved), w.attempt.branch, J(w.attempt.manual)) : null;
@@ -2489,6 +2556,10 @@ def('saveGradeDraft', T, (u, d) => {
   else refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', w.refId), w.essay);
   touchLock(w.kind, w.refId, u);
   return { ver, updated: t, points };
+};
+def('saveGradeDraft', T, (u, d) => {
+  const w = roomWork(u, d.kind, d.ref_id);
+  return writeGradeDraft(u, w, d);
 });
 /** Duyệt: ghi toàn bộ nháp của một bài vào điểm thật (cùng đường tính như
  *  gradeEssay / gradeEssaySub, nhưng không thông báo, không công bố — học
@@ -2508,7 +2579,10 @@ const approveWork = (u, w, drafts) => tx(() => {
     }
     const r = grade(J(s.content), J(s.answers), J(s.groups), J(a0.saved), a0.branch, m);
     run('UPDATE attempts SET manual=?,score=?,correct=?,comments=?,room_graded=1 WHERE id=?', JSON.stringify(m), r.score, r.correct, JSON.stringify(cm), a0.id);
-    run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=?', 'attempt', a0.id);
+    /* --- Chấm hàng loạt P2: chỉ xóa nháp của các câu vừa duyệt (drafts có
+     *  thể là tập con của đợt) — caller cũ luôn truyền toàn bộ nháp nên hành
+     *  vi cũ giữ nguyên. --- */
+    for (const dr of drafts) run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=? AND qid=?', 'attempt', a0.id, dr.qid);
     log(u, 'duyệt điểm phòng chấm', a0.id);
     const stt = refreshGradeStateAttempt(u, { ...a0, manual: JSON.stringify(m) }, s);
     return { score: r.score, graded: !r.pending, pending: J(s.content).filter(q => q.type === 'essay' && r.detail[q.id]?.pts === null).length, state: stt.state };
@@ -2524,7 +2598,7 @@ const approveWork = (u, w, drafts) => tx(() => {
   const full = J(e.questions).every(x => sc[x.id] !== undefined && sc[x.id] !== null && sc[x.id] !== '');
   if (latest) run('UPDATE essay_resubs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, cur.id);
   else run('UPDATE essay_subs SET scores=?,comments=?,graded=? WHERE id=?', JSON.stringify(sc), JSON.stringify(cm), full ? 1 : 0, w.sub.id);
-  run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=?', 'essay', w.sub.id);
+  for (const dr of drafts) run('DELETE FROM grade_drafts WHERE kind=? AND ref_id=? AND qid=?', 'essay', w.sub.id, dr.qid);
   log(u, 'duyệt điểm phòng chấm', w.sub.id);
   const stt = refreshGradeStateEssay(one('SELECT * FROM essay_subs WHERE id=?', w.sub.id), e);
   return { total: full ? sumE(sc) : null, graded: full, pending: J(e.questions).filter(x => sc[x.id] === undefined || sc[x.id] === null || sc[x.id] === '').length, state: stt.state };
@@ -2579,12 +2653,221 @@ def('approveBatch', T, (u, d) => {
   }
   return { approved, skipped };
 });
+/* ================= Chấm hàng loạt theo máy gợi ý — PHẦN 2 (30/12) ================
+ *  Xem trước (không lưu gì) → chấm thử 5 bài → duyệt từng lô ≤20 bài cùng
+ *  batchId → lô cuối finalize (nháp thành điểm thật) → publishNow thì công bố.
+ *  Chỉ bài ở trạng thái pending/review, CHỈ lượt tính điểm (scoringAttemptOf).
+ *  Điểm duyệt đi qua đúng đường nháp → duyệt như approveGrade nên học sinh
+ *  xem như cũ, không thấy nhãn 'máy gợi ý'. */
+/** Thu thập các câu chờ chấm trong phạm vi (kind?/assignment?/lớp?/câu?).
+ *  assignment_id trống = mọi bài của giáo viên (lọc theo lớp nếu có class_id).
+ *  Trả các dòng đã phân loại + gộp nhóm giống hệt (chưa cắt limit). */
+const collectBulkRows = (u, { kind, assignment_id, class_id, qid }) => {
+  const assignments = [];
+  const addContest = c => assignments.push({ kind: 'attempt', id: c.id, classIds: [...new Set([...(all('SELECT class_id FROM contest_classes WHERE contest_id=?', c.id).map(r => r.class_id)), ...(c.class_id ? [c.class_id] : [])])] });
+  const addEssay = e => assignments.push({ kind: 'essay', id: e.id, classIds: e.class_id ? [e.class_id] : [] });
+  if (assignment_id) {
+    const c = one('SELECT * FROM contests WHERE id=?', assignment_id), e = c ? null : one('SELECT * FROM essays WHERE id=?', assignment_id);
+    if (kind === 'essay' || (!kind && !c && e)) { if (!e || (e.owner !== u.id && !adm(u))) deny(); addEssay(e); }
+    else { if (!c || (c.owner !== u.id && !adm(u))) deny(); addContest(c); }
+  } else {
+    for (const c of all(adm(u) ? 'SELECT * FROM contests ORDER BY created' : 'SELECT * FROM contests WHERE owner=? ORDER BY created', ...(adm(u) ? [] : [u.id]))) if (!kind || kind === 'attempt') addContest(c);
+    for (const e of all(adm(u) ? 'SELECT * FROM essays ORDER BY created' : 'SELECT * FROM essays WHERE owner=? ORDER BY created', ...(adm(u) ? [] : [u.id]))) if (!kind || kind === 'essay') addEssay(e);
+  }
+  const inClass = uid2 => !class_id || one('SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status=?', class_id, uid2, 'active');
+  const rows = [];
+  for (const a of assignments) {
+    if (class_id && !a.classIds.includes(class_id)) continue;
+    if (a.kind === 'attempt') {
+      const byUser = new Map();
+      for (const att of all(`SELECT a.* FROM attempts a JOIN sets s ON s.id=a.set_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NOT NULL ORDER BY a.submitted`, a.id)) {
+        const cur = byUser.get(att.user_id);
+        if (!cur || att.submitted > cur.submitted) byUser.set(att.user_id, att);
+      }
+      for (const uid2 of byUser.keys()) {
+        if (!inClass(uid2)) continue;
+        const att = scoringAttemptOf(a.id, uid2); if (!att) continue;
+        const s = setOf(att.set_id); if (!s) continue;
+        const stt = gradeStateOfAttempt(att, s);
+        if (stt.state === 'graded' || stt.state === 'published') continue;
+        const content = J(s.content), keys = J(s.answers), sv = J(att.saved), m = J(att.manual);
+        const r = grade(content, keys, J(s.groups), sv, att.branch, m);
+        const drafts = new Map(all('SELECT qid,points_cents FROM grade_drafts WHERE kind=? AND ref_id=? AND points_cents IS NOT NULL', 'attempt', att.id).map(x => [x.qid, x.points_cents / 100]));
+        const qids = [...new Set([...stt.missing, ...[...drafts.keys()].filter(q => typeof m[q] !== 'number')])];
+        const st = one('SELECT id,name,username FROM users WHERE id=?', uid2); if (!st) continue;
+        for (const qid2 of qids) {
+          if (qid && qid2 !== qid) continue;
+          const q = content.find(x => x.id === qid2 && x.type === 'essay'); if (!q) continue;
+          const ans = sv[qid2] ?? '';
+          const cl = classifyItem({ q: { id: q.id, text: q.text, guide: keys[qid2]?.guide, explain: keys[qid2]?.explain }, answerText: typeof ans === 'string' ? ans : String(ans?.text || ''), max: r.detail[qid2]?.max ?? 0 });
+          rows.push({ kind: 'attempt', refId: att.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, assignmentId: a.id, title: s.c_title || s.title, qid: qid2, qNo: content.indexOf(q) + 1, qText: q.text, max: r.detail[qid2]?.max ?? 0, answerText: typeof ans === 'string' ? ans : String(ans?.text || ''), draftPoints: drafts.get(qid2) ?? null, state: stt.state, lockedBy: lockInfo('attempt', att.id, u).holder?.name || null, ...cl });
+        }
+      }
+    } else {
+      const e = one('SELECT * FROM essays WHERE id=?', a.id); if (!e) continue;
+      const qs = J(e.questions);
+      for (const sub of all('SELECT * FROM essay_subs WHERE essay_id=? AND submitted IS NOT NULL ORDER BY submitted', e.id)) {
+        if (!inClass(sub.user_id)) continue;
+        const stt = gradeStateOfEssay(sub, e);
+        if (stt.state === 'graded' || stt.state === 'published') continue;
+        const rounds = all('SELECT * FROM essay_resubs WHERE sub_id=? ORDER BY round', sub.id);
+        const cur = rounds.length ? rounds[rounds.length - 1] : sub, sc = J(cur.scores) || {}, ans = J(cur.answers) || {};
+        const drafts = new Map(all('SELECT qid,points_cents FROM grade_drafts WHERE kind=? AND ref_id=? AND points_cents IS NOT NULL', 'essay', sub.id).map(x => [x.qid, x.points_cents / 100]));
+        const qids = [...new Set([...stt.missing, ...[...drafts.keys()].filter(q => sc[q] === undefined || sc[q] === null || sc[q] === '')])];
+        const st = one('SELECT id,name,username FROM users WHERE id=?', sub.user_id); if (!st) continue;
+        for (const qid2 of qids) {
+          if (qid && qid2 !== qid) continue;
+          const q = qs.find(x => x.id === qid2); if (!q) continue;
+          const av = ans[qid2] || {}, text = typeof av === 'string' ? av : String(av.text || '');
+          const raw = (av.images || []).length ? text + ' ' + av.images.map(id => `![ảnh](/file/${id})`).join(' ') : text;
+          const cl = classifyItem({ q, answerText: raw, max: Number(q.max) || 0 });
+          rows.push({ kind: 'essay', refId: sub.id, student: { ...st, avatar: avatarDescriptor(u, st.id) }, assignmentId: e.id, title: e.title, qid: qid2, qNo: qs.indexOf(q) + 1, qText: q.text, max: Number(q.max) || 0, answerText: raw, draftPoints: drafts.get(qid2) ?? null, state: stt.state, lockedBy: lockInfo('essay', sub.id, u).holder?.name || null, ...cl });
+        }
+      }
+    }
+  }
+  return groupBulkItems(rows);
+};
+/** Bảng xem trước: chưa lưu gì. items: em, câu, trích bài làm, điểm gợi ý,
+ *  mức chắc chắn, nhóm, nhóm giống hệt, trạng thái, khóa bởi ai. Kèm phổ
+ *  điểm + điểm trung bình (trước khi duyệt). */
+def('bulkSuggestPreview', T, (u, d) => {
+  const limit = Math.min(1000, Math.max(1, Number(d.limit) || 500));
+  const rows = collectBulkRows(u, { kind: d.kind || null, assignment_id: d.assignment_id || null, class_id: d.class_id || null, qid: d.qid || null }).slice(0, limit);
+  const { groups, distribution, avg, total } = summarizeBulk(rows);
+  const items = rows.map(({ answerText, ...r }) => ({ ...r, answerText: undefined, preselected: r.group === 'high' || r.group === 'nearEmpty' }));
+  return { items, groups, distribution, avg, total, limit };
+});
+/** Chấm thử: 5 bài ngẫu nhiên của một câu (có gợi ý điểm) để giáo viên tự
+ *  chấm rồi so độ lệch với máy. */
+def('bulkTrial', T, (u, d) => {
+  if (!d.qid) throw new E('Chưa chọn câu để chấm thử.');
+  const rows = collectBulkRows(u, { kind: d.kind || null, assignment_id: d.assignment_id || null, class_id: d.class_id || null, qid: d.qid }).filter(r => typeof r.points === 'number');
+  const papers = pickTrial(rows, 5, Date.now() % 2147483647).map(r => ({ kind: r.kind, refId: r.refId, student: r.student, qid: r.qid, qNo: r.qNo, max: r.max, answerExcerpt: r.answerExcerpt, machinePoints: r.points }));
+  return { papers };
+});
+/** Nộp chấm thử: lưu vào bulk_trials, trả độ lệch từng bài + trung bình.
+ *  warn khi lệch trung bình > 20% điểm tối đa → khuyên sửa từ khóa trước. */
+def('bulkTrialSubmit', T, (u, d) => {
+  if (!d.qid) throw new E('Chưa chọn câu để chấm thử.');
+  const entries = Array.isArray(d.entries) ? d.entries.slice(0, 5) : [];
+  if (!entries.length) throw new E('Chưa có bài chấm thử nào.');
+  const deviations = []; let max = 0, sumAbs = 0, n = 0;
+  for (const en of entries) {
+    const kind = en.kind || (one('SELECT 1 FROM attempts WHERE id=?', en.refId) ? 'attempt' : 'essay');
+    const w = roomWork(u, kind, en.refId);
+    let machine = null;
+    if (w.kind === 'attempt') {
+      const content = J(w.set.content), keys = J(w.set.answers), sv = J(w.attempt.saved), q = content.find(x => x.id === d.qid);
+      if (!q) continue;
+      const r = grade(content, keys, J(w.set.groups), sv, w.attempt.branch, J(w.attempt.manual));
+      max = r.detail[d.qid]?.max ?? 0;
+      machine = classifyItem({ q: { id: q.id, text: q.text, guide: keys[d.qid]?.guide, explain: keys[d.qid]?.explain }, answerText: String(sv[d.qid] ?? ''), max }).points;
+    } else {
+      const q = J(w.essay.questions).find(x => x.id === d.qid); if (!q) continue;
+      max = Number(q.max) || 0;
+      const cur = w.latest || w.sub, ans = J(cur.answers) || {}, av = ans[d.qid] || {};
+      machine = classifyItem({ q, answerText: typeof av === 'string' ? av : String(av.text || ''), max }).points;
+    }
+    if (machine === null) continue;
+    const teacher = validPoints(en.teacherPoints, max); if (teacher === null) continue;
+    const diff = Math.round((teacher - machine) * 100) / 100;
+    deviations.push({ refId: en.refId, machine, teacher, diff, diffPct: max ? Math.round(Math.abs(diff) / max * 1000) / 10 : 0 });
+    sumAbs += Math.abs(diff); n++;
+    run('INSERT INTO bulk_trials(id,kind,target_id,qid,grader_id,ref_id,machine_cents,teacher_cents,at) VALUES(?,?,?,?,?,?,?,?,?)', uid(), w.kind, w.assignmentId, d.qid, u.id, en.refId, Math.round(machine * 100), Math.round(teacher * 100), now());
+  }
+  if (!n) throw new E('Không có bài nào so được với máy (thiếu gợi ý hoặc điểm chưa hợp lệ).');
+  const meanAbsDiff = Math.round((sumAbs / n) * 100) / 100;
+  return { deviations, meanAbsDiff, max, warn: max ? meanAbsDiff > 0.2 * max : false };
+});
+/** Duyệt các bài đã chọn, từng lô ≤20 cùng batchId. Viết nháp qua
+ *  writeGradeDraft; lô cuối (isLast) finalize → nháp thành điểm thật (chỉ
+ *  các câu trong đợt, qua approveWork); publishNow → công bố luôn.
+ *  Bỏ qua: đã có điểm tay ('already-graded'), đã công bố ('published'),
+ *  khóa bởi người khác ('locked'), nháp của người khác ('draft-by-other').
+ *  Gửi lại item giống hệt cùng batchId = no-op, tính là done. */
+def('bulkApprove', T, (u, d) => {
+  const batchId = String(d.batchId || uid());
+  const kind = d.kind || 'attempt';
+  const items = Array.isArray(d.items) ? d.items.slice(0, 20) : [];
+  // Quyền trên bài giao (kể cả khi items rỗng — không cho tạo đợt trên bài người khác).
+  if (d.assignment_id) {
+    if (kind === 'essay') essay(u, d.assignment_id);
+    else { const c = one('SELECT * FROM contests WHERE id=?', d.assignment_id); if (!c || (c.owner !== u.id && !adm(u))) deny(); }
+  }
+  createBulkBatch(u, { id: batchId, kind, assignmentId: d.assignment_id || null, classId: d.class_id || null });
+  const done = [], skipped = [];
+  const batchRows = [];
+  for (const it of items) {
+    const refId = it.refId || it.ref_id; // hợp đồng dùng refId (camelCase); chấp nhận cả ref_id cũ
+    try {
+      const w = roomWork(u, it.kind || kind, refId);
+      const qs = w.kind === 'attempt' ? J(w.set.content) : J(w.essay.questions);
+      const q = qs.find(x => x.id === it.qid); if (!q) { skipped.push({ refId, qid: it.qid, reason: 'no-question' }); continue; }
+      const r = w.kind === 'attempt' ? grade(J(w.set.content), J(w.set.answers), J(w.set.groups), J(w.attempt.saved), w.attempt.branch, J(w.attempt.manual)) : null;
+      const max = roomQuestionMax(w, q, r);
+      const points = validPoints(it.points, max);
+      if (points === null) { skipped.push({ refId, qid: it.qid, reason: 'invalid-points' }); continue; }
+      /* Gửi lại item giống hệt cùng batchId = no-op, tính là done (chống
+       * bấm hai lần / gửi lại sau mất mạng) — kiểm tra TRƯỚC các lý do bỏ
+       * qua khác, vì sau finalize bài đã có điểm tay. */
+      const prev = one('SELECT * FROM grade_batch_items WHERE batch_id=? AND kind=? AND ref_id=? AND qid=?', batchId, w.kind, w.refId, it.qid);
+      if (prev && prev.final_cents === Math.round(points * 100)) { done.push({ refId, qid: it.qid, duplicate: true }); continue; }
+      if (w.kind === 'attempt' ? !!w.attempt.published : !!w.sub.published) { skipped.push({ refId, qid: it.qid, reason: 'published' }); continue; }
+      const manual = w.kind === 'attempt' ? J(w.attempt.manual)[it.qid] : (() => { const cur = w.latest || w.sub, sc = J(cur.scores) || {}; return sc[it.qid]; })();
+      if (typeof manual === 'number') { skipped.push({ refId, qid: it.qid, reason: 'already-graded' }); continue; }
+      const lock = lockInfo(w.kind, w.refId, u);
+      if (lock.holder) { skipped.push({ refId, qid: it.qid, reason: 'locked', by: lock.holder.name }); continue; }
+      const ex = draftRow(w.kind, w.refId, it.qid);
+      if (ex && ex.grader_id !== u.id) { skipped.push({ refId, qid: it.qid, reason: 'draft-by-other' }); continue; }
+      const machineCents = typeof it.machine === 'number' ? Math.round(it.machine * 100) : null;
+      const prevCents = typeof manual === 'number' ? Math.round(manual * 100) : null;
+      const prevComment = w.kind === 'attempt' ? (J(w.attempt.comments) || {})[it.qid] || null : (J((w.latest || w.sub).comments) || {})[it.qid] || null;
+      writeGradeDraft(u, w, { qid: it.qid, points, comment: it.comment, ver: ex?.ver || 0 });
+      batchRows.push({ kind: w.kind, refId: w.refId, qid: it.qid, machineCents, finalCents: Math.round(points * 100), prevCents, prevComment });
+      done.push({ refId, qid: it.qid });
+    } catch (e) {
+      if (e?.code === 409 || e?.errCode === 'grade_conflict') skipped.push({ refId, qid: it.qid, reason: 'locked' });
+      else skipped.push({ refId, qid: it.qid, reason: 'error', message: e.message || 'Có lỗi xảy ra.' });
+    }
+  }
+  if (batchRows.length) addBulkItems(u, batchId, batchRows);
+  let status = 'draft';
+  if (d.isLast || d.publishNow) {
+    // Chỉ finalize khi đợt thật sự có bài: đợt mới mà mọi bài đều bị bỏ qua
+    // (đã có điểm tay / bị khóa / đã công bố) thì không có gì để chốt —
+    // finalizeBulkBatch (P3) ném lỗi "Đợt chấm chưa có bài nào.". Giữ
+    // status 'draft', trả done=0 + danh sách skipped để client báo đúng;
+    // không tạo đợt trống đã duyệt. (Đợt đã có bài từ lô trước vẫn finalize
+    // bình thường vì grade_batch_items đã có dòng.)
+    const nItems = one('SELECT count(*) n FROM grade_batch_items WHERE batch_id=?', batchId).n;
+    if (nItems) {
+      finalizeBulkBatch(u, batchId);
+      status = 'approved';
+      // Nháp của đợt thành điểm thật — chỉ các câu trong đợt (approveWork
+      // chỉ xóa nháp của các câu truyền vào, xem ghi chú ở đó).
+      const allRows = all('SELECT DISTINCT kind,ref_id FROM grade_batch_items WHERE batch_id=?', batchId);
+      for (const row of allRows) {
+        try {
+          const w = roomWork(u, row.kind, row.ref_id);
+          const qids = all('SELECT qid FROM grade_batch_items WHERE batch_id=? AND kind=? AND ref_id=?', batchId, row.kind, row.ref_id).map(x => x.qid);
+          const drafts = qids.map(q => draftRow(row.kind, row.ref_id, q)).filter(Boolean);
+          if (drafts.length) approveWork(u, w, drafts);
+        } catch { /* bài đã duyệt/xóa giữa chừng: bỏ qua, đợt vẫn finalize */ }
+      }
+      if (d.publishNow) { publishBulkBatch(u, batchId, publishGradesWork); status = 'published'; }
+    }
+  }
+  return { batchId, done: done.length, total: items.length, skipped, status };
+});
 /** Công bố điểm: chỉ bài đã chấm đủ câu mới công bố. Bài thi: bật cờ published
  *  cho điểm theo tiêu chí + attempts.published (nhận xét); thông báo chỉ gửi
  *  khi kỳ thi đã mở xem điểm (revealed) — chưa mở thì điểm vẫn chưa hiện.
  *  Tự luận: bật essay_subs.published từng em + điểm tiêu chí, rồi thông báo.
  *  Trả số em thật sự nhận được thông báo (đếm INSERT mới, không đếm trùng). */
-def('publishGrades', T, (u, d) => {
+/* --- Chấm hàng loạt (phần 3, 30/12): tách thân publishGrades thành hàm dùng
+ *  chung để publishBulkBatch gọi lại đúng logic công bố + thông báo. --- */
+const publishGradesWork = (u, d) => {
   const kind = d.kind, batch = String(now());
   let works = [];
   if (kind === 'attempt') {
@@ -2624,7 +2907,19 @@ def('publishGrades', T, (u, d) => {
   }
   log(u, 'công bố điểm phòng chấm', d.assignment_id);
   return { published, notified, skipped, hidden };
-});
+};
+def('publishGrades', T, publishGradesWork);
+/** Chấm hàng loạt (phần 3, 30/12): lưu/công bố/hoàn tác đợt chấm.
+ *  - listBulkBatches: đợt gần đây (lọc theo bài giao/lớp khi có).
+ *  - bulkBatchDetail: bài trong đợt + nhật ký đợt.
+ *  - undoBulkBatch: hoàn tác cả đợt, chỉ khi chưa công bố.
+ *  - publishBulkBatch: công bố đợt qua đúng publishGradesWork.
+ *  - changePublishedPoints: đổi điểm sau công bố, bắt buộc có lý do. */
+def('listBulkBatches', T, (u, d) => listBulkBatches(u, { assignmentId: d.assignment_id || null, classId: d.class_id || null }));
+def('bulkBatchDetail', T, (u, d) => batchDetail(u, d.batch_id));
+def('undoBulkBatch', T, (u, d) => undoBulkBatch(u, d.batch_id));
+def('publishBulkBatch', T, (u, d) => publishBulkBatch(u, d.batch_id, publishGradesWork));
+def('changePublishedPoints', T, (u, d) => changePublishedPoints(u, { kind: d.kind, refId: d.ref_id, qid: d.qid, points: d.points, reason: d.reason }));
 /** Tổng kết cuối đợt: số bài, điểm trung bình (chỉ bài đã duyệt), câu mất điểm
  *  nhiều nhất, số đã công bố / còn nháp. */
 def('gradeSummary', T, (u, d) => {

@@ -6,8 +6,11 @@ import fragStudent from './frag.student.js';
 import fragTeacher from './frag.teacher.js';
 import fragShell from './frag.shell.js';
 import fragAdmin from './frag.admin.js';
+import fragBatch from './frag.batch.js'; /* --- Chấm hàng loạt (phần 3, 30/12): đợt chấm --- */
 import fragFormula from './frag.formula.js';
+import fragBulk from './frag.bulk.js'; /* --- Chấm hàng loạt P2 (30/12) --- */
 import fragArena from './frag.arena.js';
+import fragSugg from './frag.sugg.js';
 const base = {
   // --- Shared ---
   'common.close': 'Close',
@@ -223,6 +226,7 @@ const base = {
   'err.invalid': 'Invalid data.',
   'err.too_large': 'Data sent is too large.',
   ...fragFormula.en,
+  ...fragBulk.en,
 
 };
-export default { ...base, ...fragStudent.en, ...fragTeacher.en, ...fragShell.en, ...fragAdmin.en, ...fragFormula.en, ...fragArena.en };
+export default { ...base, ...fragStudent.en, ...fragTeacher.en, ...fragShell.en, ...fragAdmin.en, ...fragBatch.en, ...fragFormula.en, ...fragBulk.en, ...fragArena.en, ...fragSugg.en };

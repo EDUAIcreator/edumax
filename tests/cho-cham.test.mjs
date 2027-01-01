@@ -135,18 +135,27 @@ test('bài chỉ nộp ảnh thì chờ chấm; bài bỏ trống câu tự lu�
   assert.equal(blank.score, 5); // MC đúng 5 điểm + tự luận trống 0, không chờ chấm
 });
 
-test('làm nhiều lượt: 2 lượt nộp đều chờ; chấm 1 lượt còn 1', async () => {
+/* --- Chấm hàng loạt (phần 3, 30/12 — yêu cầu 19): chỉ lượt tính điểm hiện
+ *  trong Chờ chấm; các lượt còn lại ẩn, không xóa. Chưa chấm câu nào, hòa
+ *  điểm tự động → lượt nộp sau là lượt tính điểm. Chấm lượt không tính điểm
+ *  thì lượt tính điểm đổi sang lượt đó (đã chấm) → Chờ chấm hết. --- */
+test('làm nhiều lượt: chỉ lượt tính điểm hiện trong Chờ chấm', async () => {
   const cls = await mkClass(A, 'Lớp Nhiều Lượt'); enroll(cls, ['hs-a1']);
   const ex = await mkExam(A, 'Đề làm lại', [eq('ml-e01', 'Viết lại.')], { essay: 10 });
   const ct = await mkContest(A, ex, [cls], { max: 2 });
   const r1 = await submitContest(S['hs-a1'], ct, 'text');
   const r2 = await submitContest(S['hs-a1'], ct, 'text');
   assert.notEqual(r1, r2);
-  await assertInvariant(A, cls, '2 lượt chờ');
-  assert.equal((await pg(A, cls)).items.length, 2);
+  await assertInvariant(A, cls, '1 lượt tính điểm chờ');
+  const list = await pg(A, cls);
+  assert.equal(list.items.length, 1, 'chỉ lượt tính điểm hiện trong Chờ chấm');
+  assert.equal(list.items[0].id, r2, 'hòa điểm tự động → lượt nộp sau là lượt tính điểm');
+  assert.equal(list.items[0].round, 2, 'ghi rõ Lượt 2');
   await A('gradeEssay', { id: r1, points: { 'ml-e01': 7 } });
-  await assertInvariant(A, cls, 'chấm 1 lượt');
-  assert.equal((await pg(A, cls)).items.length, 1);
+  await assertInvariant(A, cls, 'chấm lượt 1');
+  assert.equal((await pg(A, cls)).items.length, 0, 'lượt 1 thành lượt tính điểm và đã chấm xong');
+  const res2 = await A('result', { id: r2 });
+  assert.equal(res2.id, r2, 'lượt ẩn vẫn xem được ở kết quả, không bị xóa');
 });
 
 test('em rời lớp: thẻ không đếm, mục rời lớp có bài, vẫn chấm được, không mất bài', async () => {
