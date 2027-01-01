@@ -5,6 +5,7 @@
  * - Không chạm bảng lịch thi cũ (sched_sessions): dữ liệu cũ được giữ nguyên.
  * - Phân quyền chặt ở máy chủ: quản trị làm toàn bộ; giáo viên chỉ tạo/sửa đợt
  *   cho lớp mình dạy; học sinh chỉ xem thông tin của CHÍNH MÌNH khi đợt Đã công bố. */
+import { randomBytes, createHash } from 'node:crypto';
 import { all, one, run, tx, uid, now } from './db.mjs';
 import { E, log } from './auth.mjs';
 import { notify } from './notify.mjs';
@@ -116,7 +117,20 @@ run(`CREATE TABLE IF NOT EXISTS exam_term_audit(
   detail TEXT DEFAULT '',
   at INTEGER NOT NULL
 )`);
-/* --- Migration cột nâng cấp Sơ đồ chỗ ngồi (cửa, bàn GT, bàn hỏng, phiên bản chống ghi đè) --- */
+run(`CREATE TABLE IF NOT EXISTS exam_sbd_versions(
+  id TEXT PRIMARY KEY,
+  term_id TEXT NOT NULL REFERENCES exam_terms(id) ON DELETE CASCADE,
+  ver_no INTEGER NOT NULL,
+  shuffle_code TEXT DEFAULT '',
+  order_mode TEXT DEFAULT 'name_az',
+  format_mode TEXT DEFAULT 'custom',
+  summary TEXT DEFAULT '',
+  snapshot TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_name TEXT DEFAULT '',
+  created_at INTEGER NOT NULL
+)`);
+/* --- Migration cột nâng cấp Sơ đồ chỗ ngồi & Số báo danh v2 --- */
 for (const [tbl, col, def] of [
   ['exam_rooms_catalog', 'door_pos', "TEXT DEFAULT 'left'"],
   ['exam_rooms_catalog', 'desk_pos', "TEXT DEFAULT 'right'"],
@@ -125,6 +139,12 @@ for (const [tbl, col, def] of [
   ['exam_term_rooms', 'desk_pos', "TEXT DEFAULT 'right'"],
   ['exam_term_rooms', 'broken_desks', "TEXT DEFAULT '[]'"],
   ['exam_term_rooms', 'ver', 'INTEGER DEFAULT 1'],
+  ['exam_terms', 'sbd_ver', 'INTEGER DEFAULT 1'],
+  ['exam_terms', 'sbd_step', 'INTEGER DEFAULT 1'],
+  ['exam_terms', 'sbd_suffix', "TEXT DEFAULT ''"],
+  ['exam_terms', 'sbd_printed', 'INTEGER DEFAULT 0'],
+  ['exam_term_students', 'sbd_pin', 'INTEGER DEFAULT 0'],
+  ['exam_term_students', 'prev_sbd', "TEXT DEFAULT ''"],
 ]) {
   if (!one(`SELECT 1 FROM pragma_table_info('${tbl}') WHERE name=?`, col)) run(`ALTER TABLE ${tbl} ADD COLUMN ${col} ${def}`);
 }
@@ -212,6 +232,10 @@ function hydrateTerm(r) {
     sbd_prefix: r.sbd_prefix || '',
     sbd_start: r.sbd_start || 1,
     sbd_digits: r.sbd_digits || 6,
+    sbd_step: Number(r.sbd_step) || 1,
+    sbd_suffix: r.sbd_suffix || '',
+    sbd_ver: Number(r.sbd_ver) || 1,
+    sbd_printed: !!r.sbd_printed,
     sbd_locked: !!r.sbd_locked,
     seating_mode: r.seating_mode || 'shared',
     owner: r.owner,
@@ -331,23 +355,42 @@ export function deleteTerm(u, d) {
 
 export function termStudents(u, d) {
   const term = termOf(u, d.term_id);
-  const rows = all(`SELECT ts.user_id, ts.class_id, ts.sbd, ts.sbd_num, ts.support_room, ts.support_note, ts.added_manual,
-    u.name, u.username, u.dob, c.name class_name, c.grade
+  const rows = all(`SELECT ts.user_id, ts.class_id, ts.sbd, ts.sbd_num, ts.sbd_pin, ts.prev_sbd, ts.support_room, ts.support_note, ts.added_manual,
+    u.name, u.username, u.dob, c.name class_name, c.grade,
+    rs.seat_no, rm.name room_name
     FROM exam_term_students ts
     JOIN users u ON u.id=ts.user_id
     LEFT JOIN classes c ON c.id=ts.class_id
+    LEFT JOIN exam_term_room_students rs ON rs.term_id=ts.term_id AND rs.session_id='' AND rs.user_id=ts.user_id
+    LEFT JOIN exam_term_rooms rm ON rm.id=rs.room_id
     WHERE ts.term_id=? AND ts.removed=0`, term.id);
   rows.sort((a, b) => (Number(a.grade || 0) - Number(b.grade || 0)) || compareViName(a.name, b.name));
+  const clsMap = new Map();
+  for (const r of rows) {
+    const cid = r.class_id || '__none__';
+    if (!clsMap.has(cid)) clsMap.set(cid, { class_id: r.class_id || '', class_name: r.class_name || 'Khác', grade: r.grade ?? null, count: 0 });
+    clsMap.get(cid).count++;
+  }
+  const hasRooms = !!one("SELECT 1 FROM exam_term_room_students WHERE term_id=? AND session_id='' LIMIT 1", term.id);
+  const hasActivity = termHasActivity(term.id);
   return {
     term: hydrateTerm(term),
+    class_counts: [...clsMap.values()].sort((a, b) => String(a.class_name).localeCompare(String(b.class_name), 'vi')),
+    has_rooms: hasRooms,
+    has_activity: hasActivity,
     students: rows.map(r => ({
       user_id: r.user_id,
       name: r.name,
       username: r.username,
+      dob: r.dob || '',
       class_id: r.class_id,
       class_name: r.class_name || '',
       grade: r.grade ?? null,
       sbd: r.sbd || '',
+      prev_sbd: r.prev_sbd || '',
+      sbd_pin: !!r.sbd_pin,
+      room_name: r.room_name || '',
+      seat_no: r.seat_no ?? null,
       support_room: !!r.support_room,
       support_note: r.support_note || '',
       added_manual: !!r.added_manual,
@@ -371,12 +414,14 @@ export function toggleTermStudent(u, d) {
     auditTerm(term.id, u, 'bớt học sinh', target.name);
     return { removed: true };
   }
-  // Thêm em mới: nếu SBD đã khóa (sau công bố) thì tự cấp số tiếp theo, không đánh lại từ đầu!
+  // Thêm em mới: nếu đã cấp SBD (hoặc SBD đã khóa) thì tự cấp số tiếp theo, không đánh lại cả danh sách!
   let nextSbd = ex?.sbd || null, nextNum = ex?.sbd_num ?? null;
-  if (term.sbd_locked && !nextSbd) {
+  const anySbd = !!one('SELECT 1 FROM exam_term_students WHERE term_id=? AND removed=0 AND sbd IS NOT NULL LIMIT 1', term.id);
+  if ((term.sbd_locked || anySbd) && !nextSbd) {
     const mx = one('SELECT max(sbd_num) m FROM exam_term_students WHERE term_id=? AND removed=0', term.id)?.m;
-    nextNum = (mx != null ? Number(mx) + 1 : Number(term.sbd_start || 1));
-    nextSbd = formatSbd(term.sbd_prefix || '', nextNum, term.sbd_digits || 6);
+    const step = Math.max(1, Number(term.sbd_step) || 1);
+    nextNum = (mx != null ? Number(mx) + step : Number(term.sbd_start || 1));
+    nextSbd = formatSbd(term.sbd_prefix || '', nextNum, term.sbd_digits || 6, term.sbd_suffix || '');
   }
   const clsId = d.class_id || one("SELECT m.class_id FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND m.status='active' AND c.archived=0 LIMIT 1", target.id)?.class_id || null;
   if (ex) run('UPDATE exam_term_students SET removed=0,added_manual=1,class_id=coalesce(?,class_id),sbd=?,sbd_num=?,updated=? WHERE term_id=? AND user_id=?', clsId, nextSbd, nextNum, t, term.id, target.id);
@@ -541,11 +586,477 @@ export function exportTermSessionsXlsx(u, termId) {
   return { filename: `edumax-lich-thi-${term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
 }
 
-/* ---------- 3. SỐ BÁO DANH (SBD) ---------- */
-export function formatSbd(prefix, num, digits) {
+/* ---------- 3. SỐ BÁO DANH (SBD v2: 7 thứ tự, 5 kiểu số, CSPRNG Fisher-Yates, phiên bản, kiểm tra an toàn) ---------- */
+export function formatSbd(prefix, num, digits, suffix = '') {
   const d = Math.max(1, Math.min(12, Number(digits) || 6));
   const p = String(prefix || '').trim().slice(0, 12);
-  return p + String(num).padStart(d, '0');
+  const sf = String(suffix || '').trim().slice(0, 12);
+  return p + String(num).padStart(d, '0') + sf;
+}
+
+/** Kiểm tra đợt thi đã có điểm danh hoặc bài làm/điểm ở kỳ thi gắn kèm chưa. */
+export function termHasActivity(termId) {
+  if (one("SELECT 1 FROM exam_term_room_students WHERE term_id=? AND attendance<>'' LIMIT 1", termId)) return true;
+  if (one(`SELECT 1 FROM exam_term_sessions es
+    JOIN sets s ON s.contest_id=es.contest_id
+    JOIN attempts a ON a.set_id=s.id
+    WHERE es.term_id=? AND es.contest_id IS NOT NULL LIMIT 1`, termId)) return true;
+  return false;
+}
+
+/** Bộ sinh số ngẫu nhiên an toàn (SHA-256 counter mode từ mã seed CSPRNG) cho Fisher-Yates
+ *  để vừa phân bố đều tuyệt đối vừa tái hiện chính xác thứ tự từ `shuffle_code`. */
+function seededRandInt(seedStr) {
+  let ctr = 0;
+  const nextU32 = () => {
+    const h = createHash('sha256').update(`${seedStr}:${ctr++}`).digest();
+    return h.readUInt32BE(0);
+  };
+  return maxExclusive => {
+    if (maxExclusive <= 1) return 0;
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    let r = nextU32();
+    while (r >= limit) r = nextU32();
+    return r % maxExclusive;
+  };
+}
+function fyShuffle(arr, randInt) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = randInt(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** Đếm số cặp học sinh liền nhau cùng lớp & mức tối thiểu toán học có thể đạt được. */
+export function countSameClassPairs(list) {
+  let pairs = 0;
+  const freq = new Map();
+  for (let i = 0; i < list.length; i++) {
+    const k = list[i].class_id || list[i].class_name || '__none__';
+    freq.set(k, (freq.get(k) || 0) + 1);
+    if (i > 0) {
+      const pk = list[i - 1].class_id || list[i - 1].class_name || '__none__';
+      if (k === pk) pairs++;
+    }
+  }
+  const maxCls = freq.size ? Math.max(...freq.values()) : 0;
+  const minPossible = Math.max(0, 2 * maxCls - list.length - 1);
+  return { sameClassPairs: pairs, minPossiblePairs: minPossible };
+}
+
+/** Xếp thứ tự danh sách theo 7 kiểu: name_az | by_class | shuffle_in_class | shuffle_all | interleave | reverse | custom. */
+export function orderStudentsV2(rows, orderMode, randInt, customOrder = []) {
+  const clsKey = r => r.class_id || r.class_name || '__none__';
+  const cmpClass = (a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || compareViName(a.name, b.name);
+  if (orderMode === 'name_az') {
+    return rows.slice().sort((a, b) => compareViName(a.name, b.name));
+  }
+  if (orderMode === 'by_class') {
+    return rows.slice().sort(cmpClass);
+  }
+  if (orderMode === 'shuffle_in_class') {
+    const groups = new Map();
+    for (const r of rows) {
+      const k = r.class_name || 'Khác';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const keys = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'vi'));
+    const out = [];
+    for (const k of keys) out.push(...fyShuffle(groups.get(k), randInt));
+    return out;
+  }
+  if (orderMode === 'shuffle_all') {
+    return fyShuffle(rows, randInt);
+  }
+  if (orderMode === 'interleave') {
+    // Trộn ngẫu nhiên trong từng lớp trước, sau đó chọn tham lam theo lớp còn nhiều em nhất khác lớp liền trước
+    // -> chứng minh toán học luôn đạt đúng mức tối thiểu max(0, 2*maxClass - N - 1) cặp cùng lớp!
+    const groups = new Map();
+    for (const r of rows) {
+      const k = clsKey(r);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const queues = new Map();
+    for (const [k, arr] of groups) queues.set(k, fyShuffle(arr, randInt));
+    const out = [];
+    let prevK = null;
+    while (out.length < rows.length) {
+      // Tìm nhóm còn lại đông nhất khác prevK (nếu không còn nhóm nào khác prevK thì đành lấy prevK)
+      const cands = [...queues.entries()].filter(([, q]) => q.length > 0);
+      const diff = cands.filter(([k]) => k !== prevK);
+      const pool = diff.length ? diff : cands;
+      const maxLen = Math.max(...pool.map(([, q]) => q.length));
+      const tied = pool.filter(([, q]) => q.length === maxLen);
+      const [pickK, pickQ] = tied[randInt(tied.length)];
+      out.push(pickQ.pop());
+      prevK = pickK;
+    }
+    return out;
+  }
+  if (orderMode === 'reverse') {
+    const base = rows.slice().sort((a, b) => {
+      if (a.sbd && b.sbd) return String(a.sbd).localeCompare(String(b.sbd), 'vi', { numeric: true });
+      return compareViName(a.name, b.name);
+    });
+    return base.reverse();
+  }
+  if (orderMode === 'custom') {
+    const idxMap = new Map((Array.isArray(customOrder) ? customOrder : []).map((id, i) => [String(id), i]));
+    return rows.slice().sort((a, b) => {
+      const ia = idxMap.has(a.user_id) ? idxMap.get(a.user_id) : 999999;
+      const ib = idxMap.has(b.user_id) ? idxMap.get(b.user_id) : 999999;
+      return (ia - ib) || compareViName(a.name, b.name);
+    });
+  }
+  return rows.slice().sort((a, b) => compareViName(a.name, b.name));
+}
+
+/** Xem trước SBD v2 (chưa lưu): hỗ trợ 7 thứ tự, 5 kiểu số, giữ số em đã khóa, trả 5 số đầu & 5 số cuối + số cặp cùng lớp. */
+export function previewSbdV2(u, d) {
+  const term = termOf(u, d.term_id);
+  const classFilter = Array.isArray(d.class_ids) && d.class_ids.length ? new Set(d.class_ids.map(String)) : null;
+  const gradeFilter = Array.isArray(d.grades) && d.grades.length ? new Set(d.grades.map(Number)) : (d.grade ? new Set([Number(d.grade)]) : null);
+  let rows = all(`SELECT ts.user_id, ts.class_id, ts.sbd, ts.sbd_num, ts.sbd_pin, u.name, u.dob, c.name class_name, c.grade,
+    rs.room_id, rs.seat_no, rm.name room_name, rm.pos room_pos
+    FROM exam_term_students ts
+    JOIN users u ON u.id=ts.user_id
+    LEFT JOIN classes c ON c.id=ts.class_id
+    LEFT JOIN exam_term_room_students rs ON rs.term_id=ts.term_id AND rs.session_id='' AND rs.user_id=ts.user_id
+    LEFT JOIN exam_term_rooms rm ON rm.id=rs.room_id
+    WHERE ts.term_id=? AND ts.removed=0`, term.id);
+  if (classFilter) rows = rows.filter(r => classFilter.has(String(r.class_id || '')));
+  if (gradeFilter) rows = rows.filter(r => r.grade != null && gradeFilter.has(Number(r.grade)));
+
+  const distinctClasses = new Set(rows.map(r => r.class_id || r.class_name || '__none__'));
+  const defaultOrder = distinctClasses.size > 1 ? 'interleave' : 'shuffle_in_class';
+  const orderMode = ['name_az', 'by_class', 'shuffle_in_class', 'shuffle_all', 'interleave', 'reverse', 'custom'].includes(d.order_mode) ? d.order_mode : defaultOrder;
+  const formatMode = ['seq', 'grade', 'class', 'room', 'custom'].includes(d.format_mode) ? d.format_mode : 'seq';
+
+  // Ràng buộc nghiệp vụ:
+  if (formatMode === 'class' && (orderMode === 'shuffle_all' || orderMode === 'interleave')) {
+    throw new E('Không dùng kiểu "Lớp + STT" khi đảo toàn bộ hoặc xen kẽ lớp vì nhìn số sẽ biết lớp.', 400, 'sbd_class_reveal');
+  }
+  const hasRooms = rows.some(r => !!r.room_id);
+  if (formatMode === 'room' && !hasRooms) {
+    throw new E('Kiểu "Phòng + STT trong phòng" chỉ bật sau khi đã chia phòng thi.', 400, 'sbd_need_rooms');
+  }
+
+  const shuffleCode = (!d.reshuffle && d.shuffle_code && /^[A-Z0-9]{6,32}$/i.test(String(d.shuffle_code).trim()))
+    ? String(d.shuffle_code).trim().toUpperCase()
+    : randomBytes(8).toString('hex').toUpperCase();
+  const randInt = seededRandInt(shuffleCode);
+
+  const lockedIds = new Set(rows.filter(r => r.sbd_pin && r.sbd).map(r => r.user_id));
+  if (Array.isArray(d.locked_user_ids)) {
+    for (const id of d.locked_user_ids) {
+      const ex = rows.find(r => r.user_id === String(id));
+      if (ex && ex.sbd) lockedIds.add(ex.user_id);
+    }
+  }
+
+  const unlockedRows = rows.filter(r => !lockedIds.has(r.user_id));
+  const lockedRows = rows.filter(r => lockedIds.has(r.user_id));
+
+  let orderedUnlocked;
+  if (formatMode === 'room') {
+    orderedUnlocked = unlockedRows.slice().sort((a, b) => (Number(a.room_pos || 999) - Number(b.room_pos || 999)) || String(a.room_name || '').localeCompare(String(b.room_name || ''), 'vi') || (Number(a.seat_no || 9999) - Number(b.seat_no || 9999)) || compareViName(a.name, b.name));
+  } else {
+    orderedUnlocked = orderStudentsV2(unlockedRows, orderMode, randInt, d.custom_order);
+  }
+
+  const usedSbds = new Set(lockedRows.map(r => String(r.sbd)));
+  const start = Math.max(1, Math.min(999999999, Number(d.start ?? 1) || 1));
+  const step = Math.max(1, Math.min(1000, Number(d.step ?? 1) || 1));
+  const prefix = String(d.prefix ?? '').trim().slice(0, 12);
+  const suffix = String(d.suffix ?? '').trim().slice(0, 12);
+  const defaultDigits = formatMode === 'seq' ? Math.max(3, String(rows.length).length)
+    : formatMode === 'grade' ? 4
+    : (formatMode === 'class' || formatMode === 'room') ? 2
+    : Math.max(1, Math.min(12, Number(d.digits ?? term.sbd_digits ?? 6) || 6));
+  const digits = Math.max(1, Math.min(12, Number(d.digits || defaultDigits) || defaultDigits));
+
+  const perGrade = new Map(), perClass = new Map(), perRoom = new Map();
+  let seqCur = start;
+  let maxNumUsed = 0;
+
+  const allocNext = (makeStr, bump) => {
+    let guard = 0;
+    while (guard++ < 100000) {
+      const { sbd, num } = makeStr();
+      bump();
+      if (!usedSbds.has(sbd)) { usedSbds.add(sbd); if (num > maxNumUsed) maxNumUsed = num; return { sbd, num }; }
+    }
+    throw new E('Không thể cấp SBD duy nhất do trùng lặp quá nhiều.');
+  };
+
+  const resultUnlocked = orderedUnlocked.map(r => {
+    let gen;
+    if (formatMode === 'seq') {
+      gen = allocNext(() => ({ sbd: formatSbd('', seqCur, digits, ''), num: seqCur }), () => { seqCur += step; });
+    } else if (formatMode === 'grade') {
+      const g = r.grade != null ? String(r.grade) : '0';
+      if (!perGrade.has(g)) perGrade.set(g, start);
+      gen = allocNext(() => { const n = perGrade.get(g); return { sbd: `${g}${String(n).padStart(digits, '0')}`, num: Number(`${g}${String(n).padStart(digits, '0')}`) || n }; }, () => perGrade.set(g, perGrade.get(g) + step));
+    } else if (formatMode === 'class') {
+      const cn = String(r.class_name || 'KHAC').replace(/\s+/g, '').toUpperCase().slice(0, 12);
+      if (!perClass.has(cn)) perClass.set(cn, start);
+      gen = allocNext(() => { const n = perClass.get(cn); return { sbd: `${cn}-${String(n).padStart(digits, '0')}`, num: n }; }, () => perClass.set(cn, perClass.get(cn) + step));
+    } else if (formatMode === 'room') {
+      const rIdx = String(r.room_pos || 1).padStart(2, '0');
+      const m = /(\d+)/.exec(String(r.room_name || ''));
+      const rk = m ? `P${m[1].padStart(2, '0')}` : `P${rIdx}`;
+      if (!perRoom.has(rk)) perRoom.set(rk, start);
+      gen = allocNext(() => { const n = perRoom.get(rk); return { sbd: `${rk}-${String(n).padStart(digits, '0')}`, num: n }; }, () => perRoom.set(rk, perRoom.get(rk) + step));
+    } else {
+      gen = allocNext(() => ({ sbd: formatSbd(prefix, seqCur, digits, suffix), num: seqCur }), () => { seqCur += step; });
+    }
+    return {
+      user_id: r.user_id, name: r.name, class_id: r.class_id || '', class_name: r.class_name || '',
+      grade: r.grade ?? null, room_name: r.room_name || '', seat_no: r.seat_no ?? null,
+      old_sbd: r.sbd || '', new_sbd: gen.sbd, sbd_num: gen.num, pinned: false,
+    };
+  });
+
+  const resultLocked = lockedRows.map(r => ({
+    user_id: r.user_id, name: r.name, class_id: r.class_id || '', class_name: r.class_name || '',
+    grade: r.grade ?? null, room_name: r.room_name || '', seat_no: r.seat_no ?? null,
+    old_sbd: r.sbd || '', new_sbd: r.sbd || '', sbd_num: r.sbd_num ?? null, pinned: true,
+  }));
+
+  const fullList = [...resultLocked, ...resultUnlocked];
+  const { sameClassPairs, minPossiblePairs } = countSameClassPairs(resultUnlocked);
+  const changedCount = fullList.filter(r => r.old_sbd && r.old_sbd !== r.new_sbd).length;
+  const maxLocalNum = formatMode === 'grade' ? Math.max(0, ...[...perGrade.values()].map(v => v - step))
+    : formatMode === 'class' ? Math.max(0, ...[...perClass.values()].map(v => v - step))
+    : formatMode === 'room' ? Math.max(0, ...[...perRoom.values()].map(v => v - step))
+    : (seqCur - step);
+  const digitsWarning = maxLocalNum > 0 && String(maxLocalNum).length > digits
+    ? `Số chữ số (${digits}) không đủ cho tổng số em (số lớn nhất là ${maxLocalNum}) — hãy tăng số chữ số lên ít nhất ${String(maxLocalNum).length}.`
+    : '';
+
+  return {
+    shuffle_code: shuffleCode,
+    order_mode: orderMode,
+    format_mode: formatMode,
+    count: fullList.length,
+    changedCount,
+    sameClassPairs,
+    minPossiblePairs,
+    digitsWarning,
+    hasRooms,
+    hasActivity: termHasActivity(term.id),
+    requirePhrase: (term.status === 'published' || !!term.sbd_printed) && changedCount > 0,
+    sbd_ver: Number(term.sbd_ver) || 1,
+    first5: fullList.slice(0, 5),
+    last5: fullList.slice(-5),
+    rows: fullList,
+  };
+}
+
+/** Lưu danh sách SBD v2 chính thức + lưu lịch sử phiên bản + kiểm tra chống trùng / điểm danh / công bố / ghi đè đồng thời. */
+export function applySbdV2(u, d) {
+  const term = termOf(u, d.term_id);
+  if (termHasActivity(term.id)) {
+    throw new E('Đợt thi đã có điểm danh hoặc điểm — không được đổi số báo danh.', 400, 'sbd_has_activity');
+  }
+  if (d.sbd_ver != null && Number(d.sbd_ver) !== Number(term.sbd_ver || 1)) {
+    throw new E('Danh sách SBD vừa được người khác lưu. Vui lòng tải lại trước khi lưu.', 409, 'sbd_conflict');
+  }
+  let rows;
+  let meta = { shuffle_code: String(d.shuffle_code || ''), order_mode: String(d.order_mode || 'custom'), format_mode: String(d.format_mode || 'custom') };
+  if (Array.isArray(d.rows) && d.rows.length) {
+    rows = d.rows.map(r => ({
+      user_id: String(r.user_id || ''),
+      new_sbd: String(r.new_sbd || '').trim(),
+      sbd_num: r.sbd_num != null ? Number(r.sbd_num) : (Number((String(r.new_sbd || '').match(/\d+$/) || ['0'])[0]) || null),
+    }));
+  } else {
+    const pv = previewSbdV2(u, d);
+    if (pv.digitsWarning) throw new E(pv.digitsWarning, 400, 'sbd_digits_short');
+    rows = pv.rows;
+    meta = { shuffle_code: pv.shuffle_code, order_mode: pv.order_mode, format_mode: pv.format_mode };
+  }
+  if (!rows.length) throw new E('Không có học sinh nào để cấp số báo danh.');
+
+  // Kiểm tra SBD không trống và không trùng nhau
+  const seen = new Set();
+  for (const r of rows) {
+    if (!r.new_sbd || r.new_sbd.length > 24 || /\s/.test(r.new_sbd)) throw new E(`Số báo danh "${r.new_sbd}" không hợp lệ.`);
+    if (seen.has(r.new_sbd)) throw new E(`Số báo danh "${r.new_sbd}" bị trùng lặp.`);
+    seen.add(r.new_sbd);
+  }
+
+  // Kiểm tra số em bị đổi SBD & yêu cầu gõ "ĐỔI SỐ" nếu đã công bố hoặc đã in
+  const curMap = new Map(all('SELECT user_id, sbd FROM exam_term_students WHERE term_id=? AND removed=0', term.id).map(r => [r.user_id, r.sbd || '']));
+  // Kiểm tra trùng với học sinh KHÁC trong cùng đợt thi (khi chỉ đánh cho 1 phần lớp)
+  const updateIds = new Set(rows.map(r => r.user_id));
+  for (const [uid2, oldSbd] of curMap) {
+    if (!updateIds.has(uid2) && oldSbd && seen.has(oldSbd)) {
+      throw new E(`Số báo danh "${oldSbd}" đã được cấp cho học sinh khác trong đợt thi này.`);
+    }
+  }
+  let changedCount = 0;
+  for (const r of rows) {
+    const oldS = curMap.get(r.user_id) || '';
+    if (oldS && oldS !== r.new_sbd) changedCount++;
+  }
+  if ((term.status === 'published' || !!term.sbd_printed) && changedCount > 0) {
+    if (String(d.confirm_phrase || '').trim() !== 'ĐỔI SỐ') {
+      throw new E(`Đợt thi đã công bố hoặc đã in (${changedCount} em bị đổi số) — hãy gõ chính xác "ĐỔI SỐ" để xác nhận.`, 400, 'sbd_confirm_phrase');
+    }
+  }
+
+  const prefix = String(d.prefix ?? term.sbd_prefix ?? '').trim().slice(0, 12);
+  const start = Math.max(1, Number(d.start ?? term.sbd_start ?? 1) || 1);
+  const digits = Math.max(1, Math.min(12, Number(d.digits ?? term.sbd_digits ?? 6) || 6));
+  const step = Math.max(1, Math.min(1000, Number(d.step ?? term.sbd_step ?? 1) || 1));
+  const suffix = String(d.suffix ?? term.sbd_suffix ?? '').trim().slice(0, 12);
+  const t = now();
+  let nextVerNo = 1;
+  let newSbdVer = (Number(term.sbd_ver) || 1) + 1;
+
+  tx(() => {
+    run('UPDATE exam_terms SET sbd_prefix=?,sbd_start=?,sbd_digits=?,sbd_step=?,sbd_suffix=?,sbd_ver=?,updated=? WHERE id=?',
+      prefix, start, digits, step, suffix, newSbdVer, t, term.id);
+    // Lưu prev_sbd và xóa tạm sbd để tránh đụng UNIQUE index khi hoán đổi
+    for (const r of rows) {
+      const oldS = curMap.get(r.user_id) || '';
+      run('UPDATE exam_term_students SET prev_sbd=?,sbd=NULL,sbd_num=NULL WHERE term_id=? AND user_id=?', oldS, term.id, r.user_id);
+    }
+    for (const r of rows) {
+      run('UPDATE exam_term_students SET sbd=?,sbd_num=?,updated=? WHERE term_id=? AND user_id=?', r.new_sbd, r.sbd_num, t, term.id, r.user_id);
+    }
+    nextVerNo = (one('SELECT max(ver_no) m FROM exam_sbd_versions WHERE term_id=?', term.id)?.m || 0) + 1;
+    const snap = all('SELECT user_id, sbd, sbd_num FROM exam_term_students WHERE term_id=? AND removed=0', term.id);
+    const summary = `${rows.length} em · ${meta.order_mode} · ${meta.format_mode}${meta.shuffle_code ? ' · mã ' + meta.shuffle_code : ''}`;
+    run(`INSERT INTO exam_sbd_versions(id,term_id,ver_no,shuffle_code,order_mode,format_mode,summary,snapshot,created_by,created_name,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      uid(), term.id, nextVerNo, meta.shuffle_code, meta.order_mode, meta.format_mode, summary, JSON.stringify(snap), u.id, u.name || u.username || '', t);
+  });
+
+  // Nếu đã có phòng & giáo viên chọn "Chia phòng và xếp chỗ lại theo số mới"
+  let roomsReassigned = false;
+  if (d.room_action === 'reassign' && one("SELECT 1 FROM exam_term_room_students WHERE term_id=? AND session_id='' LIMIT 1", term.id)) {
+    const firstRm = one('SELECT capacity FROM exam_term_rooms WHERE term_id=? AND is_support=0 ORDER BY pos LIMIT 1', term.id);
+    autoAssignRooms(u, { term_id: term.id, max_per_room: Number(firstRm?.capacity) || 40, mode: 'sbd', use_existing: true });
+    roomsReassigned = true;
+  }
+
+  auditTerm(term.id, u, 'cấp số báo danh', `Lần ${nextVerNo}: ${rows.length} em (${changedCount} đổi số)${roomsReassigned ? ', chia lại phòng' : ''}`);
+  return { version: nextVerNo, count: rows.length, changedCount, sbd_ver: newSbdVer, roomsReassigned, first: rows[0]?.new_sbd || '', last: rows.at(-1)?.new_sbd || '' };
+}
+
+export function listSbdVersions(u, d) {
+  const term = termOf(u, d.term_id);
+  return all('SELECT id, ver_no, shuffle_code, order_mode, format_mode, summary, created_by, created_name, created_at FROM exam_sbd_versions WHERE term_id=? ORDER BY ver_no DESC LIMIT 50', term.id);
+}
+
+export function restoreSbdVersion(u, d) {
+  const term = termOf(u, d.term_id);
+  if (termHasActivity(term.id)) throw new E('Đợt thi đã có điểm danh hoặc điểm — không thể khôi phục SBD.', 400, 'sbd_has_activity');
+  const ver = one('SELECT * FROM exam_sbd_versions WHERE id=? AND term_id=?', String(d.version_id || ''), term.id);
+  if (!ver) throw new E('Không tìm thấy phiên bản SBD.', 404);
+  if ((term.status === 'published' || !!term.sbd_printed) && String(d.confirm_phrase || '').trim() !== 'ĐỔI SỐ') {
+    throw new E('Đợt thi đã công bố hoặc đã in — hãy gõ chính xác "ĐỔI SỐ" để khôi phục bản cũ.', 400, 'sbd_confirm_phrase');
+  }
+  const snap = J(ver.snapshot, []);
+  const curMap = new Map(all('SELECT user_id, sbd FROM exam_term_students WHERE term_id=? AND removed=0', term.id).map(r => [r.user_id, r.sbd || '']));
+  const t = now();
+  const newSbdVer = (Number(term.sbd_ver) || 1) + 1;
+  let nextVerNo = 1;
+  tx(() => {
+    run('UPDATE exam_terms SET sbd_ver=?,updated=? WHERE id=?', newSbdVer, t, term.id);
+    for (const s of snap) {
+      if (!curMap.has(s.user_id)) continue;
+      run('UPDATE exam_term_students SET prev_sbd=?,sbd=NULL,sbd_num=NULL WHERE term_id=? AND user_id=?', curMap.get(s.user_id) || '', term.id, s.user_id);
+    }
+    for (const s of snap) {
+      if (!curMap.has(s.user_id)) continue;
+      run('UPDATE exam_term_students SET sbd=?,sbd_num=?,updated=? WHERE term_id=? AND user_id=?', s.sbd || null, s.sbd_num ?? null, t, term.id, s.user_id);
+    }
+    nextVerNo = (one('SELECT max(ver_no) m FROM exam_sbd_versions WHERE term_id=?', term.id)?.m || 0) + 1;
+    run(`INSERT INTO exam_sbd_versions(id,term_id,ver_no,shuffle_code,order_mode,format_mode,summary,snapshot,created_by,created_name,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      uid(), term.id, nextVerNo, ver.shuffle_code || '', ver.order_mode || '', ver.format_mode || '', `Khôi phục từ Lần ${ver.ver_no}`, JSON.stringify(snap), u.id, u.name || u.username || '', t);
+  });
+  auditTerm(term.id, u, 'khôi phục SBD', `Từ Lần ${ver.ver_no} -> Lần ${nextVerNo}`);
+  return { restored_from: ver.ver_no, version: nextVerNo, count: snap.length, sbd_ver: newSbdVer };
+}
+
+export function toggleSbdPin(u, d) {
+  const term = termOf(u, d.term_id);
+  const uid2 = String(d.user_id || '');
+  const pin = d.pinned ? 1 : 0;
+  run('UPDATE exam_term_students SET sbd_pin=?,updated=? WHERE term_id=? AND user_id=?', pin, now(), term.id, uid2);
+  return { user_id: uid2, pinned: !!pin };
+}
+
+/** Xuất Excel SBD (3 chế độ: by_sbd | by_class | diff; chọn cột tùy ý; giữ số 0 đầu bằng cột Text/monoCols). */
+export function exportSbdXlsx(u, d) {
+  const term = termOf(u, d.term_id);
+  const view = ['by_sbd', 'by_class', 'diff'].includes(d.view) ? d.view : 'by_sbd';
+  const defaultCols = view === 'diff'
+    ? ['stt', 'prev_sbd', 'sbd', 'name', 'class_name', 'room_name', 'seat_no']
+    : ['stt', 'sbd', 'name', 'class_name', 'room_name', 'seat_no', 'notes'];
+  const ALLOWED = {
+    stt: { label: 'STT', w: 6, center: true },
+    sbd: { label: 'Số báo danh', w: 16, mono: true },
+    prev_sbd: { label: 'Số báo danh cũ', w: 16, mono: true },
+    name: { label: 'Họ và tên', w: 26 },
+    dob: { label: 'Ngày sinh', w: 13, center: true },
+    gender: { label: 'Giới tính', w: 10, center: true },
+    class_name: { label: 'Lớp', w: 12, center: true },
+    room_name: { label: 'Phòng thi', w: 14, center: true },
+    seat_no: { label: 'Số chỗ', w: 9, center: true },
+    notes: { label: 'Ghi chú', w: 20 },
+  };
+  const cols = (Array.isArray(d.cols) && d.cols.length ? d.cols : defaultCols).filter(c => ALLOWED[c]);
+  if (!cols.length) cols.push(...defaultCols);
+
+  const rows = all(`SELECT ts.user_id, ts.sbd, ts.prev_sbd, ts.support_note, u.name, u.dob, c.name class_name, rm.name room_name, rs.seat_no
+    FROM exam_term_students ts
+    JOIN users u ON u.id=ts.user_id
+    LEFT JOIN classes c ON c.id=ts.class_id
+    LEFT JOIN exam_term_room_students rs ON rs.term_id=ts.term_id AND rs.session_id='' AND rs.user_id=ts.user_id
+    LEFT JOIN exam_term_rooms rm ON rm.id=rs.room_id
+    WHERE ts.term_id=? AND ts.removed=0`, term.id);
+
+  if (view === 'by_class') rows.sort((a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || compareViName(a.name, b.name));
+  else rows.sort((a, b) => String(a.sbd || 'zzz').localeCompare(String(b.sbd || 'zzz'), 'vi', { numeric: true }) || compareViName(a.name, b.name));
+
+  const dobVi = iso => iso ? String(iso).split('-').reverse().join('/') : '';
+  const dataRows = rows.map((r, i) => cols.map(c => {
+    if (c === 'stt') return i + 1;
+    if (c === 'sbd') return String(r.sbd || '');
+    if (c === 'prev_sbd') return String(r.prev_sbd || '');
+    if (c === 'name') return r.name || '';
+    if (c === 'dob') return dobVi(r.dob);
+    if (c === 'gender') return '';
+    if (c === 'class_name') return r.class_name || '';
+    if (c === 'room_name') return r.room_name || '';
+    if (c === 'seat_no') return r.seat_no != null ? Number(r.seat_no) : '';
+    if (c === 'notes') return r.support_note || '';
+    return '';
+  }));
+
+  const monoCols = [], centerCols = [];
+  cols.forEach((c, idx) => { if (ALLOWED[c].mono) monoCols.push(idx); if (ALLOWED[c].center) centerCols.push(idx); });
+  if (d.mark_printed === true) run('UPDATE exam_terms SET sbd_printed=1,updated=? WHERE id=?', now(), term.id);
+
+  const sheetName = view === 'by_class' ? 'SBD theo lop' : view === 'diff' ? 'Doi chieu SBD' : 'Danh sach SBD';
+  const buf = xlsxBuffer({
+    name: sheetName,
+    header: cols.map(c => ALLOWED[c].label),
+    widths: cols.map(c => ALLOWED[c].w),
+    rows: dataRows,
+    monoCols,
+    centerCols,
+  });
+  return { filename: `edumax-sbd-${view}-${term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
 }
 
 export function previewSbd(u, d) {

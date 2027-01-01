@@ -1318,4 +1318,21 @@ tbody tr:hover{background:color-mix(in srgb,var(--ps) 45%,transparent)}
   .thi-aisles.zoomed .thi-seat-sbd{font-size:13.5px}
   .thi-aisles.zoomed .thi-seat-sub{font-size:12px}
 }
+/* SBD v2: 3 bước + thẻ điện thoại 390px + khoảng trống an toàn cho nút Lưu */
+.sbd-step-card{border-left:4px solid var(--p)}
+.sbd-cls-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.sbd-cls-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:13px;cursor:pointer}
+.sbd-cls-chip input{margin:0}
+.sbd-opt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-bottom:12px}
+.sbd-opt{display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;font-size:13.5px}
+.sbd-opt.on{border-color:var(--p);background:var(--ps)}
+.sbd-opt.dis{opacity:.5;cursor:not-allowed}
+.sbd-pv-strip{padding:10px 12px;border-radius:10px;background:var(--soft);border:1px solid var(--line);font-size:13px;margin:10px 0}
+.sbd-cards-m{display:none}
+.sbd-safe-foot{padding-bottom:76px}
+@media(max-width:600px){
+  .sbd-desk-tbl{display:none}
+  .sbd-cards-m{display:grid;gap:8px}
+  .sbd-m-card{border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:var(--card);display:flex;justify-content:space-between;align-items:center;gap:10px}
+}
 /* ================= Danh mục "Thi" — Đợt 2 hết ================= */

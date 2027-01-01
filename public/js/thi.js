@@ -5,7 +5,7 @@
 import { $, $$, api, esc, html, put, st, ic, modal, confirm, menu, toast, head, empty, tabs, seg, tag, opts, save, reload } from './core.js';
 import { t, tStr } from './i18n.js';
 import * as S from './student.js';
-import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule } from './thi-print.js';
+import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule, printSbdList } from './thi-print.js';
 
 const dlXlsx = r => {
   const bin = atob(r.xlsx), bytes = new Uint8Array(bin.length);
@@ -235,7 +235,8 @@ export async function thiPage(m, a, qs) {
   if (termId) try { sessionStorage.setItem('edumax-thi-term', termId); } catch { }
   const curTerm = terms.find(x => x.id === termId) || null;
   let viewMode = qs.get('xem') || 'list';
-  let sbdPreview = null;
+  let sbdPreview = null, sbdVersions = [];
+  let sbdSelClasses = null, sbdOrder = null, sbdFormat = 'seq', sbdPrefix = '', sbdStart = 1, sbdDigits = 3, sbdStep = 1, sbdSuffix = '';
   let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null;
   let selRoomId = qs.get('phong') || sessionStorage.getItem('edumax-thi-room') || '';
   let selSessId = qs.get('buoi') || '';
@@ -260,7 +261,20 @@ export async function thiPage(m, a, qs) {
   flushAttQueue();
 
   if (curTerm && (tab === 'lich-thi' || tab === 'so-do' || tab === 'phong-thi')) termSessData = await api('examTermSessions', { term_id: curTerm.id });
-  if (curTerm && tab === 'sbd') termStuData = await api('examTermStudents', { term_id: curTerm.id });
+  if (curTerm && tab === 'sbd') {
+    [termStuData, sbdVersions] = await Promise.all([
+      api('examTermStudents', { term_id: curTerm.id }),
+      api('examSbdVersions', { term_id: curTerm.id }),
+    ]);
+    const cc = termStuData.class_counts || [];
+    sbdSelClasses = new Set(cc.map(c => c.class_id));
+    sbdOrder = cc.length > 1 ? 'interleave' : 'shuffle_in_class';
+    sbdPrefix = curTerm.sbd_prefix || '';
+    sbdStart = curTerm.sbd_start || 1;
+    sbdDigits = curTerm.sbd_digits || Math.max(3, String(termStuData.students.length || 1).length);
+    sbdStep = curTerm.sbd_step || 1;
+    sbdSuffix = curTerm.sbd_suffix || '';
+  }
   if (curTerm && (tab === 'phong-thi' || tab === 'so-do')) {
     [termRoomsData, catRooms] = await Promise.all([api('examTermRooms', { term_id: curTerm.id }), api('examCatalogRooms')]);
     if (!selRoomId || !termRoomsData.rooms.some(r => r.id === selRoomId)) selRoomId = termRoomsData.rooms[0]?.id || '';
@@ -423,27 +437,114 @@ export async function thiPage(m, a, qs) {
         ${renderSessionsView(sessList, viewMode, curTerm.start_date)}
         <div id="legacySched" class="mt"></div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     } else if (tab === 'sbd') {
-      const stu = termStuData?.students || [];
+      const stuAll = termStuData?.students || [];
+      const classCounts = termStuData?.class_counts || [];
+      const selSet = sbdSelClasses || new Set(classCounts.map(c => c.class_id));
+      const filteredStu = stuAll.filter(s => selSet.size === 0 || selSet.has(s.class_id || ''));
+      const selClsCount = classCounts.filter(c => selSet.has(c.class_id)).length;
+      const hasRooms = !!termStuData?.has_rooms;
+      const hasActivity = !!termStuData?.has_activity;
+      const classFmtBlocked = sbdOrder === 'shuffle_all' || sbdOrder === 'interleave';
+      if (classFmtBlocked && sbdFormat === 'class') sbdFormat = 'seq';
+      if (!hasRooms && sbdFormat === 'room') sbdFormat = 'seq';
+      const ORDERS = [
+        ['name_az', tStr('thi.sbd_ord_name_az')],
+        ['by_class', tStr('thi.sbd_ord_by_class')],
+        ['shuffle_in_class', tStr('thi.sbd_ord_shuffle_in_class')],
+        ['shuffle_all', tStr('thi.sbd_ord_shuffle_all')],
+        ['interleave', tStr('thi.sbd_ord_interleave')],
+        ['reverse', tStr('thi.sbd_ord_reverse')],
+        ['custom', tStr('thi.sbd_ord_custom')],
+      ];
+      const FORMATS = [
+        ['seq', tStr('thi.sbd_fmt_seq'), false],
+        ['grade', tStr('thi.sbd_fmt_grade'), false],
+        ['class', tStr('thi.sbd_fmt_class'), classFmtBlocked],
+        ['room', tStr('thi.sbd_fmt_room'), !hasRooms],
+        ['custom', tStr('thi.sbd_fmt_custom'), false],
+      ];
+      const fmtDt = ms => ms ? new Date(ms + 7 * 36e5).toISOString().replace('T', ' ').slice(0, 16) : '';
+      const displayRows = sbdPreview ? sbdPreview.rows : filteredStu.map(s => ({ ...s, old_sbd: s.sbd, new_sbd: s.sbd, pinned: s.sbd_pin }));
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
-        <div class="card">
-          <h2>${t('thi.sbd_auto_title')}</h2>
-          ${curTerm.sbd_locked ? html`<div class="note warn">${t('thi.sbd_locked_note')}</div>` : ''}
-          <div class="fg">
-            <label class="f"><span>${t('thi.sbd_prefix')}</span><input id="sbdPref" value="${curTerm.sbd_prefix || ''}" placeholder="vd K10-" maxlength="12"></label>
-            <label class="f"><span>${t('thi.sbd_start')}</span><input id="sbdStart" type="number" min="1" value="${curTerm.sbd_start || 100001}"></label>
-            <label class="f"><span>${t('thi.sbd_digits')}</span><input id="sbdDigits" type="number" min="1" max="12" value="${curTerm.sbd_digits || 6}"></label>
+        ${hasActivity ? html`<div class="note bad" role="alert">${t('thi.sbd_activity_lock')}</div>` : ''}
+        ${curTerm.sbd_locked && !hasActivity ? html`<div class="note warn">${t('thi.sbd_locked_note')}</div>` : ''}
+
+        <div class="card sbd-step-card">
+          <div class="row sp mb">
+            <h2 style="margin:0">${t('thi.sbd_step1')}</h2>
+            <div class="row">
+              <button type="button" class="btn min" data-a="stuTerm" data-i="${curTerm.id}">${t('thi.students_btn')}</button>
+              <button type="button" class="btn min" data-a="sbdExportModal">${t('thi.sbd_export_menu')}</button>
+            </div>
           </div>
-          <div class="row">
-            <button type="button" class="btn" data-a="pvSbd">${t('thi.sbd_preview')}</button>
-            <button type="button" class="btn pri" data-a="genSbd">${t('thi.sbd_generate')}</button>
-            <button type="button" class="btn" data-a="impSbd">${t('thi.sbd_import')}</button>
+          <p class="mut sm" style="margin-bottom:8px"><b>${t('thi.sbd_total_sel', { n: filteredStu.length, cls: selClsCount })}</b></p>
+          <div class="sbd-cls-chips">
+            ${classCounts.map(c => html`<label class="sbd-cls-chip"><input type="checkbox" data-change="toggleSbdCls" data-cid="${c.class_id}" ${selSet.has(c.class_id) ? 'checked' : ''}><span><b>${c.class_name}</b> (${c.count})</span></label>`)}
           </div>
-          ${sbdPreview ? html`<div class="mt"><h3>${t('thi.sbd_preview_title', { count: sbdPreview.count })}</h3><div class="tw"><table><thead><tr><th>${t('thi.sbd')}</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th>${t('thi.col_grade')}</th></tr></thead><tbody>${sbdPreview.sample.map(r => html`<tr><td class="mono"><b>${r.new_sbd}</b></td><td>${r.name}</td><td>${r.class_name || '—'}</td><td>${r.grade ? 'K' + r.grade : '—'}</td></tr>`)}</tbody></table></div></div>` : ''}
+          <label class="chk"><input type="checkbox" data-change="togglePerSubj" ${curTerm.seating_mode === 'per_session' ? 'checked' : ''}><span>${t('thi.sbd_per_subj_opt')}</span></label>
         </div>
-        <div class="card flat"><div class="tw"><table><thead><tr><th>#</th><th>${t('thi.sbd')}</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th>${t('thi.col_grade')}</th></tr></thead><tbody>
-          ${stu.length ? stu.map((s, i) => html`<tr><td class="n">${i + 1}</td><td class="mono"><b>${s.sbd || '—'}</b></td><td>${s.name}</td><td>${s.class_name || '—'}</td><td>${s.grade ? 'K' + s.grade : '—'}</td></tr>`) : html`<tr><td colspan="5" class="mut">${t('thi.step_miss_students')}</td></tr>`}
-        </tbody></table></div></div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
+
+        <div class="card sbd-step-card">
+          <h2>${t('thi.sbd_step2')}</h2>
+          <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_order_title')}</b></p>
+          <div class="sbd-opt-grid">
+            ${ORDERS.map(([k, lbl]) => html`<label class="sbd-opt ${sbdOrder === k ? 'on' : ''}"><input type="radio" name="sbdOrd" value="${k}" data-change="pickSbdOrder" ${sbdOrder === k ? 'checked' : ''}><span>${lbl}</span></label>`)}
+          </div>
+          <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_format_title')}</b></p>
+          <div class="sbd-opt-grid">
+            ${FORMATS.map(([k, lbl, dis]) => html`<label class="sbd-opt ${sbdFormat === k ? 'on' : ''} ${dis ? 'dis' : ''}"><input type="radio" name="sbdFmt" value="${k}" data-change="pickSbdFmt" ${sbdFormat === k ? 'checked' : ''} ${dis ? 'disabled' : ''}><span>${lbl}</span></label>`)}
+          </div>
+          ${sbdFormat === 'custom' || sbdFormat === 'seq' || sbdFormat === 'grade' ? html`<div class="fg">
+            ${sbdFormat === 'custom' ? html`<label class="f"><span>${t('thi.sbd_prefix')}</span><input id="sbdPref" value="${sbdPrefix}" placeholder="vd K10-" maxlength="12"></label>` : ''}
+            <label class="f"><span>${t('thi.sbd_start')}</span><input id="sbdStart" type="number" min="1" value="${sbdStart}"></label>
+            <label class="f"><span>${t('thi.sbd_digits')}</span><input id="sbdDigits" type="number" min="1" max="12" value="${sbdDigits}"></label>
+            ${sbdFormat === 'custom' ? html`<label class="f"><span>${t('thi.sbd_step_n')}</span><input id="sbdStep" type="number" min="1" max="1000" value="${sbdStep}"></label><label class="f"><span>${t('thi.sbd_suffix')}</span><input id="sbdSuffix" value="${sbdSuffix}" maxlength="12"></label>` : ''}
+          </div>` : ''}
+          <div class="row">
+            <button type="button" class="btn pri" data-a="sbdShuffle" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_shuffle_btn')}</button>
+            <button type="button" class="btn" data-a="impSbd" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_import')}</button>
+          </div>
+        </div>
+
+        <div class="card sbd-step-card sbd-safe-foot">
+          <div class="row sp mb">
+            <h2 style="margin:0">${t('thi.sbd_step3')}</h2>
+            ${sbdPreview ? html`<div class="row">
+              <button type="button" class="btn" data-a="sbdReshuffle" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_reshuffle_btn')}</button>
+              <button type="button" class="btn pri" data-a="sbdApply" ${hasActivity || sbdPreview.digitsWarning ? 'disabled' : ''}>${t('thi.sbd_apply_btn')}</button>
+            </div>` : ''}
+          </div>
+          ${sbdPreview ? html`
+            ${sbdPreview.digitsWarning ? html`<div class="note bad" role="alert">${sbdPreview.digitsWarning}</div>` : ''}
+            ${sbdPreview.order_mode === 'interleave' ? html`<div class="note ${sbdPreview.sameClassPairs > 0 ? 'warn' : 'ok'}">${sbdPreview.sameClassPairs > 0 ? t('thi.sbd_same_cls_warn', { n: sbdPreview.sameClassPairs, min: sbdPreview.minPossiblePairs }) : t('thi.sbd_same_cls_ok')}</div>` : ''}
+            <div class="sbd-pv-strip">
+              <div><b>${t('thi.sbd_first_last', { first: sbdPreview.first5.map(x => x.new_sbd).join(', '), last: sbdPreview.last5.map(x => x.new_sbd).join(', ') })}</b></div>
+              <small class="mut">${t('thi.sbd_seed_lbl', { code: sbdPreview.shuffle_code })}</small>
+            </div>` : ''}
+
+          <div class="tw sbd-desk-tbl"><table id="sbdTbl"><thead><tr><th class="n">#</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th>${t('thi.sbd_old_col')}</th><th>${t('thi.sbd_new_col')}</th><th>${t('thi.sbd_pin')}</th></tr></thead><tbody>
+            ${displayRows.length ? displayRows.map((r, i) => html`<tr data-uid="${r.user_id}" draggable="${sbdPreview && sbdOrder === 'custom'}">
+              <td class="n">${i + 1}</td>
+              <td><b>${r.name}</b></td>
+              <td>${r.class_name || '—'}</td>
+              <td class="mono mut">${r.old_sbd || '—'}</td>
+              <td class="mono"><b>${r.new_sbd || '—'}</b></td>
+              <td><button type="button" class="btn min" data-a="pinSbd" data-u="${r.user_id}" data-v="${r.pinned ? 0 : 1}" title="${t('thi.sbd_pin')}">${r.pinned ? '🔒' : '🔓'}</button></td>
+            </tr>`) : html`<tr><td colspan="6" class="mut">${t('thi.step_miss_students')}</td></tr>`}
+          </tbody></table></div>
+
+          <div class="sbd-cards-m">
+            ${displayRows.map((r, i) => html`<div class="sbd-m-card">
+              <div><b>${i + 1}. ${r.name}</b><div class="mut sm">${r.class_name || '—'}${r.old_sbd && r.old_sbd !== r.new_sbd ? ` · ${tStr('thi.sbd_old_col')}: ${r.old_sbd}` : ''}</div></div>
+              <div class="row" style="gap:6px"><span class="mono" style="font-weight:800">${r.new_sbd || '—'}</span><button type="button" class="btn min" data-a="pinSbd" data-u="${r.user_id}" data-v="${r.pinned ? 0 : 1}">${r.pinned ? '🔒' : '🔓'}</button></div>
+            </div>`)}
+          </div>
+
+          ${sbdVersions.length ? html`<div class="mt"><h3>${t('thi.sbd_versions')}</h3><div class="tw"><table><thead><tr><th>#</th><th>${t('thi.col_notes')}</th><th>${t('teacher.ho_ten')}</th><th>${t('thi.col_date')}</th><th></th></tr></thead><tbody>
+            ${sbdVersions.map(v => html`<tr><td><b>${t('thi.sbd_ver_label', { n: v.ver_no })}</b></td><td class="sm">${v.summary}</td><td>${v.created_name || '—'}</td><td class="sm mut">${fmtDt(v.created_at)}</td><td><button type="button" class="btn min" data-a="restoreSbd" data-i="${v.id}" data-n="${v.ver_no}" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_restore')}</button></td></tr>`)}
+          </tbody></table></div></div>` : ''}
+        </div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     } else if (tab === 'phong-thi') {
       const rd = termRoomsData;
       const rooms = rd?.rooms || [];
@@ -627,6 +728,37 @@ export async function thiPage(m, a, qs) {
       const leg = $('#legacySched', m);
       if (leg) S.schedule(leg, a, qs).catch(() => {});
     }
+    if (tab === 'sbd' && sbdPreview && sbdOrder === 'custom') {
+      const tbl = $('#sbdTbl tbody', m);
+      if (tbl) {
+        let dragUid = null;
+        tbl.addEventListener('dragstart', e => { const tr = e.target.closest('tr[data-uid]'); if (tr) dragUid = tr.dataset.uid; });
+        tbl.addEventListener('dragover', e => { if (e.target.closest('tr[data-uid]')) e.preventDefault(); });
+        tbl.addEventListener('drop', async e => {
+          const tr = e.target.closest('tr[data-uid]');
+          if (!tr || !dragUid || tr.dataset.uid === dragUid) return;
+          e.preventDefault();
+          const ids = sbdPreview.rows.map(r => r.user_id);
+          const from = ids.indexOf(dragUid), to = ids.indexOf(tr.dataset.uid);
+          if (from < 0 || to < 0) return;
+          ids.splice(to, 0, ids.splice(from, 1)[0]);
+          dragUid = null;
+          sbdPreview = await api('previewExamSbdV2', {
+            term_id: curTerm.id,
+            class_ids: sbdSelClasses ? [...sbdSelClasses] : undefined,
+            order_mode: 'custom',
+            format_mode: sbdFormat,
+            custom_order: ids,
+            prefix: $('#sbdPref')?.value ?? sbdPrefix,
+            start: Number($('#sbdStart')?.value) || sbdStart,
+            digits: Number($('#sbdDigits')?.value) || sbdDigits,
+            step: Number($('#sbdStep')?.value) || sbdStep,
+            suffix: $('#sbdSuffix')?.value ?? sbdSuffix,
+          });
+          renderMain();
+        });
+      }
+    }
     if (tab === 'so-do') {
       const rm = seatData?.room || null;
       const bySeat = new Map((seatData?.seats || []).filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
@@ -763,20 +895,158 @@ export async function thiPage(m, a, qs) {
         reload();
       },
     }),
-    pvSbd: async () => {
-      sbdPreview = await api('previewExamSbd', { term_id: curTerm.id, prefix: $('#sbdPref')?.value || '', start: Number($('#sbdStart')?.value) || 1, digits: Number($('#sbdDigits')?.value) || 6 });
+    toggleSbdCls: b => {
+      if (!sbdSelClasses) sbdSelClasses = new Set();
+      if (b.checked) sbdSelClasses.add(b.dataset.cid); else sbdSelClasses.delete(b.dataset.cid);
+      sbdOrder = sbdSelClasses.size > 1 ? 'interleave' : 'shuffle_in_class';
+      sbdPreview = null;
       renderMain();
     },
-    genSbd: async () => {
-      const payload = { term_id: curTerm.id, prefix: $('#sbdPref')?.value || '', start: Number($('#sbdStart')?.value) || 1, digits: Number($('#sbdDigits')?.value) || 6 };
-      const runGen = async (confirmRenumber = false) => {
-        const r = await api('generateExamSbd', { ...payload, confirm_renumber: confirmRenumber });
-        toast(tStr('thi.sbd_done', { count: r.count, first: r.first, last: r.last }));
-        sbdPreview = null;
-        reload();
+    togglePerSubj: async b => {
+      await api('setExamSeatingMode', { term_id: curTerm.id, seating_mode: b.checked ? 'per_session' : 'shared' });
+      curTerm.seating_mode = b.checked ? 'per_session' : 'shared';
+      toast(tStr('thi.saved'));
+    },
+    pickSbdOrder: b => { sbdOrder = b.value; sbdPreview = null; renderMain(); },
+    pickSbdFmt: b => { sbdFormat = b.value; sbdPreview = null; renderMain(); },
+    sbdShuffle: async () => {
+      sbdPrefix = $('#sbdPref')?.value ?? sbdPrefix;
+      sbdStart = Number($('#sbdStart')?.value) || sbdStart;
+      sbdDigits = Number($('#sbdDigits')?.value) || sbdDigits;
+      sbdStep = Number($('#sbdStep')?.value) || sbdStep;
+      sbdSuffix = $('#sbdSuffix')?.value ?? sbdSuffix;
+      try {
+        sbdPreview = await api('previewExamSbdV2', {
+          term_id: curTerm.id,
+          class_ids: sbdSelClasses ? [...sbdSelClasses] : undefined,
+          order_mode: sbdOrder,
+          format_mode: sbdFormat,
+          prefix: sbdPrefix, start: sbdStart, digits: sbdDigits, step: sbdStep, suffix: sbdSuffix,
+          reshuffle: true,
+        });
+        renderMain();
+      } catch (e) { toast(e.message || tStr('common.error'), true); }
+    },
+    sbdReshuffle: async () => {
+      try {
+        sbdPreview = await api('previewExamSbdV2', {
+          term_id: curTerm.id,
+          class_ids: sbdSelClasses ? [...sbdSelClasses] : undefined,
+          order_mode: sbdOrder,
+          format_mode: sbdFormat,
+          prefix: sbdPrefix, start: sbdStart, digits: sbdDigits, step: sbdStep, suffix: sbdSuffix,
+          reshuffle: true,
+        });
+        renderMain();
+      } catch (e) { toast(e.message || tStr('common.error'), true); }
+    },
+    sbdApply: () => {
+      if (!sbdPreview) return;
+      const pv = sbdPreview;
+      const needModal = pv.hasRooms || pv.requirePhrase;
+      const doCommit = async (roomAction = 'keep', phrase = '') => {
+        try {
+          const r = await api('applyExamSbdV2', {
+            term_id: curTerm.id,
+            rows: pv.rows,
+            shuffle_code: pv.shuffle_code,
+            order_mode: pv.order_mode,
+            format_mode: pv.format_mode,
+            prefix: sbdPrefix, start: sbdStart, digits: sbdDigits, step: sbdStep, suffix: sbdSuffix,
+            sbd_ver: pv.sbd_ver,
+            room_action: roomAction,
+            confirm_phrase: phrase,
+          });
+          toast(tStr('thi.sbd_done', { count: r.count, first: r.first, last: r.last }));
+          sbdPreview = null;
+          reload();
+        } catch (e) { toast(e.message || tStr('common.error'), true); }
       };
-      if (curTerm.sbd_locked) confirm(tStr('thi.sbd_renum_title'), tStr('thi.sbd_renum_body'), tStr('thi.sbd_generate'), () => runGen(true));
-      else await runGen(false);
+      if (!needModal) { doCommit('keep', ''); return; }
+      modal({
+        title: tStr('thi.sbd_apply_btn'),
+        wide: true,
+        body: html`
+          ${pv.hasRooms ? html`<div class="f"><span><b>${t('thi.sbd_room_choice_title')}</b></span>
+            <label class="chk"><input type="radio" name="room_action" value="keep" checked><span>${t('thi.sbd_room_keep')}</span></label>
+            <label class="chk"><input type="radio" name="room_action" value="reassign"><span>${t('thi.sbd_room_reassign')}</span></label>
+          </div>` : ''}
+          ${pv.requirePhrase ? html`<div class="note warn mt">${t('thi.sbd_phrase_warn', { n: pv.changedCount })}</div>
+            <label class="f"><span>ĐỔI SỐ</span><input name="confirm_phrase" placeholder="ĐỔI SỐ" required></label>` : ''}`,
+        okText: tStr('thi.sbd_apply_btn'),
+        ok: async f => { await doCommit(f.room_action || 'keep', f.confirm_phrase || ''); },
+      });
+    },
+    pinSbd: async b => {
+      const pin = b.dataset.v === '1';
+      await api('toggleExamSbdPin', { term_id: curTerm.id, user_id: b.dataset.u, pinned: pin });
+      toast(pin ? tStr('thi.sbd_pinned') : tStr('thi.sbd_unpinned'));
+      termStuData = await api('examTermStudents', { term_id: curTerm.id });
+      if (sbdPreview) {
+        const it = sbdPreview.rows.find(x => x.user_id === b.dataset.u);
+        if (it) it.pinned = pin;
+      }
+      renderMain();
+    },
+    restoreSbd: b => {
+      const vid = b.dataset.i, vno = b.dataset.n;
+      const needPhrase = curTerm.status === 'published' || curTerm.sbd_printed;
+      const runRes = async (phrase = '') => {
+        try {
+          await api('restoreExamSbdVersion', { term_id: curTerm.id, version_id: vid, confirm_phrase: phrase });
+          toast(tStr('thi.sbd_restored', { n: vno }));
+          sbdPreview = null;
+          reload();
+        } catch (e) { toast(e.message || tStr('common.error'), true); }
+      };
+      if (needPhrase) {
+        modal({
+          title: `${tStr('thi.sbd_restore')} — ${tStr('thi.sbd_ver_label', { n: vno })}`,
+          body: html`<div class="note warn">${t('thi.sbd_phrase_warn', { n: termStuData?.students?.length || 0 })}</div><label class="f"><span>ĐỔI SỐ</span><input name="confirm_phrase" placeholder="ĐỔI SỐ" required></label>`,
+          okText: tStr('thi.sbd_restore'),
+          ok: async f => { await runRes(f.confirm_phrase || ''); },
+        });
+      } else confirm(tStr('thi.sbd_restore'), `${tStr('thi.sbd_restore')} ${tStr('thi.sbd_ver_label', { n: vno })}?`, tStr('thi.sbd_restore'), () => runRes(''));
+    },
+    sbdExportModal: () => {
+      const ALL_COLS = [
+        ['stt', 'STT', true],
+        ['sbd', tStr('thi.sbd'), true],
+        ['prev_sbd', tStr('thi.sbd_old_col'), false],
+        ['name', tStr('teacher.ho_ten'), true],
+        ['dob', 'Ngày sinh', false],
+        ['gender', 'Giới tính', false],
+        ['class_name', tStr('mobile.lop'), true],
+        ['room_name', tStr('thi.room'), true],
+        ['seat_no', tStr('thi.seat'), true],
+        ['notes', tStr('thi.col_notes'), true],
+      ];
+      modal({
+        title: tStr('thi.sbd_export_menu'),
+        wide: true,
+        cancel: tStr('common.close'),
+        ok: null,
+        body: html`
+          <label class="f"><span>${t('thi.sbd_export_menu')}</span><select id="sbdExpView">${opts([['by_sbd', tStr('thi.sbd_exp_by_sbd')], ['by_class', tStr('thi.sbd_exp_by_class')], ['diff', tStr('thi.sbd_exp_diff')]], 'by_sbd')}</select></label>
+          <div class="f"><span>${t('thi.sbd_exp_cols')}</span><div class="row">${ALL_COLS.map(([k, lbl, on]) => html`<label class="chk" style="margin:0 12px 6px 0"><input type="checkbox" name="c_${k}" ${on ? 'checked' : ''}><span>${lbl}</span></label>`)}</div></div>
+          <div class="row mt">
+            <button type="button" class="btn pri" data-a="doSbdXlsx">${t('thi.export_xlsx')}</button>
+            <button type="button" class="btn" data-a="doSbdPdf">${t('thi.sbd_print_pdf')}</button>
+          </div>`,
+        acts: {
+          doSbdXlsx: async (b2, e2, dlg2) => {
+            const view = $('#sbdExpView', dlg2)?.value || 'by_sbd';
+            const cols = ALL_COLS.filter(([k]) => $(`input[name="c_${k}"]`, dlg2)?.checked).map(([k]) => k);
+            const r = await api('exportExamSbdXlsx', { term_id: curTerm.id, view, cols, mark_printed: true });
+            dlXlsx(r);
+          },
+          doSbdPdf: (b2, e2, dlg2) => {
+            const view = $('#sbdExpView', dlg2)?.value || 'by_sbd';
+            const cols = ALL_COLS.filter(([k]) => $(`input[name="c_${k}"]`, dlg2)?.checked).map(([k]) => k);
+            if (!printSbdList(curTerm, termStuData?.students || [], { view, cols })) toast(tStr('thi.popup_blocked'), true);
+          },
+        },
+      });
     },
     impSbd: () => modal({
       title: tStr('thi.sbd_import'),

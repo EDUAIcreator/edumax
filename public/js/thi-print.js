@@ -199,3 +199,46 @@ export function printProctorSchedule(term, rooms, { school = '' } = {}) {
   const rows = (rooms || []).map((r, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.location || '')}</td><td class="c">${r.students.length}/${r.usable_capacity}</td><td>${esc(r.proctor1_name || '—')}</td><td>${esc(r.proctor2_name || '—')}</td></tr>`).join('');
   return openPrintDoc(`Lịch phân công giám thị — ${term.title}`, `${docHeader(school, term, 'Lịch phân công giám thị')}<table><thead><tr><th class="c">STT</th><th>Phòng thi</th><th>Địa điểm</th><th class="c">Sĩ số</th><th>Giám thị 1</th><th>Giám thị 2</th></tr></thead><tbody>${rows}</tbody></table>`);
 }
+
+/** 8. In danh sách Số báo danh (3 kiểu: by_sbd | by_class | diff; chọn cột, ngày sinh mặc định tắt). */
+export function printSbdList(term, students, { view = 'by_sbd', cols = null, school = '' } = {}) {
+  const COLS = {
+    stt: { label: 'STT', cls: 'c' },
+    sbd: { label: 'Số báo danh', cls: 'c mono' },
+    prev_sbd: { label: 'SBD cũ', cls: 'c mono' },
+    name: { label: 'Họ và tên', cls: '' },
+    dob: { label: 'Ngày sinh', cls: 'c' },
+    gender: { label: 'Giới tính', cls: 'c' },
+    class_name: { label: 'Lớp', cls: 'c' },
+    room_name: { label: 'Phòng thi', cls: 'c' },
+    seat_no: { label: 'Số chỗ', cls: 'c' },
+    notes: { label: 'Ghi chú', cls: '' },
+  };
+  const defCols = view === 'diff'
+    ? ['stt', 'prev_sbd', 'sbd', 'name', 'class_name', 'room_name', 'seat_no']
+    : ['stt', 'sbd', 'name', 'class_name', 'room_name', 'seat_no', 'notes'];
+  const active = (Array.isArray(cols) && cols.length ? cols : defCols).filter(c => COLS[c]);
+  const list = (students || []).slice();
+  if (view === 'by_class') list.sort((a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || String(a.name || '').localeCompare(String(b.name || ''), 'vi'));
+  else list.sort((a, b) => String(a.sbd || 'zzz').localeCompare(String(b.sbd || 'zzz'), 'vi', { numeric: true }));
+
+  const heading = view === 'by_class' ? 'Danh sách Số báo danh theo lớp'
+    : view === 'diff' ? 'Bảng đối chiếu Số báo danh cũ và mới'
+    : 'Danh sách Số báo danh';
+  const cellVal = (r, i, c) => {
+    if (c === 'stt') return String(i + 1);
+    if (c === 'sbd') return esc(r.sbd || '—');
+    if (c === 'prev_sbd') return esc(r.prev_sbd || '—');
+    if (c === 'name') return `<b>${esc(r.name || '')}</b>`;
+    if (c === 'dob') return esc(dobVi(r.dob));
+    if (c === 'gender') return '';
+    if (c === 'class_name') return esc(r.class_name || '');
+    if (c === 'room_name') return esc(r.room_name || '');
+    if (c === 'seat_no') return r.seat_no != null ? String(r.seat_no) : '';
+    if (c === 'notes') return esc(r.support_note || '');
+    return '';
+  };
+  const headRow = active.map(c => `<th class="${COLS[c].cls.includes('c') ? 'c' : ''}">${COLS[c].label}</th>`).join('');
+  const bodyRows = list.map((r, i) => `<tr>${active.map(c => `<td class="${COLS[c].cls}">${cellVal(r, i, c)}</td>`).join('')}</tr>`).join('');
+  return openPrintDoc(`${heading} — ${term.title}`, `${docHeader(school, term, heading, `Tổng: ${list.length} học sinh`)}<table><thead><tr>${headRow}</tr></thead><tbody>${bodyRows}</tbody></table>`);
+}
