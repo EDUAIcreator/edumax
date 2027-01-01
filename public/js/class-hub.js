@@ -10,7 +10,10 @@ export const TAB_ALIAS = {
   'tong-quan': 'tong-quan', tongquan: 'tong-quan', overview: 'tong-quan',
   hs: 'hs', hocsinh: 'hs', 'hoc-sinh': 'hs', students: 'hs',
   bai: 'bai', 'bai-giao': 'bai', baitap: 'bai', 'bai-tap': 'bai',
-  chuyencan: 'chuyencan', 'chuyen-can': 'chuyencan',
+  diem: 'diem', 'bang-diem': 'diem', grades: 'diem',
+  chuyencan: 'chuyencan', 'chuyen-can': 'chuyencan', attendance: 'chuyencan',
+  tailieu: 'tailieu', 'tai-lieu': 'tailieu', 'thong-bao': 'tailieu',
+  lich: 'lich', 'lich-lop': 'lich', schedule: 'lich',
   streak: 'streak', kienthuc: 'kienthuc', duan: 'duan', xh: 'xh',
 };
 export const normalizeClassTab = rawTab => TAB_ALIAS[String(rawTab || '').toLowerCase()] || 'tong-quan';
@@ -229,15 +232,25 @@ export function renderStudentMyClass(hub, subTab = 'bai-tap') {
         `)}
       </div>` : empty('Chưa có bài tập nào', 'Khi thầy cô giao bài, tất cả bài sẽ hiển thị tại đây.');
   } else if (subTab === 'tai-lieu') {
-    body = hub.materials.length ? html`<div class="card"><ul class="list">${hub.materials.map(m => html`<li><div class="grow"><a href="#/tai-lieu/${m.id}"><b>${m.title}</b></a><span class="sub">${m.descr || ''}</span></div><a class="btn min" href="#/tai-lieu/${m.id}">Mở</a></li>`)}</ul></div>` : empty('Chưa có tài liệu', 'Thầy cô chưa đăng tài liệu cho lớp.');
+    body = html`<div id="stuDot2Host"><div class="card"><p class="mut">Đang tải tài liệu lớp...</p></div></div>
+      ${hub.materials.length ? html`<div class="card mt"><h3 style="margin-top:0">Học liệu chung</h3><ul class="list">${hub.materials.map(m => html`<li><div class="grow"><a href="#/tai-lieu/${m.id}"><b>${m.title}</b></a><span class="sub">${m.descr || ''}</span></div><a class="btn min" href="#/tai-lieu/${m.id}">Mở</a></li>`)}</ul></div>` : ''}`;
   } else if (subTab === 'thong-bao') {
-    body = hub.notices.length ? html`${hub.notices.map(n => html`<article class="card mb"><div class="row sp"><b>${n.title}</b><span class="mut sm">${dt(n.created)}</span></div><p class="sm mt" style="white-space:pre-wrap">${n.body}</p></article>`)}` : empty('Chưa có thông báo', 'Thông báo của lớp sẽ hiển thị tại đây.');
+    body = html`<div id="stuDot2Host"><div class="card"><p class="mut">Đang tải thông báo lớp...</p></div></div>
+      ${hub.notices.length ? html`<div class="mt">${hub.notices.map(n => html`<article class="card mb"><div class="row sp"><b>${n.title}</b><span class="mut sm">${dt(n.created)}</span></div><p class="sm mt" style="white-space:pre-wrap">${n.body}</p></article>`)}</div>` : ''}`;
   } else if (subTab === 'diem') {
+    const pg = hub.published_grades || { cols: [], avg: null };
     body = html`
       ${hub.score_delta !== null ? html`<div class="note mb">So với bài trước của chính em: <b>${hub.score_delta >= 0 ? `+${hub.score_delta}` : hub.score_delta} điểm</b> (không xếp hạng cuối lớp).</div>` : ''}
-      ${hub.my_scores.length ? html`<div class="card"><ul class="list">${hub.my_scores.map(s => html`<li><div class="grow"><a href="#/ket-qua/${s.id}"><b>${s.title}</b></a><span class="sub">${dt(s.submitted)}</span></div><b>${num(s.score)} điểm</b></li>`)}</ul></div>` : empty('Chưa có điểm công bố', 'Điểm đã công bố của em sẽ hiện tại đây.')}`;
+      ${pg.cols.length ? html`
+        <div class="card mb">
+          <div class="row sp"><h3 style="margin:0">Bảng điểm đã công bố</h3>${pg.avg !== null ? html`<b>Điểm TB: ${num(pg.avg)}</b>` : ''}</div>
+          <ul class="list mt">${pg.cols.map(c => html`<li><div class="grow"><b>${c.title}</b> <span class="mut sm">(hệ số ${c.weight})</span>${c.note ? html`<div class="sub">${c.note}</div>` : ''}</div><b>${c.score === null ? 'Chưa có điểm' : `${num(c.score)} điểm`}</b></li>`)}</ul>
+        </div>
+      ` : ''}
+      ${hub.my_scores.length ? html`<div class="card"><h3 style="margin-top:0">Điểm bài kiểm tra trực tuyến</h3><ul class="list">${hub.my_scores.map(s => html`<li><div class="grow"><a href="#/ket-qua/${s.id}"><b>${s.title}</b></a><span class="sub">${dt(s.submitted)}</span></div><b>${num(s.score)} điểm</b></li>`)}</ul></div>` : (!pg.cols.length ? empty('Chưa có điểm công bố', 'Điểm đã công bố của em sẽ hiện tại đây.') : '')}`;
   } else if (subTab === 'lich') {
-    body = html`<div class="card"><p class="mut">Xem đầy đủ lịch thi, lịch học của lớp trong mục Lịch thi.</p><a class="btn pri" href="#/thi">Mở Lịch thi của tôi →</a></div>`;
+    body = html`<div id="stuDot2Host"><div class="card"><p class="mut">Đang tải lịch lớp & chuyên cần của em...</p></div></div>
+      <div class="card mt"><a class="btn pri" href="#/thi">Mở Lịch thi của tôi →</a></div>`;
   } else if (subTab === 'lop-em') {
     body = html`
       <div class="card">

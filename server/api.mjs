@@ -41,6 +41,13 @@ import { peachCreate, peachList, peachState, peachPick, peachControl, peachExpor
 import { minigamePresets, minigameCreate, minigameList, minigameGet, minigameSubmit, minigameToggle } from './minigames.mjs';
 import { a108Catalog, a108AdminToggle, a108YccdList, a108YccdImport, a108SetList, a108SetSave, a108ReportQuestion, a108Create, a108Join, a108Control, a108Answer, a108State, a108ExportXlsx } from './arena-108.mjs';
 import { unifiedContestProgress, classClone, classRotateCode, classStudentMetaList, classStudentMetaSave, classStudentBulkAction, classStudentProfile, classAssignmentsMatrix, studentMyClassHub } from './class-hub.mjs';
+import {
+  classGradebookGet, classGradeColSave, classGradeColDelete, classGradeCellsSave, classGradePublish, classGradebookXlsx,
+  classAttDayGet, classAttMark, classAttMonthly, classAttMonthlyXlsx, classLeaveSubmit, classLeaveReview, studentMyAttAndLeaves,
+  classResourcesList, classResourceSave, classResourceReorder, classResourceDelete, classResourceCommentAdd, classResourceCommentHide,
+  classNoticesList, classNoticeSave, classNoticeDelete, classNoticeMarkRead,
+  classScheduleList, classScheduleSave, classScheduleDelete
+} from './class-hub-dot2.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -1886,6 +1893,8 @@ export function csv(u, kind, id, classId, sep = ';') { return sheet(exportData(u
  * Cùng bộ tạo với trình duyệt (xlsx.js): cột số dùng type number/int, tên
  * đăng nhập dùng mono; các cột khác giữ nguyên như cũ. */
 export function xlsxExport(u, kind, id, classId) {
+  if (kind === 'gradebook') return classGradebookXlsx(u, id);
+  if (kind === 'attendance') return classAttMonthlyXlsx(u, id, classId);
   const d = exportData(u, kind, id, classId);
   const head = d.rows[0], body = d.rows.slice(1);
   // Bảng điểm: Họ tên, Tên đăng nhập, rồi mọi cột điểm + Điểm TB là số.
@@ -3592,6 +3601,31 @@ def('classStudentBulkAction', T, (u, d) => classStudentBulkAction(u, d || {}));
 def('classStudentProfile', T, (u, d) => classStudentProfile(u, d || {}));
 def('classAssignmentsMatrix', T, (u, d) => classAssignmentsMatrix(u, d || {}));
 def('studentMyClassHub', S, (u, d) => studentMyClassHub(u, d || {}));
+/* --- Nâng cấp Lớp của tôi Đợt 2: Điểm Excel, Chuyên cần/Đơn xin nghỉ, Tài liệu/Thông báo, Lịch lớp --- */
+def('classGradebookGet', T, (u, d) => classGradebookGet(u, d || {}));
+def('classGradeColSave', T, (u, d) => classGradeColSave(u, d || {}));
+def('classGradeColDelete', T, (u, d) => classGradeColDelete(u, d || {}));
+def('classGradeCellsSave', T, (u, d) => classGradeCellsSave(u, d || {}));
+def('classGradePublish', T, (u, d) => classGradePublish(u, d || {}));
+def('classAttDayGet', T, (u, d) => classAttDayGet(u, d || {}));
+def('classAttMark', T, (u, d) => classAttMark(u, d || {}));
+def('classAttMonthly', T, (u, d) => classAttMonthly(u, d || {}));
+def('classLeaveSubmit', S, (u, d) => classLeaveSubmit(u, d || {}));
+def('classLeaveReview', T, (u, d) => classLeaveReview(u, d || {}));
+def('studentMyAttAndLeaves', S, (u, d) => studentMyAttAndLeaves(u, d || {}));
+def('classResourcesList', ANY, (u, d) => classResourcesList(u, d || {}));
+def('classResourceSave', T, (u, d) => classResourceSave(u, d || {}));
+def('classResourceReorder', T, (u, d) => classResourceReorder(u, d || {}));
+def('classResourceDelete', T, (u, d) => classResourceDelete(u, d || {}));
+def('classResourceCommentAdd', ANY, (u, d) => classResourceCommentAdd(u, d || {}));
+def('classResourceCommentHide', T, (u, d) => classResourceCommentHide(u, d || {}));
+def('classNoticesList', ANY, (u, d) => classNoticesList(u, d || {}));
+def('classNoticeSave', T, (u, d) => classNoticeSave(u, d || {}));
+def('classNoticeDelete', T, (u, d) => classNoticeDelete(u, d || {}));
+def('classNoticeMarkRead', S, (u, d) => classNoticeMarkRead(u, d || {}));
+def('classScheduleList', ANY, (u, d) => classScheduleList(u, d || {}));
+def('classScheduleSave', T, (u, d) => classScheduleSave(u, d || {}));
+def('classScheduleDelete', T, (u, d) => classScheduleDelete(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

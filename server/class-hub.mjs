@@ -9,6 +9,7 @@
 import { all, one, run, uid, now, tx } from './db.mjs';
 import { E, code } from './auth.mjs';
 import { classRowsOf } from './multiclass.mjs';
+import { studentPublishedGrades } from './class-hub-dot2.mjs';
 
 /* ---------- Khởi tạo bảng mới (idempotent) ---------- */
 run(`CREATE TABLE IF NOT EXISTS class_student_meta(
@@ -378,6 +379,7 @@ export function studentMyClassHub(u, d = {}) {
     todo_tasks: tasks.filter(x => x.todo),
     all_tasks: tasks,
     my_scores: myScores,
+    published_grades: studentPublishedGrades(u.id, c.id),
     score_delta: scoreDelta,
     classmates,
     materials,
