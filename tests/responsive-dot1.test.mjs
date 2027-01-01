@@ -59,7 +59,7 @@ test('Mục 5 (30/12): sửa tiêu đề dọc/bóp dòng, nút Giao bài, nút 
 
 test('Hôm nay & Làm bài thi điện thoại: bài được giao ở đầu trang; mỗi lần 1 câu + nút Trước/Sau ghim đáy + hộp thoại nút Lưu dính đáy', () => {
   const daily = read('public/js/daily.js');
-  const posAssigned = daily.indexOf('${assignedCard(d.assigned)}');
+  const posAssigned = daily.indexOf('${renderAssignedVibrant(d.assigned)}');
   const posCheck = daily.indexOf('${checkCard(d.checklist)}');
   assert.ok(posAssigned > 0 && posAssigned < posCheck, 'Bài được giao phải hiện trước checklist ở đầu trang Hôm nay');
 
