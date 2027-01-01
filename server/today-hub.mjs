@@ -141,14 +141,17 @@ function effectiveNewsStatus(row, t = now()) {
   return 'published';
 }
 
-function saveImageB64(b64, name) {
+function saveImageB64(u, b64, name) {
   if (!b64) return '';
   const m = String(b64).match(/^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/i);
   if (!m) throw new E('Ảnh bìa phải là PNG, JPG, WEBP hoặc GIF.');
+  const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' }[m[1].toLowerCase()] || '.png';
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 5 * 1048576) throw new E('Ảnh tối đa 5 MB.');
-  const f = saveBuffer(buf, m[1], name || 'cover.png');
-  return '/file/' + f.id;
+  const fname = (name && /\.(png|jpe?g|webp|gif)$/i.test(name)) ? name : ('cover' + ext);
+  const id = saveBuffer(u, 'img', fname, buf);
+  if (!id) throw new E('Ảnh bìa không hợp lệ hoặc bị hỏng.');
+  return '/file/' + id;
 }
 
 function enrichNews(row, u, t) {
@@ -263,7 +266,7 @@ export function newsSave(u, d = {}) {
   const publishAt = d.publish_at ? Number(d.publish_at) : null;
   if (status === 'scheduled' && (!publishAt || !Number.isFinite(publishAt))) throw new E('Chọn thời gian hẹn giờ đăng.');
   const expireAt = d.expire_at ? Number(d.expire_at) : null;
-  const coverUrl = d.cover_b64 ? saveImageB64(d.cover_b64, d.cover_name) : safeLink(d.cover_url || '');
+  const coverUrl = d.cover_b64 ? saveImageB64(u, d.cover_b64, d.cover_name) : safeLink(d.cover_url || '');
   const attachments = (Array.isArray(d.attachments) ? d.attachments : []).slice(0, 8).map(a => ({
     name: sanitizePlain(a?.name, 120),
     url: safeLink(a?.url),
@@ -438,7 +441,7 @@ export function eventSave(u, d = {}) {
       if (classIds.some(id => !own.has(id))) throw new E('Chỉ được tạo sự kiện cho lớp mình dạy.', 403);
     }
   }
-  const coverUrl = d.cover_b64 ? saveImageB64(d.cover_b64, d.cover_name) : safeLink(d.cover_url || '');
+  const coverUrl = d.cover_b64 ? saveImageB64(u, d.cover_b64, d.cover_name) : safeLink(d.cover_url || '');
   const desc = sanitizePlain(d.description, 4000);
   const location = sanitizePlain(d.location, 200);
   const isOnline = d.is_online ? 1 : 0;

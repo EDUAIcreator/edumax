@@ -22,6 +22,7 @@ import { tasksCardHtml } from './tasks-ui.js';
 import { todayStyledTitle, todayTabsBar, renderTodayHighlights, renderNewsTab, renderEventsTab, createHubController } from './today-hub.js';
 import { renderStudentHero, renderTeacherHero, renderRealMarquee, renderAssignedVibrant, renderExploreGrid, renderNewsEventsShowcase, renderClassPodium, renderHonorStrip, toggleCalmMode, activateTodayEffects } from './today-vibrant.js';
 import { renderPeachShowcaseCard } from './peach-tree.js';
+import { renderMinigamesShowcase } from './minigames.js';
 const GO = h => location.hash = h;
 
 /* Banner tin tức / sự kiện trên trang Hôm nay (mặc định ảnh Chúc mừng năm mới 2027, GV/Admin sửa trực tiếp). */
@@ -204,6 +205,7 @@ export async function today(m, _a, qs) {
       ${renderExploreGrid()}
       ${renderNewsEventsShowcase(hub.H.news, hub.H.events)}
       ${renderPeachShowcaseCard(hub.H.peaches)}
+      ${renderMinigamesShowcase(hub.H.minigames)}
       ${renderClassPodium(d)}
       ${renderHonorStrip(hub.H.news)}
       ${homeBannerHtml(bn)}
@@ -331,6 +333,7 @@ export async function teacherToday(m, _a, qs) {
     ${renderTeacherHero(d, subLine)}
     ${todayTabsBar(tab, hub.H.sum)}
     ${renderPeachShowcaseCard(hub.H.peaches)}
+    ${renderMinigamesShowcase(hub.H.minigames)}
     ${homeBannerHtml(bn)}
     <div class="today-grid"><div class="span-l">
       <div class="card"><div class="row sp"><h2>${t('daily.open_contests')}</h2><a href="#/ky-thi">${t('daily.see_all')}</a></div>

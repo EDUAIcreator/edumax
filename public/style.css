@@ -1684,3 +1684,17 @@ html[data-calm="1"] .pt-env{animation:none!important}
   .pt-quick-pick{display:block}
   .pt-num-btn{min-width:62px;min-height:44px}
 }
+
+
+/* --- 4 Minigame (Đợt 3) --- */
+.mg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.mg-card{border-top:4px solid #F97316}
+.mg-mem-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mg-mem-card{min-height:76px;padding:8px;border-radius:10px;border:2px solid var(--line);background:var(--soft);color:var(--ink);font-weight:700;font-size:.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;transition:transform .15s ease,background .15s ease}
+.mg-mem-card.open{background:#EFF6FF;border-color:#1D4E89;color:#1D4E89}
+.mg-mem-card.done{background:#DCFCE7;border-color:#16A34A;color:#166534;opacity:.85}
+html[data-dark="1"] .mg-mem-card.open{background:#1E3A8A;color:#EFF6FF}
+html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
+.mg-pw-img{max-width:100%;max-height:220px;border-radius:10px;object-fit:contain;display:block;margin:0 auto}
+.mg-pw-emoji{font-size:3.2rem;text-align:center;padding:12px}
+@media (max-width:639px){.mg-mem-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
