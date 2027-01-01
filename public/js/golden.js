@@ -426,5 +426,6 @@ export async function guestHome(m) {
   const at = $('#guestAttend', m), hw = $('#guestHowTo', m);
   if (at) at.addEventListener('click', attendOrLogin);
   if (hw) hw.addEventListener('click', () => showHowTo());
+  dispatchEvent(new Event('edumax-guest-home'));
 }
 /* ================= Hết Bảng vàng — phần 1 ================= */

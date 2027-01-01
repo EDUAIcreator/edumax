@@ -1,1 +1,1 @@
-try{const p=JSON.parse(localStorage.getItem('edumax-theme')||'{}');document.documentElement.dataset.theme=p.theme||0;document.documentElement.dataset.dark=p.dark?1:0;document.documentElement.dataset.gentle=p.gentle?1:0}catch{}
+try{const p=JSON.parse(localStorage.getItem('edumax-theme')||'{}');const defTet=Date.now()<=Date.parse('2027-02-20T23:59:59+07:00')?6:0;document.documentElement.dataset.theme=p.theme??defTet;document.documentElement.dataset.dark=p.dark?1:0;document.documentElement.dataset.gentle=p.gentle?1:0}catch{}

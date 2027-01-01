@@ -1174,3 +1174,55 @@ button.ic[aria-pressed=true] svg{fill:currentColor}
 .task-alldone{margin:12px 0 0;font-weight:700;color:var(--ok)}
 @media(max-width:480px){.task-item{flex-wrap:wrap}.task-acts{flex-direction:row;width:100%;justify-content:flex-end}}
 /* ================= Nhiệm vụ mỗi ngày (mục 3 chuỗi học tập) — hết ================= */
+
+/* ================= Giao diện Tết 2027 + Nâng cấp UI hiện đại + Công cụ Pro ================= */
+[data-theme="6"]{--p:#b91c1c;--pd:#8f1414;--ps:#fef2f2;--bg:#fffaf5;--card:#ffffff;--line:#f1d7c8;--soft:#fdf3ec;--acc:#d97706;--sh:0 2px 6px rgba(143,20,20,.06),0 10px 26px rgba(185,28,28,.07)}
+[data-dark="1"][data-theme="6"]{--bg:#160c0d;--card:#221214;--ink:#f8ece9;--mut:#c9ada8;--line:#422327;--soft:#2e171a;--p:#f87171;--pd:#fca5a5;--ps:#3d191d;--acc:#fbbf24;--sh:0 2px 10px rgba(0,0,0,.45)}
+[data-theme="6"] .brand{background:linear-gradient(135deg,#fff5e6 0%,#fde68a40 48%,#fee2e2 100%);border-color:rgba(217,119,6,.45)}
+[data-theme="6"] .brand-dot{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.35)}
+[data-dark="1"][data-theme="6"] .brand{background:linear-gradient(135deg,#450a0a 0%,#7f1d1d 100%);border-color:rgba(251,191,36,.45)}
+[data-theme="6"] .btn.pri{background:linear-gradient(135deg,#dc2626 0%,#b91c1c 100%);border-color:#991b1b;box-shadow:0 4px 14px rgba(185,28,28,.24)}
+[data-theme="6"] .btn.pri:hover{background:linear-gradient(135deg,#b91c1c 0%,#991b1b 100%)}
+[data-theme="6"] .cover{background:linear-gradient(135deg,#991b1b 0%,#b91c1c 55%,#d97706 100%)}
+
+/* Nâng cấp UI hiện đại chung cho toàn hệ thống */
+.card{border-radius:14px;transition:box-shadow .2s ease,border-color .2s ease,transform .2s ease}
+.grid .card:hover,.lh-card:hover{box-shadow:0 6px 24px rgba(16,35,61,.10);border-color:color-mix(in srgb,var(--p) 35%,var(--line))}
+.btn{transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.nav a{transition:background-color .15s ease,color .15s ease}
+.nav a.on{box-shadow:inset 3px 0 0 var(--p)}
+tbody tr{transition:background-color .12s ease}
+tbody tr:hover{background:color-mix(in srgb,var(--ps) 45%,transparent)}
+
+/* Dải chúc Tết Đinh Mùi 2027 */
+.tet-bar{margin:0 auto 18px;max-width:1280px;border-radius:16px;padding:12px 16px;background:linear-gradient(135deg,#991b1b 0%,#b91c1c 55%,#c2410c 100%);color:#fffbeb;border:1px solid rgba(251,191,36,.55);box-shadow:0 8px 24px rgba(153,27,27,.18)}
+#app>.tet-bar{margin:12px auto 0;width:calc(100% - 24px)}
+.tet-bar-in{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tet-lantern{width:30px;height:36px;flex:none;transform-origin:top center;animation:tetSwing 3.8s ease-in-out infinite}
+.tet-blossom{width:24px;height:24px;flex:none;opacity:.92}
+.tet-bar-tx{flex:1;min-width:200px}
+.tet-bar-tx b{display:block;font-size:15px;color:#fef08a;letter-spacing:.01em}
+.tet-bar-tx span{display:block;font-size:13.5px;color:#fff7ed;opacity:.95}
+.tet-bar-acts{display:flex;align-items:center;gap:6px;flex:none}
+.tet-btn{background:rgba(255,251,235,.16)!important;color:#fffbeb!important;border-color:rgba(253,224,71,.55)!important}
+.tet-btn:hover{background:rgba(255,251,235,.28)!important}
+.tet-x{color:#fde68a!important;font-size:20px;line-height:1}
+.tet-x:hover{background:rgba(255,255,255,.15)!important;color:#fff!important}
+@keyframes tetSwing{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+
+/* Đồng hồ tập trung Pomodoro */
+.pomo-modes{display:flex;justify-content:center;width:100%;margin-bottom:16px}
+.pomo-clock{position:relative;width:168px;height:168px;margin:8px auto 16px;display:grid;place-items:center}
+.pomo-ring{width:168px;height:168px;transform:rotate(-90deg)}
+.pomo-bg{fill:none;stroke:var(--soft);stroke-width:10}
+.pomo-fg{fill:none;stroke:var(--p);stroke-width:10;stroke-linecap:round;transition:stroke-dashoffset .4s ease}
+.pomo-time{position:absolute;text-align:center}
+.pomo-time b{display:block;font-size:32px;font-variant-numeric:tabular-nums;line-height:1.1}
+.pomo-acts{justify-content:center}
+.pomo-pill{padding:2px 8px;min-height:28px;font-size:12.5px;font-variant-numeric:tabular-nums;border-color:var(--p);color:var(--p)}
+.pomo-pill.run{background:var(--ps);font-weight:700}
+
+@media(max-width:600px){.tet-blossom{display:none}.tet-bar{padding:10px 12px}}
+@media(prefers-reduced-motion:reduce){.tet-lantern{animation:none!important}.card,.btn,.nav a{transition:none!important}}
+/* ================= Giao diện Tết 2027 + Nâng cấp UI hiện đại — hết ================= */
