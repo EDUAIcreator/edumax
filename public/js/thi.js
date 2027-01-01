@@ -104,15 +104,19 @@ function downloadTermIcs(tm) {
 
 function studentSeatMapHtml(tm) {
   if (!tm.room_grid || !tm.seat_no) return '';
-  const rowsN = Number(tm.room_grid.rows_n) || 5, colsN = Number(tm.room_grid.cols_n) || 4, spd = Number(tm.room_grid.seats_per_desk) || 2;
+  const rowsN = Number(tm.room_grid.rows_n) || 6, colsN = Number(tm.room_grid.cols_n) || 4, spd = Number(tm.room_grid.seats_per_desk) || 2;
   const broken = new Set(tm.room_grid.broken_seats || []);
   for (const dk of (tm.room_grid.broken_desks || [])) for (let k = 1; k <= spd; k++) broken.add((dk - 1) * spd + k);
+  const doorRight = (tm.room_grid.door_pos || 'right') !== 'left';
+  const dOrder = [...Array(colsN).keys()];
+  const kOrder = [...Array(spd).keys()];
+  if (doorRight) { dOrder.reverse(); kOrder.reverse(); }
   const colBlocks = [];
-  for (let d = 0; d < colsN; d++) {
+  for (const d of dOrder) {
     const desks = [];
     for (let r = 0; r < rowsN; r++) {
       const pair = [];
-      for (let k = 0; k < spd; k++) {
+      for (const k of kOrder) {
         const no = d * (rowsN * spd) + r * spd + k + 1;
         const mine = no === Number(tm.seat_no);
         const brk = broken.has(no);
@@ -125,8 +129,9 @@ function studentSeatMapHtml(tm) {
     }
     colBlocks.push(html`<div class="thi-col"><div class="thi-col-h">Dãy ${d + 1} (${d * rowsN * spd + 1}–${(d + 1) * rowsN * spd})</div>${desks}</div>`);
   }
+  const deskLeft = (tm.room_grid.desk_pos || 'left') === 'left';
   return html`<div class="mt"><h3>${t('thi.my_seat_only')} — ${tm.room_name} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)</h3>
-    <div class="thi-stage"><div class="thi-door">${t('thi.seat_door')}</div><div class="thi-board">${t('thi.seat_board')}</div><div class="thi-desk">${t('thi.seat_desk')}</div></div>
+    <div class="thi-stage">${deskLeft ? html`<div class="thi-desk">${t('thi.seat_desk')}</div>` : html`<div class="thi-door">${t('thi.seat_door')}</div>`}<div class="thi-board">${t('thi.seat_board')}</div>${deskLeft ? html`<div class="thi-door">${t('thi.seat_door')}</div>` : html`<div class="thi-desk">${t('thi.seat_desk')}</div>`}</div>
     <div class="tw"><div class="thi-aisles" style="grid-template-columns:repeat(${colsN},minmax(180px,1fr))">${colBlocks}</div></div></div>`;
 }
 
@@ -237,7 +242,7 @@ export async function thiPage(m, a, qs) {
   let viewMode = qs.get('xem') || 'list';
   let sbdPreview = null, sbdVersions = [];
   let sbdSelClasses = null, sbdOrder = null, sbdFormat = 'seq', sbdPrefix = '', sbdStart = 1, sbdDigits = 3, sbdStep = 1, sbdSuffix = '';
-  let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null;
+  let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null, audit4x5 = null;
   let selRoomId = qs.get('phong') || sessionStorage.getItem('edumax-thi-room') || '';
   let selSessId = qs.get('buoi') || '';
   let lastRoomMove = null, undoStack = [], redoStack = [], pickedSeat = null, seatWarn = '', attMode = false;
@@ -276,7 +281,7 @@ export async function thiPage(m, a, qs) {
     sbdSuffix = curTerm.sbd_suffix || '';
   }
   if (curTerm && (tab === 'phong-thi' || tab === 'so-do')) {
-    [termRoomsData, catRooms] = await Promise.all([api('examTermRooms', { term_id: curTerm.id }), api('examCatalogRooms')]);
+    [termRoomsData, catRooms, audit4x5] = await Promise.all([api('examTermRooms', { term_id: curTerm.id }), api('examCatalogRooms'), api('examAuditRooms4x5x2')]);
     if (!selRoomId || !termRoomsData.rooms.some(r => r.id === selRoomId)) selRoomId = termRoomsData.rooms[0]?.id || '';
     if (selRoomId) try { sessionStorage.setItem('edumax-thi-room', selRoomId); } catch { }
     if (tab === 'so-do' && selRoomId) {
@@ -552,20 +557,22 @@ export async function thiPage(m, a, qs) {
       const totalStus = curTerm?.steps?.[0]?.count || 0;
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
+        ${audit4x5?.draftRooms?.length ? html`<div class="note warn">${t('thi.audit_4x5_draft', { n: audit4x5.draftRooms.length, list: audit4x5.draftRooms.map(x => `${x.term_title}: ${x.name}`).join(', ') })} <button type="button" class="btn min pri" data-a="upgrade4x6">${t('thi.audit_4x5_btn')}</button></div>` : ''}
+        ${audit4x5?.publishedRooms?.length ? html`<div class="note">${t('thi.audit_4x5_pub', { n: audit4x5.publishedRooms.length, list: audit4x5.publishedRooms.map(x => `${x.term_title}: ${x.name}`).join(', ') })}</div>` : ''}
         ${rd?.shortSeats ? html`<div class="note bad" role="alert">${t('thi.rooms_short_warn', { n: rd.shortSeats })}</div>` : ''}
         ${warns.length ? html`<div class="note warn" role="alert"><ul>${warns.map(w => html`<li>${w.message}</li>`)}</ul></div>` : ''}
         ${rd?.suggestBalance ? html`<div class="note">${t('thi.rooms_balance_hint')} <button type="button" class="btn min pri" data-a="balanceRooms">${t('thi.rooms_balance_btn')}</button></div>` : ''}
         <div class="card">
           <h2>${t('thi.rooms_auto_title')}</h2>
-          ${totalStus > 0 ? html`<p class="mut sm" style="margin-bottom:10px">${t('thi.rooms_preview_need', { total: totalStus, r20: Math.ceil(totalStus / 20), r24: Math.ceil(totalStus / 24), r40: Math.ceil(totalStus / 40) })}</p>` : ''}
+          ${totalStus > 0 ? html`<p class="mut sm" style="margin-bottom:10px">${t('thi.rooms_preview_need', { total: totalStus, r24: Math.ceil(totalStus / 24), r48: Math.ceil(totalStus / 48) })}</p>` : ''}
           <div class="fg">
-            <label class="f"><span>${t('thi.rooms_max')} (1–40)</span><input id="rmMax" type="number" min="1" max="48" value="20"></label>
+            <label class="f"><span>${t('thi.rooms_max')} (1–48)</span><input id="rmMax" type="number" min="1" max="48" value="24"></label>
             <label class="f"><span>${t('thi.rooms_mode')}</span><select id="rmMode">${opts([['sbd', tStr('thi.rmode_sbd')], ['class', tStr('thi.rmode_class')], ['mix', tStr('thi.rmode_mix')]], 'sbd')}</select></label>
           </div>
           <div class="row mb" style="gap:6px">
-            <button type="button" class="btn min" data-a="presetMax" data-v="20">20 em (1 em/bàn · khuyên dùng)</button>
-            <button type="button" class="btn min" data-a="presetMax" data-v="24">24 em (4 bàn đầu đôi)</button>
-            <button type="button" class="btn min" data-a="presetMax" data-v="40">40 em (2 em/bàn · tối đa)</button>
+            <button type="button" class="btn min" data-a="presetMax" data-v="24">24 em (1 em/bàn · mặc định)</button>
+            <button type="button" class="btn min" data-a="presetMax" data-v="36">36 em (12 bàn đầu đôi)</button>
+            <button type="button" class="btn min" data-a="presetMax" data-v="48">48 em (2 em/bàn · tối đa)</button>
           </div>
           <div class="row">
             <button type="button" class="btn pri" data-a="autoRooms">${t('thi.rooms_assign_btn')}</button>
@@ -591,7 +598,7 @@ export async function thiPage(m, a, qs) {
       const rm = seatData?.room || null;
       const seats = seatData?.seats || [];
       const bySeat = new Map(seats.filter(s => s.seat_no).map(s => [Number(s.seat_no), s]));
-      const rowsN = rm ? (Number(rm.rows_n) || 5) : 5;
+      const rowsN = rm ? (Number(rm.rows_n) || 6) : 6;
       const colsN = rm ? (Number(rm.cols_n) || 4) : 4;
       const spd = rm ? (Number(rm.seats_per_desk) || 2) : 2;
       const broken = new Set(rm?.broken_seats || []);
@@ -608,9 +615,12 @@ export async function thiPage(m, a, qs) {
         : s?.attendance === 'absent' ? tag(tStr('thi.att_absent'), 'bad')
         : s?.attendance === 'late' ? tag(tStr('thi.att_late'), 'warn') : '';
 
+      // Mặc định nhìn từ cuối lớp lên bảng: cửa bên phải -> Dãy 4..Dãy 1 từ trái sang phải, ghế số nhỏ (k=0) ở phía cửa (bên phải)
+      const doorRight = (rm?.door_pos || 'right') !== 'left';
       const dOrder = [...Array(colsN).keys()];
       const rOrder = [...Array(rowsN).keys()];
       const kOrder = [...Array(spd).keys()];
+      if (doorRight) { dOrder.reverse(); kOrder.reverse(); }
       if (rotated) { dOrder.reverse(); rOrder.reverse(); kOrder.reverse(); }
 
       const buildAisleBlocks = (forProj = false) => {
@@ -660,10 +670,10 @@ export async function thiPage(m, a, qs) {
         return blocks;
       };
 
-      const doorLbl = tStr('thi.seat_door') + ' (' + tStr('thi.pos_' + (rm?.door_pos || 'left')) + ')';
+      const doorLbl = tStr('thi.seat_door') + ' (' + tStr('thi.pos_' + (rm?.door_pos || 'right')) + ')';
       const deskLbl = tStr('thi.seat_desk');
-      const leftStg = (rm?.desk_pos || 'right') === 'left' ? html`<div class="thi-desk">${deskLbl}</div>` : html`<div class="thi-door">${doorLbl}</div>`;
-      const rightStg = (rm?.desk_pos || 'right') === 'left' ? html`<div class="thi-door">${doorLbl}</div>` : html`<div class="thi-desk">${deskLbl}</div>`;
+      const leftStg = (rm?.desk_pos || 'left') === 'left' ? html`<div class="thi-desk">${deskLbl}</div>` : html`<div class="thi-door">${doorLbl}</div>`;
+      const rightStg = (rm?.desk_pos || 'left') === 'left' ? html`<div class="thi-door">${doorLbl}</div>` : html`<div class="thi-desk">${deskLbl}</div>`;
       const stageHtml = html`<div class="thi-stage">${rotated ? rightStg : leftStg}<div class="thi-board">${t('thi.seat_board')} (${colsN} dãy × ${rowsN} bàn × ${spd} ghế)</div>${rotated ? leftStg : rightStg}</div>`;
 
       body = curTerm ? html`
@@ -702,7 +712,7 @@ export async function thiPage(m, a, qs) {
           ${rm ? html`
           <div class="thi-att-bar">
             <span>${t('thi.seat_att_bar', { present: attCnt.present, total: attCnt.total, late: attCnt.late, absent: attCnt.absent })}</span>
-            <span class="mut" style="font-weight:400">· ${rotated ? t('thi.seat_view_back') : t('thi.seat_view_proctor')}</span>
+            <span class="mut" style="font-weight:400">· ${rotated ? t('thi.seat_view_proctor') : t('thi.seat_view_back')}</span>
           </div>
           <div class="row sp mb" style="gap:8px">
             <div class="row">${seg([['variant', tStr('thi.seat_color_variant')], ['class', tStr('thi.seat_color_class')], ['att', tStr('thi.seat_color_att')]], colorMode, 'seatColor')}</div>
@@ -1064,28 +1074,34 @@ export async function thiPage(m, a, qs) {
     /* --- Đợt 2: Phòng thi, Sơ đồ chỗ ngồi, In ấn PDF A4 --- */
     presetMax: b => { const el = $('#rmMax', m); if (el) el.value = b.dataset.v; },
     applyTpl: async () => {
-      const r = await api('applyExamRoomTemplate', { term_id: curTerm.id, template_id: 'tpl-4x5x2' });
+      const r = await api('applyExamRoomTemplate', { term_id: curTerm.id, template_id: 'tpl-4x6x2' });
       toast(tStr('thi.rooms_applied_tpl', { name: r.template, n: r.applied }));
       reload();
     },
+    upgrade4x6: () => confirm(tStr('thi.audit_4x5_btn'), tStr('thi.audit_4x5_draft', { n: audit4x5?.draftRooms?.length || 0, list: (audit4x5?.draftRooms || []).map(x => x.name).join(', ') }), tStr('common.save'), async () => {
+      const r = await api('upgradeDraftRooms4x6x2', { rearrange: true });
+      toast(tStr('thi.audit_4x5_done', { n: r.upgradedCount }));
+      reload();
+    }),
     autoRooms: async () => {
-      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 20, mode: $('#rmMode')?.value || 'sbd', balance: false });
+      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: $('#rmMode')?.value || 'sbd', balance: false });
       toast(tStr('thi.saved')); reload();
     },
     balanceRooms: async () => {
-      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 20, mode: $('#rmMode')?.value || 'sbd', balance: true });
+      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: $('#rmMode')?.value || 'sbd', balance: true });
       toast(tStr('thi.saved')); reload();
     },
     addRoom: () => {
       const proctors = termRoomsData?.proctors || [];
+      const stdTpl = catRooms.find(c => c.name === 'Phòng chuẩn 4 x 6 x 2') || catRooms[0];
       modal({
         title: tStr('thi.rooms_add'), wide: true,
         body: html`
-          ${catRooms.length ? html`<label class="f"><span>${t('thi.rooms_catalog')}</span><select name="room_id">${opts([['', '— Nhập mới —'], ...catRooms.map(c => [c.id, `${c.name} (${c.capacity} chỗ)`])], 'tpl-4x5x2')}</select></label>` : ''}
+          ${catRooms.length ? html`<label class="f"><span>${t('thi.rooms_catalog')}</span><select name="room_id">${opts([['', '— Nhập mới —'], ...catRooms.map(c => [c.id, `${c.name} (${c.capacity} chỗ)`])], stdTpl?.id || '')}</select></label>` : ''}
           <div class="fg"><label class="f"><span>${t('thi.room_name')}</span><input name="name" placeholder="Phòng 01" required></label><label class="f"><span>${t('thi.room_loc')}</span><input name="location" placeholder="Dãy A, tầng 2"></label></div>
-          <div class="fg"><label class="f"><span>${t('thi.room_cap')} (≤ 40)</span><input type="number" name="capacity" value="40" min="1" max="48"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="5" min="1" max="12"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="4" min="1" max="6"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
-          <div class="fg"><label class="f"><span>${t('thi.room_door')}</span><select name="door_pos">${opts([['left', tStr('thi.pos_left')], ['right', tStr('thi.pos_right')], ['front', tStr('thi.pos_front')], ['back', tStr('thi.pos_back')]], 'left')}</select></label><label class="f"><span>${t('thi.room_desk_pos')}</span><select name="desk_pos">${opts([['right', tStr('thi.pos_right')], ['left', tStr('thi.pos_left')]], 'right')}</select></label></div>
-          <div class="fg"><label class="f"><span>${t('thi.room_broken_desks')}</span><input name="broken_desks" placeholder="vd 1, 6"></label><label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" placeholder="vd 3, 12"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_cap')} (≤ 48)</span><input type="number" name="capacity" value="48" min="1" max="48"></label><label class="f"><span>${t('thi.room_rows')}</span><input type="number" name="rows_n" value="6" min="1" max="12"></label><label class="f"><span>${t('thi.room_cols')}</span><input type="number" name="cols_n" value="4" min="1" max="6"></label><label class="f"><span>${t('thi.room_spd')}</span><input type="number" name="seats_per_desk" value="2" min="1" max="4"></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_door')}</span><select name="door_pos">${opts([['right', tStr('thi.pos_right')], ['left', tStr('thi.pos_left')], ['front', tStr('thi.pos_front')], ['back', tStr('thi.pos_back')]], 'right')}</select></label><label class="f"><span>${t('thi.room_desk_pos')}</span><select name="desk_pos">${opts([['left', tStr('thi.pos_left')], ['right', tStr('thi.pos_right')]], 'left')}</select></label></div>
+          <div class="fg"><label class="f"><span>${t('thi.room_broken_desks')}</span><input name="broken_desks" placeholder="vd 1, 7"></label><label class="f"><span>${t('thi.room_broken')}</span><input name="broken_seats" placeholder="vd 3, 14"></label></div>
           <div class="fg"><label class="f"><span>${t('thi.room_p1')}</span><select name="proctor1_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label><label class="f"><span>${t('thi.room_p2')}</span><select name="proctor2_id">${opts([['', '—'], ...proctors.map(p => [p.id, p.name])], '')}</select></label></div>
           <label class="chk"><input type="checkbox" name="is_support"><span>${t('thi.room_support')}</span></label>`,
         okText: tStr('common.save'),
