@@ -1517,11 +1517,94 @@ export function autoAssignRooms(u, d) {
 
   const supportStus = students.filter(s => s.support_room);
   const normalStus = students.filter(s => !s.support_room);
+  const t = now();
 
-  // Sắp xếp danh sách học sinh thường theo chế độ chia
+  // Chế độ 'class': CHIA PHÒNG RIÊNG THEO TỪNG LỚP — tuyệt đối không trộn 2 lớp chung 1 phòng!
   if (mode === 'class') {
-    normalStus.sort((a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || compareViName(a.name, b.name));
-  } else if (mode === 'mix') {
+    if (Number(d.max_per_room) > 48 && !d.use_existing) throw new E('Mỗi phòng chuẩn tối đa 48 học sinh (vượt quá sức chứa).', 400, 'over_capacity');
+    const byCls = new Map();
+    for (const s of normalStus) {
+      const cname = s.class_name || 'Khác';
+      if (!byCls.has(cname)) byCls.set(cname, []);
+      byCls.get(cname).push(s);
+    }
+    const clsNames = [...byCls.keys()].sort((a, b) => a.localeCompare(b, 'vi'));
+    const chunks = []; // { name, students }
+    for (const cname of clsNames) {
+      const arr = byCls.get(cname).sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || compareViName(a.name, b.name));
+      const kRooms = Math.max(1, Math.ceil(arr.length / maxPer));
+      let cur = 0;
+      for (let i = 0; i < kRooms; i++) {
+        const take = balance ? Math.ceil((arr.length - cur) / (kRooms - i)) : Math.min(maxPer, arr.length - cur);
+        chunks.push({
+          name: kRooms === 1 ? `Phòng ${cname}` : `${cname} - P${i + 1}`,
+          students: arr.slice(cur, cur + take),
+        });
+        cur += take;
+      }
+    }
+
+    let existing = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
+    let supportRoom = existing.find(r => r.is_support) || null;
+    if (supportStus.length && !supportRoom && !d.use_existing) {
+      const rid = uid();
+      run("INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,door_pos,desk_pos,broken_desks,is_support,pos,ver,updated) VALUES(?,?,?,?,?,?,?,?,?,'right','left','[]',1,99,1,?)",
+        rid, term.id, 'Phòng hỗ trợ', '', Math.max(supportStus.length, 6), 3, 2, 1, '[]', t);
+      supportRoom = one('SELECT * FROM exam_term_rooms WHERE id=?', rid);
+    }
+
+    let assignedNormal = 0;
+    let shortSeats = 0;
+    if (!d.use_existing) {
+      // Tạo mới bộ phòng chuẩn 4x6x2 đúng theo từng lớp (giữ nguyên phòng hỗ trợ)
+      tx(() => {
+        run("DELETE FROM exam_term_room_students WHERE term_id=? AND session_id=''", term.id);
+        run('DELETE FROM exam_term_rooms WHERE term_id=? AND is_support=0', term.id);
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          const rid = uid();
+          const rmObj = { capacity: 48, rows_n: 6, cols_n: 4, seats_per_desk: 2, broken_seats: '[]', broken_desks: '[]' };
+          run("INSERT INTO exam_term_rooms(id,term_id,name,location,capacity,rows_n,cols_n,seats_per_desk,broken_seats,door_pos,desk_pos,broken_desks,is_support,pos,ver,updated) VALUES(?,?,?,?,48,6,4,2,'[]','right','left','[]',0,?,1,?)",
+            rid, term.id, ch.name, '', i + 1, t);
+          const seatList = selectSeatsForRoom(rmObj, ch.students.length, new Set(), 'snake');
+          for (let k = 0; k < seatList.length && k < ch.students.length; k++) {
+            run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, rid, ch.students[k].user_id, seatList[k]);
+            assignedNormal++;
+          }
+        }
+        if (supportRoom) {
+          const sCap = Math.min(usableCap(supportRoom), supportStus.length);
+          const seatList = selectSeatsForRoom(supportRoom, sCap, new Set(), 'snake');
+          for (let k = 0; k < seatList.length && k < supportStus.length; k++) {
+            run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, supportRoom.id, supportStus[k].user_id, seatList[k]);
+          }
+        }
+      });
+    } else {
+      const normalRooms = existing.filter(r => !r.is_support);
+      tx(() => {
+        run("DELETE FROM exam_term_room_students WHERE term_id=? AND session_id=''", term.id);
+        for (let i = 0; i < chunks.length; i++) {
+          const ch = chunks[i];
+          const r = normalRooms[i];
+          if (!r) { shortSeats += ch.students.length; continue; }
+          const cap = Math.min(usableCap(r), maxPer);
+          const take = Math.min(cap, ch.students.length);
+          if (take < ch.students.length) shortSeats += (ch.students.length - take);
+          const seatList = selectSeatsForRoom(r, take, new Set(), 'snake');
+          for (let k = 0; k < seatList.length; k++) {
+            run("INSERT INTO exam_term_room_students(term_id,session_id,room_id,user_id,seat_no) VALUES(?,'',?,?,?)", term.id, r.id, ch.students[k].user_id, seatList[k]);
+            assignedNormal++;
+          }
+        }
+      });
+    }
+    auditTerm(term.id, u, 'chia phòng theo từng lớp', `${chunks.length} phòng (${clsNames.length} lớp, không trộn lớp)`);
+    return { ...listTermRooms(u, { term_id: term.id }), assigned: assignedNormal + (supportRoom ? Math.min(usableCap(supportRoom), supportStus.length) : 0), shortSeats };
+  }
+
+  // Sắp xếp danh sách học sinh thường theo chế độ chia ('sbd' hoặc 'mix')
+  if (mode === 'mix') {
     const groups = new Map();
     for (const s of normalStus) {
       const k = s.class_id || 'none';
@@ -1541,7 +1624,6 @@ export function autoAssignRooms(u, d) {
     normalStus.sort((a, b) => (a.sbd_num ?? 999999) - (b.sbd_num ?? 999999) || String(a.sbd || '').localeCompare(String(b.sbd || '')) || compareViName(a.name, b.name));
   }
 
-  const t = now();
   let existing = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
   let normalRooms = existing.filter(r => !r.is_support);
   let supportRoom = existing.find(r => r.is_support) || null;

@@ -643,6 +643,7 @@ export async function thiPage(m, a, qs) {
           </div>
           <div class="row">
             <button type="button" class="btn pri" data-a="autoRooms">${t('thi.rooms_assign_btn')}</button>
+            <button type="button" class="btn" data-a="roomsByClass">${t('thi.rooms_by_class_btn')}</button>
             ${rooms.length ? html`<button type="button" class="btn" data-a="applyTpl">${t('thi.rooms_apply_tpl')}</button>` : ''}
             <button type="button" class="btn" data-a="addRoom">${ic('plus')}${t('thi.rooms_add')}</button>
             <button type="button" class="btn" data-a="catRooms">${t('thi.rooms_catalog')} (${catRooms.length})</button>
@@ -1159,6 +1160,10 @@ export async function thiPage(m, a, qs) {
     }),
     autoRooms: async () => {
       termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: $('#rmMode')?.value || 'sbd', balance: false });
+      toast(tStr('thi.saved')); reload();
+    },
+    roomsByClass: async () => {
+      termRoomsData = await api('autoAssignExamRooms', { term_id: curTerm.id, max_per_room: Number($('#rmMax')?.value) || 24, mode: 'class', balance: true });
       toast(tStr('thi.saved')); reload();
     },
     balanceRooms: async () => {

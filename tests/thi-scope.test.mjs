@@ -102,4 +102,24 @@ test('1 đợt thi kết hợp Thi chung + Thi riêng theo lớp: không báo tr
   // 5. Thêm buổi trùng giờ cho CHÍNH lớp 10A1 (16/01 07:30) -> CÓ báo trùng
   const dupA1 = await admin('saveExamTermSession', { term_id: term.id, subject_name: 'Hóa học', scope: 'class', class_ids: [c1.id], exam_date: '2027-01-16', arrive_time: '07:15', start_time: '07:30', duration_min: 45, mode: 'paper' });
   assert.equal(dupA1.conflicts.length, 1, 'phải báo trùng khi chính lớp 10A1 có 2 môn cùng giờ');
+
+  // 6. Chia phòng thi theo từng lớp (không trộn lớp, đặt tên theo lớp)
+  const dummyPass = db.prepare("SELECT pass FROM users WHERE username='admin'").get().pass;
+  const nowMs = Date.now();
+  const insU = db.prepare("INSERT INTO users(id,username,name,role,status,pass,must_change,dob,created) VALUES(?,?,?,'student','active',?,0,'2011-05-05',?)");
+  const insM = db.prepare("INSERT OR IGNORE INTO members(class_id,user_id,status,joined) VALUES(?,?,'active',?)");
+  db.exec('BEGIN');
+  for (let i = 2; i <= 30; i++) { insU.run(`ca1_${i}`, `hsa1_${i}`, `Lê Lớp Một ${i}`, dummyPass, nowMs); insM.run(c1.id, `ca1_${i}`, nowMs); }
+  for (let i = 2; i <= 20; i++) { insU.run(`ca2_${i}`, `hsa2_${i}`, `Lê Lớp Hai ${i}`, dummyPass, nowMs); insM.run(c2.id, `ca2_${i}`, nowMs); }
+  db.exec('COMMIT');
+  const termClsRm = await admin('saveExamTerm', { title: 'Thi chia phòng theo lớp', school_year: '2026-2027', grades: [10], class_ids: [c1.id, c2.id] });
+  // max 48 -> mỗi lớp 1 phòng riêng: Phòng 10A1 (30 em), Phòng 10A2 (20 em)
+  const r48 = await admin('autoAssignExamRooms', { term_id: termClsRm.id, max_per_room: 48, mode: 'class', balance: true });
+  assert.deepEqual(r48.rooms.map(r => `${r.name}:${r.students.length}`), ['Phòng 10A1:30', 'Phòng 10A2:20']);
+  // max 24 + chia đều -> 10A1 tách 2 phòng riêng (15 + 15), 10A2 1 phòng riêng (20), tuyệt đối không trộn lớp
+  const r24 = await admin('autoAssignExamRooms', { term_id: termClsRm.id, max_per_room: 24, mode: 'class', balance: true });
+  assert.deepEqual(r24.rooms.map(r => `${r.name}:${r.students.length}`), ['10A1 - P1:15', '10A1 - P2:15', 'Phòng 10A2:20']);
+  for (const rm of r24.rooms) {
+    assert.equal(new Set(rm.students.map(s => s.class_name)).size, 1, `phòng ${rm.name} chỉ được chứa đúng 1 lớp`);
+  }
 });
