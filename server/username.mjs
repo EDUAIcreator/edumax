@@ -39,9 +39,15 @@ export function parseDob(raw) {
     }
     return { error: 'Ngày sinh không hợp lệ' };
   }
-  const m = String(raw).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
-  if (!m) return { error: 'Ngày sinh phải dạng ngày/tháng/năm' };
-  const d = +m[1], mo = +m[2], y = +m[3];
+  const s = String(raw).trim();
+  let d, mo, y;
+  const iso = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+  const dmy = !iso && s.match(/^(\d{1,2})[\/\-. ]+(\d{1,2})[\/\-. ]+(\d{4})$/);
+  const d8 = !iso && !dmy && s.match(/^(\d{2})(\d{2})(\d{4})$/);
+  if (iso) { y = +iso[1]; mo = +iso[2]; d = +iso[3]; }
+  else if (dmy) { d = +dmy[1]; mo = +dmy[2]; y = +dmy[3]; }
+  else if (d8) { d = +d8[1]; mo = +d8[2]; y = +d8[3]; }
+  else return { error: 'Ngày sinh phải dạng ngày/tháng/năm' };
   if (y < 1900 || y > 2100) return { error: 'Năm sinh không hợp lệ' };
   const dt = new Date(Date.UTC(y, mo - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return { error: 'Ngày sinh không tồn tại (ví dụ 31/02)' };

@@ -7,8 +7,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vi from '../public/i18n/vi.js';
 import en from '../public/i18n/en.js';
+import { parseDob } from '../server/username.mjs';
 
 const src = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+
+test('parseDob: nhận cả 8 chữ số ddmmyyyy, dấu cách và ISO yyyy-mm-dd', () => {
+  assert.deepEqual(parseDob('11102011').dob, { d: 11, m: 10, y: 2011 });
+  assert.deepEqual(parseDob('11 10 2011').dob, { d: 11, m: 10, y: 2011 });
+  assert.deepEqual(parseDob('2011-10-11').dob, { d: 11, m: 10, y: 2011 });
+  assert.deepEqual(parseDob('11/10/2011').dob, { d: 11, m: 10, y: 2011 });
+  assert.ok(parseDob('31022011').error);
+  assert.ok(parseDob('11/04/11').error);
+});
 
 test('tĩnh: các lỗi ReferenceError, thoát HTML, i18n và listener leak đã được vá', () => {
   // 1. bulk-grade.js: khai báo totalN + không dùng fmtNum trong <input type="number">
