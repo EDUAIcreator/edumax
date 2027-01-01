@@ -68,7 +68,7 @@ export function formulaBad(s) {
  * chỉ chấp nhận đường dẫn /file/ nội bộ, mọi thứ khác hiện nguyên dạng chữ. */
 export function rich(s, o = {}) {
   const teacher = o.teacher ?? (st.me?.role === 'teacher' || st.me?.role === 'admin');
-  const out = String(s ?? '').split(/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$|!\[[^\]\n]*\]\(\/file\/[\w-]+\))/).map(p => {
+  const renderInline = str => String(str ?? '').split(/(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$|!\[[^\]\n]*\]\(\/file\/[\w-]+\))/).map(p => {
     if (p.startsWith('```') && p.length > 5) return `<pre>${esc(p.slice(3, -3).replace(/^\w*\n/, '').replace(/\n$/, ''))}</pre>`; if (/^`[^`]+`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
     if (p.startsWith('![')) { const im = /^!\[([^\]\n]*)\]\(\/file\/([\w-]+)\)$/.exec(p); return im ? `<img class="qimg" src="/file/${im[2]}" alt="${esc(im[1] || 'Ảnh bài làm')}" loading="lazy">` : esc(p); }
     const m = /^(\$\$?)([\s\S]+)\1$/.exec(p);
@@ -80,7 +80,23 @@ export function rich(s, o = {}) {
       }
     }
     return esc(p);
-  }).join(''); return raw(`<div class="q">${out}</div>`);
+  }).join('');
+  /* Hỗ trợ bảng Markdown (| a | b |\n| --- | --- |\n| c | d |) từ Word/soạn đề */
+  const text = String(s ?? '');
+  if (/^\|.+\|\s*\n\|\s*---/m.test(text)) {
+    const out = text.replace(/((?:^\|.+\|[ \t]*\n?){2,})/gm, blk => {
+      const rows = blk.trim().split('\n').map(l => l.trim()).filter(Boolean);
+      if (rows.length < 2 || !/^\|[\s:|-]+\|$/.test(rows[1])) return renderInline(blk);
+      const cells = row => row.slice(1, -1).split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim());
+      const th = cells(rows[0]).map(c => `<th>${renderInline(c)}</th>`).join('');
+      const tb = rows.slice(2).map(r => `<tr>${cells(r).map(c => `<td>${renderInline(c)}</td>`).join('')}</tr>`).join('');
+      return `<div class="tw" style="margin:8px 0"><table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`;
+    });
+    // Render inline parts outside table HTML
+    const parts = out.split(/(<div class="tw" style="margin:8px 0"><table>[\s\S]*?<\/table><\/div>)/);
+    return raw(`<div class="q">${parts.map(p => p.startsWith('<div class="tw"') ? p : renderInline(p)).join('')}</div>`);
+  }
+  return raw(`<div class="q">${renderInline(text)}</div>`);
 }
 export const qimg = id => id ? html`<img class="qimg" src="/file/${id}" alt="${t('core.qimg_alt')}">` : '';
 export function modal({ title, body, ok, okText = null, wide, acts = {}, danger, cancel = null, foot = true }) {

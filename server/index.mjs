@@ -62,7 +62,7 @@ const server = createServer(async (req, res) => {
   const json = (s, d, h = {}) => { if (!res.headersSent) res.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h }).end(JSON.stringify(d ?? {})); };
   try {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
-    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); const tgt = serverTarget(path); if (tgt) { res.writeHead(302, { Location: '/' + tgt + (url.search ? (tgt.includes('?') ? '&' : '?') + url.search.slice(1) : '') }).end(); return; } return statics(req, res, path); }
+    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); if (path === '/mau-de.docx' || path === '/mau-de-tu-luan.docx') { res.writeHead(302, { Location: '/mau-de-edumax.docx' }).end(); return; } const tgt = serverTarget(path); if (tgt) { res.writeHead(302, { Location: '/' + tgt + (url.search ? (tgt.includes('?') ? '&' : '?') + url.search.slice(1) : '') }).end(); return; } return statics(req, res, path); }
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
     if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/') || path.startsWith('/word/')) {

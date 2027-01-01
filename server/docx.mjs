@@ -39,7 +39,15 @@ const SYM = {}; [[0x61, 'αβχδεφγηιϕκλμνοπθρστυϖωξψζ'],
 Object.assign(SYM, { 0xA3: '≤', 0xB3: '≥', 0xB9: '≠', 0xBB: '≈', 0xB1: '±', 0xB4: '×', 0xB8: '÷', 0xD7: '⋅', 0xA5: '∞', 0xB0: '°', 0xAE: '→', 0xAC: '←', 0xAD: '↑', 0xAF: '↓', 0xAB: '↔', 0xDE: '⇒', 0xDC: '⇐', 0xDB: '⇔', 0xCE: '∈', 0xCF: '∉', 0xC7: '∩', 0xC8: '∪', 0xCC: '⊂', 0xCD: '⊆', 0xC9: '⊃', 0xCA: '⊇', 0xC6: '∅', 0x22: '∀', 0x24: '∃', 0x5E: '⊥', 0xD0: '∠', 0xF2: '∫', 0xE5: '∑', 0xD5: '∏', 0xD6: '√', 0xB6: '∂', 0xD1: '∇', 0x7E: '∼', 0x40: '≅', 0xBA: '≡', 0xB5: '∝', 0x5C: '∴', 0x2D: '−', 0x2B: '+', 0x3D: '=' });
 const symbol = h => { const n = parseInt(h, 16) & 0xFF; return SYM[n] || '[ký hiệu cần gõ lại]'; };
 const FN = 'arccos arcsin arctan cos cosh cot coth csc deg det exp gcd inf lim ln log max min sec sin sinh sup tan tanh'.split(' ');
-const mt = s => { s = s.replace(/[\u{1D400}-\u{1D7FF}]/gu, c => c.normalize('NFKC')); const t = s.replace(/\\/g, '\\backslash ').replace(/[#%&_{}$]/g, '\\$&').replace(/\^/g, '\\wedge ').replace(/~/g, '\\sim '); return /[À-ỹ]/.test(s) ? `\\text{${t}}` : t; };
+const MT_SYM = { 'π': '\\pi ', 'α': '\\alpha ', 'β': '\\beta ', 'γ': '\\gamma ', 'δ': '\\delta ', 'Δ': '\\Delta ', 'ε': '\\varepsilon ', 'θ': '\\theta ', 'λ': '\\lambda ', 'μ': '\\mu ', 'ρ': '\\rho ', 'σ': '\\sigma ', 'φ': '\\varphi ', 'ω': '\\omega ', 'Ω': '\\Omega ', '∞': '\\infty ', '−': '-', '–': '-', '′': "'", '×': '\\times ', '⋅': '\\cdot ', '≤': '\\le ', '≥': '\\ge ', '≠': '\\ne ', '±': '\\pm ', '→': '\\to ', '←': '\\leftarrow ', '⇒': '\\Rightarrow ', '⇔': '\\Leftrightarrow ', '∠': '\\angle ', '⊥': '\\perp ', '∈': '\\in ', '∉': '\\notin ', '⊂': '\\subset ', '∪': '\\cup ', '∩': '\\cap ', '\u2009': '\\,', '\u00A0': ' ' };
+const mt = s => {
+  s = s.replace(/[\u{1D400}-\u{1D7FF}]/gu, c => c.normalize('NFKC'));
+  if (/[À-ɏḀ-ỿ]/.test(s)) {
+    const t = s.replace(/\\/g, '\\backslash ').replace(/[#%&_{}$]/g, '\\$&').replace(/\^/g, '\\wedge ').replace(/~/g, '\\sim ');
+    return `\\text{${t}}`;
+  }
+  return [...s].map(ch => MT_SYM[ch] ?? (ch === '\\' ? '\\backslash ' : '#%&_{}$'.includes(ch) ? '\\' + ch : ch === '^' ? '\\wedge ' : ch === '~' ? '\\sim ' : ch)).join('');
+};
 const val = (e, pr, k) => kid(kid(e, pr), k)?.a['m:val'];
 const opn = s => { const x = s.trim(); return FN.includes(x) ? '\\' + x : /^(tg|cotg|arctg|arccotg|lg|Im|Re)$/.test(x) ? `\\operatorname{${x}}` : s; };
 /** Công thức Word (OMML) → LaTeX */
@@ -82,39 +90,61 @@ export function readDocx(buf) {
   const rels = {}, r = z.get('word/_rels/document.xml.rels');
   if (r) for (const x of kids(kid(xml(r().toString('utf8')), 'Relationships'), 'Relationship')) rels[x.a.Id] = x.a.Target;
   const images = [], lines = [];
+  const MONO_RE = /(consolas|courier|menlo|monaco|mono|fira\s*code|jetbrains)/i;
   const par = p => {
-    let out = [{ t: '', m: '' }];
-    const put = (s, k) => { const l = out[out.length - 1]; l.t += s; l.m += (k ? '1' : '0').repeat(s.length); };
-    const walk = (e, k, va = '', sy = false) => {
+    let out = [{ t: '', m: '', code: false, _runs: 0, _mono: 0 }];
+    const pStyle = kid(kid(p, 'w:pPr'), 'w:pStyle')?.a?.['w:val'] || '';
+    const pMono = MONO_RE.test(pStyle) || /code/i.test(pStyle);
+    const put = (s, k, isMono = false) => { const l = out[out.length - 1]; l.t += s; l.m += (k ? '1' : '0').repeat(s.length); if (s.trim()) { l._runs++; if (isMono) l._mono++; } };
+    const walk = (e, k, va = '', sy = false, mo = pMono) => {
       for (const c of e.c) {
         if (!c.n) continue;
-        if (c.n === 'w:r') { const rp = kid(c, 'w:rPr'), f = kid(rp, 'w:rFonts')?.a; walk(c, marked(rp), kid(rp, 'w:vertAlign')?.a['w:val'], f?.['w:ascii'] === 'Symbol'); }
-        else if (c.n === 'w:t') { let s = c.c.filter(x => typeof x === 'string').join('').normalize('NFC'); if (sy) s = s.replace(/[\uF020-\uF0FF]/g, x => symbol(x.charCodeAt(0).toString(16))); put(va === 'superscript' || va === 'subscript' ? script(s, va === 'superscript') : s, k); }
-        else if (c.n === 'w:sym') put(c.a['w:font'] === 'Symbol' ? symbol(c.a['w:char']) : '[ký hiệu cần gõ lại]', k);
-        else if (c.n === 'w:noBreakHyphen') put('-', k);
-        else if (c.n === 'w:tab') put('\t', false);
-        else if (c.n === 'w:br' || c.n === 'w:cr') out.push({ t: '', m: '' });
-        else if (c.n === 'm:oMath') { const s = tex(c).trim(); if (s) put(`$${s}$`, k); }
+        if (c.n === 'w:r') { const rp = kid(c, 'w:rPr'), f = kid(rp, 'w:rFonts')?.a; const fn = `${f?.['w:ascii'] || ''} ${f?.['w:hAnsi'] || ''} ${f?.['w:cs'] || ''}`; walk(c, marked(rp), kid(rp, 'w:vertAlign')?.a['w:val'], f?.['w:ascii'] === 'Symbol', mo || MONO_RE.test(fn)); }
+        else if (c.n === 'w:t') { let s = c.c.filter(x => typeof x === 'string').join('').normalize('NFC'); if (sy) s = s.replace(/[\uF020-\uF0FF]/g, x => symbol(x.charCodeAt(0).toString(16))); put(va === 'superscript' || va === 'subscript' ? script(s, va === 'superscript') : s, k, mo); }
+        else if (c.n === 'w:sym') put(c.a['w:font'] === 'Symbol' ? symbol(c.a['w:char']) : '[ký hiệu cần gõ lại]', k, mo);
+        else if (c.n === 'w:noBreakHyphen') put('-', k, mo);
+        else if (c.n === 'w:tab') put(mo ? '    ' : '\t', false, mo);
+        else if (c.n === 'w:br' || c.n === 'w:cr') out.push({ t: '', m: '', code: false, _runs: 0, _mono: 0 });
+        else if (c.n === 'm:oMath') { const s = tex(c).trim(); if (s) put(`$${s}$`, k, false); }
         else if (c.n === 'w:object') {
           const id = find(c, 'v:imagedata')?.a['r:id'] || find(c, 'a:blip')?.a['r:embed'], t = rels[id], f = t && z.get(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, ''));
-          if (f) { images.push({ name: t.split('/').pop(), data: f() }); put(`\uE002${images.length - 1}\uE003`, false); }
-          else put('[công thức cần gõ lại]', false);
+          if (f) { images.push({ name: t.split('/').pop(), data: f() }); put(`\uE002${images.length - 1}\uE003`, false, false); }
+          else put('[công thức cần gõ lại]', false, false);
         }
         else if (c.n === 'w:drawing' || c.n === 'w:pict') {
           const id = find(c, 'a:blip')?.a['r:embed'] || find(c, 'v:imagedata')?.a['r:id'], t = rels[id], f = t && z.get(t.startsWith('/') ? t.slice(1) : 'word/' + t.replace(/^\.\//, ''));
-          if (f) { images.push({ name: t.split('/').pop(), data: f() }); put(`\uE000${images.length - 1}\uE001`, false); } else put('[hình cần chèn lại]', false);
-        } else if (!['w:pPr', 'w:rPr', 'w:del', 'mc:Fallback', 'w:instrText'].includes(c.n)) walk(c, k, va, sy);
+          if (f) { images.push({ name: t.split('/').pop(), data: f() }); put(`\uE000${images.length - 1}\uE001`, false, false); } else put('[hình cần chèn lại]', false, false);
+        } else if (!['w:pPr', 'w:rPr', 'w:del', 'mc:Fallback', 'w:instrText'].includes(c.n)) walk(c, k, va, sy, mo);
       }
     };
-    walk(p, false); return out;
+    walk(p, false);
+    return out.map(l => ({ t: l.t, m: l.m, code: l._runs > 0 && l._mono === l._runs }));
   };
   const block = e => {
     for (const c of e.c) {
       if (c.n === 'w:p') lines.push(...par(c));
-      else if (c.n === 'w:tbl') for (const row of kids(c, 'w:tr')) {
-        const cells = kids(row, 'w:tc').map(tc => { const s = lines.length; block(tc); return lines.splice(s); });
-        const n = Math.max(0, ...cells.map(x => x.length));
-        for (let i = 0; i < n; i++) { const l = { t: '', m: '' }; cells.forEach((x, j) => { if (j) { l.t += '\t'; l.m += '0'; } if (x[i]) { l.t += x[i].t; l.m += x[i].m; } }); lines.push(l); }
+      else if (c.n === 'w:tbl') {
+        const tblRows = kids(c, 'w:tr').map(row => kids(row, 'w:tc').map(tc => { const s = lines.length; block(tc); return lines.splice(s); }));
+        const maxCols = Math.max(0, ...tblRows.map(r => r.length));
+        const flatText = tblRows.map(r => r.map(cell => cell.map(x => x.t.trim()).join(' ')).join('\t'));
+        const isKeyTbl = flatText.every(t => !t.trim() || KEYROW.test(t) || /^(?:câu|đáp\s*án|\d+\s*[.:)]?)/i.test(t.trim()));
+        if (tblRows.length >= 2 && maxCols >= 2 && !isKeyTbl) {
+          const pipeCell = cell => cell.map(x => x.t.trim()).filter(Boolean).join(' ').replace(/\|/g, '\\|');
+          const row0 = tblRows[0].map(pipeCell);
+          const sep = row0.map(() => '---');
+          const pushPipe = arr => { const s = '| ' + arr.join(' | ') + ' |'; lines.push({ t: s, m: '0'.repeat(s.length), code: false }); };
+          pushPipe(row0); pushPipe(sep);
+          for (let ri = 1; ri < tblRows.length; ri++) {
+            const cells = tblRows[ri].map(pipeCell);
+            while (cells.length < row0.length) cells.push('');
+            pushPipe(cells);
+          }
+        } else {
+          for (const cells of tblRows) {
+            const n = Math.max(0, ...cells.map(x => x.length));
+            for (let i = 0; i < n; i++) { const l = { t: '', m: '', code: false }; cells.forEach((x, j) => { if (j) { l.t += '\t'; l.m += '0'; } if (x[i]) { l.t += x[i].t; l.m += x[i].m; } }); lines.push(l); }
+          }
+        }
       } else if (c.n === 'w:sdt' || c.n === 'w:sdtContent') block(c);
     }
   };
@@ -130,53 +160,70 @@ const H_GUIDE = /^(?:bảng\s+)?(?:đáp\s*án|hướng\s*dẫn\s*chấm|biểu\
 const KEYROW = /^(?:\s*(?:câu\s*)?\d+\s*[.:\-)]?\s*(?:(?:[ĐDS][\s,]*){4}|[A-H])(?![\p{L}\d])[\s,;|]*)+$/iu;
 /** Tách câu hỏi theo quy tắc trong trang hướng dẫn. */
 export function parseQuestions(lines) {
-  const qs = [], table = {}; let q = null, branch = 'common', mode = 'text', inKey = false, essay = false, guide = false, essayTotal = null;
+  const qs = [], table = {}, partTotals = {}; let q = null, branch = 'common', mode = 'text', inKey = false, essay = false, guide = false, essayTotal = null;
   const cut = (l, re) => { const hits = [...l.t.matchAll(re)].map(x => ({ i: x.index + x[1].length, k: x[2], b: x.index + x[0].length })); return hits.map((h, i) => { const e = hits[i + 1]?.i ?? l.t.length; return { k: h.k, start: h.i, t: l.t.slice(h.b, e).trim(), mk: l.m.slice(h.i, e).includes('1') }; }); };
+  const readPartPts = t => { const tm = /\(([\d.,]+)\s*(?:điểm|đ)\)/i.exec(t); return tm ? Number(tm[1].replace(',', '.')) : null; };
+  const flushCode = qq => { if (qq?._codeBuf?.length) { qq.text += (qq.text ? '\n' : '') + '```\n' + qq._codeBuf.join('\n') + '\n```'; qq._codeBuf = []; } };
   for (const l of lines) {
     const t = l.t.trim(); let m;
     // Dòng như "B. Tự luận" có thể là phương án B của câu đang đọc, không phải tiêu đề phần.
     const isOpt = q && !q.essay && /^[A-D][.)]/.test(t) && t[0] === String.fromCharCode(65 + q.opts.length);
-    if (t.length < 160 && !isOpt && H_ESSAY.test(t)) { essay = true; guide = guide || inKey; inKey = false; q = null; branch = 'common'; const tm = /\(([\d.,]+)\s*(?:điểm|đ)\)/i.exec(t); if (tm) essayTotal = Number(tm[1].replace(',', '.')); continue; }
-    if (essay && t.length < 160 && H_OBJ.test(t)) { essay = false; q = null; inKey = guide; continue; }
-    if (H_GUIDE.test(t) && (essay || /tự\s*luận/i.test(t))) { essay = true; guide = true; mode = 'exp'; continue; }
+    if (t.length < 160 && !isOpt && H_ESSAY.test(t)) { flushCode(q); essay = true; guide = guide || inKey; inKey = false; q = null; branch = 'common'; const pt = readPartPts(t); if (pt != null) { essayTotal = pt; partTotals.essay = pt; } continue; }
+    if (t.length < 160 && !isOpt && /^phần\s+([IVX]+|\d+)\b/i.test(t)) {
+      flushCode(q);
+      const pt = readPartPts(t);
+      if (pt != null) {
+        if (/đúng\s*[/,\-–]?\s*sai/i.test(t)) partTotals.tf = pt;
+        else if (/trả\s*lời\s*ngắn/i.test(t)) partTotals.short = pt;
+        else if (/tự\s*luận/i.test(t)) { essayTotal = pt; partTotals.essay = pt; essay = true; }
+        else if (/nhiều\s*lựa\s*chọn|trắc\s*nghiệm/i.test(t)) partTotals.mc = pt;
+      }
+      if (/tự\s*luận/i.test(t)) { essay = true; guide = guide || inKey; inKey = false; q = null; branch = 'common'; continue; }
+      if (essay) { essay = false; inKey = guide; }
+      q = null; continue;
+    }
+    if (essay && t.length < 160 && H_OBJ.test(t)) { flushCode(q); essay = false; q = null; inKey = guide; const pt = readPartPts(t); if (pt != null) partTotals.mc = pt; continue; }
+    if (H_GUIDE.test(t) && (essay || /tự\s*luận/i.test(t))) { flushCode(q); essay = true; guide = true; mode = 'exp'; continue; }
     if (essay && guide && KEYROW.test(t)) { for (const x of t.matchAll(/(\d+)\s*[.:\-)]?\s*((?:[ĐDS][\s,]*){4}|[A-H])/gi)) table[+x[1]] = x[2].trim(); continue; }
     if (essay && guide && (m = /^(?:(?:câu|bài)\s*)?(\d+)\s*(?:\([^)]*\)\s*)?(?:[.:)]\s*|\t\s*|$)/i.exec(t))) {
       const old = qs.find(x => x.essay && x.no === +m[1]), row = /^\d/.test(t);
       if (old && (!row || t.includes('\t') || old !== q)) { q = old; mode = 'exp'; q.explain += (q.explain ? '\n' : '') + t.slice(m[0].length).replace(/\t+/g, ' · '); continue; }
     }
     if ((m = /^(câu|bài)\s*(\d+)\s*([.:)]?)\s*(\(\s*([\d.,]+)\s*(?:điểm|đ)\s*\))?\s*([.:)])?\s*/i.exec(t)) && (m[4] || m[3] || m[6]) && (essay || /^c/i.test(m[1]))) {
+      flushCode(q);
       const pts = m[5] ? Number(m[5].replace(',', '.')) : null; m[1] = m[2];
-      if (essay) { inKey = false; guide = false; q = { no: +m[1], branch: 'common', essay: true, pts, text: t.slice(m[0].length).trim(), opts: [], items: [], ans: null, explain: '', warn: [] }; qs.push(q); mode = 'text'; continue; }
-      inKey = false; const rest = t.slice(m[0].length); q = { no: +m[1], branch, text: '', opts: [], items: [], ans: null, explain: '', warn: [], pts }; qs.push(q); mode = 'text';
+      if (essay) { inKey = false; guide = false; q = { no: +m[1], branch: 'common', essay: true, pts, text: t.slice(m[0].length).trim(), opts: [], items: [], ans: null, explain: '', warn: [], _codeBuf: [] }; qs.push(q); mode = 'text'; continue; }
+      inKey = false; const rest = t.slice(m[0].length); q = { no: +m[1], branch, text: '', opts: [], items: [], ans: null, explain: '', warn: [], pts, _codeBuf: [] }; qs.push(q); mode = 'text';
       const off = l.t.indexOf(t) + m[0].length; const r = { t: l.t.slice(off), m: l.m.slice(off) };
       const o = cut(r, /(\t|\s{2,})([A-H])[.)]\s*/g);
       if (o.length >= 2 && o[0].k === 'A') { q.text = r.t.slice(0, o[0].start).trim(); q.opts = o; mode = 'opt'; } else q.text = rest;
       continue;
     }
-    if (/^(bảng\s+)?đáp\s*án\s*[:.]?$/i.test(t)) { inKey = true; continue; }
+    if (/^(bảng\s+)?đáp\s*án\s*[:.]?$/i.test(t)) { flushCode(q); inKey = true; continue; }
     if (inKey) {
       for (const x of t.matchAll(/(?:câu\s*)?(\d+)\s*[.:\-)]?\s*((?:[ĐDS][\s,]*){4}(?![A-ZĐ])|[A-H](?![A-Za-zÀ-ỹ]))/gi)) table[+x[1]] = x[2].trim(); continue;
     }
-    if (/^phần\s+chung/i.test(t)) { branch = 'common'; q = null; continue; }
-    if ((m = /^(?:phần\s+(?:riêng\s*)?[:.\-–]?\s*)?(ICT|CS)\b/i.exec(t)) && t.length < 90 && !(q && mode === 'exp')) { branch = m[1].toUpperCase(); q = null; continue; }
-    if (/^phần\s+([IVX]+|\d+)\b/i.test(t)) { q = null; continue; }
+    if (/^phần\s+chung/i.test(t)) { flushCode(q); branch = 'common'; q = null; continue; }
+    if ((m = /^(?:phần\s+(?:riêng\s*)?[:.\-–]?\s*)?(ICT|CS)\b/i.exec(t)) && t.length < 90 && !(q && mode === 'exp')) { flushCode(q); branch = m[1].toUpperCase(); q = null; continue; }
     if (!q) continue;
     if (q.essay) {
-      if ((m = /^(?:lời\s*giải|giải\s*thích|đáp\s*án|gợi\s*ý(?:\s*(?:trả\s*lời|chấm))?|hướng\s*dẫn(?:\s*(?:chấm|giải|trả\s*lời))?|biểu\s*điểm|thang\s*điểm)\s*[:.]\s*(.*)$/i.exec(t))) { q.explain += (q.explain ? '\n' : '') + m[1]; mode = 'exp'; }
+      if ((m = /^(?:lời\s*giải|giải\s*thích|đáp\s*án|gợi\s*ý(?:\s*(?:trả\s*lời|chấm))?|hướng\s*dẫn(?:\s*(?:chấm|giải|trả\s*lời))?|biểu\s*điểm|thang\s*điểm)\s*[:.]\s*(.*)$/i.exec(t))) { flushCode(q); q.explain += (q.explain ? '\n' : '') + m[1]; mode = 'exp'; }
       else if (mode === 'exp') q.explain += '\n' + l.t.trimEnd().replace(/\t+/g, ' · ');
-      else q.text += '\n' + l.t.trimEnd();
+      else if (l.code) q._codeBuf.push(l.t.trimEnd());
+      else { flushCode(q); q.text += '\n' + l.t.trimEnd(); }
       continue;
     }
-    if ((m = /^đáp\s*án(?:\s*đúng)?\s*[:.]\s*(.+)$/i.exec(t))) { q.ans = m[1].trim(); mode = 'ans'; continue; }
-    if ((m = /^(?:lời\s*giải|giải\s*thích|hướng\s*dẫn\s*giải)\s*[:.]?\s*(.*)$/i.exec(t))) { q.explain = m[1]; mode = 'exp'; continue; }
+    if ((m = /^đáp\s*án(?:\s*đúng)?\s*[:.]\s*(.+)$/i.exec(t))) { flushCode(q); q.ans = m[1].trim(); mode = 'ans'; continue; }
+    if ((m = /^(?:lời\s*giải|giải\s*thích|hướng\s*dẫn\s*giải)\s*[:.]?\s*(.*)$/i.exec(t))) { flushCode(q); q.explain = m[1]; mode = 'exp'; continue; }
     if (mode === 'exp') { q.explain += '\n' + l.t.trimEnd(); continue; }
     const o = cut(l, /(^\s*|\t\s*|\s{2,})([A-H])[.)]\s*/g), next = String.fromCharCode(65 + q.opts.length);
-    if (!q.items.length && o.length && o[0].k === next && !l.t.slice(0, o[0].start).trim()) { q.opts.push(...o); mode = 'opt'; continue; }
+    if (!q.items.length && o.length && o[0].k === next && !l.t.slice(0, o[0].start).trim()) { flushCode(q); q.opts.push(...o); mode = 'opt'; continue; }
     const it = cut(l, /(^\s*|\t\s*|\s{2,})([a-d])[)]\s*/g);
-    if (!q.opts.length && it.length && it[0].k === 'abcd'[q.items.length]) { q.items.push(...it); mode = 'item'; continue; }
-    if (!t) { if (mode === 'text' && q.text) q.text += '\n'; continue; }
-    if (mode === 'opt') q.opts[q.opts.length - 1].t += '\n' + l.t.trimEnd(); else if (mode === 'item') q.items[q.items.length - 1].t += '\n' + l.t.trimEnd(); else if (mode === 'text') q.text += (q.text ? '\n' : '') + l.t.trimEnd();
+    if (!q.opts.length && it.length && it[0].k === 'abcd'[q.items.length]) { flushCode(q); q.items.push(...it); mode = 'item'; continue; }
+    if (!t) { flushCode(q); if (mode === 'text' && q.text) q.text += '\n'; continue; }
+    if (mode === 'opt') q.opts[q.opts.length - 1].t += '\n' + l.t.trimEnd(); else if (mode === 'item') q.items[q.items.length - 1].t += '\n' + l.t.trimEnd(); else if (mode === 'text') { if (l.code) q._codeBuf.push(l.t.trimEnd()); else { flushCode(q); q.text += (q.text ? '\n' : '') + l.t.trimEnd(); } }
   }
+  flushCode(q);
   const last = {}; qs.filter(x => !x.essay).forEach(x => last[x.no] = (last[x.no] || 0) + 1);
   const es = qs.filter(x => x.essay), pt = new Set(es.map(x => x.pts).filter(Boolean));
   // Chỉ cảnh báo khi thật sự có chia đều: còn câu tự luận chưa ghi điểm.
@@ -202,5 +249,10 @@ export function parseQuestions(lines) {
     return r;
   });
   if (essayTotal != null) out.essayTotal = essayTotal;
+  if (Object.keys(partTotals).length) {
+    out.partTotals = partTotals;
+    const sum = Math.round(Object.values(partTotals).reduce((a, b) => a + b, 0) * 100) / 100;
+    if (Math.abs(sum - 10) > 0.005) out.totalWarn = `Tổng điểm các phần trong file là ${String(sum).replace('.', ',')} điểm (khác 10 điểm). Hãy kiểm tra lại thang điểm trước khi lưu.`;
+  }
   return out;
 }

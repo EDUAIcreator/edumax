@@ -1434,3 +1434,8 @@ body.exam-lock .side,body.exam-lock .top,body.exam-lock .mob-nav,body.exam-lock 
   .mob-cards{display:block}
   .pager .btn{min-height:44px}
 }
+/* Rà soát sau khi nhập Word: bản gốc bên trái, kết quả bên phải */
+.ed-split{display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:16px;align-items:start}
+.ed-raw{position:sticky;top:16px;max-height:calc(100vh - 90px);display:flex;flex-direction:column}
+.ed-raw-pre{margin:0;white-space:pre-wrap;overflow:auto;font:13px/1.55 ui-monospace,Consolas,monospace;background:var(--soft);padding:10px 12px;border-radius:8px;flex:1}
+@media(max-width:1023px){.ed-split{grid-template-columns:1fr}.ed-raw{position:static;max-height:280px}}

@@ -999,16 +999,18 @@ def('trash', T, u => [...all("SELECT id,title name,deleted,'exam' kind FROM exam
 def('restoreItem', T, (u, d) => { const t = { exam: 'exams', file: 'files', material: 'materials' }[d.kind]; if (!t) deny(); own(u, t, d.id); run(`UPDATE ${t} SET deleted=NULL WHERE id=?`, d.id); if (t === 'exams') run("UPDATE exams SET status='draft' WHERE id=?", d.id); });
 def('purgeItem', T, (u, d) => { const t = { exam: 'exams', file: 'files', material: 'materials' }[d.kind]; if (!t) deny(); if (!own(u, t, d.id).deleted) deny(); run(`DELETE FROM ${t} WHERE id=?`, d.id); if (t === 'files') run('UPDATE exams SET source_file=NULL WHERE source_file=?', d.id); });
 const withProblems = r => r.map(q => ({ ...q, id: uid() }));
-def('parseText', T, (u, d) => { const qs = parseQuestions(textLines(String(d.text || '').slice(0, 1e6))); return { questions: withProblems(qs), essayTotal: qs.essayTotal ?? null }; });
+def('parseText', T, (u, d) => { const qs = parseQuestions(textLines(String(d.text || '').slice(0, 1e6))); return { questions: withProblems(qs), essayTotal: qs.essayTotal ?? null, partTotals: qs.partTotals || null, totalWarn: qs.totalWarn || null }; });
 def('parseWord', T, (u, d) => {
   const f = own(u, 'files', d.id); if (f.kind !== 'word' || f.deleted) deny(); if (/\.doc$/i.test(f.name)) return { name: f.name, questions: [], old: true };
   let r; try { r = readDocx(readFileSync(join(FILES, f.id))); } catch { throw new E('Không đọc được file Word. File có thể bị hỏng hoặc có mật khẩu; hãy mở bằng Word và lưu lại dạng .docx.'); }
-  const parsed = parseQuestions(r.lines), essayTotal = parsed.essayTotal ?? null;
+  const parsed = parseQuestions(r.lines), essayTotal = parsed.essayTotal ?? null, partTotals = parsed.partTotals || null, totalWarn = parsed.totalWarn || null;
   const ids = {}, qs = parsed.map(q => {
     const imgs = []; const strip = s => String(s).replace(/[\uE000\uE002](\d+)[\uE001\uE003]/g, (_, i) => { imgs.push(+i); return ''; }).trim();
     q.text = strip(q.text); q.options = q.options.map(strip); q.explain = strip(q.explain); if (q.guide) q.guide = strip(q.guide);
     if (imgs.length) { const i = imgs[0]; ids[i] ??= saveBuffer(u, 'img', r.images[i].name, r.images[i].data); if (ids[i]) q.image = ids[i]; else q.warn.push('Ảnh trong câu có định dạng chưa hỗ trợ, hãy chèn lại'); if (imgs.length > 1) q.warn.push('Câu có nhiều ảnh, chỉ giữ ảnh đầu tiên'); } return q;
-  }); return { name: f.name, questions: withProblems(qs), essayTotal };
+  });
+  const rawText = r.lines.map(l => l.t.replace(/[\uE000\uE002]\d+[\uE001\uE003]/g, '[ảnh]')).join('\n').slice(0, 60000);
+  return { name: f.name, questions: withProblems(qs), essayTotal, partTotals, totalWarn, rawText };
 });
 
 /* ---------- Kiểm tra đề cũ: tìm chỗ nghi mất chỉ số (H2SO4, m/s2, x2, 10-3).
