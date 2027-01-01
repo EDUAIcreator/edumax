@@ -35,6 +35,7 @@ import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from '
  * tách riêng điểm học tập; nguồn câu tái dùng mẫu lọc của Đề hôm nay
  * (candidates) nhưng không dùng lại mục Đề hôm nay. --- */
 import { arenaHome, arenaTopics, arenaRooms, arenaBotStart, arenaBotAnswer, arenaBotState, arenaBotLeave, arenaResult, arenaBoard } from './arena.mjs';
+import { arenaTheoryList, arenaTheorySave, arenaTheoryDelete, arenaTheoryImportExam, arenaClassCreate, arenaClassJoin, arenaClassControl, arenaClassAnswer, arenaClassState, arenaClassList } from './arena-theory.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -3513,7 +3514,18 @@ def('arenaBotAnswer', S, (u, d) => arenaBotAnswer(u, d || {}));
 def('arenaBotState', S, (u, d) => arenaBotState(u, d || {}));
 def('arenaBotLeave', S, (u, d) => arenaBotLeave(u, d || {}));
 def('arenaResult', S, (u, d) => arenaResult(u, d || {}));
-def('arenaBoard', 'st', (u, d) => arenaBoard(u, d || {}));
+def('arenaBoard', 'sta', (u, d) => arenaBoard(u, d || {}));
+/* --- Đấu trường Lý thuyết & Trận trên lớp 15 phút (Đợt 1: trò a, b, c, d) --- */
+def('arenaTheoryList', ANY, (u, d) => arenaTheoryList(u, d || {}));
+def('arenaTheorySave', T, (u, d) => arenaTheorySave(u, d || {}));
+def('arenaTheoryDelete', T, (u, d) => arenaTheoryDelete(u, d || {}));
+def('arenaTheoryImportExam', T, (u, d) => arenaTheoryImportExam(u, d || {}));
+def('arenaClassCreate', T, (u, d) => arenaClassCreate(u, d || {}));
+def('arenaClassJoin', ANY, (u, d) => arenaClassJoin(u, d || {}));
+def('arenaClassControl', T, (u, d) => arenaClassControl(u, d || {}));
+def('arenaClassAnswer', ANY, (u, d) => arenaClassAnswer(u, d || {}));
+def('arenaClassState', ANY, (u, d) => arenaClassState(u, d || {}));
+def('arenaClassList', ANY, u => arenaClassList(u));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

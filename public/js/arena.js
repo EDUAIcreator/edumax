@@ -8,6 +8,7 @@
 import { $, api, html, put, st, ic, modal, toast, head, empty, esc, rich, qimg, confirm } from './core.js';
 import { t, tStr } from './i18n.js';
 import { avatarSvg } from './golden.js';
+import { C as CM, stopClassTimers, loadClassData, loadTheoryItems, renderClassLobby, renderTheoryBank, drawClassMatch, startClassPoll, buildClassHandlers } from './arena-class.js';
 
 const STORE_KEY = 'arena-match';
 const AL = 'ABCD';
@@ -27,7 +28,8 @@ const rankLabel = k => tStr('arena.rank_' + k) || k;
  * window.__edumaxArena là móc kiểm thử (trạng thái bật/tắt + tiếng
  * cuối đã phát) để test headless xác minh được mà không cần nghe. */
 const ARENA_SOUND_KEY = 'edumax-arena-sound';
-const arenaSoundOn = () => { try { return localStorage.getItem(ARENA_SOUND_KEY) !== '0'; } catch { return true; } };
+/* Mặc định TẮT âm thanh Đấu trường theo yêu cầu (bật thủ công = '1'). */
+const arenaSoundOn = () => { try { return localStorage.getItem(ARENA_SOUND_KEY) === '1'; } catch { return false; } };
 let arenaCtx = null, arenaLastCue = null;
 function arenaTone(freq, delay, dur, type = 'sine', vol = 0.1) {
   try {
@@ -63,21 +65,38 @@ if (typeof window !== 'undefined') window.__edumaxArena = { soundOn: arenaSoundO
 let S = null; // trạng thái trang: {home, topics, rooms, tab, level, topic, qcount, match, st, sel, submitted, skew, poll, tick, net}
 const stopTimers = () => { if (!S) return; if (S.poll) clearInterval(S.poll); if (S.tick) clearInterval(S.tick); S.poll = S.tick = null; };
 
-/** Trang Đấu trường — route #/dau-truong (học sinh). */
-export async function arena(m) {
+/** Trang Đấu trường — route #/dau-truong (học sinh, giáo viên, quản trị). */
+export async function arena(m, _a, qs) {
   stopTimers();
-  const home = await api('arenaHome');
-  const topics = await api('arenaTopics');
-  const rooms = await api('arenaRooms');
-  S = { home, topics, rooms, tab: 'lobby', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null, cuedReveal: null, cuedResult: null };
-  const saved = (() => { try { return sessionStorage.getItem(STORE_KEY); } catch { return null; } })();
-  if (saved) { try { S.st = await api('arenaBotState', { match_id: saved }); S.match = saved; } catch { try { sessionStorage.removeItem(STORE_KEY); } catch { } } }
-  if (S.match && S.st) { drawMatch(m); if (S.st.status !== 'finished' && S.st.status !== 'cancelled') startPoll(m); }
-  else drawLobby(m);
+  stopClassTimers();
+  const isStu = st.me?.role === 'student';
+  const [home, topics, rooms] = isStu
+    ? await Promise.all([api('arenaHome'), api('arenaTopics'), api('arenaRooms')])
+    : [null, [], { count: 0 }];
+  await Promise.all([loadClassData(), loadTheoryItems()]);
+  const urlCode = String(qs?.get('ma') || '').trim().toUpperCase();
+  S = { home, topics, rooms, isStu, tab: isStu && !urlCode ? 'class' : 'class', level: 2, topic: null, qcount: 5, match: null, st: null, sel: null, submitted: false, skew: 0, poll: null, tick: null, net: false, done: null, cuedReveal: null, cuedResult: null };
+  // Nếu học sinh quét QR (?ma=CODE), tự động vào phòng ngay
+  if (urlCode) {
+    try {
+      const r = await api('arenaClassJoin', { code: urlCode });
+      CM.matchId = r.match_id; CM.state = null;
+      startClassPoll(m, arenaSoundBtn());
+    } catch (e) { toast(e.message, true); drawLobby(m); }
+  } else if (isStu) {
+    const saved = (() => { try { return sessionStorage.getItem(STORE_KEY); } catch { return null; } })();
+    if (saved) { try { S.st = await api('arenaBotState', { match_id: saved }); S.match = saved; } catch { try { sessionStorage.removeItem(STORE_KEY); } catch { } } }
+    if (S.match && S.st) { drawMatch(m); if (S.st.status !== 'finished' && S.st.status !== 'cancelled') startPoll(m); }
+    else drawLobby(m);
+  } else {
+    drawLobby(m);
+  }
+  const classHandlers = buildClassHandlers(m, () => drawLobby(m), arenaSoundBtn());
   return {
-    stop: () => stopTimers(),
-    tab: el => { stopTimers(); S.tab = el.dataset.k; S.match = null; S.st = null; drawLobby(m); },
-    refresh: async () => { stopTimers(); S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); drawLobby(m); },
+    ...classHandlers,
+    stop: () => { stopTimers(); stopClassTimers(); },
+    tab: el => { stopTimers(); stopClassTimers(); CM.matchId = null; S.tab = el.dataset.k; S.match = null; S.st = null; drawLobby(m); },
+    refresh: async () => { stopTimers(); if (S.isStu) { S.home = await api('arenaHome'); S.rooms = await api('arenaRooms'); } await loadClassData(); drawLobby(m); },
     soonCreate: () => toast(tStr('arena.create_soon')),
     soonJoin: () => {
       modal({
@@ -164,10 +183,11 @@ function topicOptions() {
   })}</optgroup>`);
 }
 function drawLobby(m) {
-  const h = S.home, rooms = S.rooms;
+  const h = S.home;
   put(m, html`
-  ${head(t('arena.title'), t('arena.sub'))}
-  ${h.active ? html`<div class="note"><b>${t('arena.resume')}</b> <button class="btn min" data-a="resume">${t('arena.resume_btn')}</button></div>` : ''}
+  ${head(t('arena.title'), S.isStu ? t('arena.sub') : 'Khu Lý thuyết & Trận trên lớp 15 phút (Giáo viên & Quản trị)')}
+  ${h?.active ? html`<div class="note"><b>${t('arena.resume')}</b> <button class="btn min" data-a="resume">${t('arena.resume_btn')}</button></div>` : ''}
+  ${h ? html`
   <div class="card arena-head">
     <span class="gold-av-img">${avatarSvg('ca-heo', '#1D4E89')}</span>
     <div class="grow"><b lang="vi">${h.name}</b><div class="mut sm">${t('arena.rank')} ${rankBadge(h)}</div></div>
@@ -178,20 +198,13 @@ function drawLobby(m) {
       <span><b>${h.losses}</b> ${t('arena.losses_label')}</span>
       <span class="mut sm">${h.left_today > 0 ? tStr('arena.matches_left_today', { count: h.left_today }) : tStr('arena.no_matches_left')}</span>
     </div>
-  </div>
+  </div>` : ''}
   <div class="tabs" role="tablist">
-    <button role="tab" data-a="tab" data-k="lobby" aria-selected="${S.tab === 'lobby'}">${t('arena.tab_lobby')} (${rooms.count})</button>
-    <button role="tab" data-a="tab" data-k="random" aria-selected="${S.tab === 'random'}">${t('arena.tab_random')}</button>
+    <button role="tab" data-a="tab" data-k="class" aria-selected="${S.tab === 'class'}">Trận trên lớp (15')</button>
+    <button role="tab" data-a="tab" data-k="theory" aria-selected="${S.tab === 'theory'}">Kho Lý thuyết (${CM.items.length})</button>
+    ${S.isStu ? html`<button role="tab" data-a="tab" data-k="bot" aria-selected="${S.tab === 'bot'}">${t('arena.bot')}</button>` : ''}
   </div>
-  ${S.tab === 'random' ? html`<div class="card"><h2>${t('arena.tab_random')}</h2><p class="mut">${t('arena.random_soon')}</p><button class="btn pri" data-a="botSetup">${t('arena.bot')}</button></div>` : html`
-  <div class="row" style="flex-wrap:wrap;gap:8px">
-    <button class="btn pri" data-a="soonCreate">${t('arena.create_room')}</button>
-    <button class="btn" data-a="soonJoin">${t('arena.join_code')}</button>
-    <button class="btn" data-a="refresh">${t('arena.refresh')}</button>
-    ${arenaSoundBtn()}
-  </div>
-  ${rooms.count === 0 ? html`<div class="empty"><h3>${t('arena.empty_title')}</h3><p>${t('arena.empty_sub')}</p><div class="row" style="justify-content:center"><button class="btn" data-a="soonCreate">${t('arena.create_now')}</button><button class="btn pri" data-a="botSetup">${t('arena.bot')}</button></div></div>` : ''}
-  `}
+  ${S.tab === 'class' ? renderClassLobby(arenaSoundBtn()) : S.tab === 'theory' ? renderTheoryBank() : html`
   <div class="card mt" id="arenaBotSetup">
     <h2>${t('arena.bot')}</h2>
     <p class="mut sm">${t('arena.bot_note')} · ${t('arena.bot_win_pts', { count: 5 })} · ${t('arena.bot_draw_pts', { count: 2 })} · ${t('arena.bot_loss_pts', { count: 1 })}</p>
@@ -203,8 +216,8 @@ function drawLobby(m) {
       <label class="f"><span>${t('arena.topic')}</span><select data-change="topic">${html`<option value="">${t('arena.topic_ph')}</option>`}${topicOptions()}</select></label>
       <label class="f"><span>${t('arena.qcount')}</span><span class="seg">${[5, 7, 10].map(n => html`<button type="button" data-a="qcount" data-k="${n}" aria-pressed="${S.qcount === n}">${n}</button>`)}</span></label>
     </div>
-    <div class="row mt"><button class="btn pri" data-a="startBot">${t('arena.start')}</button></div>
-  </div>`);
+    <div class="row mt"><button class="btn pri" data-a="startBot">${t('arena.start')}</button>${arenaSoundBtn()}</div>
+  </div>`}`);
 }
 
 /* ---------- Màn hình trận đấu ---------- */
