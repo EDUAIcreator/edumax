@@ -28,6 +28,7 @@ import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
+import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, studentExamOverview } from './exam-ops.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 /* --- Đấu trường (phần 1): Luyện với cá heo — bảng arena_* riêng, điểm đấu
@@ -3683,3 +3684,20 @@ def('qaMute', T, (u, d) => {
 });
 def('qaUnmute', T, (u, d) => { qaVisible(u, d.class_id); run('DELETE FROM collab_mutes WHERE class_id=? AND user_id=?', d.class_id, d.user_id); });
 def('qaMutes', T, (u, d) => { qaVisible(u, d.class_id); return all('SELECT m.*,x.name FROM collab_mutes m JOIN users x ON x.id=m.user_id WHERE m.class_id=? ORDER BY m.created DESC', d.class_id); });
+
+/* ---------- Danh mục "Thi" — Đợt 1: Đợt thi, Lịch thi, Số báo danh (server/exam-ops.mjs) ---------- */
+def('examTerms', T, u => listTerms(u));
+def('saveExamTerm', T, (u, d) => saveTerm(u, d));
+def('cloneExamTerm', T, (u, d) => cloneTerm(u, d));
+def('deleteExamTerm', T, (u, d) => deleteTerm(u, d));
+def('examTermStudents', T, (u, d) => termStudents(u, d));
+def('toggleExamTermStudent', T, (u, d) => toggleTermStudent(u, d));
+def('examTermSessions', T, (u, d) => listTermSessions(u, d));
+def('saveExamTermSession', T, (u, d) => saveTermSession(u, d));
+def('deleteExamTermSession', T, (u, d) => deleteTermSession(u, d));
+def('importExamTermSessions', T, (u, d) => importTermSessions(u, d));
+def('exportExamTermSessions', T, (u, d) => exportTermSessionsXlsx(u, d.term_id));
+def('previewExamSbd', T, (u, d) => previewSbd(u, d));
+def('generateExamSbd', T, (u, d) => generateSbd(u, d));
+def('importExamSbd', T, (u, d) => importSbd(u, d));
+def('myExamSchedule', S, u => studentExamOverview(u));

@@ -35,7 +35,7 @@ const cache = new Map();
  * Đầu mục = các route hash của app (bảng R trong public/js/app.js); thêm
  * route mới ở R thì thêm đầu mục vào đây. NEED_ID: đầu mục chỉ hợp lệ khi
  * có đủ tham số (vd /de phải có id: /de/moi hoặc /de/<id>). --- */
-const HASH_TOP = new Set('hom-nay lop-hoc thu-vien de nhap-word ky-thi vao-thi luyen lam-bai xem-truoc ket-qua chuoi luyen-de bo-de ngan-hang tai-lieu so-cau-sai bang-vang dau-truong tu-luan cho-cham mon-hoc thung-rac gop-y nguoi-dung xem-thu-chuoi duyet-de anh-cho-duyet lich-thi tieu-chi cham danh-gia ho-so nop-lai nop-lai-xem du-an hoi-dap dang-nhap dang-ky'.split(' '));
+const HASH_TOP = new Set('hom-nay lop-hoc thu-vien de nhap-word ky-thi thi vao-thi luyen lam-bai xem-truoc ket-qua chuoi luyen-de bo-de ngan-hang tai-lieu so-cau-sai bang-vang dau-truong tu-luan cho-cham mon-hoc thung-rac gop-y nguoi-dung xem-thu-chuoi duyet-de anh-cho-duyet lich-thi tieu-chi cham danh-gia ho-so nop-lai nop-lai-xem du-an hoi-dap dang-nhap dang-ky'.split(' '));
 const HASH_NEED = { de: 2, luyen: 2, 'lam-bai': 2, 'xem-truoc': 2, 'bo-de': 2, 'ngan-hang': 2, 'nop-lai': 2, 'nop-lai-xem': 2, 'hoi-dap': 2, cham: 3 };
 /* --- Gộp Xếp hạng vào Bảng vàng (ĐỢT 1 lỗi 2, 28/12): /xep-hang không
  * còn là route (đã gỡ khỏi HASH_TOP) mà là alias sang tab Chăm học của

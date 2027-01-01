@@ -8,7 +8,7 @@ import { BELL, notifPageHtml, createPager } from './bell.js'; /* --- Sửa thôn
 const MQ = matchMedia('(max-width: 900px)');
 /* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
    đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
-export const APP_VERSION = '2026.12.28-chuoi3';
+export const APP_VERSION = '2027.01.01-thi1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
@@ -29,12 +29,14 @@ const NAV_T = () => [
   { h: '/ky-thi', icon: 'cal', label: tStr('mobile.ky_thi'), match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') },
 ];
 const MORE_S = () => [
+  ['/thi', 'flag', tStr('nav.my_exam_schedule'), tStr('thi.mobile_sub_s')],
   ['/lop-hoc', 'cls', tStr('mobile.lop_cua_toi'), tStr('mobile.ma_lop_va_bai_duoc_giao')], ['/vao-thi', 'key', tStr('mobile.vao_thi_bang_ma'), tStr('mobile.nhap_ma_6_ky_tu_giao_vien_gui')],
   ['/so-cau-sai', 'redo', tStr('mobile.so_cau_sai'), tStr('mobile.on_lai_cau_da_lam_sai')], ['/tu-luan', 'pen', tStr('mobile.tu_luan'), tStr('mobile.bai_tu_luan_can_nop')],
   ['/du-an', 'users', tStr('collab.du_an_nhom'), tStr('collab.du_an_sub')],
   ['/ket-qua', 'check', tStr('mobile.ket_qua'), tStr('mobile.diem_va_loi_giai_cac_bai_da_nop')], ['/gop-y', 'chat', tStr('mobile.gop_y_phan_mem'), tStr('mobile.gui_gop_y_cho_edumax')],
 ];
 const MORE_T = () => [
+  ['/thi', 'flag', tStr('nav.thi'), tStr('thi.mobile_sub')],
   ['/thu-vien', 'folder', tStr('mobile.de_cua_toi'), tStr('mobile.de_thi_va_file_word')], ['/tu-luan', 'pen', tStr('mobile.tu_luan'), tStr('mobile.bai_tu_luan_cua_lop')],
   ['/du-an', 'users', tStr('collab.du_an_nhom'), tStr('collab.du_an_sub')],
   ['/tai-lieu', 'book', tStr('material.hoc_lieu'), tStr('mobile.tai_lieu_cho_hoc_sinh')], ['/luyen-de', 'bank', tStr('material.ngan_hang_de_chung'), tStr('mobile.de_chia_se_da_duyet')],
