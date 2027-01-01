@@ -448,7 +448,7 @@ export function arenaBotStart(u, d) {
   if (![5, 7, 10].includes(qcount)) throw new E('Số câu phải là 5, 7 hoặc 10.');
   const subjectId = String(d.subject_id || '');
   const grade = Number(d.grade);
-  if (!one('SELECT 1 FROM subjects WHERE id=?', subjectId) || !(grade >= 6 && grade <= 12)) throw new E('Hãy chọn môn và khối.');
+  if (!one('SELECT 1 FROM subjects WHERE id=?', subjectId) || !(grade >= 1 && grade <= 12)) throw new E('Hãy chọn môn và khối.');
   const have = topicCounts().get(subjectId + '|' + grade) || 0;
   if (have < ARENA_MIN_TOPIC) throw new E(`Chủ đề này chưa đủ câu (mới có ${have}/${ARENA_MIN_TOPIC} câu).`, 400, 'arena.topic_too_few', { have });
   const picked = pickArenaQuestions(subjectId, grade, u.id, qcount);

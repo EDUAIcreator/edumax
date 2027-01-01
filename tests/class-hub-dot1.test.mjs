@@ -60,6 +60,9 @@ test('Tích hợp Đợt 1: lớp 0 HS không 1/0, giao 5 thấy 5, nhân bản 
 
   // 1. Lớp 0 HS + 1 bài giao -> done/members phải là 0/0 (không bao giờ 1/0)
   const c0 = (await call('saveClass', { name: '10A0-Trong', grade: 10, year: '2026-2027' }, admCk)).data.id;
+  // Kiểm tra tạo lớp Tiểu học (Khối 1 và Khối 5) hoạt động đầy đủ từ 1-12
+  assert.equal((await call('saveClass', { name: '1A1', grade: 1, year: '2026-2027' }, admCk)).status, 200);
+  assert.equal((await call('saveClass', { name: '5B2', grade: 5, year: '2026-2027' }, admCk)).status, 200);
   const ct0 = await call('createContest', { title: 'Bài lớp 0 HS', class_ids: [c0], sets: [{ exam_id: exId, duration: 15 }], max_attempts: 1, monitor: 'full', reveal: 'after' }, admCk);
   assert.equal(ct0.status, 200, JSON.stringify(ct0.data));
   const det0 = await call('classDetail', { id: c0 }, admCk);

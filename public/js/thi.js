@@ -309,11 +309,11 @@ export async function thiPage(m, a, qs) {
           <label class="f"><span>${t('thi.end_date')}</span><input type="date" name="end_date" value="${tm?.end_date || ''}"></label>
           ${tm ? html`<label class="f"><span>${t('thi.status')}</span><select name="status">${opts([['draft', tStr('thi.st_draft')], ['published', tStr('thi.st_published')], ['ended', tStr('thi.st_ended')]], tm.status)}</select></label>` : ''}
         </div>
-        <div class="f"><span>${t('thi.grades')}</span><div class="row">${[6, 7, 8, 9, 10, 11, 12].map(g => html`<label class="chk" style="margin:0 10px 6px 0"><input type="checkbox" name="g_${g}" ${selGrades.has(g) ? 'checked' : ''}><span>${t('material.khoi')} ${g}</span></label>`)}</div></div>
+        <div class="f"><span>${t('thi.grades')}</span><div class="row">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => html`<label class="chk" style="margin:0 10px 6px 0"><input type="checkbox" name="g_${g}" ${selGrades.has(g) ? 'checked' : ''}><span>${t('material.khoi')} ${g}</span></label>`)}</div></div>
         <div class="f"><span>${t('thi.classes')}</span><div class="kl-students">${activeClasses.map(c => html`<label class="chk"><input type="checkbox" name="c_${c.id}" ${selClasses.has(c.id) ? 'checked' : ''}><span>${c.name}${c.grade ? ' (K' + c.grade + ')' : ''}</span></label>`)}</div></div>`,
       okText: tStr('common.save'),
       ok: async f => {
-        const grades = [6, 7, 8, 9, 10, 11, 12].filter(g => f['g_' + g]);
+        const grades = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter(g => f['g_' + g]);
         const class_ids = activeClasses.filter(c => f['c_' + c.id]).map(c => c.id);
         const r = await api('saveExamTerm', { id: tm?.id, title: f.title, school_year: f.school_year, start_date: f.start_date, end_date: f.end_date, status: f.status || tm?.status || 'draft', grades, class_ids });
         try { sessionStorage.setItem('edumax-thi-term', r.id); } catch { }
@@ -377,7 +377,7 @@ export async function thiPage(m, a, qs) {
           <label class="f"><span>${t('thi.scope_label')}</span><select name="scope" id="sessScopeSel">${opts([['common', tStr('thi.scope_common_sub')], ['class', tStr('thi.scope_class_sub')]], initScope)}</select></label>
         </div>
         <div id="sessCommonBox" style="${initScope === 'class' ? 'display:none' : ''}">
-          <label class="f"><span>${t('thi.col_grade')}</span><select name="grade">${opts([['', tStr('thi.all_grades')], ...[6, 7, 8, 9, 10, 11, 12].map(g => [String(g), tStr('material.khoi') + ' ' + g])], s?.grade ? String(s.grade) : '')}</select></label>
+          <label class="f"><span>${t('thi.col_grade')}</span><select name="grade">${opts([['', tStr('thi.all_grades')], ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => [String(g), tStr('material.khoi') + ' ' + g])], s?.grade ? String(s.grade) : '')}</select></label>
         </div>
         <div id="sessClassBox" style="${initScope === 'class' ? '' : 'display:none'}">
           <div class="f"><span>${t('thi.classes')}</span><div class="sbd-cls-chips">${termCls.map(c => html`<label class="sbd-cls-chip"><input type="checkbox" name="sc_${c.id}" ${selCids.has(c.id) ? 'checked' : ''}><span><b>${c.name}</b></span></label>`)}</div></div>

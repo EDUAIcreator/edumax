@@ -118,7 +118,7 @@ export const opts = (list, v) => list.map(([k, t]) => html`<option value="${k}" 
 /* Nhãn khối lớp theo ngôn ngữ. Label là getter — dịch lúc ĐỌC (sau khi từ
    điển đã tải) nên các chỗ dùng grades (opts, spread, map) không phải đổi.
    Đừng thay bằng mảng chuỗi tĩnh: lúc load module từ điển chưa có. */
-export const grades = [6, 7, 8, 9, 10, 11, 12].map(g => [g, '']);
+export const grades = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => [g, '']);
 grades.forEach(p => { const g = p[0]; Object.defineProperty(p, 1, { enumerable: true, get: () => tStr('core.grade', { grade: g }) }); });
 /* Các map nhãn hiển thị: giá trị là getter để dịch lúc đọc (cùng lý do như
    grades). Khóa (open/soon/closed, mc/tf/...) là dữ liệu, KHÔNG dịch. */

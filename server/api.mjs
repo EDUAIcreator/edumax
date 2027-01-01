@@ -113,7 +113,7 @@ export const vnDate = (t = now()) => new Date(t + 7 * 36e5).toISOString().slice(
 const vnStart = () => Date.parse(vnDate() + 'T00:00:00+07:00');
 const uniq = (n, table) => { let c; do c = code(n); while (one(`SELECT 1 FROM ${table} WHERE code=?`, c)); return c; };
 const subj = id => { if (!id || !one('SELECT 1 FROM subjects WHERE id=?', id)) throw new E('Vui lòng chọn môn học.'); return id; };
-const grd = v => int(v, 6, 12, 'Khối lớp');
+const grd = v => int(v, 1, 12, 'Khối lớp');
 
 /* ---------- Tài khoản ---------- */
 export const pub = u => u && { id: u.id, username: u.username, name: u.name, role: u.role, status: u.status, must: !!u.must_change, lang: u.lang || 'vi', prefs: J(u.prefs) || {}, created: u.created, login_at: u.login_at };

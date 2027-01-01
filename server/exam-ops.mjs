@@ -271,7 +271,7 @@ export function syncTermStudents(termId, classIds, grades = []) {
     JOIN classes c ON c.id=m.class_id
     WHERE m.class_id IN (${cids.map(() => '?').join(',')}) AND m.status='active' AND u.role='student' AND u.status='active'
     ORDER BY c.name, u.name`, ...cids);
-  const gradeSet = new Set((grades || []).map(Number).filter(n => n >= 6 && n <= 12));
+  const gradeSet = new Set((grades || []).map(Number).filter(n => n >= 1 && n <= 12));
   const seen = new Set();
   let added = 0;
   tx(() => {
@@ -298,7 +298,7 @@ export function saveTerm(u, d) {
   const title = String(d.title || '').trim();
   if (!title || title.length > 160) throw new E('Nhập tên đợt thi (tối đa 160 ký tự).');
   const schoolYear = String(d.school_year || '').trim().slice(0, 20);
-  const grades = [...new Set((Array.isArray(d.grades) ? d.grades : []).map(Number).filter(g => g >= 6 && g <= 12))].sort((a, b) => a - b);
+  const grades = [...new Set((Array.isArray(d.grades) ? d.grades : []).map(Number).filter(g => g >= 1 && g <= 12))].sort((a, b) => a - b);
   const allowed = new Set(allowedClassIdsFor(u));
   const classIds = [...new Set((Array.isArray(d.class_ids) ? d.class_ids : []).map(String).filter(id => allowed.has(id)))];
   const startDate = IS_DATE(d.start_date) ? d.start_date : '';

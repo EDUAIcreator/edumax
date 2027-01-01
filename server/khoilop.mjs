@@ -44,10 +44,10 @@ export function validSchoolYear(v) {
     throw new E('Năm học phải dạng 2026–2027 (năm sau hơn năm trước đúng 1).', 400, 'khoilop_year');
   return s;
 }
-const gradeOf = v => (v === null || v === undefined || v === '' ? null : (() => { const n = Number(v); if (!Number.isInteger(n) || n < 6 || n > 12) throw new E('Khối lớp phải từ 6 đến 12 (hoặc để trống cho Khác).', 400, 'khoilop_grade'); return n; })());
+const gradeOf = v => (v === null || v === undefined || v === '' ? null : (() => { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 12) throw new E('Khối lớp phải từ 1 đến 12 (hoặc để trống cho Khác).', 400, 'khoilop_grade'); return n; })());
 /** Khối ghi trong tên lớp ("10A1" → 10, "Lớp 11A2" → 11, "A1" → null). */
 export function nameGradeOf(name) {
-  const m = String(name || '').match(/(?:^|\D)(6|7|8|9|10|11|12)(?!\d)/);
+  const m = String(name || '').match(/(?:^|\D)(10|11|12|[1-9])(?!\d)/);
   return m ? +m[1] : null;
 }
 /** Tên lớp ghi khối khác khối đã chọn → cảnh báo (không tự sửa tên). */

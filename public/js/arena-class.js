@@ -174,7 +174,7 @@ export function renderTheoryBank() {
       <label class="f"><span>Khối</span>
         <select data-change="thFilter" data-k="grade">
           <option value="">Tất cả khối</option>
-          ${[6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}" ${String(C.f.grade) === String(g) ? 'selected' : ''}>Khối ${g}</option>`)}
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}" ${String(C.f.grade) === String(g) ? 'selected' : ''}>Khối ${g}</option>`)}
         </select>
       </label>
       <label class="f"><span>Trò chơi</span>
@@ -559,7 +559,7 @@ export function openCreateMatchModal(m, soundBtn, isTrial = false) {
           <select name="subject_id"><option value="">Tất cả môn</option>${C.subjects.map(s => html`<option value="${s.id}">${s.name}</option>`)}</select>
         </label>
         <label class="f"><span>Khối (tùy chọn)</span>
-          <select name="grade"><option value="">Tất cả khối</option>${[6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}">Khối ${g}</option>`)}</select>
+          <select name="grade"><option value="">Tất cả khối</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}">Khối ${g}</option>`)}</select>
         </label>
       </div>
       <div class="fg">
@@ -616,7 +616,7 @@ export function openAddTheoryModal(onSaved) {
           <select name="subject_id"><option value="">Chung</option>${C.subjects.map(s => html`<option value="${s.id}">${s.name}</option>`)}</select>
         </label>
         <label class="f"><span>Khối</span>
-          <select name="grade">${[10, 11, 12, 6, 7, 8, 9].map(g => html`<option value="${g}">Khối ${g}</option>`)}</select>
+          <select name="grade">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}">Khối ${g}</option>`)}</select>
         </label>
         <label class="f"><span>Mức độ</span>
           <select name="level"><option value="nb">Nhận biết</option><option value="th">Thông hiểu</option><option value="vd">Vận dụng</option></select>

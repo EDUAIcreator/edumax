@@ -107,7 +107,7 @@ export async function classes(m, _, qs) {
   };
   const groupHtml = a => {
     if (!groupByGrade) return html`<div class="${F.view === 'cards' ? 'grid lh-grid' : 'lh-list'}">${a.map(itemHtml)}</div>`;
-    const order = [6, 7, 8, 9, 10, 11, 12, null], groups = order.map(g => [g, a.filter(c => (c.grade ?? null) === g)]).filter(([, xs]) => xs.length);
+    const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, null], groups = order.map(g => [g, a.filter(c => (c.grade ?? null) === g)]).filter(([, xs]) => xs.length);
     return html`${groups.map(([g, xs]) => html`<h3 class="lh-group-h">${gradeLabel(g)} (${xs.length})</h3><div class="${F.view === 'cards' ? 'grid lh-grid' : 'lh-list'}">${xs.map(itemHtml)}</div>`)}`;
   };
   const uniqueGrades = [...new Map(grades.map(([n]) => [String(n), [n, tStr('material.khoi') + ' ' + n]])).values()];

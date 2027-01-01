@@ -39,7 +39,7 @@ export function saveTopic(u, d) {
   if (!name) throw new E('Vui lòng nhập tên chủ đề.');
   if (name.length > 150) throw new E('Tên chủ đề quá dài (tối đa 150 ký tự).');
   const subj = one('SELECT * FROM subjects WHERE id=?', d.subject_id); if (!subj) throw new E('Vui lòng chọn môn học.');
-  const grade = Number(d.grade); if (!Number.isInteger(grade) || grade < 6 || grade > 12) throw new E('Khối lớp phải từ 6 đến 12.');
+  const grade = Number(d.grade); if (!Number.isInteger(grade) || grade < 1 || grade > 12) throw new E('Khối lớp phải từ 1 đến 12.');
   if (d.id) {
     const t = one('SELECT * FROM k_topics WHERE id=?', d.id); if (!t) throw new E('Không tìm thấy chủ đề.');
     needEdit(u, t.owner);
@@ -186,7 +186,7 @@ export function importRecords(u, records, defaultSubjectId, defaultGrade) {
       const subjectId = rec.subject ? subjByName.get(fold(rec.subject)) : defaultSubjectId;
       if (!subjectId) { errors.push(`Dòng ${rec.line}: môn “${rec.subject || ''}” chưa có trong danh mục.`); continue; }
       const grade = rec.grade ? Number(String(rec.grade).replace(',', '.')) : defaultGrade;
-      if (!Number.isInteger(grade) || grade < 6 || grade > 12) { errors.push(`Dòng ${rec.line}: khối “${rec.grade || ''}” không hợp lệ (6–12).`); continue; }
+      if (!Number.isInteger(grade) || grade < 1 || grade > 12) { errors.push(`Dòng ${rec.line}: khối “${rec.grade || ''}” không hợp lệ (1–12).`); continue; }
       if (!rec.topic) { errors.push(`Dòng ${rec.line}: thiếu chủ đề.`); continue; }
       const exT = all('SELECT * FROM k_topics WHERE subject_id=? AND grade=?', subjectId, grade).find(t => fold(t.name) === fold(rec.topic));
       if (exT && !canEdit(u, exT.owner)) { errors.push(`Dòng ${rec.line}: chủ đề “${rec.topic}” do giáo viên khác tạo, bạn không thêm yêu cầu vào được.`); continue; }

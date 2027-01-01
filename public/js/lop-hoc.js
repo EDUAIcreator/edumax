@@ -51,7 +51,7 @@ export const schoolYearOf = c => {
 /* Khối ghi trong tên lớp ("10A1" → 10, "A1" → null) — dùng cho cảnh báo
  *  tên/khối lệch (tính năng 1): chỉ cảnh báo, không tự sửa tên. */
 export const nameGradeOf = name => {
-  const m = String(name || '').match(/(?:^|\D)(6|7|8|9|10|11|12)(?!\d)/);
+  const m = String(name || '').match(/(?:^|\D)(10|11|12|[1-9])(?!\d)/);
   return m ? +m[1] : null;
 };
 export const nameGradeMismatch = (name, grade) => { const g = nameGradeOf(name); return grade !== null && grade !== undefined && grade !== '' && g !== null && g !== +grade; };

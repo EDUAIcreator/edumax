@@ -292,7 +292,7 @@ function openNewsModal(item, classes, onSaved) {
           </select>
         </label>
         <label class="f"><span>Khối (nếu chọn Theo khối)</span>
-          <select name="grade">${[10, 11, 12, 6, 7, 8, 9].map(g => html`<option value="${g}" ${Number(item?.grade || 10) === g ? 'selected' : ''}>Khối ${g}</option>`)}</select>
+          <select name="grade">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}" ${Number(item?.grade || 10) === g ? 'selected' : ''}>Khối ${g}</option>`)}</select>
         </label>
       </div>
       <div id="nmClassBox" class="mt">
@@ -390,7 +390,7 @@ function openEventModal(ev, classes, onSaved) {
           </select>
         </label>
         <label class="f"><span>Khối</span>
-          <select name="grade">${[10, 11, 12, 6, 7, 8, 9].map(g => html`<option value="${g}" ${Number(ev?.grade || 10) === g ? 'selected' : ''}>Khối ${g}</option>`)}</select>
+          <select name="grade">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(g => html`<option value="${g}" ${Number(ev?.grade || 10) === g ? 'selected' : ''}>Khối ${g}</option>`)}</select>
         </label>
       </div>
       <div class="row mt" style="gap:10px;flex-wrap:wrap">
