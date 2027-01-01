@@ -379,7 +379,8 @@ export function boardData(period, selfId) {
   const from = p === 'week' ? weekMonday(day) : p === 'month' ? day.slice(0, 8) + '01' : null;
   let rows = [];
   if (!globalPublicOff()) {
-    rows = all(`SELECT u.id user_id, u.name, pr.avatar, coalesce(SUM(l.points),0) pts
+    rows = all(`SELECT u.id user_id, u.name, pr.avatar, coalesce(SUM(l.points),0) pts,
+      (SELECT group_concat(cn, ', ') FROM (SELECT DISTINCT c.name cn FROM members mb JOIN classes c ON c.id=mb.class_id WHERE mb.user_id=u.id AND mb.status='active' AND c.archived=0 ORDER BY c.name)) class_name
       FROM users u
       LEFT JOIN golden_profiles pr ON pr.user_id=u.id
       LEFT JOIN golden_ledger l ON l.user_id=u.id ${from ? 'AND l.day>=?' : ''}
@@ -388,8 +389,8 @@ export function boardData(period, selfId) {
       GROUP BY u.id HAVING pts>0 ORDER BY pts DESC, u.name ASC`, ...(from ? [from] : []));
   }
   // Bằng điểm thì đồng hạng: hạng = 1 + số người có điểm cao hơn (1, 2, 2, 4).
-  // Hiển thị Họ và tên thật của học sinh (không hiển thị tên tài khoản/username), công khai luôn.
-  const ranked = rows.map(r => ({ rank: 1 + rows.filter(x => x.pts > r.pts).length, name: r.name, nickname: r.name, avatar: r.avatar || defaultAvatar(r.user_id), frame: frameFor(totalOf(r.user_id)), points: r.pts }));
+  // Hiển thị Họ và tên thật + tên lớp của học sinh (không hiển thị tên tài khoản/username), công khai luôn.
+  const ranked = rows.map(r => ({ rank: 1 + rows.filter(x => x.pts > r.pts).length, name: r.name, nickname: r.name, className: r.class_name || '', avatar: r.avatar || defaultAvatar(r.user_id), frame: frameFor(totalOf(r.user_id)), points: r.pts }));
   let me = null;
   if (selfId && one('SELECT role FROM users WHERE id=?', selfId)?.role === 'student') {
     const mine = boardPoints(selfId, from);

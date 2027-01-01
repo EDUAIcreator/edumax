@@ -243,7 +243,7 @@ const GOLD_TABS = role => [
   ...(role === 'a' ? [['quan-tri', tStr('golden.admin_tab')]] : []),
 ];
 function boardRow(r) {
-  return html`<li class="gold-row ${r.rank <= 3 ? 'm' + r.rank : ''}">${rankHtml(r.rank)}<span class="gold-av-img" style="--ring:${r.frame.color}">${avatarSvg(r.avatar, r.frame.color)}</span><span class="gold-nick" lang="vi">${r.name || r.nickname}</span>${r.frame.tier ? html`<span class="gold-frame" style="--fc:${r.frame.color}">Khung ${r.frame.label}</span>` : ''}<b class="gold-pts">${t('golden.school_total_points', { points: r.points })}</b></li>`;
+  return html`<li class="gold-row ${r.rank <= 3 ? 'm' + r.rank : ''}">${rankHtml(r.rank)}<span class="gold-av-img" style="--ring:${r.frame.color}">${avatarSvg(r.avatar, r.frame.color)}</span><span class="gold-nick" lang="vi"><b>${r.name || r.nickname}</b>${r.className ? html`<small class="mut" style="display:block;font-weight:400">${r.className}</small>` : ''}</span>${r.frame.tier ? html`<span class="gold-frame" style="--fc:${r.frame.color}">Khung ${r.frame.label}</span>` : ''}<b class="gold-pts">${t('golden.school_total_points', { points: r.points })}</b></li>`;
 }
 function adminSection(rates, reports, globalOff) {
   return html`<div class="card"><h2>${t('golden.admin_board')}</h2>
@@ -415,7 +415,7 @@ export async function guestHome(m) {
   put(m, html`<div class="guest">
     <header class="guest-top"><a class="logo" href="#/"><img src="/logo.png" alt="" width="44" height="44"><span>EduMax<small>${t('app.tagline')}</small></span></a><nav class="guest-nav" aria-label="Tài khoản"><a class="btn" href="#/dang-nhap">${t('auth.login.submit')}</a><a class="btn pri" href="#/dang-ky">${t('golden.register_btn')}</a></nav></header>
     <section class="guest-hero"><h1>${t('golden.hero_title')}</h1><p class="mut">${t('golden.hero_sub')}</p><div class="row" style="flex-wrap:wrap;gap:8px"><a class="btn pri" href="#/dang-nhap">${t('auth.login.submit')}</a><a class="btn" href="#/dang-ky">${t('auth.login.register_link')}</a></div></section>
-    <section class="guest-board card" aria-label="Bảng vàng người học"><h2>${t('golden.board_title')}</h2><p class="mut">Vinh danh các học sinh tích cực và có kết quả học tập tốt nhất (hiển thị họ tên học sinh, không hiện tên tài khoản).</p>
+    <section class="guest-board card" aria-label="Bảng vàng người học"><h2>${t('golden.board_title')}</h2><p class="mut">Vinh danh các học sinh tích cực và có kết quả học tập tốt nhất (hiển thị họ tên và lớp của học sinh, không hiện tên tài khoản).</p>
       ${!b ? html`<p class="mut">${t('golden.load_fail')}</p>`
       : b.disabled ? html`<p class="mut">${t('golden.board_off_short')}</p>`
       : html`${b.top.length ? html`<ol class="gold-list">${b.top.map(boardRow)}</ol><p class="mut sm">Top ${b.top.length} trong ${b.total} học sinh dẫn đầu${isAll ? ' toàn thời gian' : ' tuần này'}.</p>` : html`<p class="mut">Chưa có học sinh nào có điểm trong kỳ này.</p>`}

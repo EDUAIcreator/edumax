@@ -176,6 +176,6 @@ test('máy chủ: API contest cho bảng tiêu chí + publishBulkBatch khi assig
   const gbRes = await fetch(B + '/api/golden-board?period=week');
   assert.equal(gbRes.status, 200);
   const gb = await gbRes.json();
-  assert.ok(gb.top.some(r => r.name === 'Trần Gia Bảo'), 'bảng xếp hạng công khai phải hiện tên thật học sinh');
+  assert.ok(gb.top.some(r => r.name === 'Trần Gia Bảo' && r.className === 'Lớp 10A1'), 'bảng xếp hạng công khai phải hiện tên thật và tên lớp học sinh');
   assert.ok(!JSON.stringify(gb).includes(row0.username), 'bảng xếp hạng công khai không được lộ tên tài khoản (username)');
 });
