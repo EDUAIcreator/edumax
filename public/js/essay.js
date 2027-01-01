@@ -57,6 +57,57 @@ function subBase(base) {
   }
   return out;
 }
+/** Phát hiện các ý a), b), c), d) trong đề câu tự luận. */
+export function detectSubParts(questionText) {
+  const out = [];
+  for (const m of String(questionText ?? '').matchAll(/(?:^|\n)\s*([a-f])\)\s+([^\n]+)/g)) {
+    out.push({ key: m[1], label: `${m[1]})`, text: m[2].trim().slice(0, 80) });
+  }
+  return out.length >= 2 ? out : [];
+}
+
+/** Gõ nhanh công thức (kích hoạt khi bấm Space, bỏ qua khi đang gõ dấu Telex/VNI).
+ *  Trả { start, end, from, to } hoặc null. */
+export function quickShortcut(text, pos, kb) {
+  const before = String(text ?? '').slice(0, pos);
+  // Chỉ xử lý ngay trước con trỏ khi vừa gõ dấu cách
+  if (!before.endsWith(' ')) return null;
+  const wordM = /(\S+) $/.exec(before);
+  if (!wordM) return null;
+  const w = wordM[1], start = pos - w.length - 1, end = pos - 1;
+  if (w.includes('$')) return null;
+  // Hóa học: H2O, H2SO4, SO42- (CHỈ khi đang ở môn Hóa)
+  if (kb === 'chem') {
+    const ch = chemUnicode(w);
+    if (ch) return { start, end, from: w, to: ch };
+    return null;
+  }
+  if (kb === 'cs') return null;
+  // Căn: sqrt hoặc sqrt(x)
+  const sq = /^sqrt(?:\(([^()]+)\))?$/i.exec(w);
+  if (sq) return { start, end, from: w, to: sq[1] ? `$\\sqrt{${sq[1]}}$` : '$\\sqrt{}$' };
+  // Lũy thừa: x^2, 10^-3, a^n
+  const pw = /^([a-zA-Z0-9]+)\^([a-zA-Z0-9+-]+)$/.exec(w);
+  if (pw) return { start, end, from: w, to: `$${pw[1]}^{${pw[2]}}$` };
+  // Phân số đơn giản: 1/2, a/b (tránh ngày tháng 10/05/2011 hoặc đơn vị m/s)
+  const fr = /^(\d+|[a-zA-Z])\/(\d+|[a-zA-Z])$/.exec(w);
+  if (fr && !/^(m|km|cm|mm|g|kg|l|mol|h|s)$/i.test(fr[1])) {
+    return { start, end, from: w, to: `$\\frac{${fr[1]}}{${fr[2]}}$` };
+  }
+  return null;
+}
+
+/** Kiểm tra bài lập trình chỉ chứa khung mẫu chưa điền (không tính là đã làm). */
+export function isEmptyTemplate(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return true;
+  const stripped = s
+    .replace(/```[a-zA-Z0-9+#-]*\s*```/g, '')
+    .replace(/\b(?:if\s*:|def\s*\(\)\s*:|for\s+i\s+in\s+range\(\)\s*:|print\(\s*\))/g, '')
+    .trim();
+  return stripped.length === 0;
+}
+
 /** Tìm công thức Hóa ngay trước vị trí con trỏ. Trả {start,end,from,to} hoặc null. */
 export function chemSuggest(text, pos) {
   const before = String(text ?? '').slice(0, pos);
@@ -94,15 +145,17 @@ export const KEYBOARDS = {
     B('essay.kb_pow', 'x²', '$x^{|}$'), B('essay.kb_sub', 'x₁', '$x_{|}$'),
     B('essay.kb_int', '∫', '$\\int_{|}^{}$'), B('essay.kb_lim', 'lim', '$\\lim_{x \\to |}$'),
     B('essay.kb_vec', null, '$\\vec{|}$'), B('essay.kb_sys', null, '$\\left\\{\\begin{aligned}|\\\\ \\\\ \\end{aligned}\\right.$'),
+    B(null, '[Ma trận]', '$\\begin{pmatrix}| & \\\\ & \\end{pmatrix}$'),
     B('essay.kb_angle', '∠', '$\\angle$'),
-    B(null, '≤', '≤'), B(null, '≥', '≥'), B(null, '≠', '≠'), B(null, '∈', '∈'), B(null, '⇒', '⇒'), B(null, '⇔', '⇔'),
+    B(null, '≤', '≤'), B(null, '≥', '≥'), B(null, '≠', '≠'), B(null, '∈', '∈'), B(null, '⊂', '⊂'), B(null, '∪', '∪'), B(null, '∩', '∩'), B(null, '⇒', '⇒'), B(null, '⇔', '⇔'),
   ],
   physics: [
     B('essay.kb_vec', null, '$\\vec{|}$'), B('essay.kb_sub', 'x₁', '$x_{|}$'),
     B('essay.kb_pow10', '×10ⁿ', '$\\times 10^{|}$'),
+    B(null, 'Δ', 'Δ'), B(null, 'λ', 'λ'), B(null, 'ω', 'ω'), B(null, 'Ω', ' Ω'),
     B(null, 'm/s', ' m/s'), B(null, 'm/s²', ' m/s²'), B(null, 'kg', ' kg'), B(null, 'N', ' N'),
-    B(null, 'J', ' J'), B(null, 'W', ' W'), B(null, 'Pa', ' Pa'), B(null, 'Ω', ' Ω'),
-    B(null, 'Δ', 'Δ'), B(null, 'λ', 'λ'), B(null, 'ω', 'ω'), B(null, 'μ', 'μ'), B(null, 'φ', 'φ'),
+    B(null, 'J', ' J'), B(null, 'W', ' W'), B(null, 'Pa', ' Pa'),
+    B(null, 'μ', 'μ'), B(null, 'φ', 'φ'), B(null, 'Đồng vị', '$_{Z}^{A}\\text{|}$'),
   ],
   chem: [
     B('essay.kb_sub2', null, { fn: 'sub' }),
@@ -545,28 +598,57 @@ export function mountEssayBox(el, opts) {
     d.addEventListener('close', () => d.remove());
   };
 
-  /* --- Vẽ khung --- */
+  /* --- Vẽ khung (chia ý a/b/c, thanh 7 nút hay dùng + Thêm, gõ nhanh có Hoàn tác) --- */
+  const subParts = detectSubParts(opts.questionText || '');
+  const subPartsHtml = subParts.length ? `<div class="row mb" style="gap:6px;flex-wrap:wrap"><span class="mut sm">Chèn nhanh ý:</span>${subParts.map(sp => `<button type="button" class="btn min" data-subpart="${escA(sp.key)}">Ý ${escA(sp.label)}</button>`).join('')}</div>` : '';
   const subjSel = opts.subject ? '' : `<label class="f" style="max-width:260px"><span>${escA(t('essay.kb_subject'))}</span><select data-subj>${KB_SUBJECTS.map(([k, kk]) => `<option value="${k}" ${k === kb ? 'selected' : ''}>${escA(t(kk))}</option>`).join('')}</select></label>`;
   ui.innerHTML = `
+    ${subPartsHtml}
     <div class="essay-kb" role="toolbar" aria-label="${escA(t('essay.kb_label'))}">${subjSel}<div class="kb-row"></div></div>
     <div class="chem-sug" hidden><span>${escA(t('essay.chem_suggest'))} <b></b></span> <button type="button">${escA(t('essay.chem_apply'))}</button></div>
+    <div class="quick-undo" hidden><span class="mut sm">Đã đổi nhanh công thức.</span> <button type="button" class="btn min" data-qundo>Hoàn tác</button></div>
     <div class="essay-prev" aria-live="polite"><span class="mut">${escA(t('essay.preview_empty'))}</span></div>
     <div class="ph-row"><button type="button" class="btn min" data-phbtn="cam">${escA(t('essay.photo_cam'))}</button><button type="button" class="btn min" data-phbtn="lib">${escA(t('essay.photo_lib'))}</button><button type="button" class="btn min" data-phbtn="draw">${escA(t('essay.draw_title'))}</button><span class="mut sm grow">${escA(t('essay.photo_note'))}</span></div>
     <div class="ph-strip"></div>
     <input type="file" accept="image/*" capture="environment" hidden data-cam><input type="file" accept="image/*" multiple hidden data-lib>`;
+  let kbExpanded = false;
+  const syncCodeStyle = () => { ta.classList.toggle('essay-code', kb === 'cs'); };
+  syncCodeStyle();
   const drawKb = () => {
     const row = ui.querySelector('.kb-row'); row.innerHTML = '';
-    for (const b of KEYBOARDS[kb]) {
+    const list = KEYBOARDS[kb] || KEYBOARDS.general;
+    const shown = kbExpanded ? list : list.slice(0, 7);
+    for (const b of shown) {
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'kb';
       btn.textContent = b.k ? t(b.k) : (b.label ?? '');
       btn.addEventListener('click', ev => { ev.preventDefault(); if (locked) return; applyBtn(b); });
       row.appendChild(btn);
     }
+    if (list.length > 7) {
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'kb kb-more';
+      more.textContent = kbExpanded ? 'Thu gọn ▴' : `Thêm (${list.length - 7}) ▾`;
+      more.addEventListener('click', ev => { ev.preventDefault(); kbExpanded = !kbExpanded; drawKb(); });
+      row.appendChild(more);
+    }
   };
   drawKb();
+  ui.querySelectorAll('[data-subpart]').forEach(btn => btn.addEventListener('click', ev => {
+    ev.preventDefault(); if (locked) return;
+    const tagStr = `${btn.dataset.subpart}) `;
+    if (!ta.value.includes(tagStr)) {
+      const pre = ta.value && !ta.value.endsWith('\n') ? '\n' : '';
+      const r = insertAt(ta.value, ta.value.length, ta.value.length, pre + tagStr + '|');
+      ta.value = r.text; ta.selectionStart = ta.selectionEnd = r.start;
+    } else {
+      const idx = ta.value.indexOf(tagStr) + tagStr.length;
+      ta.selectionStart = ta.selectionEnd = idx;
+    }
+    ta.focus(); emitText(); schedulePreview();
+  }));
   const subj = ui.querySelector('[data-subj]');
-  if (subj) subj.addEventListener('change', () => { kb = subj.value; drawKb(); checkChem(); });
+  if (subj) subj.addEventListener('change', () => { kb = subj.value; kbExpanded = false; syncCodeStyle(); drawKb(); checkChem(); });
   const cam = ui.querySelector('[data-cam]'), lib = ui.querySelector('[data-lib]');
   ui.querySelector('[data-phbtn="cam"]').addEventListener('click', () => { if (!locked) cam.click(); });
   ui.querySelector('[data-phbtn="lib"]').addEventListener('click', () => { if (!locked) lib.click(); });
@@ -574,14 +656,49 @@ export function mountEssayBox(el, opts) {
   cam.addEventListener('change', () => { addFiles(cam.files); cam.value = ''; });
   lib.addEventListener('change', () => { addFiles(lib.files); lib.value = ''; });
 
-  /* --- Gõ chữ: Tab trong khối mã thụt 2 khoảng, xem trước, gợi ý Hóa --- */
-  ta.addEventListener('input', () => { emitText(); schedulePreview(); checkChem(); });
+  /* --- Gõ chữ: bảo vệ IME tiếng Việt (Telex/VNI), gõ nhanh có Hoàn tác, Tab & tự thụt dòng --- */
+  let composing = false, lastQuick = null;
+  const quEl = ui.querySelector('.quick-undo');
+  const quBtn = ui.querySelector('[data-qundo]');
+  if (quBtn) quBtn.addEventListener('click', () => {
+    if (!lastQuick) return;
+    ta.value = lastQuick.prevText; ta.selectionStart = ta.selectionEnd = lastQuick.prevPos;
+    lastQuick = null; if (quEl) quEl.hidden = true;
+    ta.focus(); emitText(); schedulePreview();
+  });
+  ta.addEventListener('compositionstart', () => { composing = true; });
+  ta.addEventListener('compositionend', () => { composing = false; });
+  ta.addEventListener('input', () => {
+    if (!composing && !locked) {
+      const pos = ta.selectionStart;
+      const qr = quickShortcut(ta.value, pos, kb);
+      if (qr) {
+        lastQuick = { prevText: ta.value, prevPos: pos };
+        ta.value = ta.value.slice(0, qr.start) + qr.to + ta.value.slice(qr.end);
+        const np = qr.start + qr.to.length + 1;
+        ta.selectionStart = ta.selectionEnd = np;
+        if (quEl) quEl.hidden = false;
+      }
+    }
+    emitText(); schedulePreview(); checkChem();
+  });
   ta.addEventListener('keydown', e => {
-    if (e.key === 'Tab' && kb === 'cs') {
+    if (e.key === 'Tab' && (kb === 'cs' || ((ta.value.slice(0, ta.selectionStart).match(/```/g) || []).length % 2 === 1))) {
+      e.preventDefault();
+      const r = insertAt(ta.value, ta.selectionStart, ta.selectionEnd, '  ');
+      ta.value = r.text; ta.selectionStart = ta.selectionEnd = r.start;
+      emitText(); schedulePreview();
+    } else if (e.key === 'Enter' && kb === 'cs' && !composing) {
       const v = ta.value, s = ta.selectionStart;
-      const before = v.slice(0, s);
-      const fence = (before.match(/```/g) || []).length % 2 === 1;
-      if (fence) { e.preventDefault(); const r = insertAt(v, s, ta.selectionEnd, '  '); ta.value = r.text; ta.selectionStart = ta.selectionEnd = r.start; emitText(); schedulePreview(); }
+      const lineStart = v.lastIndexOf('\n', s - 1) + 1;
+      const curLine = v.slice(lineStart, s);
+      const indent = (/^\s*/.exec(curLine)?.[0] || '') + (/[:{]\s*$/.test(curLine) ? '  ' : '');
+      if (indent) {
+        e.preventDefault();
+        const r = insertAt(v, s, ta.selectionEnd, '\n' + indent);
+        ta.value = r.text; ta.selectionStart = ta.selectionEnd = r.start;
+        emitText(); schedulePreview();
+      }
     }
   });
   const onOnline = () => { for (const p of photos.filter(x => x.state === 'queued' || x.state === 'error')) tryUpload(p); };

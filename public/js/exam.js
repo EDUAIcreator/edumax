@@ -4,7 +4,7 @@ import * as LD from './lamde.js';
 /* --- Chuỗi học tập (phần 3): ăn mừng khi vừa hoàn thành, mỗi ngày một lần,
    chỉ khi học sinh xem điểm sau khi nộp. Không chạy trong lúc làm bài. --- */
 import { showCelebration } from './streak-ui.js';
-import { mountEssayBox, graceDecision } from './essay.js';
+import { mountEssayBox, graceDecision, isEmptyTemplate, KEYBOARDS, subjectFor, insertAt, PUNNETT } from './essay.js';
 import { APP_VERSION } from './mobile.js';
 const AL = 'ABCDEFGH', id8 = () => (crypto.randomUUID ? crypto.randomUUID() : 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12)); const GO = h => location.hash = h;
 /* --- Chia đề thành 4 phần theo loại câu (Chloe 21:51): thứ tự phần I → IV. --- */
@@ -59,17 +59,94 @@ async function edit(m, D, ui) {
       const snap = JSON.stringify(Q); const r = await api('saveExam', { ...D, title: D.title || (quiet ? tStr('examedit.untitled') : ''), status }); D.id = r.id; D.updated = r.updated; D.status = status; if (JSON.stringify(Q) === snap) { dirty = false; put($('#dirty'), tStr('examedit.saved_at', { time: fmtTime(new Date()) })); } if (!quiet) { toast(status === 'ready' ? tStr('examedit.saved_ready') : tStr('examedit.saved_draft')); dirty = false; onLeave(null); GO('#/de/' + r.id); }
     } finally { saving = false; }
   };
-  let edMode = 'edit';
+  let edMode = 'edit', edKb = subjectFor(subs.find(s => s.id === D.subject_id)?.name || ''), activeInp = null;
   const drawPrev = () => { const el = $('#edPrev'); if (el) put(el, Q.length ? Q.map(keyed) : empty(tStr('examedit.empty_exam'), tStr('examedit.empty_exam_hint'))); };
   const setEdMode = mode => { edMode = mode; $$('[data-a="edMode"]').forEach(x => x.setAttribute('aria-pressed', x.dataset.k === mode)); const ew = $('#edWriteWrap'), ep = $('#edPrevWrap'); if (ew) ew.hidden = mode === 'preview'; if (ep) ep.hidden = mode !== 'preview'; if (mode === 'preview') drawPrev(); };
   const warnCount = () => Q.filter(q => issues(q).length || q.warn?.length).length;
-  put(m, html`${head(ui.title, ui.note, html`<button class="btn" data-a="paste">${t('examedit.paste_many')}</button>`, ui.crumb)}${ui.banner}<div class="row sp mb" style="flex-wrap:wrap;gap:8px"><div class="row" style="gap:8px">${seg([['edit', 'Soạn đề'], ['preview', 'Xem trước']], edMode, 'edMode')}${ui.rawText ? html`<button type="button" class="btn min" id="rawTogBtn" data-a="toggleRaw" aria-pressed="${showRaw}">${showRaw ? 'Ẩn bản gốc Word' : 'Đối chiếu bản gốc Word'}</button>` : ''}${ui.rawText && warnCount() ? html`<button type="button" class="btn min" id="warnFltBtn" data-a="toggleWarn" aria-pressed="${onlyWarn}">Chỉ câu nghi lỗi (${warnCount()})</button>` : ''}</div><span class="mut sm">Chuyển qua lại Soạn &amp; Xem trước bất cứ lúc nào</span></div><div id="edPrevWrap" hidden><div id="edPrev"></div></div><div id="edWriteWrap" class="${showRaw ? 'ed-split' : ''}">${ui.rawText ? html`<aside class="card ed-raw" id="edRawPane" ${showRaw ? '' : 'hidden'}><div class="row sp mb"><h3>Bản gốc từ file Word</h3><button type="button" class="ic" data-a="toggleRaw" aria-label="Đóng">${ic('x')}</button></div><pre class="ed-raw-pre">${ui.rawText}</pre></aside>` : ''}<div class="cols"><div><div class="card"><label class="f"><span>${t('examedit.exam_title')}</span><input data-input="meta" data-f="title" value="${D.title}" maxlength="200" placeholder="${t('examedit.title_ph')}"></label><div class="fg"><label class="f"><span>${t('examedit.subject')}</span><select data-change="meta" data-f="subject_id">${opts([['', tStr('examedit.choose_subject')], ...subs.filter(s => s.active || s.id === D.subject_id).map(s => [s.id, s.name])], D.subject_id)}</select></label><label class="f"><span>${t('examedit.grade')}</span><select data-change="meta" data-f="grade">${opts(grades, D.grade)}</select></label><label class="f"><span>${t('examedit.duration')}</span><input type="number" min="1" max="600" data-input="meta" data-f="duration" value="${D.duration}"></label><label class="f"><span>${t('examedit.folder')}</span><select data-change="meta" data-f="folder_id">${opts([['', tStr('examedit.root_folder')], ...lib.folders.map(f => [f.id, f.name])], D.folder_id)}</select></label></div>${!D.id && !ui.banner ? html`<p class="lab">${t('examedit.start_template')}</p><div class="row"><button class="btn min" data-a="tpl" data-k="mc">${t('examedit.tpl_mc')}</button><button class="btn min" data-a="tpl" data-k="mc,tf,short">${t('examedit.tpl_3types')}</button><button class="btn min" data-a="tpl" data-k="essay">${t('examedit.tpl_essay')}</button><button class="btn min" data-a="tpl" data-k="mc,essay">${t('examedit.tpl_mc_essay')}</button></div>` : ''}</div><div id="qs"></div><p class="lab">${t('examedit.add_q')}</p><div class="row mb">${Object.entries(TYPE).map(([k, t]) => html`<button class="btn" data-a="add" data-k="${k}">${ic('plus')}${t}</button>`)}</div><p class="mut sm">${t('examedit.tip_formula')}</p></div><aside class="stick"><div class="card"><h2>${t('examedit.points_by_group')}</h2><p class="mut sm">${t('examedit.points_help')}</p><div id="grp"></div><div id="sum"></div><button class="btn min mt" data-a="sug">${t('examedit.use_suggested')}</button></div><div class="card" id="map"></div></aside></div></div><div class="bar"><span id="dirty" class="mut sm grow">${dirty ? tStr('examedit.unsaved') : ''}</span><a class="btn" href="${D.id ? '#/de/' + D.id : '#/thu-vien'}">${t('common.cancel')}</a><button class="btn" data-a="draft">${t('examedit.save_draft')}</button><button class="btn pri" data-a="ready">${t('examedit.save_ready')}</button></div>`); list(); side();
+  const insertIntoActive = sn => {
+    const inp = (activeInp && activeInp.isConnected) ? activeInp : $('#qs textarea');
+    if (!inp) { toast('Hãy chạm vào ô đề bài, phương án, lời giải hoặc hướng dẫn chấm trước.', true); return; }
+    const r = insertAt(inp.value, inp.selectionStart ?? inp.value.length, inp.selectionEnd ?? inp.value.length, sn);
+    inp.value = r.text; inp.selectionStart = inp.selectionEnd = r.start;
+    inp.focus(); inp.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const openVisualFormula = () => {
+    modal({
+      title: 'Chèn công thức / bảng / mã (không cần biết LaTeX)',
+      wide: true,
+      okText: 'Chèn vào ô đang soạn',
+      body: html`
+        <label class="f"><span>Chọn loại</span>
+          <select name="kind" id="vfKind">
+            <option value="frac">Phân số (tử / mẫu)</option>
+            <option value="sqrt">Căn bậc 2 / bậc n</option>
+            <option value="int">Tích phân</option>
+            <option value="sys">Hệ phương trình 2 ẩn</option>
+            <option value="arrow">Mũi tên phản ứng có điều kiện (Hóa)</option>
+            <option value="code">Khối mã lập trình (Python / C++ / SQL / HTML)</option>
+            <option value="table">Bảng số liệu</option>
+          </select>
+        </label>
+        <div id="vfFields">
+          <div class="fg"><label class="f"><span>Tử số</span><input name="a" value="a"></label><label class="f"><span>Mẫu số</span><input name="b" value="b"></label></div>
+        </div>`,
+      ok: d => {
+        const k = d.kind;
+        if (k === 'frac') insertIntoActive(`$\\frac{${d.a || 'a'}}{${d.b || 'b'}}$`);
+        else if (k === 'sqrt') insertIntoActive(d.b ? `$\\sqrt[${d.b}]{${d.a || 'x'}}$` : `$\\sqrt{${d.a || 'x'}}$`);
+        else if (k === 'int') insertIntoActive(`$\\int_{${d.a || '0'}}^{${d.b || '1'}} ${d.c || 'f(x)\\,dx'}$`);
+        else if (k === 'sys') insertIntoActive(`$\\left\\{\\begin{aligned}${d.a || 'x + y = 3'} \\\\ ${d.b || 'x - y = 1'}\\end{aligned}\\right.$`);
+        else if (k === 'arrow') insertIntoActive(`$\\xrightarrow{${d.a || 't^\\circ, xt'}}$`);
+        else if (k === 'code') insertIntoActive(`\n\`\`\`${d.a || 'python'}\n${d.b || 'print("Hello")'}\n\`\`\`\n`);
+        else if (k === 'table') {
+          const rows = Math.max(2, Math.min(8, +d.a || 2)), cols = Math.max(2, Math.min(6, +d.b || 3));
+          const hdr = '| ' + Array.from({ length: cols }, (_, i) => `Cột ${i + 1}`).join(' | ') + ' |';
+          const sep = '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |';
+          const body = Array.from({ length: rows - 1 }, () => '| ' + Array.from({ length: cols }, () => '…').join(' | ') + ' |').join('\n');
+          insertIntoActive(`\n${hdr}\n${sep}\n${body}\n`);
+        }
+      }
+    });
+    const sel = $('#vfKind'), box = $('#vfFields');
+    if (sel && box) sel.onchange = () => {
+      const k = sel.value;
+      if (k === 'frac') put(box, html`<div class="fg"><label class="f"><span>Tử số</span><input name="a" value="a"></label><label class="f"><span>Mẫu số</span><input name="b" value="b"></label></div>`);
+      else if (k === 'sqrt') put(box, html`<div class="fg"><label class="f"><span>Biểu thức dưới căn</span><input name="a" value="x"></label><label class="f"><span>Bậc căn (để trống = căn bậc 2)</span><input name="b" placeholder="vd 3"></label></div>`);
+      else if (k === 'int') put(box, html`<div class="fg"><label class="f"><span>Cận dưới</span><input name="a" value="0"></label><label class="f"><span>Cận trên</span><input name="b" value="2"></label><label class="f"><span>Biểu thức</span><input name="c" value="3x^2\\,dx"></label></div>`);
+      else if (k === 'sys') put(box, html`<label class="f"><span>Phương trình 1</span><input name="a" value="2x + y = 5"></label><label class="f"><span>Phương trình 2</span><input name="b" value="x - y = 1"></label>`);
+      else if (k === 'arrow') put(box, html`<label class="f"><span>Điều kiện trên mũi tên</span><input name="a" value="t^\\circ, xt"></label>`);
+      else if (k === 'code') put(box, html`<label class="f"><span>Ngôn ngữ</span><select name="a"><option value="python">Python</option><option value="cpp">C++</option><option value="sql">SQL</option><option value="html">HTML</option></select></label><label class="f"><span>Đoạn mã</span><textarea name="b" rows="4" class="essay-code">s = 0\nfor i in range(1, 5):\n    s += i\nprint(s)</textarea></label>`);
+      else if (k === 'table') put(box, html`<div class="fg"><label class="f"><span>Số hàng (2–8)</span><input type="number" name="a" min="2" max="8" value="2"></label><label class="f"><span>Số cột (2–6)</span><input type="number" name="b" min="2" max="6" value="4"></label></div>`);
+    };
+  };
+  const drawEdKb = () => {
+    const el = $('#edKbRow'); if (!el) return;
+    const list = KEYBOARDS[edKb] || KEYBOARDS.general;
+    put(el, html`${list.slice(0, 12).map((b, i) => html`<button type="button" class="kb" data-a="edIns" data-i="${i}">${b.k ? tStr(b.k) : (b.label || '')}</button>`)}`);
+  };
+  const openStudentPreview = () => {
+    const dlg = modal({
+      title: 'Xem trước như học sinh',
+      wide: true,
+      cancel: 'Đóng',
+      foot: false,
+      body: html`<div class="row mb"><button type="button" class="btn min pri" data-a="pvSize" data-w="100%">Máy tính (1440px)</button><button type="button" class="btn min" data-a="pvSize" data-w="390px">Điện thoại (390px)</button></div><div id="stuPvFrame" style="margin:0 auto;max-width:100%;transition:max-width .2s">${Q.map((q, i) => html`<div class="card"><div class="qh"><b>Câu ${i + 1}</b></div>${rich(q.text)}${qimg(q.image)}${q.type === 'mc' ? (q.options || []).map((o, j) => html`<div class="an"><span class="L">${AL[j]}</span>${rich(o)}</div>`) : q.type === 'tf' ? (q.options || []).map((o, j) => html`<div class="an"><b>${'abcd'[j]})</b>${rich(o)}</div>`) : q.type === 'short' ? html`<input disabled placeholder="Ô nhập trả lời ngắn">` : html`<textarea rows="3" disabled placeholder="Ô làm bài tự luận của học sinh"></textarea>`}</div>`)}</div>`,
+      acts: { pvSize: (b, e, d) => { const f = $('#stuPvFrame', d); if (f) f.style.maxWidth = b.dataset.w; $$('[data-a="pvSize"]', d).forEach(x => x.classList.toggle('pri', x === b)); } }
+    });
+  };
+  put(m, html`${head(ui.title, ui.note, html`<button class="btn" data-a="stuPrev">Xem như học sinh</button><button class="btn" data-a="paste">${t('examedit.paste_many')}</button>`, ui.crumb)}${ui.banner}<div class="row sp mb" style="flex-wrap:wrap;gap:8px"><div class="row" style="gap:8px">${seg([['edit', 'Soạn đề'], ['preview', 'Xem trước']], edMode, 'edMode')}${ui.rawText ? html`<button type="button" class="btn min" id="rawTogBtn" data-a="toggleRaw" aria-pressed="${showRaw}">${showRaw ? 'Ẩn bản gốc Word' : 'Đối chiếu bản gốc Word'}</button>` : ''}${ui.rawText && warnCount() ? html`<button type="button" class="btn min" id="warnFltBtn" data-a="toggleWarn" aria-pressed="${onlyWarn}">Chỉ câu nghi lỗi (${warnCount()})</button>` : ''}</div><span class="mut sm">Chuyển qua lại Soạn &amp; Xem trước bất cứ lúc nào</span></div><div id="edPrevWrap" hidden><div id="edPrev"></div></div><div id="edWriteWrap" class="${showRaw ? 'ed-split' : ''}">${ui.rawText ? html`<aside class="card ed-raw" id="edRawPane" ${showRaw ? '' : 'hidden'}><div class="row sp mb"><h3>Bản gốc từ file Word</h3><button type="button" class="ic" data-a="toggleRaw" aria-label="Đóng">${ic('x')}</button></div><pre class="ed-raw-pre">${ui.rawText}</pre></aside>` : ''}<div class="cols"><div><div class="card"><label class="f"><span>${t('examedit.exam_title')}</span><input data-input="meta" data-f="title" value="${D.title}" maxlength="200" placeholder="${t('examedit.title_ph')}"></label><div class="fg"><label class="f"><span>${t('examedit.subject')}</span><select data-change="meta" data-f="subject_id">${opts([['', tStr('examedit.choose_subject')], ...subs.filter(s => s.active || s.id === D.subject_id).map(s => [s.id, s.name])], D.subject_id)}</select></label><label class="f"><span>${t('examedit.grade')}</span><select data-change="meta" data-f="grade">${opts(grades, D.grade)}</select></label><label class="f"><span>${t('examedit.duration')}</span><input type="number" min="1" max="600" data-input="meta" data-f="duration" value="${D.duration}"></label><label class="f"><span>${t('examedit.folder')}</span><select data-change="meta" data-f="folder_id">${opts([['', tStr('examedit.root_folder')], ...lib.folders.map(f => [f.id, f.name])], D.folder_id)}</select></label></div>${!D.id && !ui.banner ? html`<p class="lab">${t('examedit.start_template')}</p><div class="row"><button class="btn min" data-a="tpl" data-k="mc">${t('examedit.tpl_mc')}</button><button class="btn min" data-a="tpl" data-k="mc,tf,short">${t('examedit.tpl_3types')}</button><button class="btn min" data-a="tpl" data-k="essay">${t('examedit.tpl_essay')}</button><button class="btn min" data-a="tpl" data-k="mc,essay">${t('examedit.tpl_mc_essay')}</button></div>` : ''}</div><div class="card flat" style="padding:10px 14px;position:sticky;top:8px;z-index:6;margin-bottom:14px"><div class="row sp" style="gap:8px;flex-wrap:wrap"><div class="row" style="gap:6px"><button type="button" class="btn min pri" data-a="visForm">+ Chèn công thức / bảng / mã</button><select data-change="edKbSel" aria-label="Bảng ký hiệu theo môn" style="width:auto;min-height:33px;padding:4px 8px">${opts([['math', 'Toán'], ['physics', 'Vật lí'], ['chem', 'Hóa học'], ['bio', 'Sinh học'], ['cs', 'Tin học'], ['general', 'Môn khác']], edKb)}</select></div><div class="kb-row" id="edKbRow" style="margin:0"></div></div></div><div id="qs"></div><p class="lab">${t('examedit.add_q')}</p><div class="row mb">${Object.entries(TYPE).map(([k, t]) => html`<button class="btn" data-a="add" data-k="${k}">${ic('plus')}${t}</button>`)}</div><p class="mut sm">${t('examedit.tip_formula')}</p></div><aside class="stick"><div class="card"><h2>${t('examedit.points_by_group')}</h2><p class="mut sm">${t('examedit.points_help')}</p><div id="grp"></div><div id="sum"></div><button class="btn min mt" data-a="sug">${t('examedit.use_suggested')}</button></div><div class="card" id="map"></div></aside></div></div><div class="bar"><span id="dirty" class="mut sm grow">${dirty ? tStr('examedit.unsaved') : ''}</span><a class="btn" href="${D.id ? '#/de/' + D.id : '#/thu-vien'}">${t('common.cancel')}</a><button class="btn" data-a="draft">${t('examedit.save_draft')}</button><button class="btn pri" data-a="ready">${t('examedit.save_ready')}</button></div>`); list(); side(); drawEdKb();
+  const trackFocus = e => { if (e.target.closest('#qs') && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) activeInp = e.target; };
+  m.addEventListener('focusin', trackFocus);
   const I = b => +b.dataset.i;
   return {
-    stop: () => clearTimeout(timer), edMode: b => setEdMode(b.dataset.k),
+    stop: () => { clearTimeout(timer); m.removeEventListener('focusin', trackFocus); }, edMode: b => setEdMode(b.dataset.k),
+    visForm: () => openVisualFormula(),
+    stuPrev: () => openStudentPreview(),
+    edKbSel: b => { edKb = b.value; drawEdKb(); },
+    edIns: b => { const item = (KEYBOARDS[edKb] || KEYBOARDS.general)[+b.dataset.i]; if (!item) return; if (typeof item.ins === 'string') insertIntoActive(item.ins); else if (item.ins?.fn === 'code') insertIntoActive('```python\n|\n```'); else if (item.ins?.fn === 'punnett') insertIntoActive(PUNNETT); else if (item.ins?.fn === 'sub') insertIntoActive('₂'); },
     toggleRaw: () => { showRaw = !showRaw; const p = $('#edRawPane'), w = $('#edWriteWrap'), btn = $('#rawTogBtn'); if (p) p.hidden = !showRaw; if (w) w.classList.toggle('ed-split', showRaw); if (btn) { btn.setAttribute('aria-pressed', String(showRaw)); btn.textContent = showRaw ? 'Ẩn bản gốc Word' : 'Đối chiếu bản gốc Word'; } },
     toggleWarn: () => { onlyWarn = !onlyWarn; const btn = $('#warnFltBtn'); if (btn) btn.setAttribute('aria-pressed', String(onlyWarn)); list(); },
-    meta: b => { D[b.dataset.f] = b.value; mark(); },
+    meta: b => { D[b.dataset.f] = b.value; if (b.dataset.f === 'subject_id') { const sn = subs.find(s => s.id === b.value)?.name || ''; if (sn) { edKb = subjectFor(sn); const sel = $('[data-change="edKbSel"]'); if (sel) sel.value = edKb; drawEdKb(); } } mark(); },
     txt: b => { const q = Q[I(b)], f = b.dataset.f; if (f[0] === 'o' && f.length === 2) q.options[+f[1]] = b.value; else q[f] = b.value; if (q.warn) q.warn = null; put($('#e' + I(b)), issues(q).join(' · ')); const n = $$('#map .nums button')[I(b)]; if (n) n.className = issues(q).length ? 'b' : 'd'; mark(); },
     pts: b => { manual = true; D.groups[b.dataset.k] = Number(b.value) || 0; const k = b.dataset.k; put($(`[data-e="${k}"]`), k.split('_')[0] === 'essay' ? essaySmall(k) : tStr('examedit.per_q_n', { n: num(D.groups[k] / Q.filter(q => gkey(q) === k).length, 3) })); sum(); mark(); },
     qpts: b => { const q = Q[I(b)]; q.pts = b.value === '' ? null : Math.max(0, Math.min(10, Math.round((Number(b.value) || 0) * 100) / 100)); mark(); side(); }, sug: () => { manual = false; side(); mark(); },
@@ -207,7 +284,7 @@ export async function practice(m, [id], qs) { const e = await api('practiceInfo'
 }
 
 /* ---------- Làm bài ---------- */
-const has = (q, v) => q.type === 'mc' ? Number.isInteger(v) : q.type === 'tf' ? Array.isArray(v) && v.some(x => typeof x === 'boolean') : !!String(v ?? '').trim();
+const has = (q, v) => q.type === 'mc' ? Number.isInteger(v) : q.type === 'tf' ? Array.isArray(v) && v.some(x => typeof x === 'boolean') : q.type === 'essay' ? !isEmptyTemplate(v) : !!String(v ?? '').trim();
 /* --- Lỗi khẩn 30/12 (khan-lamde): trang tải đề lỗi — hiện lý do cụ thể +
  *  nút Thử lại (không để màn hình trống), đồng thời tự ghi lỗi về máy chủ
  *  (mã đề, thiết bị, phiên bản web; không ghi nội dung bài làm). --- */
@@ -273,7 +350,7 @@ async function takeInner(m, id, A, PV) {
    * theo 4 phần, số câu chạy liên tục qua các phần, 5 trạng thái giữ nguyên. --- */
   const nav = () => { const c = counts(), ct = $('#cntTop'); if (ct) ct.textContent = `${c.done}/${QT}`; put($('#nv'), html`<div class="row sp mb"><b>${t('exam.progress_done', { done: c.done, total: QT })}</b><span class="mut">${QT ? Math.round(c.done / QT * 100) : 0}%</span></div><div class="prog-seg mb" role="img" aria-label="${tStr('exam.progress_aria', { done: c.done, part: c.part, blank: c.blank, unseen: c.unseen })}">${[['done', c.done], ['part', c.part], ['blank', c.blank], ['unseen', c.unseen]].filter(([, n]) => n).map(([k, n]) => html`<i class="sg-${k}" style="flex:${n}"></i>`)}</div>${c.broken ? html`<p class="mut sm">${t('exam.q_broken_count', { count: c.broken })}</p>` : ''}${LD.typePartGroups(Q.filter(q => !q.broken)).map(g => { const ap = A.parts?.find(p => p.part === g.part); return html`<h3 class="pg">${g.label} <span class="mut">· ${t('exam.nav_part_count', { n: g.qs.length })}${ap ? tHtml('exam.nav_part_pts', { pts: num(ap.pts) }) : ''}</span></h3><div class="nums">${g.qs.map(q => numBtn(q, Q.indexOf(q)))}</div>`; })}${c.broken ? html`<h3 class="pg">${t('exam.q_broken_count', { count: c.broken })}</h3><div class="nums">${Q.map((q, i) => q.broken ? numBtn(q, i) : '')}</div>` : ''}<div class="lg" role="group" aria-label="${tStr('exam.lg_aria')}">${[['done', tStr('exam.lg_done'), c.done], ['part', tStr('exam.lg_part'), c.part], ['blank', tStr('exam.lg_blank'), c.blank], ['unseen', tStr('exam.lg_unseen'), c.unseen], ['flagged', tStr('exam.lg_flagged'), c.flagged]].map(([k, t, n]) => html`<button type="button" class="lg-chip ${filter === k ? 'on' : ''}" data-a="lg" data-k="${k}" aria-pressed="${filter === k}"><i class="sw st-${k}"></i>${t} ${n}</button>`)}</div><button class="btn min mt" data-a="next">${t('exam.next_unanswered')}</button>`); };
   const done = () => { over = true; pendingOfflineSubmit = false; document.body.classList.remove('exam-lock'); try { localStorage.removeItem(key); localStorage.removeItem(skey); localStorage.removeItem(xkey); localStorage.removeItem(pendSubKey); } catch { } if (io) io.disconnect(); seenTimers.forEach(clearTimeout); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); if (location.hash === '#/lam-bai/' + id) location.replace('#/ket-qua/' + id); };
-  const flush = async (forceSync = false) => { if (PV || sending || over || (!forceSync && !P.size && !fdirty && !sdirty)) return; sending = true; const b = [...P.values()]; fdirty = false; const sv = sdirty ? [...seenIds] : null; sdirty = false; if (b.length) status(tStr('exam.saving')); try { const r = await api('saveAttempt', { id, changes: b, flags: [...F], ...(sv ? { seen: sv } : {}) }); if (r.submitted) return done(); deadline = r.deadline; if (r.min_submit_at !== undefined) minSubmitAt = r.min_submit_at; if (r.allow_early !== undefined) allowEarly = !!r.allow_early; if (r.allow_exit !== undefined) { allowExit = !!r.allow_exit; if (allowExit) document.body.classList.remove('exam-lock'); } for (const c of b) if (P.get(c.id)?.t === c.t) P.delete(c.id); keep(); if (!P.size && b.length) status(tStr('exam.take_saved')); } catch (e) { if (b.length) fdirty = true; if (sv) sdirty = true; if (b.length) status(e.net ? tStr('exam.offline_keep') : e.message); } finally { sending = false; } };
+  const flush = async (forceSync = false) => { if (PV || sending || over || (!forceSync && !P.size && !fdirty && !sdirty)) return; sending = true; const b = [...P.values()]; fdirty = false; const sv = sdirty ? [...seenIds] : null; sdirty = false; if (b.length) status(tStr('exam.saving')); try { const r = await api('saveAttempt', { id, changes: b, flags: [...F], ...(sv ? { seen: sv } : {}) }); if (r.submitted) return done(); deadline = r.deadline; if (r.min_submit_at !== undefined) minSubmitAt = r.min_submit_at; if (r.allow_early !== undefined) allowEarly = !!r.allow_early; if (r.allow_exit !== undefined) { allowExit = !!r.allow_exit; if (allowExit) document.body.classList.remove('exam-lock'); } for (const c of b) if (P.get(c.id)?.t === c.t) P.delete(c.id); keep(); if (!P.size && b.length) status(`${tStr('exam.take_saved')} ${fmtTime(Date.now())}`); } catch (e) { if (b.length) fdirty = true; if (sv) sdirty = true; if (b.length) status(e.net ? tStr('exam.offline_keep') : e.message); } finally { sending = false; } };
   const set = (q, v, wait = 0) => { if (over || PV || q.broken) return; V[q.id] = v; lastT = Math.max(lastT + 1, Date.now() + skew); P.set(q.id, { id: q.id, v, t: lastT }); keep(); status(tStr('exam.unsaved_take')); clearTimeout(timer); timer = setTimeout(flush, wait); nav(); };
   const focusQ = (i, s) => { if (!canBack && i < cur) return; cur = Math.max(0, Math.min(Q.length - 1, i)); $$('.take .qc').forEach(el => el.classList.toggle('cur', +el.dataset.n === cur)); $$('.take .part').forEach(h => h.classList.toggle('on', !Q[cur].broken && h.dataset.part === LD.typePartOf(Q[cur]))); const qp = $('#qpos'); if (qp) qp.textContent = tStr('exam.q_pos', { n: cur + 1, total: Q.length }); const pv = $('[data-a=prev]'); if (pv) pv.disabled = !canBack || cur === 0; markSeen(Q[cur].id, false); nav(); if (s) $('#q' + cur).scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const choose = (i, v) => { const q = Q[i]; X.delete(q.id + ':' + v); const xb = $(`#q${i} .an[data-v="${v}"]`); if (xb) xb.classList.remove('xout'); set(q, v); paintMc(i, v); const cb = $(`#q${i} [data-a=clear]`); if (cb) cb.disabled = false; };
@@ -360,7 +437,7 @@ const hide = () => {
    * xem trước công thức, chụp bài viết tay, vẽ hình; tự lưu qua set() như ô cũ.
    * Xem trước (PV): không gắn ô tự luận — câu tự luận chỉ hiện dạng đọc. --- */
   const EB = new Map(); let graceUntil = 0, graceCalled = false;
-  if (!PV) $$('.essaybox', m).forEach(el => { const q = Q[+el.dataset.i]; EB.set(q.id, mountEssayBox(el, { subject: A.subject || null, mode: 'inline', uploadFn: upload, renderFn: rich, t: tStr, toast, onText: txt => set(q, txt, 900), deadline: () => deadline })); });
+  if (!PV) $$('.essaybox', m).forEach(el => { const q = Q[+el.dataset.i]; EB.set(q.id, mountEssayBox(el, { subject: A.subject || null, questionText: q.text, mode: 'inline', uploadFn: upload, renderFn: rich, t: tStr, toast, onText: txt => set(q, txt, 900), deadline: () => deadline })); });
   const pendingPhotos = () => [...EB.values()].reduce((a, b) => a + b.pendingCount(), 0);
   /* --- Lỗi khẩn 30/12: chỉ bắt đầu tính giờ khi câu hỏi đã hiện — đồng hồ
    *  chỉ chạy sau khi trang làm bài đã vẽ xong (take() đã tải được đề).

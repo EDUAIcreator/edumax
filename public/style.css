@@ -1439,3 +1439,6 @@ body.exam-lock .side,body.exam-lock .top,body.exam-lock .mob-nav,body.exam-lock 
 .ed-raw{position:sticky;top:16px;max-height:calc(100vh - 90px);display:flex;flex-direction:column}
 .ed-raw-pre{margin:0;white-space:pre-wrap;overflow:auto;font:13px/1.55 ui-monospace,Consolas,monospace;background:var(--soft);padding:10px 12px;border-radius:8px;flex:1}
 @media(max-width:1023px){.ed-split{grid-template-columns:1fr}.ed-raw{position:static;max-height:280px}}
+.essay-code{font-family:ui-monospace,Consolas,Menlo,monospace!important;tab-size:2;line-height:1.55}
+.quick-undo{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:var(--ps);margin:6px 0}
+.kb-more{background:var(--soft)!important;font-weight:700}
