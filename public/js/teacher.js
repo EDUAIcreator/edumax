@@ -10,6 +10,7 @@ import { avatarHtml, teacherTag } from './avatar.js';
 import { classCardHtml, classRowHtml, classHeaderHtml, showQr, loadOverview, retryOverview, overviewTeacherHtml, overviewStudentHtml, CLASS_COLORS, CLASS_ICONS, CLASS_ICON_LABELS, classColorIdx, classIconName, joinUrl, schoolYearOf, openPromoteWizard, openPromoteHistory, nameGradeOf, nameGradeMismatch, gradeLabel } from './lop-hoc.js';
 import { normalizeClassTab, openCloneClassModal, openBulkNoticeModal, openInviteModal, openStudentProfileModal, renderTeacherAssignmentsHub, renderStudentMyClass } from './class-hub.js';
 import { renderTeacherGradebookTab, renderTeacherAttendanceTab, renderTeacherMaterialsNoticesTab, renderClassScheduleTab, mountStudentDot2Tab } from './class-hub-dot2.js';
+import { renderTeacherTeamsActivitiesTab, renderTeacherAnalyticsSettingsTab, mountStudentLopEmExtras } from './class-hub-dot3.js';
 import { t, tHtml, tStr, fmtNum, fmtDate } from './i18n.js';
 /* Chuỗi thường từ t() để đưa vào toast/copy: t() ở HEAD trả chuỗi; bản
  * refactor song ngữ trong cây làm việc trả đối tượng Raw — lấy .s khi cần. */
@@ -202,6 +203,8 @@ export async function klass(m, [id], qs) {
       put(m, html`<div class="lh-page"><nav class="crumb"><a href="#/lop-hoc">${t('collab.lop_hoc')}</a> › ${c.name}</nav>${renderStudentMyClass(sHub, subTab)}</div>`);
       const d2s = $('#stuDot2Host');
       if (d2s) mountStudentDot2Tab(d2s, subTab, id);
+      const d3s = $('#stuDot3Host');
+      if (d3s && subTab === 'lop-em') mountStudentLopEmExtras(d3s, id, sHub?.classmates || []);
     };
     drawStu();
     return {
@@ -244,6 +247,8 @@ export async function klass(m, [id], qs) {
     diem: () => html`<div id="chDot2Host"><div class="card"><p class="mut">Đang tải bảng điểm...</p></div></div>`,
     tailieu: () => html`<div id="chDot2Host"><div class="card"><p class="mut">Đang tải tài liệu & thông báo...</p></div></div>`,
     lich: () => html`<div id="chDot2Host"><div class="card"><p class="mut">Đang tải lịch lớp...</p></div></div>`,
+    'to-hd': () => html`<div id="chDot2Host"><div class="card"><p class="mut">Đang tải Tổ & hoạt động...</p></div></div>`,
+    'phan-tich': () => html`<div id="chDot2Host"><div class="card"><p class="mut">Đang tải phân tích & cài đặt...</p></div></div>`,
     chuyencan: () => {
       if (!att) { loadAtt(); return html`<div id="chDot2Host"></div><div class="card"><p class="mut">${t('teacher.dang_tai_chuyen_can')}</p></div>`; }
       const th = (col, label, cls) => html`<th class="${cls || ''}"><button type="button" class="thbtn" data-a="attSort" data-k="${col}">${label}${attSort === col ? (attDir === 1 ? ' ▲' : ' ▼') : ''}</button></th>`;
@@ -264,7 +269,7 @@ export async function klass(m, [id], qs) {
       if (!pr) { loadProj(); return html`<div class="card"><p class="mut">${t('teacher.dang_tai_du_an_nhom')}</p></div>`; }
       return html`<div class="card"><div class="row sp"><h2>${t('teacher.du_an_nhom_cua_lop')}</h2>${s ? '' : html`<a class="btn pri" href="#/du-an/moi">${t('collab.tao_du_an')}</a>`}</div>${pr.length ? html`<ul class="list">${pr.map(x => html`<li><div class="grow"><a href="#/du-an/${x.id}"><b lang="vi" data-user-content>${x.title}</b></a><span class="sub">${t('collab.groups_count', { count: x.groups })}${x.due ? tStr('teacher.han') + dt(x.due) : ''}</span></div></li>`)}</ul>` : html`<p class="mut">${t('teacher.lop_chua_co_du_an_nhom')}${s ? '' : tStr('teacher.tao_du_an_roi_chia_nhom')}</p>`}</div><div class="card"><h2>${t('collab.hoi_dap_cua_lop')}</h2><p class="mut sm">${t('teacher.cau_hoi_theo_bai_hoc_binh')}</p><a class="btn pri" href="#/hoi-dap/${id}">${t('teacher.mo_hoi_dap')}</a></div>`;
     }
-  }; if (!views[k] || (s && (k === 'hs' || k === 'diem' || k === 'tailieu' || k === 'lich' || k === 'streak' || k === 'chuyencan' || k === 'kienthuc'))) k = 'tong-quan';
+  }; if (!views[k] || (s && (k === 'hs' || k === 'diem' || k === 'tailieu' || k === 'lich' || k === 'to-hd' || k === 'phan-tich' || k === 'streak' || k === 'chuyencan' || k === 'kienthuc'))) k = 'tong-quan';
   /* Học tập hợp tác: dự án nhóm của lớp này (lọc từ danh sách dự án). */
   let pr = null;
   const loadProj = async () => { try { pr = (await api('collabProjects')).filter(x => x.class_id === id); if (k === 'duan') draw(); } catch (e) { toast(e.message, true); } };
@@ -285,7 +290,7 @@ export async function klass(m, [id], qs) {
   const loadKMap = async () => { try { if (!kSubjects.length) kSubjects = (await api('kTrees')).filter(t => t.grade === c.grade); if (!kSubj) kSubj = kSubjects[0]?.subject_id || ''; if (!kSubj) { km = { class: { id: c.id, name: c.name }, reqs: [], students: [], groups: [], subjects: [] }; draw(); return; } km = await api('kClassMap', { class_id: id, subject_id: kSubj }); km.subjects = kSubjects; if (k === 'kienthuc') draw(); } catch (e) { toast(e.message, true); } };
   const loadStreak = async () => { try { const [a, b] = await Promise.all([api('classStreaks', { class_id: id }), api('classBreaks', { class_id: id })]); sk = a; br = b; if (k === 'streak') draw(); } catch (e) { toast(e.message, true); } };
   const draw = () => {
-    const th = tabs([['tong-quan', t('class.overview')], ['bai', `${tHtml('teacher.bai_da_giao')} (${c.contests.length})`], ...(s ? [] : [['hs', `${tHtml('mobile.hoc_sinh')} (${c.students.length})`], ['diem', 'Điểm'], ['chuyencan', 'Chuyên cần'], ['tailieu', 'Tài liệu & TB'], ['lich', 'Lịch lớp'], ['duan', t('teacher.du_an_hoi_dap')], ['streak', 'Chuỗi học tập'], ['kienthuc', 'Bản đồ kiến thức']]), ['xh', 'Bảng xếp hạng']], k);
+    const th = tabs([['tong-quan', t('class.overview')], ['bai', `${tHtml('teacher.bai_da_giao')} (${c.contests.length})`], ...(s ? [] : [['hs', `${tHtml('mobile.hoc_sinh')} (${c.students.length})`], ['diem', 'Điểm'], ['chuyencan', 'Chuyên cần'], ['tailieu', 'Tài liệu & TB'], ['to-hd', 'Tổ & Hoạt động'], ['phan-tich', 'Phân tích & CĐ'], ['lich', 'Lịch lớp'], ['duan', t('teacher.du_an_hoi_dap')], ['streak', 'Chuỗi học tập'], ['kienthuc', 'Bản đồ kiến thức']]), ['xh', 'Bảng xếp hạng']], k);
     put($('#t'), html`${th}${views[k]()}`);
     const bar = $('#lhBarTabs'); if (bar) put(bar, th);
     const d2 = $('#chDot2Host');
@@ -294,6 +299,8 @@ export async function klass(m, [id], qs) {
       else if (k === 'chuyencan') renderTeacherAttendanceTab(d2, id);
       else if (k === 'tailieu') renderTeacherMaterialsNoticesTab(d2, id);
       else if (k === 'lich') renderClassScheduleTab(d2, id, true);
+      else if (k === 'to-hd') renderTeacherTeamsActivitiesTab(d2, id);
+      else if (k === 'phan-tich') renderTeacherAnalyticsSettingsTab(d2, id);
     }
   };
   put(m, html`<div class="lh-page" id="lhPage"><nav class="crumb"><a href="#/lop-hoc">${t('collab.lop_hoc')}</a> › ${c.name}</nav>${classHeaderHtml(c, s)}<div id="t"></div>${!s ? html`<div class="lh-fab"><a class="btn pri" href="#/ky-thi/moi?class=${id}">${t('class.assign')}</a></div>` : ''}</div>`); draw();

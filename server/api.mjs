@@ -48,6 +48,12 @@ import {
   classNoticesList, classNoticeSave, classNoticeDelete, classNoticeMarkRead,
   classScheduleList, classScheduleSave, classScheduleDelete
 } from './class-hub-dot2.mjs';
+import {
+  classTeamsAutoAssign, classSeatingGet, classSeatingSave,
+  classPollList, classPollCreate, classPollVote, classPollClose,
+  classKudosList, classKudosAdd, classChallengeList, classChallengeSave, classChallengeDelete,
+  classAnalyticsGet, classCoTeachersList, classCoTeacherSave, classCoTeacherRemove
+} from './class-hub-dot3.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -3626,6 +3632,23 @@ def('classNoticeMarkRead', S, (u, d) => classNoticeMarkRead(u, d || {}));
 def('classScheduleList', ANY, (u, d) => classScheduleList(u, d || {}));
 def('classScheduleSave', T, (u, d) => classScheduleSave(u, d || {}));
 def('classScheduleDelete', T, (u, d) => classScheduleDelete(u, d || {}));
+/* --- Nâng cấp Lớp của tôi Đợt 3: Tổ & hoạt động, Sơ đồ lớp, Bình chọn, Việc tốt, Thử thách, Phân tích & GV cùng dạy --- */
+def('classTeamsAutoAssign', T, (u, d) => classTeamsAutoAssign(u, d || {}));
+def('classSeatingGet', T, (u, d) => classSeatingGet(u, d || {}));
+def('classSeatingSave', T, (u, d) => classSeatingSave(u, d || {}));
+def('classPollList', ANY, (u, d) => classPollList(u, d || {}));
+def('classPollCreate', T, (u, d) => classPollCreate(u, d || {}));
+def('classPollVote', ANY, (u, d) => classPollVote(u, d || {}));
+def('classPollClose', T, (u, d) => classPollClose(u, d || {}));
+def('classKudosList', ANY, (u, d) => classKudosList(u, d || {}));
+def('classKudosAdd', ANY, (u, d) => classKudosAdd(u, d || {}));
+def('classChallengeList', ANY, (u, d) => classChallengeList(u, d || {}));
+def('classChallengeSave', T, (u, d) => classChallengeSave(u, d || {}));
+def('classChallengeDelete', T, (u, d) => classChallengeDelete(u, d || {}));
+def('classAnalyticsGet', T, (u, d) => classAnalyticsGet(u, d || {}));
+def('classCoTeachersList', T, (u, d) => classCoTeachersList(u, d || {}));
+def('classCoTeacherSave', T, (u, d) => classCoTeacherSave(u, d || {}));
+def('classCoTeacherRemove', T, (u, d) => classCoTeacherRemove(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });

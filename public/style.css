@@ -1754,5 +1754,12 @@ html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
 .ch-att-card.att-late .ch-att-st{background:#FEF3C7;color:#92400E}
 .ch-att-card.att-exc .ch-att-st{background:#DBEAFE;color:#1E40AF}
 .ch-att-card.att-unexc .ch-att-st{background:#FEE2E2;color:#991B1B}
+.ch-seat-board{display:grid;gap:12px;overflow-x:auto;padding-bottom:6px}
+.ch-seat-col{display:flex;flex-direction:column;gap:8px;min-width:140px}
+.ch-seat-desk{display:grid;gap:6px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.ch-seat-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:48px;padding:6px;border-radius:8px;border:1px dashed var(--line);background:var(--card);color:var(--fg);cursor:pointer;font-size:.82rem;text-align:center}
+.ch-seat-btn.filled{border-style:solid;border-color:rgba(29,78,137,.35)}
+.ch-seat-btn.picked{border:2px solid #F97316;background:rgba(249,115,22,.12)}
+.ch-tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 @media (max-width:960px){.ch-4col{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:639px){.ch-4col{grid-template-columns:1fr}.ch-att-grid{grid-template-columns:1fr}}
+@media (max-width:639px){.ch-4col,.ch-tools-grid{grid-template-columns:1fr}.ch-att-grid{grid-template-columns:1fr}}

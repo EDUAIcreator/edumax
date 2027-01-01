@@ -14,6 +14,8 @@ export const TAB_ALIAS = {
   chuyencan: 'chuyencan', 'chuyen-can': 'chuyencan', attendance: 'chuyencan',
   tailieu: 'tailieu', 'tai-lieu': 'tailieu', 'thong-bao': 'tailieu',
   lich: 'lich', 'lich-lop': 'lich', schedule: 'lich',
+  'to-hd': 'to-hd', tohd: 'to-hd', teams: 'to-hd',
+  'phan-tich': 'phan-tich', phantich: 'phan-tich', analytics: 'phan-tich',
   streak: 'streak', kienthuc: 'kienthuc', duan: 'duan', xh: 'xh',
 };
 export const normalizeClassTab = rawTab => TAB_ALIAS[String(rawTab || '').toLowerCase()] || 'tong-quan';
@@ -259,7 +261,8 @@ export function renderStudentMyClass(hub, subTab = 'bai-tap') {
         <div class="cm-players mt">
           ${hub.classmates.map(m => html`<span class="cm-pill"><b>${m.name}</b>${m.team_name ? html` <small class="mut">· ${m.team_name}</small>` : ''}${m.role_title ? html` <span class="tag ok">${m.role_title}</span>` : ''}</span>`)}
         </div>
-      </div>`;
+      </div>
+      <div id="stuDot3Host" class="mt"></div>`;
   }
 
   return html`

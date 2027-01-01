@@ -9,6 +9,7 @@
 import { all, one, run, uid, now, tx } from './db.mjs';
 import { E } from './auth.mjs';
 import { xlsxBuffer } from './xlsx.mjs';
+import { getCoTeacherPerms } from './class-hub-dot3.mjs';
 
 /* ---------- Khởi tạo bảng Đợt 2 (idempotent) ---------- */
 run(`CREATE TABLE IF NOT EXISTS class_grade_cols(
@@ -142,11 +143,15 @@ run(`CREATE TABLE IF NOT EXISTS class_schedule_items(
 )`);
 
 /* ---------- Kiểm quyền trên máy chủ ---------- */
-function assertTeacher(u, classId) {
+function assertTeacher(u, classId, perm = null) {
   const c = one('SELECT * FROM classes WHERE id=?', String(classId || ''));
   if (!c) throw new E('Không tìm thấy lớp học.', 404);
-  if (u.role !== 'admin' && c.teacher_id !== u.id) throw new E('Bạn không có quyền quản lý lớp này.', 403);
-  return c;
+  if (u.role === 'admin' || c.teacher_id === u.id) return c;
+  if (u.role === 'teacher') {
+    const perms = getCoTeacherPerms(c.id, u.id);
+    if (perms && (!perm || perms[perm])) return c;
+  }
+  throw new E('Bạn không có quyền quản lý lớp này.', 403);
 }
 
 function assertMemberOrTeacher(u, classId) {
@@ -201,7 +206,7 @@ function computeAvg(cols, cellMap, userId) {
  * 1. BẢNG ĐIỂM KIỂU EXCEL (C.4)
  * ========================================================================= */
 export function classGradebookGet(u, d = {}) {
-  const c = assertTeacher(u, d.class_id);
+  const c = assertTeacher(u, d.class_id, 'grade');
   const cols = all('SELECT * FROM class_grade_cols WHERE class_id=? ORDER BY pos ASC, created ASC', c.id);
   const students = activeStudents(c.id);
   const rawCells = cols.length
@@ -260,7 +265,7 @@ export function classGradeColDelete(u, d = {}) {
 }
 
 export function classGradeCellsSave(u, d = {}) {
-  const c = assertTeacher(u, d.class_id);
+  const c = assertTeacher(u, d.class_id, 'grade');
   const updates = Array.isArray(d.updates) ? d.updates : [];
   if (!updates.length) return { saved: 0 };
   const t = now();
@@ -366,7 +371,7 @@ function cleanDate(s) {
 }
 
 export function classAttDayGet(u, d = {}) {
-  const c = assertTeacher(u, d.class_id);
+  const c = assertTeacher(u, d.class_id, 'attendance');
   const attDate = cleanDate(d.date);
   const period = Math.max(1, Math.min(12, Number(d.period) || 1));
   const students = activeStudents(c.id);
@@ -401,7 +406,7 @@ export function classAttDayGet(u, d = {}) {
 }
 
 export function classAttMark(u, d = {}) {
-  const c = assertTeacher(u, d.class_id);
+  const c = assertTeacher(u, d.class_id, 'attendance');
   const attDate = cleanDate(d.date);
   const period = Math.max(1, Math.min(12, Number(d.period) || 1));
   const marks = Array.isArray(d.marks) ? d.marks : [];
