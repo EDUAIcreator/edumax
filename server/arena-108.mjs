@@ -314,6 +314,43 @@ export function scoreEngineQ(engineId, q, key, value, elapsedMs, limitMs, { spee
     const opts = Array.isArray(key.luaChon) ? key.luaChon : [];
     const pick = opts[Number(value)];
     pct = pick?.ok ? 100 : 0;
+  } else if (engineId === 18) {
+    // Mô phỏng thanh trượt: trong sai số cho phép = 100%, gần gấp đôi = 50%
+    const got = Number(value), exp = Number(key.dung), tol = Math.max(0, Number(key.saiSo) || 0);
+    if (Number.isFinite(got)) {
+      const diff = Math.abs(got - exp);
+      pct = diff <= tol ? 100 : (tol > 0 && diff <= tol * 2) ? 50 : 0;
+    }
+  } else if (engineId === 19) {
+    // Lắp ráp: chấm theo số kết nối đúng
+    const exp = Array.isArray(key.dapAn) ? key.dapAn : [];
+    const got = Array.isArray(value) ? value : [];
+    if (exp.length) {
+      let ok = 0;
+      for (let i = 0; i < exp.length; i++) if (Number(got[i]) === Number(exp[i])) ok++;
+      pct = Math.round((ok / exp.length) * 100);
+    }
+  } else if (engineId === 20) {
+    // Lập trình Robot: mô phỏng thuần toán học (không chạy mã người dùng, tối đa 50 bước!)
+    const cmds = Array.isArray(value) ? value.slice(0, 50) : [];
+    const dirs = ['N', 'E', 'S', 'W'];
+    const dx = { N: 0, E: 1, S: 0, W: -1 }, dy = { N: -1, E: 0, S: 1, W: 0 };
+    const n = Number(key.luoi) || 4;
+    let x = key.start?.[0] ?? 0, y = key.start?.[1] ?? 0, di = Math.max(0, dirs.indexOf(key.start?.[2] || 'E'));
+    for (const c of cmds) {
+      if (c === 'Tiến') { x = Math.max(0, Math.min(n - 1, x + dx[dirs[di]])); y = Math.max(0, Math.min(n - 1, y + dy[dirs[di]])); }
+      else if (c === 'Rẽ phải') di = (di + 1) % 4;
+      else if (c === 'Rẽ trái') di = (di + 3) % 4;
+    }
+    pct = (x === key.dich?.[0] && y === key.dich?.[1]) ? 100 : 0;
+  } else if (engineId === 22) {
+    // Nghe và nói: nghe tự chấm; nói học sinh tự đánh giá (không chấm giọng vùng miền)
+    if (key.cheDo === 'noi') pct = value !== null && value !== undefined ? 100 : 0;
+    else pct = Number(value) === Number(key.dapAn) ? 100 : 0;
+  } else if (engineId === 24) {
+    // Nhiệm vụ nhóm: nộp sản phẩm văn bản (>= 15 ký tự) ghi nhận hoàn thành để GV chấm theo tiêu chí
+    const txt = String(value?.text ?? value ?? '').trim();
+    pct = txt.length >= 15 ? 100 : 0;
   }
 
   // Mục 6: Đúng = 100đ, Nhanh <= 20đ = 20 * rem / total; Dùng gợi ý -> tối đa 75đ; Sai = 0đ;
@@ -398,6 +435,21 @@ function splitQuestions(engineId, rawCau) {
     } else if (engineId === 23) {
       qs.push({ loai: 'nhap-vai', de: c.de, luaChon: (c.luaChon || []).map(o => ({ text: o.text })), giay: sec });
       ans.push({ luaChon: c.luaChon || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 18) {
+      qs.push({ loai: 'mo-phong', de: c.de, congThuc: c.congThuc || '', boQua: c.boQua || '', min: c.min ?? 0, max: c.max ?? 100, step: c.step ?? 1, donVi: c.donVi || '', giay: sec });
+      ans.push({ dung: c.dung, saiSo: c.saiSo ?? 0, loiGiai: c.loiGiai || '' });
+    } else if (engineId === 19) {
+      qs.push({ loai: 'lap-rap', de: c.de, boPhan: c.boPhan || [], viTri: c.viTri || [], giay: sec });
+      ans.push({ dapAn: c.dapAn || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 20) {
+      qs.push({ loai: 'lap-trinh', de: c.de, luoi: c.luoi || 4, start: c.start || [0, 0, 'E'], dich: c.dich || [2, 1], khoi: c.khoi || ['Tiến', 'Rẽ phải', 'Rẽ trái'], giay: sec });
+      ans.push({ luoi: c.luoi || 4, start: c.start || [0, 0, 'E'], dich: c.dich || [2, 1], dapAnMau: c.dapAnMau || [], loiGiai: c.loiGiai || '' });
+    } else if (engineId === 22) {
+      qs.push({ loai: 'nghe-noi', cheDo: c.cheDo || 'nghe', de: c.de, vanBanDoc: c.vanBanDoc || '', lang: c.lang || 'en-US', luaChon: c.luaChon || [], giay: sec });
+      ans.push({ cheDo: c.cheDo || 'nghe', dapAn: c.dapAn, loiGiai: c.loiGiai || '' });
+    } else if (engineId === 24) {
+      qs.push({ loai: 'nhiem-vu-nhom', de: c.de, tieuChi: c.tieuChi || [], giay: sec });
+      ans.push({ tieuChi: c.tieuChi || [], loiGiai: c.loiGiai || '' });
     }
   }
   return { qs, ans };

@@ -3,7 +3,7 @@
 // các trò Đợt 2 (9,10,11,12,13,16,17,21,23) và Đợt 3 (18,19,20,22,24) giữ 'planned' và ẩn với học sinh.
 
 export const DOT1_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 14, 15]);
-export const ACTIVE_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 21, 23]);
+export const ACTIVE_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
 
 export const ENGINES_24 = [
   { id: 1, key: 'quick', name: 'Chọn nhanh', stage: 'luyen-tap', dot: 1, how: 'Một câu hỏi, 2–4 lựa chọn, có đồng hồ.' },
@@ -440,6 +440,49 @@ export const SAMPLE_PACKS_BY_ENGINE = {
         { text: 'Lắng nghe ý kiến cả hai bạn rồi tổng hợp điểm mạnh của mỗi phương án', ok: true, hauQua: 'Tuyệt vời! Cả hai bạn đều thấy được tôn trọng và nhóm tiến triển tốt.' },
         { text: 'Bỏ mặc để hai bạn tự cãi nhau', ok: false, hauQua: 'Nhóm bị chậm tiến độ và không khí căng thẳng hơn.' },
       ], loiGiai: 'Hòa giải hiệu quả luôn bắt đầu từ việc lắng nghe cả hai phía.', giay: 30 },
+    ],
+  },
+  /* ---------- 5 BỘ MẪU ĐỢT 3 (18, 19, 20, 22, 24) ---------- */
+  18: {
+    ten: 'Bộ mẫu: Mô phỏng thanh trượt (Ném xiên, Đòn bẩy, Phương trình, Đồ thị — 4 mô hình)',
+    is_sample: true,
+    cau: [
+      { loai: 'mo-phong', de: 'Chỉnh góc ném α (độ) để vật ném từ mặt đất bay xa nhất với cùng vận tốc ban đầu:', congThuc: 'R = (v² · sin(2α)) / g', boQua: 'Bỏ qua sức cản không khí và độ cong Trái Đất', min: 10, max: 80, step: 5, donVi: '°', dung: 45, saiSo: 5, loiGiai: 'sin(2α) đạt cực đại = 1 khi 2α = 90° ⇒ α = 45°.', giay: 30 },
+      { loai: 'mo-phong', de: 'Cân bằng phương trình 2x + 3 = 11: kéo thanh trượt tìm giá trị x để hai đĩa cân bằng:', congThuc: 'VT = 2x + 3, VP = 11', boQua: 'Bỏ qua khối lượng đĩa cân và ma sát trục', min: 0, max: 10, step: 1, donVi: '', dung: 4, saiSo: 0, loiGiai: '2×4 + 3 = 11 ⇒ x = 4.', giay: 25 },
+      { loai: 'mo-phong', de: 'Đòn bẩy cân bằng: vật 2 N cách trục 3 m. Đặt vật 6 N cách trục bao nhiêu mét để cân bằng?', congThuc: 'F₁ · d₁ = F₂ · d₂', boQua: 'Bỏ qua trọng lượng thanh đòn bẩy và ma sát trục quay', min: 1, max: 6, step: 1, donVi: 'm', dung: 1, saiSo: 0, loiGiai: '2 × 3 = 6 × d₂ ⇒ d₂ = 1 m.', giay: 25 },
+      { loai: 'mo-phong', de: 'Chỉnh hệ số c của parabol y = x² + c để đồ thị đi qua cổng (0; 3):', congThuc: 'y(0) = 0² + c = c', boQua: 'Xét trên hệ trục tọa độ Oxy chuẩn', min: -5, max: 5, step: 1, donVi: '', dung: 3, saiSo: 0, loiGiai: 'Thay x = 0, y = 3 ⇒ c = 3.', giay: 25 },
+    ],
+  },
+  19: {
+    ten: 'Bộ mẫu: Lắp ráp (Mạch điện, Phân tử CH₄, HTML — 3 bài)',
+    is_sample: true,
+    cau: [
+      { loai: 'lap-rap', de: 'Lắp mạch điện mini để bóng đèn sáng (chọn đúng linh kiện cho từng vị trí):', boPhan: ['Nguồn Pin 3V', 'Công tắc (Đóng)', 'Bóng đèn LED', 'Dây dẫn kín'], viTri: ['Vị trí 1 (Nguồn)', 'Vị trí 2 (Điều khiển)', 'Vị trí 3 (Tải tiêu thụ)', 'Vị trí 4 (Khép mạch)'], dapAn: [0, 1, 2, 3], loiGiai: 'Mạch kín gồm nguồn pin, công tắc đóng, bóng đèn nối tiếp và dây dẫn kín.', giay: 35 },
+      { loai: 'lap-rap', de: 'Lắp cấu tạo phân tử Methane (CH₄) đúng hóa trị:', boPhan: ['1 nguyên tử Carbon (hóa trị IV)', '4 nguyên tử Hydrogen (hóa trị I)'], viTri: ['Tâm phân tử', '4 liên kết đơn xung quanh'], dapAn: [0, 1], loiGiai: 'CH₄ gồm 1 nguyên tử C liên kết cộng hóa trị với 4 nguyên tử H.', giay: 30 },
+      { loai: 'lap-rap', de: 'Dựng cấu trúc trang HTML cơ bản (tiêu đề lớn nhất và đoạn văn):', boPhan: ['<h1>Tiêu đề chính</h1>', '<p>Nội dung đoạn văn</p>'], viTri: ['Phần tiêu đề lớn nhất', 'Phần đoạn văn bên dưới'], dapAn: [0, 1], loiGiai: 'Thẻ <h1> tạo tiêu đề lớn nhất, thẻ <p> tạo đoạn văn.', giay: 30 },
+    ],
+  },
+  20: {
+    ten: 'Bộ mẫu: Robot tìm đường (Khối lệnh chạy cách ly trên trình duyệt — 2 màn)',
+    is_sample: true,
+    cau: [
+      { loai: 'lap-trinh', de: 'Ghép khối lệnh đưa Robot từ (0,0) hướng sang phải đến Cờ đích tại (2,1):', luoi: 4, start: [0, 0, 'E'], dich: [2, 1], khoi: ['Tiến', 'Rẽ phải', 'Rẽ trái'], dapAnMau: ['Tiến', 'Tiến', 'Rẽ phải', 'Tiến'], loiGiai: 'Tiến 2 bước sang (2,0), Rẽ phải (hướng xuống Nam), Tiến 1 bước đến (2,1).', giay: 45 },
+      { loai: 'lap-trinh', de: 'Ghép khối lệnh đưa Robot từ (0,0) hướng sang phải đến Cờ đích tại (1,2):', luoi: 4, start: [0, 0, 'E'], dich: [1, 2], khoi: ['Tiến', 'Rẽ phải', 'Rẽ trái'], dapAnMau: ['Tiến', 'Rẽ phải', 'Tiến', 'Tiến'], loiGiai: 'Tiến 1 bước sang (1,0), Rẽ phải, Tiến 2 bước đến (1,2).', giay: 45 },
+    ],
+  },
+  22: {
+    ten: 'Bộ mẫu: Nghe và nói (Tiếng Anh & Âm nhạc — 2 câu)',
+    is_sample: true,
+    cau: [
+      { loai: 'nghe-noi', cheDo: 'nghe', de: 'Bấm nút "Nghe đọc mẫu" rồi chọn nghĩa đúng:', vanBanDoc: 'cat', lang: 'en-US', luaChon: ['Con chó (dog)', 'Con mèo (cat)', 'Con chim (bird)', 'Con cá (fish)'], dapAn: 1, loiGiai: '"cat" nghĩa là con mèo.', giay: 25 },
+      { loai: 'nghe-noi', cheDo: 'noi', de: 'Nghe mẫu câu chào Tiếng Anh, đọc to lại (không lưu âm thanh, không chấm giọng vùng miền) và tự đánh giá:', vanBanDoc: 'How are you today?', lang: 'en-US', luaChon: ['Em đã đọc rõ và hiểu câu', 'Em cần luyện nghe thêm'], dapAn: 0, loiGiai: 'Luyện phát âm tự tin mỗi ngày — hệ thống không ghi âm hay đánh giá giọng vùng miền.', giay: 35 },
+    ],
+  },
+  24: {
+    ten: 'Bộ mẫu: Nhiệm vụ nhóm (Dự án tử tế / Kế hoạch tuần / Trồng cây)',
+    is_sample: true,
+    cau: [
+      { loai: 'nhiem-vu-nhom', de: 'Nhiệm vụ nhóm: Lập kế hoạch thực hiện 1 việc tử tế cho lớp/trường trong tuần này (ghi mục tiêu, phân công và cách kiểm chứng):', tieuChi: ['Nêu rõ mục tiêu cụ thể', 'Phân công việc cho từng thành viên', 'Có cách ghi nhận kết quả thực tế'], loiGiai: 'Giáo viên xem sản phẩm và chấm theo 3 tiêu chí đã công bố.', giay: 180 },
     ],
   },
 };
