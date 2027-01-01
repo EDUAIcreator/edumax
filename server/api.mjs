@@ -51,11 +51,31 @@ import { parseDob, dobText, baseFromName, allocateUsername, dobForms, slugName, 
 
 migrateMultiClass(); // chuyển class_id cũ sang contest_classes (sao lưu trước nếu có dữ liệu cũ)
 // --- Làm đề (Phần 1): cấu hình kỳ thi (mẫu, lượt, định hướng, công bố riêng) ---
-import { migrateExamConfig, normalizeConfig, configOf, saveConfig, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shuffleAttemptOrder, mentionedLetters } from './exam-config.mjs';
+import { migrateExamConfig, normalizeConfig, configOf, saveConfig, computeMinSubmitMs, branchFor, finalScore, configProblems, scaleWordsSrv, branchCounts, partOf, PART_LABELS, revealAllowed as cfgReveal, DEFAULT_CONFIG, typePartOf, typePartGroups, TYPE_PART_LABELS, shuffleAttemptOrder, mentionedLetters } from './exam-config.mjs';
 import { migrateExamSets, saveExamSet, listExamSets, deleteExamSet, setDetail } from './exam-sets.mjs'; // --- Làm đề (Phần 6): bộ đề ---
 /* --- Trộn đề (Tính năng 2, 28/12): nhiều mã đề từ một đề gốc --- */
 import { migrateExamVariants, generateVariants, listVariants, deleteVariants, variantRow, variantSetsOf, assignedVariantCode, assignedSetId, assignmentsForContest, applyOrd, keyLines } from './exam-variants.mjs';
 migrateExamConfig(); // tạo contest_config/exam_templates + cột attempts.config (sao lưu trước nếu có thay đổi)
+/* --- Quy định "Nộp bài mới được thoát" & "Thời gian tối thiểu mới được nộp" --- */
+for (const [col, def] of [
+  ['min_submit_at', 'INTEGER'],
+  ['allow_early', 'INTEGER DEFAULT 0'],
+  ['allow_exit', 'INTEGER DEFAULT 0'],
+  ['help_reason', "TEXT DEFAULT ''"],
+  ['help_at', 'INTEGER'],
+]) {
+  if (!one("SELECT 1 FROM pragma_table_info('attempts') WHERE name=?", col)) run(`ALTER TABLE attempts ADD COLUMN ${col} ${def}`);
+}
+run(`CREATE TABLE IF NOT EXISTS attempt_actions(
+  id TEXT PRIMARY KEY,
+  attempt_id TEXT,
+  contest_id TEXT NOT NULL,
+  teacher_id TEXT NOT NULL,
+  teacher_name TEXT DEFAULT '',
+  action TEXT NOT NULL,
+  detail TEXT DEFAULT '',
+  at INTEGER NOT NULL
+)`);
 import { dailyToday, dailySetRowById, studentGrades, poolAdd, poolRemove, previewSet, swapDaily, dailyStatus, getExamDate, setExamDate, getSetting, setSetting, dailyRevealAfter21, revealAllowed, revealAt, DAILY_MIN, todayData, practiceSetForReq, DAILY_PRACTICE_MIN, rankData, rankOptOut, bustRankCache, teacherToday, poolList, dailyCandidates } from './daily.mjs'; // --- Trang Hôm nay (phần 3): todayData, practiceSetForReq --- // --- Bảng Chăm học (phần 4): rankData, rankOptOut, bustRankCache --- // --- Trang Hôm nay (phần 5): teacherToday, poolList, dailyCandidates ---
 migrateExamSets(); // tạo exam_sets (bảng mới rỗng, không di chuyển dữ liệu cũ)
 migrateExamVariants(); // tạo exam_variants + cột sets.variant_code/variant_ord (Trộn đề)
@@ -1439,8 +1459,28 @@ def('attempt', ANY, (u, d) => {
   // tải được đề thì ghi loaded_at và cộng lại khoảng từ lúc bắt đầu tới lúc
   // câu hiện (tối đa 5 phút) — học sinh không mất giờ vì đề tải lỗi. ---
   let deadline = a.deadline;
-  if (!a.loaded_at) { const gap = Math.max(0, Math.min(now() - a.started, 300000)); deadline = a.deadline + gap; run('UPDATE attempts SET loaded_at=?,deadline=? WHERE id=? AND loaded_at IS NULL', now(), deadline, a.id); }
-  return { id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : a.kind === 'daily' ? 'Đề hôm nay' : 'Luyện tập' /* --- Đề hôm nay (phần 2) --- */, now: now(), subject: one('SELECT name FROM subjects WHERE id=?', s.subject_id)?.name || null, deadline, monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice', cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: orderParts(typePartGroups(content, J(s.groups), a.branch), o.po), questions, broken };
+  let minSubmitAt = a.min_submit_at ?? null;
+  if (!a.loaded_at && goodCount(questions) > 0) {
+    const tLoad = now();
+    const gap = Math.max(0, Math.min(tLoad - a.started, 300000));
+    deadline = a.deadline + gap;
+    if (a.kind === 'contest') {
+      const effDur = Math.max(0, deadline - tLoad);
+      const minMs = computeMinSubmitMs(cfg, effDur);
+      minSubmitAt = minMs > 0 ? Math.min(deadline, tLoad + minMs) : null;
+    }
+    run('UPDATE attempts SET loaded_at=?,deadline=?,min_submit_at=? WHERE id=? AND loaded_at IS NULL', tLoad, deadline, minSubmitAt, a.id);
+  }
+  const validLeaves = one("SELECT count(*) n FROM events WHERE attempt_id=? AND type='leave' AND (dur=0 OR dur>=3000)", a.id).n;
+  return {
+    id: a.id, title: s.c_title || s.title, sub: s.contest_id ? s.title : a.kind === 'trial' ? 'Làm thử' : a.kind === 'daily' ? 'Đề hôm nay' : 'Luyện tập',
+    now: now(), subject: one('SELECT name FROM subjects WHERE id=?', s.subject_id)?.name || null,
+    deadline, min_submit_at: minSubmitAt, allow_early: !!a.allow_early, allow_exit: !!a.allow_exit,
+    lock_exit: a.kind === 'contest' && !!cfg.lock_exit, max_leaves: Number(cfg.max_leaves) || 3, auto_submit_leaves: !!cfg.auto_submit_leaves,
+    leaves_count: validLeaves, help_reason: a.help_reason || '',
+    monitor: a.kind === 'contest' ? s.monitor : 'none', mode: a.kind === 'contest' ? cfg.mode : 'practice',
+    cfg, saved: J(a.saved), flags: J(a.flags), seen: J(a.seen) || [], parts: orderParts(typePartGroups(content, J(s.groups), a.branch), o.po), questions, broken,
+  };
 });
 def('saveAttempt', ANY, (u, d) => {
   const a = mine(u, d.id); if (a.submitted) return { submitted: true }; const qs = new Map(J(setOf(a.set_id).content).map(q => [q.id, q])), ok = new Set(J(a.ord).q), sv = J(a.saved), ts = J(a.times);
@@ -1451,11 +1491,30 @@ def('saveAttempt', ANY, (u, d) => {
   }
   // --- Màu trạng thái câu (Phần B): hợp nhất danh sách câu đã xem (chỉ id trong đề, chỉ thêm không bớt) ---
   const seen = new Set(J(a.seen) || []); for (const id of (Array.isArray(d.seen) ? d.seen : [])) if (ok.has(id)) seen.add(id);
-  run('UPDATE attempts SET saved=?,times=?,flags=?,seen=? WHERE id=? AND submitted IS NULL', JSON.stringify(sv), JSON.stringify(ts), JSON.stringify(Array.isArray(d.flags) ? d.flags.filter(f => ok.has(f)) : J(a.flags)), JSON.stringify([...seen]), a.id); return { now: now(), deadline: a.deadline };
+  run('UPDATE attempts SET saved=?,times=?,flags=?,seen=? WHERE id=? AND submitted IS NULL', JSON.stringify(sv), JSON.stringify(ts), JSON.stringify(Array.isArray(d.flags) ? d.flags.filter(f => ok.has(f)) : J(a.flags)), JSON.stringify([...seen]), a.id);
+  return { now: now(), deadline: a.deadline, min_submit_at: a.min_submit_at ?? null, allow_early: !!a.allow_early, allow_exit: !!a.allow_exit };
 });
-/* --- Lỗi khẩn 30/12: chặn nộp khi đề chưa hiện câu nào (nộp tay). Nộp tự
- *  động vì hết giờ vẫn cho qua — sweep cũng sẽ chốt bài tại deadline. --- */
-def('submitAttempt', ANY, (u, d) => { const a = mine(u, d.id); if (!a.submitted) { if (!d.auto) { const { questions } = renderableQs(J(setOf(a.set_id).content), J(a.ord)); if (!goodCount(questions)) throw new E('Đề chưa hiện câu nào nên chưa nộp được. Hãy tải lại trang rồi thử lại.'); } finish(a, d.auto ? 'timeout' : 'user', Math.min(now(), a.deadline)); } });
+/* --- Chặn nộp khi đề chưa hiện câu nào & chặn nộp sớm trước min_submit_at trên máy chủ --- */
+def('submitAttempt', ANY, (u, d) => {
+  const a = mine(u, d.id);
+  if (a.submitted) return { ok: true, already: true };
+  const s = setOf(a.set_id);
+  if (!d.auto) {
+    const { questions } = renderableQs(J(s.content), J(a.ord));
+    if (!goodCount(questions)) throw new E('Đề chưa hiện câu nào nên chưa nộp được. Hãy tải lại trang rồi thử lại.');
+    if (a.kind === 'contest' && a.min_submit_at && !a.allow_early && now() < a.min_submit_at && now() < a.deadline) {
+      const c = s.contest_id ? one('SELECT * FROM contests WHERE id=?', s.contest_id) : null;
+      const isClosed = c ? studentState(u, c) === 'closed' : false;
+      if (!isClosed) {
+        const leftSec = Math.max(1, Math.ceil((a.min_submit_at - now()) / 1000));
+        const mm = String(Math.floor(leftSec / 60)).padStart(2, '0'), ss = String(leftSec % 60).padStart(2, '0');
+        throw new E(`Chưa đến thời gian nộp bài tối thiểu (nộp được sau ${mm}:${ss}).`, 400, 'submit_too_early', { left_sec: leftSec, min_submit_at: a.min_submit_at });
+      }
+    }
+  }
+  finish(a, d.auto ? 'timeout' : 'user', Math.min(now(), a.deadline));
+  return { ok: true };
+});
 /* --- Lỗi khẩn 30/12: ghi lỗi làm bài về máy chủ (học sinh bấm "Báo lỗi"
  *  hoặc trang tự ghi khi tải đề lỗi). Chỉ ghi mã đề, vị trí câu, loại lỗi,
  *  thiết bị/trình duyệt, phiên bản web — KHÔNG ghi mật khẩu hay nội dung
@@ -1499,7 +1558,103 @@ def('photoGrace', ANY, (u, d) => {
   run('UPDATE attempts SET deadline=?,photo_grace=1 WHERE id=? AND submitted IS NULL', dl, a.id);
   return { deadline: dl };
 });
-def('logEvent', S, (u, d) => { const a = mine(u, d.id); if (a.submitted || !['leave', 'fullscreen'].includes(d.type) || one('SELECT count(*) n FROM events WHERE attempt_id=?', a.id).n > 500) return; const sess = openSessionOf(a.id); run('INSERT INTO events(attempt_id,session_id,type,at,dur) VALUES(?,?,?,?,?)', a.id, sess?.id || null, d.type, now(), Math.max(0, Math.min(Number(d.dur) || 0, now() - a.started))); });
+def('logEvent', S, (u, d) => {
+  const a = mine(u, d.id);
+  if (a.submitted || !['leave', 'fullscreen'].includes(d.type) || one('SELECT count(*) n FROM events WHERE attempt_id=?', a.id).n > 500) return {};
+  const rawDur = Math.max(0, Number(d.dur) || 0);
+  // Bỏ qua lần rời trang quá ngắn dưới 3 giây (tránh bàn phím điện thoại / xoay màn hình)
+  if (d.type === 'leave' && rawDur > 0 && rawDur < 3000) return { ignored: true };
+  const durMs = Math.min(rawDur, Math.max(0, now() - a.started));
+  const sess = openSessionOf(a.id);
+  run('INSERT INTO events(attempt_id,session_id,type,at,dur) VALUES(?,?,?,?,?)', a.id, sess?.id || null, d.type, now(), durMs);
+  if (d.type === 'leave' && a.kind === 'contest') {
+    const s = setOf(a.set_id);
+    const cfg = a.config ? J(a.config) : (s?.contest_id ? configOf({ id: s.contest_id }) : DEFAULT_CONFIG);
+    const maxL = Number(cfg.max_leaves) || 3;
+    const cnt = one("SELECT count(*) n FROM events WHERE attempt_id=? AND type='leave'", a.id).n;
+    if (cnt >= maxL && s?.contest_id) {
+      const c = one('SELECT owner, title FROM contests WHERE id=?', s.contest_id);
+      if (c) notify(c.owner, 'pending', `Có rời trang nhiều lần: ${u.name}`, `${u.name} đã rời trang ${cnt} lần trong kỳ thi “${c.title}” (dấu hiệu cần xem).`, `leave:${a.id}:${cnt}`);
+      if (cfg.auto_submit_leaves === true && !a.submitted) {
+        finish(a, 'leaves', now());
+        return { leaves_count: cnt, auto_submitted: true, submitted: true };
+      }
+    }
+    return { leaves_count: cnt, auto_submitted: false, submitted: false };
+  }
+  return {};
+});
+
+/* --- Học sinh bấm "Cần giúp đỡ" trong phòng thi --- */
+def('requestAttemptHelp', S, (u, d) => {
+  const a = mine(u, d.id);
+  if (a.submitted) throw new E('Bài đã nộp.');
+  const reason = String(d.reason || 'Khác').trim().slice(0, 60);
+  const note = String(d.note || '').trim().slice(0, 200);
+  const fullMsg = note ? `${reason}: ${note}` : reason;
+  run('UPDATE attempts SET help_reason=?,help_at=? WHERE id=?', fullMsg, now(), a.id);
+  const s = setOf(a.set_id);
+  if (s?.contest_id) {
+    const c = one('SELECT owner, title FROM contests WHERE id=?', s.contest_id);
+    if (c) notify(c.owner, 'pending', `Học sinh cần giúp đỡ: ${u.name}`, `${u.name} đang làm “${c.title}” cần hỗ trợ — ${fullMsg}`, `help:${a.id}:${now()}`);
+  }
+  return { ok: true, help_reason: fullMsg };
+});
+
+/* --- Trả về bài thi đang làm dở (chưa nộp & chưa được cho thoát) để tự vào lại khi mất điện/đóng thẻ --- */
+def('myOpenAttempt', S, u => {
+  sweep();
+  const a = one(`SELECT a.id, a.deadline, a.allow_exit, a.config, s.contest_id, c.title
+    FROM attempts a JOIN sets s ON s.id=a.set_id JOIN contests c ON c.id=s.contest_id
+    WHERE a.user_id=? AND a.kind='contest' AND a.submitted IS NULL AND a.deadline>?
+    ORDER BY a.started DESC LIMIT 1`, u.id, now());
+  if (!a || a.allow_exit) return { id: null };
+  const cfg = a.config ? J(a.config) : configOf({ id: a.contest_id });
+  return { id: a.id, title: a.title, lock_exit: !!cfg.lock_exit };
+});
+
+/* --- Giáo viên thao tác nhanh (1 em hoặc cả lớp): Cho nộp sớm, Cho thoát, Thêm giờ, Thu bài, Xóa báo trợ giúp --- */
+def('teacherAttemptAction', T, (u, d) => {
+  const c = contest(u, d.contest_id);
+  const action = String(d.action || '');
+  if (!['allow_early', 'allow_exit', 'force_submit', 'extra_time', 'clear_help'].includes(action)) throw new E('Thao tác không hợp lệ.');
+  let targets = [];
+  if (d.attempt_id) {
+    const a = one("SELECT a.*, x.name stu_name FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE a.id=? AND s.contest_id=? AND a.kind='contest'", String(d.attempt_id), c.id);
+    if (!a) deny();
+    targets = [a];
+  } else if (d.all === true) {
+    const clsFilter = d.class_id ? new Set(all("SELECT user_id FROM members WHERE class_id=? AND status='active'", String(d.class_id)).map(r => r.user_id)) : null;
+    targets = all("SELECT a.*, x.name stu_name FROM attempts a JOIN sets s ON s.id=a.set_id JOIN users x ON x.id=a.user_id WHERE s.contest_id=? AND a.kind='contest' AND a.submitted IS NULL", c.id)
+      .filter(a => !clsFilter || clsFilter.has(a.user_id));
+  }
+  const t = now();
+  const mins = Math.max(1, Math.min(600, Math.floor(Number(d.minutes) || 10)));
+  const LBL = { allow_early: 'Cho nộp sớm', allow_exit: 'Cho thoát', force_submit: 'Thu bài', extra_time: `Thêm ${mins} phút`, clear_help: 'Đã xử lý trợ giúp' };
+  let affected = 0;
+  tx(() => {
+    for (const a of targets) {
+      if (a.submitted && action !== 'clear_help') continue;
+      if (action === 'allow_early') run('UPDATE attempts SET allow_early=1 WHERE id=?', a.id);
+      else if (action === 'allow_exit') run('UPDATE attempts SET allow_exit=1,allow_early=1 WHERE id=?', a.id);
+      else if (action === 'extra_time') {
+        // Thêm giờ: cộng deadline, GIỮ NGUYÊN min_submit_at cũ!
+        run('UPDATE attempts SET deadline=deadline+? WHERE id=? AND submitted IS NULL', mins * 60000, a.id);
+        run('INSERT INTO contest_extras(contest_id,user_id,minutes) VALUES(?,?,?) ON CONFLICT(contest_id,user_id) DO UPDATE SET minutes=minutes+excluded.minutes', c.id, a.user_id, mins);
+      } else if (action === 'force_submit') {
+        finish(a, 'teacher', t);
+      } else if (action === 'clear_help') {
+        run("UPDATE attempts SET help_reason='',help_at=NULL WHERE id=?", a.id);
+      }
+      affected++;
+    }
+    const detail = d.all ? `Cả lớp (${affected} em)` : (targets[0]?.stu_name || '');
+    run('INSERT INTO attempt_actions(id,attempt_id,contest_id,teacher_id,teacher_name,action,detail,at) VALUES(?,?,?,?,?,?,?,?)',
+      uid(), d.all ? null : (targets[0]?.id || null), c.id, u.id, u.name || u.username || '', LBL[action], detail, t);
+  });
+  log(u, `giám sát: ${LBL[action]}`, `${c.id} (${affected} em)`);
+  return { ok: true, affected };
+});
 // --- Giao cho nhiều lớp (Phần A): reveal='closed' chỉ công bố khi TẤT CẢ các lớp đã đóng ---
 const revealed = (a, s) => a.kind !== 'contest' || s.reveal === 'after' || (s.reveal === 'closed' && allClosed({ id: s.contest_id, closed: s.closed, open_at: s.open_at, close_at: s.close_at }));
 def('result', ANY, (u, d) => {
@@ -1549,7 +1704,7 @@ def('monitor', T, (u, d) => {
     const gst = a.submitted ? gradeStateOfAttempt(a, { content: a.content }, draftByRef.get(a.id) || new Map()) : null;
     // blank = câu để trống: đã nộp thì số câu − đã làm; đang làm thì câu đã xem mà chưa trả lời.
     /* --- Ảnh đại diện (phần 3): kèm mô tả avatar từng em; ảnh chờ duyệt chỉ giáo viên lớp + quản trị viên thấy (luật trong avatarDescriptor). --- */
-    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, variant_code: a.variant_code || null, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => qq(i) && !answered(qq(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, grade_state: gst?.state || null, work_ms: a.submitted ? wm[a.id] : null, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
+    return { id: a.id, user_id: a.user_id, name: a.name, username: a.username, variant_code: a.variant_code || null, avatar: avatarDescriptor(u, a.user_id), set: a.set_title, submitted: a.submitted, reason: a.reason, done, count: l.length, blank: a.submitted ? l.length - done : l.filter(i => qq(i) && !answered(qq(i), sv[i]) && seen.has(i)).length, score: a.score, auto: a.auto, correct: a.correct, leaves: a.leaves, away: a.away, started: a.started, deadline: a.deadline, min_submit_at: a.min_submit_at ?? null, can_submit_now: !a.min_submit_at || !!a.allow_early || now() >= a.min_submit_at || now() >= a.deadline, allow_early: !!a.allow_early, allow_exit: !!a.allow_exit, help_reason: a.help_reason || '', help_at: a.help_at || null, grade_state: gst?.state || null, work_ms: a.submitted ? wm[a.id] : null, extra: one('SELECT minutes FROM contest_extras WHERE contest_id=? AND user_id=?', c.id, a.user_id)?.minutes || 0, reopened: one('SELECT r.reason,r.at,x.name by FROM reopens r JOIN users x ON x.id=r.teacher_id WHERE r.attempt_id=? ORDER BY r.at DESC', a.id) || null };
   }).filter(r => !inClass || inClass.has(r.user_id));
   const mems = all(`SELECT DISTINCT u.id,u.name,u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.status='active' AND (m.class_id IN (SELECT class_id FROM contest_classes WHERE contest_id=?) OR m.class_id=?) ORDER BY u.name`, c.id, c.class_id).filter(m => !inClass || inClass.has(m.id)).map(m => ({ ...m, avatar: avatarDescriptor(u, m.id), submitted: rows.some(r => r.user_id === m.id && r.submitted) }));
   /* --- Trạng thái hoạt động (phần 1): chấm + chữ cạnh tên học sinh trong
@@ -1563,7 +1718,8 @@ def('monitor', T, (u, d) => {
   const b = classId ? bestFor(c.id, [...inClass]) : best(c.id);
   // --- Lỗi khẩn 30/12: cảnh báo lỗi làm bài cho giáo viên ở trang kỳ thi. ---
   const takeErrors = all('SELECT e.at,e.qpos,e.kind,e.message,x.name student FROM take_errors e LEFT JOIN users x ON x.id=e.user_id WHERE e.contest_id=? ORDER BY e.at DESC LIMIT 20', c.id);
-  return { ...c, state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count,variant_code FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, classStats, class_id: classId, variantAssign: assignmentsForContest(c.id), take_errors: takeErrors, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
+  const actionLogs = all('SELECT * FROM attempt_actions WHERE contest_id=? ORDER BY at DESC LIMIT 20', c.id);
+  return { ...c, config: configOf(c), state: state(c), class_name: contestClasses(c).join(', ') || undefined, sets: all('SELECT id,title,duration,json_array_length(content) count,variant_code FROM sets WHERE contest_id=? ORDER BY pos', c.id), rows, students: mems, presence, classStats, class_id: classId, variantAssign: assignmentsForContest(c.id), take_errors: takeErrors, action_logs: actionLogs, stats: { ...b, joined: new Set(rows.map(r => r.username)).size, doing: rows.filter(r => !r.submitted).length, submitted: rows.filter(r => r.submitted).length } };
 });
 // --- Làm đề (Phần 6): bộ đề ---
 def('saveExamSet', 'ta', (u, d) => { const r = saveExamSet(u, d); log(u, 'lưu bộ đề', r.id); return r; });

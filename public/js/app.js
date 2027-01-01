@@ -79,6 +79,14 @@ export async function go() {
   }
   if (path === '/dang-nhap' || path === '/dang-ky') { const nx = takeNext(); location.hash = nx || '#/'; return; }
   if (st.me.status === 'pending' || st.me.must) { shown = ''; return waitPage(); }
+  /* --- Khôi phục bài thi đang khóa thoát sau khi tắt máy / lỡ đóng thẻ --- */
+  if (st.me.role === 'student' && (path === '/' || path === '/hom-nay')) {
+    try {
+      const openA = await api('myOpenAttempt');
+      if (n !== seq) return;
+      if (openA?.id && openA.lock_exit) { location.replace('#/lam-bai/' + openA.id); return; }
+    } catch { }
+  }
   let hit; for (const [re, f, roles = 'sta', bare] of R) { const m = re.exec(path); if (m) { hit = { f: re.source === '^\\/$' ? f(st.me) : f, a: m.slice(1), roles, bare }; break; } }
   if (hit?.bare) { shown = ''; put(app, html`<div id="main"></div>`); } else if (shown !== st.me.id) { shell(); shown = st.me.id; }
   installBell(); // Chuông thông báo sidebar: gắn nút chuông (không làm gì khi chưa đăng nhập hoặc chưa có shell)

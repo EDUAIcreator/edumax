@@ -9,7 +9,23 @@ export const DEFAULT_CONFIG = {
   branch_mode: 'student', branch: null, branch_by_class: {},
   display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, shuffle_part_order: false, allow_back: true,
   reveal_score: null, reveal_answers: null, reveal_explain: null, reveal_analysis: null,
+  min_submit_mode: '1/5', min_submit_min: 0, lock_exit: true, max_leaves: 3, auto_submit_leaves: false,
 };
+export function calcMinSubmitMin(cfg, durMin) {
+  const m = cfg?.min_submit_mode || 'none', d = Math.max(0, Number(durMin) || 0);
+  if (m === 'none' || d <= 0) return 0;
+  const frac = { '1/5': 1 / 5, '1/3': 1 / 3, '1/2': 1 / 2, '2/3': 2 / 3 }[m];
+  if (frac) return Math.round(d * frac * 10) / 10;
+  if (m === 'min') return Math.min(d, Math.max(0, Number(cfg?.min_submit_min) || 0));
+  return 0;
+}
+export function minSubmitLabel(cfg, durMin) {
+  const m = cfg?.min_submit_mode || 'none';
+  if (m === 'none') return 'Không giới hạn (nộp bất cứ lúc nào)';
+  const mins = calcMinSubmitMin(cfg, durMin);
+  const tag = m === 'min' ? `${mins} phút` : `${m} thời gian${durMin ? ` (${mins} phút)` : ''}`;
+  return `Sau ${tag}`;
+}
 export const TEMPLATES = [
   { id: 'tin-thpt', name: 'Tin học THPT 50 phút', desc: '24 câu trắc nghiệm × 0,25 + 4 câu Đúng/Sai × 1 = 10 điểm.', config: { template: 'tin-thpt', mode: 'exam', score_mode: 'best', max_attempts: 1, wait_min: 0, remind_mins: [10, 5, 1], branch_mode: 'student', display: 'all', shuffle_q: false, shuffle_o: true, allow_back: true } },
   { id: 'kt15', name: 'Kiểm tra 15 phút', desc: 'Bài kiểm tra ngắn, 1 lượt, xem đáp án ngay sau khi nộp.', config: { template: 'kt15', mode: 'exam', score_mode: 'best', max_attempts: 1, wait_min: 0, remind_mins: [5, 1], branch_mode: 'student', display: 'all', shuffle_q: false, shuffle_o: true, allow_back: true } },
@@ -40,9 +56,11 @@ const rvTxt = k => tStr(RV_KEYS[k] ?? 'lamde.reveal_default') || RV_TXT[k] || ''
 const revealOpts = withNever => [['', tStr('lamde.reveal.default')], ['after', tStr('lamde.reveal.after')], ['closed', tStr('lamde.reveal.closed')], ...(withNever ? [['never', tStr('lamde.reveal.never')]] : [])];
 
 /** Nhóm form cấu hình (Phần 1). templates = mẫu riêng của giáo viên đã lưu. */
-export function configForm(cfg, templates = []) {
+export function configForm(cfg, templates = [], durMin = 45) {
   const segBtn = (f, list, cur) => html`<div class="seg" role="group">${list.map(([v, t]) => html`<button type="button" data-a="cfgs" data-f="${f}" data-v="${v}" aria-pressed="${String(v) === String(cur)}">${t}</button>`)}</div>`;
   const chk = (k, t, on, d) => html`<label class="chk"><input type="checkbox" data-change="cfgf" data-k="${k}" ${on ? 'checked' : ''}><span>${t}${d ? html`<small>${d}</small>` : ''}</span></label>`;
+  const minSubOpts = [['none', 'Không giới hạn'], ['1/5', '1/5 thời gian (mặc định)'], ['1/3', '1/3 thời gian'], ['1/2', '1/2 thời gian'], ['2/3', '2/3 thời gian'], ['min', 'Nhập số phút cụ thể']];
+  const calcM = calcMinSubmitMin(cfg, durMin);
   // R-001: cho chọn đủ 1..20 lượt (trước đây chỉ 1/2/3) + không giới hạn.
   // 1–3 dùng khóa riêng đã có; 4–20 dùng khóa số nhiều attempts_n (VI/EN đủ).
   const maxOpts = [...Array(20)].map((_, i) => { const n = i + 1; return [String(n), n <= 3 ? tStr('lamde.' + n + '_luot') : tStr('lamde.attempts_n', { count: n })]; });
@@ -57,6 +75,17 @@ export function configForm(cfg, templates = []) {
   <label class="f"><span>${t('lamde.nghi_giua_hai_luot_phut')}</span><input type="number" min="0" max="1440" data-input="cfgf" data-k="wait_min" value="${cfg.wait_min}"></label></div>
   <h3>${t('lamde.thoi_gian')}</h3><div class="fg"><label class="f"><span>${t('lamde.late_label')}</span><input type="number" min="0" max="600" data-input="cfgf" data-k="late_min" value="${cfg.late_min ?? ''}" placeholder="${tStr('lamde.trong_khong_gioi_han')}"></label></div>
   <p class="mut sm">${t('lamde.nhac_con')}</p><div class="row">${[10, 5, 1].map(m => html`<label class="chk"><input type="checkbox" data-change="cfgrem" data-m="${m}" ${cfg.remind_mins.includes(m) ? 'checked' : ''}><span>${t('lamde.remind_mins_n', { mins: m })}</span></label>`)}</div>
+  <h3>Quy định nộp bài &amp; rời trang</h3>
+  <div class="fg">
+    <label class="f"><span>Chỉ được nộp bài sau</span><select data-change="cfgf" data-k="min_submit_mode">${opts(minSubOpts, cfg.min_submit_mode || 'none')}</select></label>
+    <label class="f" id="cfgMinSubWrap" ${cfg.min_submit_mode === 'min' ? '' : 'hidden'}><span>Số phút tối thiểu</span><input type="number" min="0" max="600" data-input="cfgf" data-k="min_submit_min" value="${cfg.min_submit_min || 0}"></label>
+    <label class="f"><span>Số lần rời trang cho phép</span><input type="number" min="1" max="20" data-input="cfgf" data-k="max_leaves" value="${cfg.max_leaves ?? 3}"></label>
+  </div>
+  <p class="mut sm" id="minSubPrev">${cfg.min_submit_mode && cfg.min_submit_mode !== 'none' ? `Với đề ${durMin || 45} phút → học sinh chỉ được nộp sau ${calcM} phút (tính trên máy chủ).` : 'Học sinh có thể nộp bài bất cứ lúc nào.'}</p>
+  <div class="row mt" style="flex-direction:column;align-items:flex-start;gap:6px">
+    ${chk('lock_exit', 'Phải nộp bài mới được thoát', !!cfg.lock_exit, 'Mở toàn màn hình, ẩn thanh menu & nút quay lại; rời trang sẽ che đề và ghi nhận cho giáo viên xem. Mặc định bật với Thi, tắt với Luyện tập.')}
+    ${chk('auto_submit_leaves', 'Tự nộp bài khi vượt số lần rời trang cho phép', !!cfg.auto_submit_leaves, 'Mặc định tắt — chỉ báo giáo viên xem xét, không tự nộp hay trừ điểm.')}
+  </div>
   <h3>${t('lamde.dinh_huong')}</h3>${segBtn('branch_mode', [['student', tStr('lamde.hoc_sinh_tu_chon')], ['fixed', tStr('lamde.giao_vien_an_dinh')]], cfg.branch_mode)}
   <div class="mt" ${cfg.branch_mode === 'fixed' ? '' : 'hidden'} id="cfgBranch">${segBtn('branch', [['ICT', branchName('ICT')], ['CS', branchName('CS')]], cfg.branch || 'ICT')}
   <p class="mut sm">${t('lamde.an_dinh_chung_cho_ca_ky')}</p><div id="cfgBranchCls"></div></div>
@@ -81,11 +110,12 @@ export function branchClsHtml(cfg, classes) {
   return html`<div class="tw mt"><table><thead><tr><th>${t('app.lop')}</th><th>${t('lamde.dinh_huong')}</th></tr></thead><tbody>${classes.map(c => html`<tr><td><b lang="vi" data-user-content>${c.name}</b></td><td><select data-change="cfgbr" data-c="${c.id}" aria-label="${tStr('lamde.branch_class_aria', { name: c.name })}">${opts([['', tStr('lamde.branch_follow', { branch: cfg.branch ? branchName(cfg.branch) : tStr('lamde.chua_chon') })], ['ICT', branchName('ICT')], ['CS', branchName('CS')]], cfg.branch_by_class?.[c.id] || '')}</select></td></tr>`)}</tbody></table></div>`;
 }
 /** Các dòng tóm tắt cấu hình, chèn vào cột Tóm tắt của trang Tổ chức thi. */
-export function configSummary(cfg, legacyReveal = 'after') {
+export function configSummary(cfg, legacyReveal = 'after', durMin = 0) {
   const att = cfg.max_attempts == null ? tStr('lamde.khong_gioi_han_luot') : tStr('lamde.attempts_n', { count: cfg.max_attempts });
   const sc = { best: tStr('lamde.lay_diem_cao_nhat'), last: tStr('lamde.lay_lan_cuoi'), avg: tStr('lamde.lay_trung_binh') }[cfg.score_mode];
   const br = cfg.branch_mode === 'fixed' ? t('lamde.summary_branch_fixed', { branch: cfg.branch ? branchName(cfg.branch) : tStr('lamde.chua_chon') }) : t('lamde.summary_branch_free');
-  return html`<br><b>${t('lamde.che_do_2')}</b> ${cfg.mode === 'practice' ? t('lamde.luyen_tap_kiem_tra_tung_cau') : t('lamde.thi_khong_xem_dap_an_khi_3')}<br><b>${t('lamde.luot_lam_2')}</b> ${att}, ${sc}${cfg.wait_min ? t('lamde.wait_between', { wait: cfg.wait_min }) : ''}<br><b>${t('lamde.hien_thi_2')}</b> ${cfg.display === 'one' ? tStr('lamde.tung_cau_mot_2') : tStr('lamde.ca_de_2')}${shuffleSummary(cfg)}${cfg.allow_back ? '' : t('lamde.khong_cho_quay_lai')}<br><b>${br}</b><br><b>${t('lamde.cong_bo')}</b> ${t('lamde.reveal_summary', { score: rvTxt(resolveReveal(cfg, 'reveal_score', legacyReveal)), answers: rvTxt(resolveReveal(cfg, 'reveal_answers', legacyReveal)), explain: rvTxt(resolveReveal(cfg, 'reveal_explain', legacyReveal)), analysis: rvTxt(resolveReveal(cfg, 'reveal_analysis', legacyReveal)) })}${cfg.remind_mins?.length ? html`<br><b>${t('lamde.nhac_con')}</b> ${t('lamde.remind_mins_n', { mins: cfg.remind_mins.join(', ') })}` : ''}${cfg.late_min != null ? html`<br><b>${t('lamde.vao_tre')}</b> ${t('lamde.late_within', { min: cfg.late_min })}` : ''}`;
+  const lockTxt = cfg.lock_exit ? `Phải nộp mới được thoát (tối đa ${cfg.max_leaves ?? 3} lần rời trang${cfg.auto_submit_leaves ? ', vượt sẽ tự nộp' : ''})` : 'Không khóa thoát';
+  return html`<br><b>${t('lamde.che_do_2')}</b> ${cfg.mode === 'practice' ? t('lamde.luyen_tap_kiem_tra_tung_cau') : t('lamde.thi_khong_xem_dap_an_khi_3')}<br><b>${t('lamde.luot_lam_2')}</b> ${att}, ${sc}${cfg.wait_min ? t('lamde.wait_between', { wait: cfg.wait_min }) : ''}<br><b>Nộp tối thiểu:</b> ${minSubmitLabel(cfg, durMin)}<br><b>Khóa rời trang:</b> ${lockTxt}<br><b>${t('lamde.hien_thi_2')}</b> ${cfg.display === 'one' ? tStr('lamde.tung_cau_mot_2') : tStr('lamde.ca_de_2')}${shuffleSummary(cfg)}${cfg.allow_back ? '' : t('lamde.khong_cho_quay_lai')}<br><b>${br}</b><br><b>${t('lamde.cong_bo')}</b> ${t('lamde.reveal_summary', { score: rvTxt(resolveReveal(cfg, 'reveal_score', legacyReveal)), answers: rvTxt(resolveReveal(cfg, 'reveal_answers', legacyReveal)), explain: rvTxt(resolveReveal(cfg, 'reveal_explain', legacyReveal)), analysis: rvTxt(resolveReveal(cfg, 'reveal_analysis', legacyReveal)) })}${cfg.remind_mins?.length ? html`<br><b>${t('lamde.nhac_con')}</b> ${t('lamde.remind_mins_n', { mins: cfg.remind_mins.join(', ') })}` : ''}${cfg.late_min != null ? html`<br><b>${t('lamde.vao_tre')}</b> ${t('lamde.late_within', { min: cfg.late_min })}` : ''}`;
 }
 
 /* ---------- Chia phần (dùng chung cho phòng thi, kết quả, phân tích) ---------- */

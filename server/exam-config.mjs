@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG = {
   branch_mode: 'student', branch: null, branch_by_class: {},
   display: 'all', shuffle_q: false, shuffle_o: true, shuffle_parts: null, shuffle_part_order: false, allow_back: true,
   reveal_score: null, reveal_answers: null, reveal_explain: null, reveal_analysis: null,
+  min_submit_mode: 'none', min_submit_min: 0, lock_exit: false, max_leaves: 3, auto_submit_leaves: false,
 };
 export const TEMPLATES = [
   { id: 'tin-thpt', name: 'Tin học THPT 50 phút', desc: '24 câu trắc nghiệm × 0,25 + 4 câu Đúng/Sai × 1 = 10 điểm.', config: { template: 'tin-thpt', mode: 'exam', score_mode: 'best', max_attempts: 1, wait_min: 0, remind_mins: [10, 5, 1], branch_mode: 'student', display: 'all', shuffle_q: false, shuffle_o: true, allow_back: true } },
@@ -65,6 +66,11 @@ export function normalizeConfig(input = {}, legacy = {}) {
   cfg.shuffle_q = d.shuffle_q === true; cfg.shuffle_o = d.shuffle_o !== false; cfg.shuffle_parts = normalizeShuffleParts(d.shuffle_parts); cfg.shuffle_part_order = d.shuffle_part_order === true; cfg.allow_back = d.allow_back !== false;
   for (const k of ['reveal_score', 'reveal_answers', 'reveal_explain', 'reveal_analysis'])
     if (['after', 'closed', 'never'].includes(d[k])) cfg[k] = d[k];
+  if (['none', '1/5', '1/3', '1/2', '2/3', 'min'].includes(d.min_submit_mode)) cfg.min_submit_mode = d.min_submit_mode;
+  cfg.min_submit_min = Math.max(0, Math.min(600, Math.floor(Number(d.min_submit_min) || 0)));
+  cfg.lock_exit = d.lock_exit === true;
+  cfg.max_leaves = Math.max(1, Math.min(20, Math.floor(Number(d.max_leaves ?? 3) || 3)));
+  cfg.auto_submit_leaves = d.auto_submit_leaves === true;
   // Mẫu có sẵn chỉ điền giá trị mặc định cho các mục chưa được chỉ định.
   // (Mẫu thắng cột contests khi cấu hình không ghi lượt làm — kỳ thi tạo
   // từ mẫu tin-thpt phải là 1 lượt; cột chỉ dùng khi mẫu là 'custom',
@@ -72,6 +78,19 @@ export function normalizeConfig(input = {}, legacy = {}) {
   if (cfg.template !== 'custom') { const t = builtinTemplate(cfg.template); for (const [k, v] of Object.entries(t.config)) if (d[k] === undefined && k !== 'template') cfg[k] = v; }
   cfg.legacy_reveal = ['after', 'closed', 'never'].includes(legacy.reveal) ? legacy.reveal : 'after';
   return cfg;
+}
+
+/** Tính thời gian tối thiểu mới được nộp (ms) dựa trên thời gian thực tế học sinh có. */
+export function computeMinSubmitMs(cfg, effectiveDurationMs) {
+  if (!cfg || !effectiveDurationMs || effectiveDurationMs <= 0) return 0;
+  const m = cfg.min_submit_mode || 'none';
+  if (m === 'none') return 0;
+  if (m === '1/5') return Math.round(effectiveDurationMs / 5);
+  if (m === '1/3') return Math.round(effectiveDurationMs / 3);
+  if (m === '1/2') return Math.round(effectiveDurationMs / 2);
+  if (m === '2/3') return Math.round((effectiveDurationMs * 2) / 3);
+  if (m === 'min') return Math.min(effectiveDurationMs, Math.max(0, Number(cfg.min_submit_min) || 0) * 60000);
+  return 0;
 }
 
 /** Cấu hình hiệu lực của một kỳ thi (mặc định khi chưa có dòng riêng). */
