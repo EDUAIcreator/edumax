@@ -122,4 +122,18 @@ test('1 đợt thi kết hợp Thi chung + Thi riêng theo lớp: không báo tr
   for (const rm of r24.rooms) {
     assert.equal(new Set(rm.students.map(s => s.class_name)).size, 1, `phòng ${rm.name} chỉ được chứa đúng 1 lớp`);
   }
+
+  // 7. Đợt chỉ có buổi Thi riêng (perClassOnly): kể cả gọi mode='mix' vẫn bắt buộc chia phòng riêng từng lớp, và chặn chuyển HS sang phòng lớp khác
+  await admin('saveExamClassSessions', {
+    term_id: termClsRm.id, subject_name: 'Tin học', duration_min: 45, mode: 'lab',
+    items: [
+      { class_id: c1.id, exam_date: '2027-01-20', start_time: '07:30' },
+      { class_id: c2.id, exam_date: '2027-01-21', start_time: '09:30' },
+    ],
+  });
+  const rForced = await admin('autoAssignExamRooms', { term_id: termClsRm.id, max_per_room: 48, mode: 'mix' });
+  assert.equal(rForced.perClassOnly, true);
+  assert.deepEqual(rForced.rooms.map(r => r.name), ['Phòng 10A1', 'Phòng 10A2'], 'đợt thi riêng bắt buộc mỗi lớp 1 phòng riêng, không trộn');
+  await admin('moveExamStudentRoom', { term_id: termClsRm.id, user_id: rForced.rooms[0].students[0].user_id, to_room_id: rForced.rooms[1].id }, true);
+  assert.equal(admin.status, 400, 'không được chuyển học sinh 10A1 sang phòng của lớp 10A2 trong đợt thi riêng');
 });

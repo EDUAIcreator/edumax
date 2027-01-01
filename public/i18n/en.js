@@ -345,6 +345,7 @@ const base = {
   'thi.batch_class_sched': 'Schedule per class',
   'thi.batch_class_help': 'Set a separate date and time for each class in this term. Blank dates are skipped.',
   'thi.batch_class_done': 'Created {n} per-class exam sessions.',
+  'thi.rooms_per_class_note': 'Per-class exam term — rooms are strictly separated by class with no mixing.',
 
   // --- Brand block at the top of the menu (12cef8d8) ---
   'app.brand_home': 'EduMax, back to home',

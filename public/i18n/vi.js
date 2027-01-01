@@ -345,6 +345,7 @@ const base = {
   'thi.batch_class_sched': 'Lập lịch riêng từng lớp',
   'thi.batch_class_help': 'Nhập ngày và giờ thi riêng cho từng lớp trong đợt. Lớp bỏ trống ngày sẽ bỏ qua.',
   'thi.batch_class_done': 'Đã tạo {n} buổi thi riêng theo lớp.',
+  'thi.rooms_per_class_note': 'Đợt thi riêng theo lớp — phòng thi luôn chia riêng từng lớp, không trộn các lớp với nhau.',
 
   // --- Khối thương hiệu đầu menu (12cef8d8) ---
   'app.brand_home': 'EduMax, về trang đầu',

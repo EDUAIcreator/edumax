@@ -631,10 +631,11 @@ export async function thiPage(m, a, qs) {
         ${rd?.suggestBalance ? html`<div class="note">${t('thi.rooms_balance_hint')} <button type="button" class="btn min pri" data-a="balanceRooms">${t('thi.rooms_balance_btn')}</button></div>` : ''}
         <div class="card">
           <h2>${t('thi.rooms_auto_title')}</h2>
+          ${rd?.perClassOnly ? html`<div class="note ok" style="margin-bottom:10px">${t('thi.rooms_per_class_note')}</div>` : ''}
           ${totalStus > 0 ? html`<p class="mut sm" style="margin-bottom:10px">${t('thi.rooms_preview_need', { total: totalStus, r24: Math.ceil(totalStus / 24), r48: Math.ceil(totalStus / 48) })}</p>` : ''}
           <div class="fg">
             <label class="f"><span>${t('thi.rooms_max')} (1–48)</span><input id="rmMax" type="number" min="1" max="48" value="24"></label>
-            <label class="f"><span>${t('thi.rooms_mode')}</span><select id="rmMode">${opts([['sbd', tStr('thi.rmode_sbd')], ['class', tStr('thi.rmode_class')], ['mix', tStr('thi.rmode_mix')]], 'sbd')}</select></label>
+            <label class="f"><span>${t('thi.rooms_mode')}</span><select id="rmMode" ${rd?.perClassOnly ? 'disabled' : ''}>${opts(rd?.perClassOnly ? [['class', tStr('thi.rmode_class')]] : [['class', tStr('thi.rmode_class')], ['sbd', tStr('thi.rmode_sbd')], ['mix', tStr('thi.rmode_mix')]], rd?.hasPerClass ? 'class' : 'sbd')}</select></label>
           </div>
           <div class="row mb" style="gap:6px">
             <button type="button" class="btn min" data-a="presetMax" data-v="24">24 em (1 em/bàn · mặc định)</button>

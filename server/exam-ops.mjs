@@ -999,7 +999,8 @@ export function applySbdV2(u, d) {
   let roomsReassigned = false;
   if (d.room_action === 'reassign' && one("SELECT 1 FROM exam_term_room_students WHERE term_id=? AND session_id='' LIMIT 1", term.id)) {
     const firstRm = one('SELECT capacity FROM exam_term_rooms WHERE term_id=? AND is_support=0 ORDER BY pos LIMIT 1', term.id);
-    autoAssignRooms(u, { term_id: term.id, max_per_room: Number(firstRm?.capacity) || 40, mode: 'sbd', use_existing: true });
+    const { perClassOnly } = termPerClassInfo(term.id);
+    autoAssignRooms(u, { term_id: term.id, max_per_room: Number(firstRm?.capacity) || 48, mode: perClassOnly ? 'class' : 'sbd', use_existing: !perClassOnly });
     roomsReassigned = true;
   }
 
@@ -1389,6 +1390,12 @@ export function roomWarnings(termId) {
   return warnings;
 }
 
+function termPerClassInfo(termId) {
+  const hasPerClass = !!one("SELECT 1 FROM exam_term_sessions WHERE term_id=? AND scope='class' LIMIT 1", termId);
+  const hasCommon = !!one("SELECT 1 FROM exam_term_sessions WHERE term_id=? AND scope='common' LIMIT 1", termId);
+  return { hasPerClass, perClassOnly: hasPerClass && !hasCommon };
+}
+
 export function listTermRooms(u, d) {
   const term = termOf(u, d.term_id);
   const rooms = all('SELECT * FROM exam_term_rooms WHERE term_id=? ORDER BY pos, name', term.id);
@@ -1442,12 +1449,15 @@ export function listTermRooms(u, d) {
     const firstN = normalRooms[0].students.length, lastN = normalRooms[normalRooms.length - 1].students.length;
     if (lastN < Math.ceil(firstN * 0.6)) suggestBalance = true;
   }
+  const { hasPerClass, perClassOnly } = termPerClassInfo(term.id);
   return {
     term: hydrateTerm(term),
     rooms: hydrated,
     unassigned: unassigned.map(s => ({ ...s, support_room: !!s.support_room, support_note: canSeeSupportNote ? (s.support_note || '') : '' })),
     shortSeats,
     suggestBalance,
+    hasPerClass,
+    perClassOnly,
     warnings: roomWarnings(term.id),
     proctors: listProctors(u),
   };
@@ -1508,7 +1518,9 @@ export function deleteTermRoom(u, d) {
 export function autoAssignRooms(u, d) {
   const term = termOf(u, d.term_id);
   const maxPer = Math.max(1, Math.min(48, Number(d.max_per_room) || 24));
-  const mode = ['sbd', 'class', 'mix'].includes(d.mode) ? d.mode : 'sbd';
+  const { perClassOnly } = termPerClassInfo(term.id);
+  // Đã thi riêng theo lớp thì phòng mỗi lớp phải riêng, tuyệt đối không trộn các lớp với nhau
+  const mode = perClassOnly ? 'class' : (['sbd', 'class', 'mix'].includes(d.mode) ? d.mode : 'sbd');
   const balance = !!d.balance;
   const students = all(`SELECT ts.user_id, ts.sbd, ts.sbd_num, ts.class_id, ts.support_room, u.name, c.name class_name
     FROM exam_term_students ts JOIN users u ON u.id=ts.user_id LEFT JOIN classes c ON c.id=ts.class_id
@@ -1705,8 +1717,16 @@ export function moveStudentRoom(u, d) {
   const toRoomId = String(d.to_room_id || '');
   const dest = one('SELECT * FROM exam_term_rooms WHERE id=? AND term_id=?', toRoomId, term.id);
   if (!dest) DENY();
-  const stu = one('SELECT user_id FROM exam_term_students WHERE term_id=? AND user_id=? AND removed=0', term.id, uid2);
+  const stu = one('SELECT user_id, class_id FROM exam_term_students WHERE term_id=? AND user_id=? AND removed=0', term.id, uid2);
   if (!stu) DENY();
+  const { perClassOnly } = termPerClassInfo(term.id);
+  if (perClassOnly && !dest.is_support && stu.class_id) {
+    const otherCls = one(`SELECT c.name FROM exam_term_room_students rs
+      JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+      LEFT JOIN classes c ON c.id=ts.class_id
+      WHERE rs.term_id=? AND rs.session_id='' AND rs.room_id=? AND ts.class_id IS NOT NULL AND ts.class_id<>? LIMIT 1`, term.id, toRoomId, stu.class_id);
+    if (otherCls) throw new E(`Đợt thi riêng theo lớp — không thể chuyển học sinh sang phòng của lớp ${otherCls.name || 'khác'}.`, 400, 'room_no_mix_class');
+  }
   const prev = one("SELECT room_id, seat_no FROM exam_term_room_students WHERE term_id=? AND session_id='' AND user_id=?", term.id, uid2);
   tx(() => {
     if (prev) run("UPDATE exam_term_room_students SET room_id=?,seat_no=NULL,locked=0 WHERE term_id=? AND session_id='' AND user_id=?", toRoomId, term.id, uid2);
