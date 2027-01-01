@@ -129,7 +129,7 @@ const assignedRow = c => {
   const meta = [c.subject, c.class_name, c.duration ? tStr('core.minutes', { count: c.duration }) : '', close ? tStr('daily.han_nop', { date: dt(close) }) : tStr('daily.khong_han_dong')].filter(Boolean).join(' · ');
   return html`<li><div class="grow"><a href="#/vao-thi/${c.code}"><b lang="vi" data-user-content>${c.title}</b></a><span class="sub">${meta}</span><span class="sub">${t(GROUP_KEY[c.group] || 'teacher.nhom_chua_lam')}${left > 0 ? html` · ${t('teacher.con_luot', { count: left })}` : ''}</span></div>${btn}</li>`;
 };
-const assignedCard = list => !list?.length ? '' : html`<section class="card span-l" data-testid="assigned"><div class="row sp"><h2>${t('daily.bai_duoc_giao', { count: list.length })}</h2>${list.length > 5 ? html`<a href="#/ky-thi">${t('daily.see_all')}</a>` : ''}</div><ul class="list">${list.slice(0, 5).map(assignedRow)}</ul></section>`;
+const assignedCard = list => !list?.length ? '' : html`<section class="card span-l" data-testid="assigned"><div class="row sp"><h2>${t('daily.bai_duoc_giao', { count: list.length })}</h2>${list.length > 8 ? html`<a href="#/ky-thi">${t('daily.see_all')}</a>` : ''}</div><ul class="list">${list.slice(0, 8).map(assignedRow)}</ul></section>`;
 
 /* (e) Chuỗi học tập — thẻ cá heo dùng chung (mục 2): số ngày, cá heo 7 mức,
    vòng tiến độ theo nhịp, 7 ô tuần, một nút chính tới việc nên làm. Số lấy
@@ -188,9 +188,9 @@ export async function today(m) {
   put(m, html`${head(`${greet}${first ? ', ' + first : ''}`, `${wdStr(d)}, ${fmtDate(d.day)}${examLine ? ' · ' + examLine : ''}`)}
   ${homeBannerHtml(bn)}
   <div class="today-grid">
+    ${assignedCard(d.assigned)}
     ${nextCard(d.nextAction)}
     ${checkCard(d.checklist)}
-    ${assignedCard(d.assigned)}
     ${streakBlock(s)}
     ${tasksBlock(tk)}
     ${weakCard(d.weakTopics)}

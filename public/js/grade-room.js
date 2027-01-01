@@ -202,6 +202,7 @@ export async function gradeRoom(m, [kind, refId], qs) {
     ${seg([['student', tStr('room.mode_student')], ['question', tStr('room.mode_question')]], S.mode, 'mode')}
     <button type="button" class="btn min" data-a="summary">${t('room.summary')}</button>
     <button type="button" class="btn min pri" data-a="publish">${t('room.publish')}</button>
+    ${!S.leftOpen ? html`<button type="button" class="btn min gr-openleft" data-a="openleft">${ic('menu')} ${t('room.left_title')}</button>` : ''}
     <button type="button" class="btn min" data-a="keys" aria-label="${tStr('room.keys_help')}">?</button>
     </div>
     ${S.d.lock.holder ? html`<div class="gr-lock" role="alert">${ic('flag')} ${t('room.lock_warn', { name: esc(S.d.lock.holder.name) })}</div>` : ''}
@@ -216,7 +217,6 @@ export async function gradeRoom(m, [kind, refId], qs) {
       <div id="grConflict"></div>
       <div class="gr-body">
         <aside class="gr-left ${S.leftOpen ? '' : 'closed'}" id="grLeft"></aside>
-        ${!S.leftOpen ? html`<button type="button" class="btn min gr-openleft" data-a="openleft">${t('room.left_title')}</button>` : ''}
         <main class="gr-center" id="grCenter"></main>
         <aside class="gr-right" id="grRight"></aside>
       </div></div>`);

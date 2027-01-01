@@ -28,8 +28,8 @@
   #main .ic { width: 44px; height: 44px; }
 
   /* Chừa chỗ cho thanh dưới cố định, kể cả vùng an toàn iPhone. */
-  main { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
-  body.mnav-off main { padding-bottom: 70px; }
+  main { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  body.mnav-off main { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 
   /* Đợt 1 lỗi 7 (phát hiện khi tái hiện): thanh nút dính đáy .bar (vd nút
    * "Lưu để giao bài" ở màn hình soạn đề) khi chưa cuộn sẽ dính sát đáy

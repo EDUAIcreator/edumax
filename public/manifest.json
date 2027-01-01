@@ -1,0 +1,25 @@
+{
+  "name": "EduMax — Học và luyện thi trực tuyến",
+  "short_name": "EduMax",
+  "description": "Làm bài được giao, luyện đề, xem kết quả và ôn lại câu sai cùng thầy cô.",
+  "start_url": "/#/hom-nay",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f8",
+  "theme_color": "#1D4E89",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

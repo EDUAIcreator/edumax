@@ -8,34 +8,36 @@ import { BELL, notifPageHtml, createPager } from './bell.js'; /* --- Sửa thôn
 const MQ = matchMedia('(max-width: 900px)');
 /* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
    đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
-export const APP_VERSION = '2027.01.01-thi15';
+export const APP_VERSION = '2027.01.01-ui1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
 const isTake = () => pathOf().startsWith('/lam-bai/');
 const sleep0 = () => new Promise(r => requestAnimationFrame(r));
 
-/* ---------- Thanh dưới ---------- */
+/* ---------- Thanh dưới (5 mục chuẩn cho HS & GV) ---------- */
 const NAV_S = () => [
   { h: PATHS.today, icon: 'home', label: tStr('mobile.today'), match: p => p === '/' || p === '/hom-nay' },
-  { h: '/ky-thi', icon: 'cal', label: tStr('mobile.bai_tap'), match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') || p.startsWith('/vao-thi') },
-  { h: '/luyen-de', icon: 'bank', label: tStr('mobile.luyen_tap'), match: p => p === '/luyen-de' || p.startsWith('/luyen/') || p.startsWith('/ngan-hang/') },
-  { h: '/tai-lieu', icon: 'book', label: tStr('material.hoc_lieu'), match: p => p === '/tai-lieu' || p.startsWith('/tai-lieu/') },
+  { h: '/ky-thi', icon: 'cal', label: 'Bài', match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') || p.startsWith('/vao-thi') },
+  { h: '/luyen-de', icon: 'bank', label: 'Luyện', match: p => p === '/luyen-de' || p.startsWith('/luyen/') || p.startsWith('/ngan-hang/') },
+  { h: '/thi', icon: 'flag', label: 'Lịch thi', match: p => p === '/thi' || p.startsWith('/lich-thi') },
 ];
 const NAV_T = () => [
   { h: PATHS.today, icon: 'home', label: tStr('mobile.today'), match: p => p === '/' || p === '/hom-nay' },
   { h: '/lop-hoc', icon: 'cls', label: tStr('mobile.lop'), match: p => p === '/lop-hoc' || p.startsWith('/lop-hoc/') },
   { plus: true },
-  { h: '/ky-thi', icon: 'cal', label: tStr('mobile.ky_thi'), match: p => p === '/ky-thi' || p.startsWith('/ky-thi/') },
+  { h: '/cho-cham', icon: 'check', label: 'Chấm', match: p => p === '/cho-cham' || p.startsWith('/cho-cham/') },
 ];
 const MORE_S = () => [
-  ['/thi', 'flag', tStr('nav.my_exam_schedule'), tStr('thi.mobile_sub_s')],
+  ['/tai-lieu', 'book', tStr('material.hoc_lieu'), 'Tài liệu học tập của các lớp'],
   ['/lop-hoc', 'cls', tStr('mobile.lop_cua_toi'), tStr('mobile.ma_lop_va_bai_duoc_giao')], ['/vao-thi', 'key', tStr('mobile.vao_thi_bang_ma'), tStr('mobile.nhap_ma_6_ky_tu_giao_vien_gui')],
   ['/so-cau-sai', 'redo', tStr('mobile.so_cau_sai'), tStr('mobile.on_lai_cau_da_lam_sai')], ['/tu-luan', 'pen', tStr('mobile.tu_luan'), tStr('mobile.bai_tu_luan_can_nop')],
   ['/du-an', 'users', tStr('collab.du_an_nhom'), tStr('collab.du_an_sub')],
+  ['/bang-vang', 'star', tStr('nav.golden'), 'Bảng vàng & chuỗi chăm học'],
   ['/ket-qua', 'check', tStr('mobile.ket_qua'), tStr('mobile.diem_va_loi_giai_cac_bai_da_nop')], ['/gop-y', 'chat', tStr('mobile.gop_y_phan_mem'), tStr('mobile.gui_gop_y_cho_edumax')],
 ];
 const MORE_T = () => [
+  ['/ky-thi', 'cal', tStr('mobile.ky_thi'), 'Danh sách kỳ thi & bài tập đã giao'],
   ['/thi', 'flag', tStr('nav.thi'), tStr('thi.mobile_sub')],
   ['/thu-vien', 'folder', tStr('mobile.de_cua_toi'), tStr('mobile.de_thi_va_file_word')], ['/tu-luan', 'pen', tStr('mobile.tu_luan'), tStr('mobile.bai_tu_luan_cua_lop')],
   ['/du-an', 'users', tStr('collab.du_an_nhom'), tStr('collab.du_an_sub')],
