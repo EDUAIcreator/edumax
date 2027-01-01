@@ -1,7 +1,7 @@
 /* Bảng tiêu chí: chấm tự luận / thực hành / sản phẩm — giao diện giáo viên & học sinh.
  * Điểm tiêu chí lưu theo xu ở máy chủ nên tổng điểm không lệch do số thực;
  * giao diện chỉ hiển thị điểm đã làm tròn 2 chữ số. Style chỉ dùng inline. */
-import { $, $$, api, esc, html, put, st, toast, guard, num, day, dt, head, ic, modal, confirm, empty, tabs, opts, grades, save, upload, reload, onLeave, raw, rich, qimg } from './core.js';
+import { $, $$, api, esc, html, put, st, toast, guard, num, day, dt, head, ic, modal, confirm, empty, tabs, opts, grades, save, upload, reload, onLeave, raw, rich, qimg, tag } from './core.js';
 import { t, tHtml, tStr } from './i18n.js';
 
 const pts = c => num(c / 100);
@@ -58,7 +58,7 @@ export async function hub(m, _, qs) {
 }
 async function bankBox(box) {
   const list = await api('commentBank');
-  put(box, html`<div class="card"><p class="mut">${FRAME}</p><p class="mut sm">${t('rubrics.cau_nhan_xet_luu_o_day')}</p>
+  put(box, html`<div class="card"><p class="mut">${FRAME()}</p><p class="mut sm">${t('rubrics.cau_nhan_xet_luu_o_day')}</p>
   <div class="row"><input id="newc" placeholder="${t('rubrics.cau_nhan_xet_hay_dung')}" maxlength="1000" style="flex:1"><button class="btn pri" data-a="addc">${t('rubrics.luu_cau_nay')}</button></div>
   ${list.length ? html`<ul class="list">${list.map(c => html`<li><div class="grow"><div class="q">${c.text}</div><small class="mut">${day(c.created)}</small></div><button class="btn min dan" data-a="delc" data-i="${c.id}">${t('music.xoa')}</button></li>`)}</ul>` : html`<p class="mut">${t('rubrics.chua_co_cau_nhan_xet')}</p>`}</div>`);
   box.onclick = async e => { const b = e.target.closest('[data-a]'); if (!b) return; await guard(async () => { if (b.dataset.a === 'addc') { const t = $('#newc', box).value.trim(); if (!t) throw new Error(tStr('rubrics.chua_nhap_cau_nhan_xet')); await api('saveComment', { text: t }); toast(tStr('rubrics.da_luu')); reload(); } if (b.dataset.a === 'delc') { await api('deleteComment', { id: b.dataset.i }); toast(tStr('rubrics.da_xoa')); reload(); } }); };
@@ -74,11 +74,11 @@ async function linkBox(box, rubrics) {
   box.onclick = async e => { const b = e.target.closest('[data-a]'); if (!b) return; const ql = $('#qlist', box);
     await guard(async () => {
       if (b.dataset.a === 'eq') { const d = await api('essay', { id: b.dataset.i }), links = await api('rubricLinks', { kind: 'essay', target_id: d.id });
-        put(ql, html`<div class="card"><h3 lang="vi" data-user-content>${d.title}</h3>${d.questions.map(q => row('essay', d.id, q, links.find(l => l.question_id === q.id))).join('')}</div>`); }
+        put(ql, html`<div class="card"><h3 lang="vi" data-user-content>${d.title}</h3>${d.questions.map(q => row('essay', d.id, q, links.find(l => l.question_id === q.id)))}</div>`); }
       if (b.dataset.a === 'cq') { const d = await api('contest', { id: b.dataset.i });
         const qs = d.sets.flatMap(s => J(s.content).filter(x => x.type === 'essay').map(q => ({ set: s, q })));
         const links = {}; for (const { set } of qs) links[set.id] = await api('rubricLinks', { kind: 'set', target_id: set.id });
-        put(ql, html`<div class="card"><h3 lang="vi" data-user-content>${d.title}</h3>${qs.length ? qs.map(({ set, q }) => html`<div style="border-top:1px solid var(--line);padding:8px 0"><small class="mut">${t('rubrics.bo_de_label')} ${set.title || ''}</small>${row('set', set.id, q, (links[set.id] || []).find(l => l.question_id === q.id))}</div>`).join('') : html`<p class="mut">${t('rubrics.bo_de_khong_co_cau_tu_luan')}</p>`}</div>`); }
+        put(ql, html`<div class="card"><h3 lang="vi" data-user-content>${d.title}</h3>${qs.length ? qs.map(({ set, q }) => html`<div style="border-top:1px solid var(--line);padding:8px 0"><small class="mut">${t('rubrics.bo_de_label')} ${set.title || ''}</small>${row('set', set.id, q, (links[set.id] || []).find(l => l.question_id === q.id))}</div>`) : html`<p class="mut">${t('rubrics.bo_de_khong_co_cau_tu_luan')}</p>`}</div>`); }
       if (b.dataset.a === 'link') { const { kind, t, q } = b.dataset, rid = $(`#r-${kind}-${t}-${q}`, box).value, show = $(`#s-${kind}-${t}-${q}`, box).checked; if (!rid) throw new Error(tStr('rubrics.hay_chon_mot_bang_tieu_chi')); await api('linkRubric', { kind, target_id: t, question_id: q, rubric_id: rid, show }); toast(tStr('rubrics.da_gan_bang_tieu_chi')); reload(); }
       if (b.dataset.a === 'unlink') { await api('unlinkRubric', { id: b.dataset.i }); toast(tStr('rubrics.da_go_lien_ket')); reload(); }
     });
@@ -294,7 +294,7 @@ export async function resubPage(m, [essayId]) {
   <div id="imgs-${q.id}">${imgs[q.id].map(id => html`<img src="/file/${id}" style="max-width:140px;margin:2px" alt="${t('rubrics.anh_bai_lam')}">`)}</div>
   <label class="btn min">${ic('upload')}${t('rubrics.them_anh_viet_tay')}<input type="file" accept="image/*" data-up="${q.id}" hidden></label></div>`)}
   <button class="btn pri" data-a="submit">${t('rubrics.nop_ban_sua')}</button></div>
-  ${st.rounds.length ? html`<div class="card"><h2>${t('rubrics.cac_ban_da_nop')}</h2>${st.rounds.map(r => html`<p><b>${r.round === 0 ? tStr('rubrics.ban_dau') : tStr('rubrics.nop_lai') + ' ' + r.round}</b> · ${dt(r.submitted)}${r.chosen ? ' · ' + tag(tStr('rubrics.dang_tinh_diem'), 'ok') : ''}${r.scores && st.published ? tStr('rubrics.diem_9') + Object.values(r.scores).join(', ') : ''}</p>`)}</div>` : ''}`);
+  ${st.rounds.length ? html`<div class="card"><h2>${t('rubrics.cac_ban_da_nop')}</h2>${st.rounds.map(r => html`<p><b>${r.round === 0 ? tStr('rubrics.ban_dau') : tStr('rubrics.nop_lai') + ' ' + r.round}</b> · ${dt(r.submitted)}${r.chosen ? html` · ${tag(tStr('rubrics.dang_tinh_diem'), 'ok')}` : ''}${r.scores && st.published ? tStr('rubrics.diem_9') + Object.values(r.scores).join(', ') : ''}</p>`)}</div>` : ''}`);
   const up = async inp => { const f = inp.files[0]; if (!f) return; const j = await upload('img', f); imgs[inp.dataset.up].push(j.id); const box = $('#imgs-' + inp.dataset.up); box.insertAdjacentHTML('beforeend', `<img src="/file/${j.id}" style="max-width:140px;margin:2px" alt="${tHtml('rubrics.anh_bai_lam')}">`); toast(tStr('rubrics.da_tai_anh_len')); };
   m.addEventListener('change', e2 => { if (e2.target.matches('[data-up]')) guard(() => up(e2.target)); });
   return {

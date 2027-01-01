@@ -60,7 +60,7 @@ export function historyHtml(list, total) {
 export async function goldenHistory() {
   const h = await api('goldenHistory').catch(e => { toast(e.message || tStr('golden.history_load_fail')); return null; });
   if (!h) return;
-  modal({ title: tStr('golden.why_points'), body: historyHtml(h.list, h.total), okText: tStr('common.close'), ok: () => { } });
+  modal({ title: tStr('golden.why_points'), body: historyHtml(h.list, h.total), cancel: tStr('common.close'), ok: null });
 }
 export async function attend() {
   const r = await api('goldenAttend').catch(e => { toast(e.message || tStr('golden.attend_fail')); return null; });
@@ -217,7 +217,7 @@ function howToHtml(r) {
 export async function showHowTo() {
   let r = null;
   if (st.me) r = await api('goldenRatesPublic').catch(() => null);
-  modal({ title: tStr('golden.how_to_title'), body: howToHtml(r?.rates || null), okText: tStr('common.close'), ok: () => { } });
+  modal({ title: tStr('golden.how_to_title'), body: howToHtml(r?.rates || null), cancel: tStr('common.close'), ok: null });
 }
 /* ================= Hết Bảng vàng — phần 6 (helper) ================= */
 

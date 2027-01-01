@@ -1,4 +1,4 @@
-import { esc, $, $$, api, html, put, raw, st, ic, modal, confirm, menu, toast, head, empty, num, dt, day, dur, size, fold, opts, grades, tag, tabs, seg, STATE, REVEAL, MON, TYPE, copy, reload, save, toLocal, fromLocal, rich, link, PATHS } from './core.js';
+import { esc, $, $$, api, html, put, raw, st, ic, modal, confirm, menu, toast, head, empty, num, dt, day, dur, size, fold, opts, grades, tag, tabs, seg, STATE, REVEAL, MON, TYPE, copy, reload, save, upload, toLocal, fromLocal, rich, link, PATHS } from './core.js';
 import { shareTag, shareForm, renameForm, trashIt } from './exam.js';
 /* --- Làm đề (Phần 1): form cấu hình kỳ thi --- */
 import * as LD from './lamde.js';
@@ -100,7 +100,7 @@ export async function classes(m, _, qs) {
   const itemHtml = c => {
     const inner = F.view === 'cards' ? classCardHtml(c, s ? 'student' : 'teacher') : classRowHtml(c, s ? 'student' : 'teacher');
     if (!selMode || s) return inner;
-    return html`<div class="lh-selwrap"><label class="chk lh-sel"><input type="checkbox" data-change="sel" data-i="${c.id}" ${SEL.has(c.id) ? 'checked' : ''} aria-label="${t('khoilop.select_class', { name: c.name })}"><span></span></label>${inner}</div>`;
+    return html`<div class="lh-selwrap"><label class="chk lh-sel"><input type="checkbox" data-change="sel" data-i="${c.id}" ${SEL.has(c.id) ? 'checked' : ''} aria-label="${t('khoilop.select_class', { name: esc(c.name) })}"><span></span></label>${inner}</div>`;
   };
   const groupHtml = a => {
     if (!groupByGrade) return html`<div class="${F.view === 'cards' ? 'grid lh-grid' : 'lh-list'}">${a.map(itemHtml)}</div>`;
@@ -432,7 +432,7 @@ async function variantModal(examId, title) {
       del: async () => { confirm(tStr('variant.xoa_ma'), tStr('variant.xoa_xac_nhan'), tStr('variant.xoa_ma'), async () => { await api('deleteVariants', { exam_id: examId }); cur = null; await draw(); }); },
       pv: async (b) => {
         const code = b.dataset.i, pv = await api('variantPreview', { exam_id: examId, code });
-        cur = pv; put($('#vpv'), html`<div id="vpvBody"><h3>${t('variant.ma_de', { code })} · ${t('material.questions_count', { count: pv.count })}</h3><div class="row mb"><a class="btn min" href="/word/variant/${examId}?code=${code}">${t('variant.tai_word')}</a><a class="btn min" href="/word/sheet/${examId}?code=${code}">${t('variant.phieu_tra_loi')}</a><button class="btn min" data-a="print">${t('variant.in_pdf')}</button></div>${pv.questions.map(qHtml)}<h3>${t('variant.bang_dap_an')}</h3><p>${pv.key.join('<br>')}</p></div>`);
+        cur = pv; put($('#vpv'), html`<div id="vpvBody"><h3>${t('variant.ma_de', { code })} · ${t('material.questions_count', { count: pv.count })}</h3><div class="row mb"><a class="btn min" href="/word/variant/${examId}?code=${code}">${t('variant.tai_word')}</a><a class="btn min" href="/word/sheet/${examId}?code=${code}">${t('variant.phieu_tra_loi')}</a><button class="btn min" data-a="print">${t('variant.in_pdf')}</button></div>${pv.questions.map(qHtml)}<h3>${t('variant.bang_dap_an')}</h3><p>${raw(pv.key.map(esc).join('<br>'))}</p></div>`);
         $('#vpv').scrollIntoView({ behavior: 'smooth' });
       },
       print: () => {

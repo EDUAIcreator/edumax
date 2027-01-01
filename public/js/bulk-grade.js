@@ -23,7 +23,7 @@ export function openBulkGrade({ kind, assignmentId, classId, qid }) {
     const finish = v => { if (!done) { done = true; resolve(v); } };
     let P = null, tab = 'all', trialQ = qid || null, trial = null, trialMsg = null;
     const sel = new Set(), pts = new Map();
-    let batchId = null, queue = [], offset = 0, approvedN = 0, skippedAll = [], busy = false, failed = false, publishNow = false;
+    let batchId = null, queue = [], offset = 0, totalN = 0, approvedN = 0, skippedAll = [], busy = false, failed = false, publishNow = false;
     let d = null;
     const visible = () => (P?.items || []).filter(it => tab === 'all' || it.group === tab);
     const curPoints = it => { const v = pts.get(keyOf(it)); return v === undefined ? (it.points ?? it.draftPoints ?? null) : v; };
@@ -57,7 +57,7 @@ export function openBulkGrade({ kind, assignmentId, classId, qid }) {
         <td lang="vi" style="max-width:220px">${it.answerExcerpt || '—'}${it.identicalCount > 1 ? html`<br><span class="tag p">${t('bulk.identical', { n: it.identicalCount })}</span>` : ''}${reasonList(it) ? html`<br><small class="mut">${reasonList(it)}</small>` : ''}${it.draftPoints !== null && it.draftPoints !== undefined ? html`<br><small class="mut">${t('bulk.draft_points', { points: fmtNum(it.draftPoints) })}</small>` : ''}</td>
         <td class="n">${it.points === null || it.points === undefined ? t('bulk.no_sugg') : fmtNum(it.points)}</td>
         <td>${confTag(it)}</td>
-        <td><input type="number" data-pts="${k}" data-max="${it.max}" value="${v === null || v === undefined ? '' : fmtNum(v)}" min="0" max="${it.max}" step="0.25" style="width:84px" aria-label="${t('bulk.col_points')}"></td></tr>`;
+        <td><input type="number" data-pts="${k}" data-max="${it.max}" value="${v === null || v === undefined ? '' : String(v)}" min="0" max="${it.max}" step="0.25" style="width:84px" aria-label="${t('bulk.col_points')}"></td></tr>`;
       })}</tbody></table></div>`;
     };
     const renderTrial = () => {
@@ -97,13 +97,13 @@ export function openBulkGrade({ kind, assignmentId, classId, qid }) {
       $$('input[data-pts]', body).forEach(inp => inp.addEventListener('change', () => {
         const k = inp.dataset.pts, max = +inp.dataset.max;
         let v = parseFloat(String(inp.value).replace(',', '.'));
-        if (!Number.isFinite(v) || v < 0 || v > max + 1e-9) { const it = P.items.find(x => keyOf(x) === k); inp.value = it ? fmtNum(curPoints(it) ?? '') : ''; toast(tStr('room.score_range', { max: fmtNum(max) }), true); return; }
+        if (!Number.isFinite(v) || v < 0 || v > max + 1e-9) { const it = P.items.find(x => keyOf(x) === k); const prev = it ? curPoints(it) : null; inp.value = prev === null || prev === undefined ? '' : String(prev); toast(tStr('room.score_range', { max: fmtNum(max) }), true); return; }
         v = Math.round(v * 100) / 100;
         const it = P.items.find(x => keyOf(x) === k);
         pts.set(k, v);
         const grp = it ? groupOf(it) : [];
         if (grp.length > 1) {
-          for (const m of grp) { if (keyOf(m) === k) continue; pts.set(keyOf(m), v); const sib = $(`input[data-pts="${CSS.escape(keyOf(m))}"]`, body); if (sib) sib.value = fmtNum(v); }
+          for (const m of grp) { if (keyOf(m) === k) continue; pts.set(keyOf(m), v); const sib = $(`input[data-pts="${CSS.escape(keyOf(m))}"]`, body); if (sib) sib.value = String(v); }
           toast(tStr('bulk.identical_applied', { n: grp.length }));
         }
       }));

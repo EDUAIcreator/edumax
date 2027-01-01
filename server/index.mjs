@@ -35,8 +35,8 @@ const cache = new Map();
  * Đầu mục = các route hash của app (bảng R trong public/js/app.js); thêm
  * route mới ở R thì thêm đầu mục vào đây. NEED_ID: đầu mục chỉ hợp lệ khi
  * có đủ tham số (vd /de phải có id: /de/moi hoặc /de/<id>). --- */
-const HASH_TOP = new Set('hom-nay lop-hoc thu-vien de nhap-word ky-thi vao-thi luyen lam-bai ket-qua chuoi luyen-de bo-de ngan-hang tai-lieu so-cau-sai bang-vang dau-truong tu-luan cho-cham mon-hoc thung-rac gop-y nguoi-dung xem-thu-chuoi duyet-de anh-cho-duyet lich-thi tieu-chi cham danh-gia ho-so nop-lai nop-lai-xem du-an hoi-dap dang-nhap dang-ky'.split(' '));
-const HASH_NEED = { de: 2, luyen: 2, 'bo-de': 2, 'ngan-hang': 2, 'nop-lai': 2, 'nop-lai-xem': 2, 'hoi-dap': 2, cham: 3 };
+const HASH_TOP = new Set('hom-nay lop-hoc thu-vien de nhap-word ky-thi vao-thi luyen lam-bai xem-truoc ket-qua chuoi luyen-de bo-de ngan-hang tai-lieu so-cau-sai bang-vang dau-truong tu-luan cho-cham mon-hoc thung-rac gop-y nguoi-dung xem-thu-chuoi duyet-de anh-cho-duyet lich-thi tieu-chi cham danh-gia ho-so nop-lai nop-lai-xem du-an hoi-dap dang-nhap dang-ky'.split(' '));
+const HASH_NEED = { de: 2, luyen: 2, 'lam-bai': 2, 'xem-truoc': 2, 'bo-de': 2, 'ngan-hang': 2, 'nop-lai': 2, 'nop-lai-xem': 2, 'hoi-dap': 2, cham: 3 };
 /* --- Gộp Xếp hạng vào Bảng vàng (ĐỢT 1 lỗi 2, 28/12): /xep-hang không
  * còn là route (đã gỡ khỏi HASH_TOP) mà là alias sang tab Chăm học của
  * #/bang-vang. File này = bản mục 4 + delta 2 dòng này (xem MANIFEST mục 2
@@ -53,8 +53,9 @@ function serverTarget(pathname) {
 }
 function statics(req, res, path) {
   let p = normalize(path === '/' ? '/index.html' : path === '/code' || path === '/code/' ? '/code/index.html' : path), f = join(PUB, p); if (!f.startsWith(PUB) || !existsSync(f) || !extname(f)) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Không tìm thấy trang.'); return; }
+  const pPosix = p.replace(/\\/g, '/');
   let c = cache.get(f); if (!c || process.env.DEV) { const b = readFileSync(f); cache.set(f, c = { b, z: /\.(js|css|html|svg)$/.test(f) ? gzipSync(b) : null }); }
-  const gz = c.z && /gzip/.test(req.headers['accept-encoding'] || ''); res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream', 'Cache-Control': p.startsWith('/vendor') ? 'public, max-age=604800' : 'no-cache', 'Content-Security-Policy': p === '/code/preview.html' ? CSP_PREVIEW : p.startsWith('/code/') ? CSP_CODE : CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }).end(req.method === 'HEAD' ? undefined : gz ? c.z : c.b);
+  const gz = c.z && /gzip/.test(req.headers['accept-encoding'] || ''); res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream', 'Cache-Control': pPosix.startsWith('/vendor') ? 'public, max-age=604800' : 'no-cache', 'Content-Security-Policy': pPosix === '/code/preview.html' ? CSP_PREVIEW : pPosix.startsWith('/code/') ? CSP_CODE : CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) }).end(req.method === 'HEAD' ? undefined : gz ? c.z : c.b);
 }
 const body = req => new Promise((ok, no) => { let n = 0; const a = []; req.on('data', c => { if ((n += c.length) > 12e6) { no(new E('Dữ liệu gửi lên quá lớn.', 413)); req.destroy(); } else a.push(c); }).on('end', () => { try { const x = JSON.parse(Buffer.concat(a).toString() || '{}'); ok(x && typeof x === 'object' ? x : {}); } catch { no(new E('Dữ liệu không hợp lệ.')); } }).on('error', no); });
 const server = createServer(async (req, res) => {

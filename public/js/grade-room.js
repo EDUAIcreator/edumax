@@ -166,7 +166,7 @@ export async function gradeRoom(m, [kind, refId], qs) {
     <label class="f"><span>${t('room.score')}</span><input id="grScore" inputmode="decimal" value="${q._points === null ? '' : fmtNum(q._points)}" placeholder="${tStr('room.score_ph')}" aria-label="${t('room.score')}"></label>`}
     <p class="gr-total" id="grTotal"></p>
     <label class="f"><span>${t('room.comment')}</span><textarea id="grComment" rows="4" placeholder="${tStr('room.comment_ph')}">${q._comment}</textarea></label>
-    <div class="gr-bank">${S.d.bank.map(b => html`<button type="button" class="btn min" data-a="bank" data-t="${esc(b.text)}">${b.text.length > 48 ? b.text.slice(0, 48) + '…' : b.text}</button>`)}</div>
+    <div class="gr-bank">${S.d.bank.map(b => html`<button type="button" class="btn min" data-a="bank" data-t="${b.text}">${b.text.length > 48 ? b.text.slice(0, 48) + '…' : b.text}</button>`)}</div>
     <div class="row"><button type="button" class="btn min" data-a="addbank">${t('room.comment_add')}</button><button type="button" class="btn min" data-a="preview">${t('room.comment_preview')}</button></div>
     <div class="row"><button type="button" class="btn pri grow" data-a="approve">${t('room.approve')}</button></div>
     <div class="row"><button type="button" class="btn min grow" data-a="bulk">${t('bulk.open')}</button></div>
@@ -204,7 +204,7 @@ export async function gradeRoom(m, [kind, refId], qs) {
     <button type="button" class="btn min pri" data-a="publish">${t('room.publish')}</button>
     <button type="button" class="btn min" data-a="keys" aria-label="${tStr('room.keys_help')}">?</button>
     </div>
-    ${S.d.lock.holder ? html`<div class="gr-lock" role="alert">${ic('flag')} ${t('room.lock_warn', { name: S.d.lock.holder.name })}</div>` : ''}
+    ${S.d.lock.holder ? html`<div class="gr-lock" role="alert">${ic('flag')} ${t('room.lock_warn', { name: esc(S.d.lock.holder.name) })}</div>` : ''}
     ${S.restored ? html`<div class="gr-lock" role="status">${t('room.saved_offline_restored')}</div>` : ''}`);
   };
   const renderAll = () => {
@@ -393,8 +393,9 @@ export async function gradeRoom(m, [kind, refId], qs) {
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); $('#grComment')?.focus(); }
     else if (e.key === '?') { e.preventDefault(); openKeys(); }
   };
+  const onOnline = async () => { for (const q of S.d?.questions || []) if (dirty(q)) await doSave(q); };
   document.addEventListener('keydown', onKey);
-  addEventListener('online', async () => { for (const q of S.d?.questions || []) if (dirty(q)) await doSave(q); });
+  addEventListener('online', onOnline);
   /* --- Chờ chấm C: rời phòng khi còn điểm nháp chưa duyệt thì hỏi rõ số
    *  câu (trả chuỗi để app.js confirm đúng câu đó); chỉ sửa nhận xét chưa
    *  lưu thì hỏi câu chung như cũ. --- */
@@ -404,7 +405,7 @@ export async function gradeRoom(m, [kind, refId], qs) {
   await loadWork(refId);
   if (qs.get('qid')) { const i = S.d.questions.findIndex(q => q.id === qs.get('qid')); if (i >= 0) { S.qi = i; renderCenter(); renderRight(); } }
   return {
-    stop: () => { document.removeEventListener('keydown', onKey); clearInterval(S.lockT); clearTimeout(S.saveT); S.viewer = null; $('#grViewer')?.remove(); },
+    stop: () => { document.removeEventListener('keydown', onKey); removeEventListener('online', onOnline); clearInterval(S.lockT); clearTimeout(S.saveT); S.viewer = null; $('#grViewer')?.remove(); },
     exit: async () => {
       const doExit = async () => { leaving = true; try { await api('releaseGradeLock', { kind: S.kind, ref_id: S.refId }); } catch { } location.hash = backHash; };
       const n = unapprovedQs().length;

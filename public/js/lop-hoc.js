@@ -5,7 +5,7 @@
  * bộ ic() sẵn có (không emoji); màu mặc định suy ra từ khối/tên khi lớp
  * chưa chọn (danh sách CLASS_ICONS phải khớp server/api.mjs).
  * QR vào lớp: qr.js tự viết trong repo, không thêm thư viện. */
-import { $, html, put, api, ic, tag, num, dt, day, fold, empty, toast, copy, modal, raw } from './core.js';
+import { $, esc, html, put, api, ic, tag, num, dt, day, fold, empty, toast, copy, modal, raw } from './core.js';
 import { t, tStr } from './i18n.js';
 /* Chuỗi thường từ t() để nối chuỗi/ghép chuỗi (join, +): t() ở HEAD trả
  * chuỗi; bản refactor song ngữ trong cây làm việc trả đối tượng Raw — lấy
@@ -69,7 +69,7 @@ const avStack = c => (c.avatars || []).length ? html`<span class="lh-avs">${c.av
 const dueLine = c => {
   if (!c.nextDue) return '';
   const days = Math.max(0, Math.round((c.nextDue.close_at - Date.now()) / 864e5));
-  return html`<p class="lh-due">${days === 0 ? t('class.due_today', { title: c.nextDue.title }) : t('class.due_soon', { title: c.nextDue.title, days })}</p>`;
+  return html`<p class="lh-due">${days === 0 ? t('class.due_today', { title: esc(c.nextDue.title) }) : t('class.due_soon', { title: esc(c.nextDue.title), days })}</p>`;
 };
 const todoLine = c => {
   const bits = [];
@@ -121,7 +121,7 @@ export const classHeaderHtml = (c, s) => {
   <div class="lh-bar" id="lhBar"><span class="lh-ic sm">${ic(classIconName(c))}</span><b class="grow">${c.name}</b><span id="lhBarTabs"></span></div>`;
 };
 export const showQr = c => modal({
-  title: t('class.qr_title', { name: c.name }), cancel: t('common.close'),
+  title: t('class.qr_title', { name: esc(c.name) }), cancel: t('common.close'),
   body: html`<div style="text-align:center">${qrSvg(joinUrl(c.code), 220)}</div><p class="mut" style="text-align:center">${t('class.qr_hint', { code: c.code })}</p><p style="text-align:center"><a href="${joinUrl(c.code)}">${joinUrl(c.code)}</a></p>`,
 });
 

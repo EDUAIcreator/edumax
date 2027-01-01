@@ -125,7 +125,7 @@ const writeManual = (u, kind, refId, qid, centsVal, comment) => {
 /** Tạo đợt chấm. id do client đưa để chống trùng (gửi lại cùng id = no-op). */
 export function createBulkBatch(u, { id, kind, assignmentId, classId }) {
   if (!['attempt', 'essay'].includes(kind)) throw new E('Loại đợt chấm chưa đúng.');
-  assignmentOwner(u, kind, assignmentId);
+  if (assignmentId) assignmentOwner(u, kind, assignmentId);
   const bid = (typeof id === 'string' && id.trim()) ? id.trim().slice(0, 80) : uid();
   const ex = one('SELECT * FROM grade_batches WHERE id=?', bid);
   if (ex) {
@@ -236,9 +236,15 @@ export function publishBulkBatch(u, batchId, publishFn) {
   const items = all('SELECT * FROM grade_batch_items WHERE batch_id=?', batchId);
   const groups = new Map();
   for (const it of items) {
-    const k = it.kind + ':' + b.assignment_id + ':' + (b.class_id || '');
+    let aid = b.assignment_id;
+    if (!aid) {
+      if (it.kind === 'attempt') aid = one('SELECT s.contest_id id FROM attempts a JOIN sets s ON s.id=a.set_id WHERE a.id=?', it.ref_id)?.id || null;
+      else if (it.kind === 'essay') aid = one('SELECT essay_id id FROM essay_subs WHERE id=?', it.ref_id)?.id || null;
+    }
+    if (!aid) continue;
+    const k = it.kind + ':' + aid + ':' + (b.class_id || '');
     let g = groups.get(k);
-    if (!g) { g = { kind: it.kind, assignment_id: b.assignment_id, class_id: b.class_id, ref_ids: [] }; groups.set(k, g); }
+    if (!g) { g = { kind: it.kind, assignment_id: aid, class_id: b.class_id, ref_ids: [] }; groups.set(k, g); }
     g.ref_ids.push(it.ref_id);
   }
   let published = 0, notified = 0, skipped = 0, hidden = 0;

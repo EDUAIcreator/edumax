@@ -22,7 +22,7 @@ const detailModal = async (batchId, refresh) => {
     modal({
       title: tStr('batch.change_points'),
       body: html`<p class="mut sm">${it.student ? it.student.name : ''} · ${it.qid}</p>
-        <label class="f"><span>${t('batch.new_points')}</span><input name="points" type="number" step="0.25" min="0" value="${it.current_cents === null ? '' : fmtNum(it.current_cents / 100)}" required></label>
+        <label class="f"><span>${t('batch.new_points')}</span><input name="points" type="number" step="0.25" min="0" value="${it.current_cents === null || it.current_cents === undefined ? '' : String(it.current_cents / 100)}" required></label>
         <label class="f"><span>${t('batch.reason_label')}</span><textarea name="reason" rows="3" placeholder="${t('batch.reason_ph')}" required></textarea></label>`,
       okText: tStr('batch.change_points'),
       ok: async f => {
@@ -107,12 +107,13 @@ export async function renderBulkBatches(el, filter = {}) {
 /* Gắn mục "Đợt chấm" vào el trên trang Chờ chấm; tải lại khi có đợt mới
  * được duyệt (sự kiện edumax-bulk-approved) và khi bộ lọc đổi (qua
  * refresh() mà trang gọi trong renderMain). Trả refresh(force). */
+let activeBulkHandler = null;
 export function mountBulkBatches(el, getFilter) {
   if (!el) return () => {};
   const refresh = (force = false) => { if (force) lastKey = ''; return renderBulkBatches(el, getFilter()); };
-  if (el._bulkHandler) document.removeEventListener('edumax-bulk-approved', el._bulkHandler);
-  el._bulkHandler = () => refresh(true);
-  document.addEventListener('edumax-bulk-approved', el._bulkHandler);
+  if (activeBulkHandler) document.removeEventListener('edumax-bulk-approved', activeBulkHandler);
+  activeBulkHandler = () => refresh(true);
+  document.addEventListener('edumax-bulk-approved', activeBulkHandler);
   refresh();
   return refresh;
 }

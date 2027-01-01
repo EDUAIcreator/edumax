@@ -206,7 +206,12 @@ export function undoPromotion(u, d) {
       if (x.new_id) {
         // Đưa học sinh đã chuyển về lớp cũ (chỉ những em còn ở lớp mới;
         // em nào giáo viên đã chuyển đi chỗ khác thì để nguyên).
-        for (const uid2 of x.moved || []) run('UPDATE members SET class_id=? WHERE class_id=? AND user_id=? AND status=?', x.old_id, x.new_id, uid2, 'active');
+        for (const uid2 of x.moved || []) {
+          if (one('SELECT 1 FROM members WHERE class_id=? AND user_id=? AND status=?', x.new_id, uid2, 'active')) {
+            run('DELETE FROM members WHERE class_id=? AND user_id=?', x.old_id, uid2);
+            run('UPDATE members SET class_id=? WHERE class_id=? AND user_id=? AND status=?', x.old_id, x.new_id, uid2, 'active');
+          }
+        }
         // Gỡ liên kết giao bài đã sao sang lớp mới.
         for (const cid of x.contests || []) run('DELETE FROM contest_classes WHERE contest_id=? AND class_id=?', cid, x.new_id);
         // Xóa lớp mới nếu đã trống hẳn (hết thành viên, hết bài giao);
