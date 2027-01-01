@@ -222,6 +222,25 @@ export async function gradeRoom(m, [kind, refId], qs) {
       </div></div>`);
     renderTop(); renderLeft(); renderCenter(); renderRight(); renderConflict();
     if (S.saveState === 'saved' && S.saveAt) setSave('saved', S.saveAt);
+    /* Điện thoại: vuốt trái/phải trên vùng bài làm để chuyển em tiếp theo / em trước */
+    const ctr = $('#grCenter');
+    if (ctr && !ctr.dataset.swipeBound) {
+      ctr.dataset.swipeBound = '1';
+      let sx = 0, sy = 0;
+      ctr.addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+      ctr.addEventListener('touchend', async e => {
+        if (!sx || !S.d?.queue?.length) return;
+        const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+        sx = 0;
+        if (Math.abs(dx) < 75 || Math.abs(dx) < Math.abs(dy) * 2) return;
+        const idx = S.d.queue.findIndex(x => x.ref_id === S.refId);
+        const nxt = idx + (dx < 0 ? 1 : -1);
+        if (nxt >= 0 && nxt < S.d.queue.length) {
+          const q = curQ(); if (q && dirty(q)) await doSave(q);
+          await loadWork(S.d.queue[nxt].ref_id);
+        }
+      }, { passive: true });
+    }
   };
 
   /* ---------- Xem ảnh viết tay ---------- */

@@ -1424,3 +1424,13 @@ body.exam-lock .side,body.exam-lock .top,body.exam-lock .mob-nav,body.exam-lock 
   .take.mob-one{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
   .take.nav aside{border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.32);padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px));max-height:76dvh;z-index:30}
 }
+/* ================= Giao diện hoàn chỉnh Đợt 2 (Thẻ điện thoại & Phân trang 50 dòng) ================= */
+.mob-cards{display:none}
+.mcard{display:flex;flex-direction:column;gap:6px;text-decoration:none;color:var(--ink);margin-bottom:10px;padding:14px 16px}
+.mcard-t{font-size:15.5px;line-height:1.35;color:var(--ink);text-decoration:none;min-width:0;flex:1;overflow-wrap:anywhere}
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:14px 0}
+@media(max-width:639px){
+  .desk-tbl{display:none}
+  .mob-cards{display:block}
+  .pager .btn{min-height:44px}
+}
