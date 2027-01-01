@@ -100,6 +100,20 @@ def('changePassword', ANY, (u, d) => {
   if (String(d.pass || '').length < 10) throw new E('Mật khẩu mới cần từ 10 ký tự.', 400, 'auth_pass_short'); if (d.pass === d.old) throw new E('Mật khẩu mới phải khác mật khẩu cũ.', 400, 'auth_pass_same');
   run('UPDATE users SET pass=?,must_change=0 WHERE id=?', hash(d.pass), u.id); run('DELETE FROM sessions WHERE user_id=? AND token<>?', u.id, u.token);
 }, true);
+def('updateProfile', ANY, (u, d) => {
+  limit('up' + u.id, 20, 6e5);
+  const cleanName = str(d.name, 80, 'Họ và tên');
+  if (cleanName.split(/\s+/).filter(Boolean).length < 2 || /\d/.test(cleanName)) throw new E('Họ tên cần ít nhất 2 từ và không chứa chữ số.', 400, 'auth_name_invalid');
+  let nextDob = u.dob || null;
+  if (d.dob !== undefined && String(d.dob).trim() !== '') {
+    const p = parseDob(d.dob);
+    if (p.error) throw new E(p.error, 400, 'auth_bad_dob');
+    nextDob = p.dob ? dobIso(p.dob) : nextDob;
+  }
+  run('UPDATE users SET name=?,dob=? WHERE id=?', cleanName, nextDob, u.id);
+  log(u, 'cập nhật thông tin cá nhân', u.id);
+  return { name: cleanName, dob: nextDob };
+});
 export function register(d, ip) {
   limit('reg' + ip, 500, 36e5);
   if (String(d.pass || '').length < 10) throw new E('Mật khẩu cần từ 10 ký tự.', 400, 'auth_pass_short');

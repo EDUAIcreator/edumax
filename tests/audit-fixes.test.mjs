@@ -157,4 +157,17 @@ test('máy chủ: API contest cho bảng tiêu chí + publishBulkBatch khi assig
   assert.equal(ap.s, 200, 'bulkApprove + publishNow với assignment_id=NULL không được 404: ' + JSON.stringify(ap.j));
   assert.equal(ap.j.done, 1);
   assert.equal(ap.j.status, 'published');
+
+  // Học sinh tự cập nhật thông tin cá nhân (họ tên + ngày sinh)
+  const bad1 = await api(st2.ck, 'updateProfile', { name: 'An123', dob: '15/08/2010' });
+  assert.equal(bad1.s, 400);
+  const bad2 = await api(st2.ck, 'updateProfile', { name: 'Trần Gia Bảo', dob: '31/02/2010' });
+  assert.equal(bad2.s, 400);
+  const up = await api(st2.ck, 'updateProfile', { name: 'Trần Gia Bảo', dob: '15082010' });
+  assert.equal(up.s, 200, JSON.stringify(up.j));
+  assert.equal(up.j.name, 'Trần Gia Bảo');
+  assert.equal(up.j.dob, '2010-08-15');
+  const meAfter = await api(st2.ck, 'me');
+  assert.equal(meAfter.j.name, 'Trần Gia Bảo');
+  assert.equal(meAfter.j.dob, '2010-08-15');
 });
