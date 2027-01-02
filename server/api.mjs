@@ -3316,7 +3316,7 @@ def('avatarSettings', 'a', (u, d) => d.patch ? setSettings(d.patch) : getSetting
 def('avatarPending', 'ta', u => pendingFor(u));
 def('avatarApprove', 'ta', (u, d) => approveAvatar(u, String(d.user_id || '')));
 def('avatarReject', 'ta', (u, d) => rejectAvatar(u, String(d.user_id || ''), d.reason));
-def('avatarRemove', 'ta', (u, d) => removeAvatarBy(u, String(d.user_id || ''), d.reason));
+def('avatarRemove', 'ta', (u, d) => removeAvatarBy(u, String(d.user_id || ''), d.reason, d.lock_days));
 def('avatarReport', ANY, (u, d) => reportAvatar(u, String(d.user_id || ''), d.reason));
 def('avatarReports', 'a', u => listAvatarReports(u));
 def('avatarReportDone', 'a', (u, d) => resolveAvatarReport(u, String(d.id || '')));
@@ -4153,3 +4153,19 @@ def('saveHomeBanner', T, (u, d) => {
   log(u, 'cập nhật banner tin tức', next.title || (fileId ? 'ảnh mới' : 'mặc định'));
   return next;
 });
+
+/* --- Phần 2: Hồ sơ của tôi & Phần 3: Cổng Phụ huynh theo dõi con bằng link --- */
+import { getMyProfile, updateMyProfile, restoreStudentPrevName, syncStudentNameToExamTerms, getPublicUserProfile } from './profile-hub.mjs';
+import { parentLinksList, parentLinkCreate, parentLinkAction, parentPreviewAsTeacher, parentTeacherMessages, parentTeacherReply, parentTeacherPrefs } from './parent-portal.mjs';
+def('myProfile', ANY, u => getMyProfile(u));
+def('updateMyProfile', ANY, (u, d) => updateMyProfile(u, d));
+def('restoreStudentPrevName', T, (u, d) => restoreStudentPrevName(u, d));
+def('syncStudentNameToExamTerms', T, (u, d) => syncStudentNameToExamTerms(u, d));
+def('publicUserProfile', ANY, (u, d) => getPublicUserProfile(u, d));
+def('parentLinksList', T, (u, d) => parentLinksList(u, d));
+def('parentLinkCreate', T, (u, d) => parentLinkCreate(u, d));
+def('parentLinkAction', T, (u, d) => parentLinkAction(u, d));
+def('parentPreviewAsTeacher', T, (u, d) => parentPreviewAsTeacher(u, d));
+def('parentTeacherMessages', T, u => parentTeacherMessages(u));
+def('parentTeacherReply', T, (u, d) => parentTeacherReply(u, d));
+def('parentTeacherPrefs', T, (u, d) => parentTeacherPrefs(u, d));

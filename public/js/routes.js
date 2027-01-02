@@ -138,8 +138,8 @@ export const routeByKey = k => byKey.get(k) || null;
 export const ORDER = {
   nav: {
     s: ['today', 'classes', 'contests', 'enter', 'bank', 'arena', 'golden', 'mistakes', 'essays', 'materials', 'results', 'feedback'],
-    t: ['today', 'classes', 'library', 'contests', 'essays', 'pendingGrading', 'materials', 'bank', 'golden', 'feedback', 'subjects', 'trash', 'avatarPending'],
-    a: ['today', 'classes', 'library', 'contests', 'essays', 'pendingGrading', 'materials', 'bank', 'golden', 'feedback', 'subjects', 'trash', 'avatarPending', 'users', 'review'],
+    t: ['today', 'classes', 'library', 'contests', 'essays', 'pendingGrading', 'materials', 'bank', 'golden', 'feedback', 'subjects', 'trash'],
+    a: ['today', 'classes', 'library', 'contests', 'essays', 'pendingGrading', 'materials', 'bank', 'golden', 'feedback', 'subjects', 'trash', 'users'],
   },
   more: {
     s: ['classes', 'enter', 'mistakes', 'essays', 'results', 'feedback'],

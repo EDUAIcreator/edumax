@@ -19,7 +19,21 @@ run(`CREATE TABLE IF NOT EXISTS avatar_state(user_id TEXT PRIMARY KEY REFERENCES
 run(`CREATE TABLE IF NOT EXISTS avatar_changes(user_id TEXT NOT NULL, day TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id,day))`);
 run(`CREATE TABLE IF NOT EXISTS avatar_reports(id TEXT PRIMARY KEY, target_id TEXT NOT NULL, by_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created INTEGER NOT NULL)`);
 run(`CREATE TABLE IF NOT EXISTS avatar_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
-run(`CREATE TABLE IF NOT EXISTS avatar_locks(class_id TEXT NOT NULL, user_id TEXT NOT NULL, by_id TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(class_id,user_id))`);
+run(`CREATE TABLE IF NOT EXISTS avatar_locks(class_id TEXT NOT NULL, user_id TEXT NOT NULL, by_id TEXT NOT NULL, created INTEGER NOT NULL, until_at INTEGER, PRIMARY KEY(class_id,user_id))`);
+try { run('ALTER TABLE avatar_locks ADD COLUMN until_at INTEGER'); } catch { }
+
+/** Phần 1.2: Bỏ cơ chế "Ảnh chờ duyệt" — áp dụng ngay các ảnh còn chờ (sau khi quản trị đồng ý). */
+export function autoApprovePendingAvatars() {
+  const pend = all("SELECT user_id, f512, f128, p512, p128 FROM avatar_state WHERE p512 IS NOT NULL AND p128 IS NOT NULL");
+  if (!pend.length) return 0;
+  for (const r of pend) {
+    deleteAvatarFiles(r.f512, r.f128);
+    run("UPDATE avatar_state SET kind='upload', stock=NULL, f512=?, f128=?, status='approved', p512=NULL, p128=NULL, updated=? WHERE user_id=?",
+      r.p512, r.p128, now(), r.user_id);
+  }
+  return pend.length;
+}
+try { autoApprovePendingAvatars(); } catch { }
 
 /* --- Hình có sẵn: 12 hình chung (8 hình Bảng vàng + 4 hình mới) + 6 hình giáo viên.
  * Dùng chung bộ 8 hình của Bảng vàng (server/golden.mjs AVATAR_KEYS), không tạo
@@ -39,7 +53,7 @@ export const initialColor = userId => PALETTE[hashStr(userId) % PALETTE.length];
 
 const VN = 7 * 36e5;
 export const vnDay = (ts = now()) => new Date(ts + VN).toISOString().slice(0, 10);
-export const AVATAR_MAX = 300 * 1024; // tối đa 300 KB mỗi tệp
+export const AVATAR_MAX = 5 * 1024 * 1024; // tối đa 5 MB (JPG/PNG/WebP, cấm SVG, xóa EXIF)
 const MAX_PER_DAY = 5; // mỗi tài khoản đổi tối đa 5 lần/ngày
 
 /* --- Kiểm tra ảnh thuần JS: chữ ký tệp thật, kích thước, EXIF --- */
@@ -79,16 +93,17 @@ export function inspectAvatar(buf) {
   else if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') { mime = 'image/webp'; dims = webpDims(buf); }
   if (!mime) return { ok: false, error: 'Tệp không phải ảnh JPG, PNG hoặc WebP.' };
   if (!dims) return { ok: false, error: 'Không đọc được kích thước ảnh.' };
-  if (buf.length > AVATAR_MAX) return { ok: false, error: 'Mỗi ảnh tối đa 300 KB.' };
+  if (buf.length > AVATAR_MAX) return { ok: false, error: 'Mỗi ảnh tối đa 5 MB.' };
   if (hasExif(buf, mime)) return { ok: false, error: 'Ảnh còn thông tin vị trí chụp (EXIF). Hãy xuất lại ảnh không kèm vị trí rồi tải lên.' };
   return { ok: true, mime, w: dims.w, h: dims.h };
 }
-/** Kiểm tra cặp ảnh 512 + 128 (thứ tự không quan trọng, phân biệt theo kích thước). */
+/** Kiểm tra cặp ảnh 512 + 96 (hoặc 128 cũ), thứ tự không quan trọng. */
 export function validateAvatarPair(b1, b2) {
   const a = inspectAvatar(b1), b = inspectAvatar(b2);
   if (!a.ok) return a; if (!b.ok) return b;
-  const ok512 = (a.w === 512 && a.h === 512 && b.w === 128 && b.h === 128), okSwap = (b.w === 512 && b.h === 512 && a.w === 128 && a.h === 128);
-  if (!ok512 && !okSwap) return { ok: false, error: 'Ảnh phải đúng 512×512 px và 128×128 px.' };
+  const isSmall = x => (x.w === 96 && x.h === 96) || (x.w === 128 && x.h === 128);
+  const ok512 = (a.w === 512 && a.h === 512 && isSmall(b)), okSwap = (b.w === 512 && b.h === 512 && isSmall(a));
+  if (!ok512 && !okSwap) return { ok: false, error: 'Ảnh phải đúng 512×512 px và 96×96 px (hoặc 128×128 px).' };
   return { ok: true, swap: okSwap };
 }
 
@@ -100,13 +115,16 @@ const teacherOf = (teacherId, studentId) => !!one(`SELECT 1 FROM members mb JOIN
 /** Giáo viên dạy lớp mà học sinh đang ở (kể cả em đang chờ duyệt vào lớp). */
 const teacherOfAny = (teacherId, studentId) => !!one(`SELECT 1 FROM members mb JOIN classes c ON c.id=mb.class_id WHERE c.teacher_id=? AND mb.user_id=?`, teacherId, studentId);
 const sameClass = (aId, bId) => !!one(`SELECT 1 FROM members m1 JOIN members m2 ON m1.class_id=m2.class_id WHERE m1.user_id=? AND m2.user_id=? AND m1.status='active' AND m2.status='active'`, aId, bId);
-/** Học sinh có bị khóa quyền đổi ảnh trong lớp mình đang học không. */
-export const isLocked = userId => !!one(`SELECT 1 FROM avatar_locks l JOIN members mb ON mb.class_id=l.class_id WHERE l.user_id=? AND mb.user_id=? AND mb.status='active'`, userId, userId);
+/** Học sinh/người dùng có đang bị tạm khóa quyền đổi ảnh không (tự mở lại khi hết hạn 7 ngày). */
+export const isLocked = userId => !!one(`SELECT 1 FROM avatar_locks l WHERE l.user_id=? AND (l.until_at IS NULL OR l.until_at > ?) LIMIT 1`, userId, now());
 
-/* --- Cài đặt duyệt ảnh của quản trị viên --- */
+/* --- Cài đặt ảnh: mặc định hiện ngay cho mọi vai trò (đã bỏ chờ duyệt) --- */
 export function getSettings() {
-  const s = { student: 'review', teacher: 'open' };
-  for (const r of all(`SELECT key,value FROM avatar_settings`)) { if (r.key === 'student_policy') s.student = r.value; if (r.key === 'teacher_policy') s.teacher = r.value; }
+  const s = { student: 'open', teacher: 'open' };
+  for (const r of all(`SELECT key,value FROM avatar_settings`)) {
+    if (r.key === 'student_policy' && r.value === 'stock') s.student = 'stock';
+    if (r.key === 'teacher_policy' && r.value === 'stock') s.teacher = 'stock';
+  }
   return s;
 }
 export function setSettings(patch) {
@@ -213,13 +231,9 @@ export function setUpload(user, f512id, f128id) {
   if (!v.ok) { deleteAvatarFiles(f1.id, f2.id); throw new E(v.error); }
   const bigId = v.swap ? f2.id : f1.id, smallId = v.swap ? f1.id : f2.id;
   const cur = ensureState(user.id);
-  if (pol === 'review') { // chờ duyệt: giữ ảnh cũ đã duyệt, ảnh mới nằm ở p512/p128
-    deleteAvatarFiles(cur.p512, cur.p128);
-    run(`UPDATE avatar_state SET p512=?, p128=?, updated=? WHERE user_id=?`, bigId, smallId, now(), user.id);
-  } else { // dùng ngay
-    deleteAvatarFiles(cur.f512, cur.f128, cur.p512, cur.p128);
-    run(`UPDATE avatar_state SET kind='upload', stock=NULL, f512=?, f128=?, status='approved', p512=NULL, p128=NULL, updated=? WHERE user_id=?`, bigId, smallId, now(), user.id);
-  }
+  // Phần 1.2: Ảnh đại diện mới hiện ngay lập tức, không chờ duyệt!
+  deleteAvatarFiles(cur.f512, cur.f128, cur.p512, cur.p128);
+  run(`UPDATE avatar_state SET kind='upload', stock=NULL, f512=?, f128=?, status='approved', p512=NULL, p128=NULL, updated=? WHERE user_id=?`, bigId, smallId, now(), user.id);
   bumpLimit(user.id);
   return avatarDescriptor(user, user);
 }
@@ -293,19 +307,23 @@ export function rejectAvatar(viewer, targetId, reason) {
 }
 /** Gỡ ảnh (đã duyệt hoặc đang chờ) của người khác: quản trị viên gỡ được ảnh
  * giáo viên không phù hợp; giáo viên chỉ gỡ được ảnh học sinh lớp mình. */
-export function removeAvatarBy(viewer, targetId, reason) {
+export function removeAvatarBy(viewer, targetId, reason, lockDays = 0) {
   const t = userRow(targetId); if (!t) throw new E('Không tìm thấy tài khoản.');
-  const why = String(reason || '').trim().slice(0, 500);
-  if (!why) throw new E('Hãy ghi lý do gỡ ảnh.');
+  const why = String(reason || '').trim().slice(0, 500) || 'Ảnh không phù hợp với môi trường học tập';
   if (viewer.role === 'admin') { /* quản trị viên gỡ được mọi ảnh */ }
   else if (viewer.role === 'teacher' && t.role === 'student' && teacherOf(viewer.id, t.id)) { /* giáo viên lớp */ }
   else throw new E('Bạn không có quyền gỡ ảnh này.');
   const st = stateOf(t.id);
   if (st) deleteAvatarFiles(st.f512, st.f128, st.p512, st.p128);
   run(`UPDATE avatar_state SET kind='none', stock=NULL, f512=NULL, f128=NULL, status='approved', p512=NULL, p128=NULL, updated=? WHERE user_id=?`, now(), t.id);
-  notify(t.id, 'pending', 'Ảnh đại diện đã bị gỡ', `Ảnh đại diện của bạn đã bị gỡ. Lý do: ${why}`, 'avrm:' + t.id);
-  log(viewer, 'gỡ ảnh đại diện', t.id);
-  return { ok: true };
+  const days = Math.max(0, Math.min(30, Number(lockDays) || 0));
+  if (days > 0) {
+    const until = now() + days * 864e5;
+    run(`INSERT INTO avatar_locks(class_id,user_id,by_id,created,until_at) VALUES('*',?,?,?,?) ON CONFLICT(class_id,user_id) DO UPDATE SET by_id=excluded.by_id, created=excluded.created, until_at=excluded.until_at`, t.id, viewer.id, now(), until);
+  }
+  notify(t.id, 'pending', 'Ảnh đại diện đã bị gỡ', `Ảnh đại diện của bạn đã bị gỡ về mặc định. Lý do: ${why}${days > 0 ? ` (Tạm khóa đổi ảnh ${days} ngày.)` : ''}`, 'avrm:' + t.id);
+  log(viewer, days > 0 ? `gỡ ảnh & khóa ${days} ngày` : 'gỡ ảnh đại diện', t.id);
+  return { ok: true, locked_days: days };
 }
 /** Báo cáo ảnh không phù hợp: lưu vào bảng, báo cho quản trị viên. */
 export function reportAvatar(viewer, targetId, reason) {
