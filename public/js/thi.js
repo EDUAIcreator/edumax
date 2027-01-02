@@ -430,15 +430,7 @@ export async function thiPage(m, a, qs) {
         const class_ids = activeClasses.filter(c => f['c_' + c.id]).map(c => c.id);
         const r = await api('saveExamTerm', { id: tm?.id, title: f.title, school_year: f.school_year, start_date: f.start_date, end_date: f.end_date, status: f.status || tm?.status || 'draft', grades, class_ids });
         try { sessionStorage.setItem('edumax-thi-term', r.id); } catch { }
-        const timeChanged = s && (s.exam_date !== f.exam_date || s.start_time !== f.start_time || s.arrive_time !== f.arrive_time);
-        const copiedPrev = s ? wasExamSessionCopied(s.id) : null;
         toast(tStr('thi.saved'));
-        if (timeChanged && copiedPrev) {
-          const oldT = copiedPrev.time || `${s.start_time} (${fmtDateVn(s.exam_date)})`;
-          confirm('Lịch đã đổi, gửi tin đính chính?', `Buổi thi "${f.subject_name}" vừa đổi lịch từ ${oldT} sang ${f.start_time} (${fmtDateVn(f.exam_date)}). Bạn có muốn mở khung soạn tin đính chính gửi nhóm Zalo không?`, 'Mở tin đính chính Zalo', () => {
-            openZaloExamModal({ term_id: curTerm.id, session_id: s.id, defaultTpl: 'exam_fix', oldTime: oldT, heading: 'Lịch đã đổi — Gửi tin đính chính vào Zalo' });
-          });
-        }
         reload();
       },
     });
