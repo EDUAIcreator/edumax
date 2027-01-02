@@ -1,23 +1,18 @@
 // Phần C: Nhập Excel 8 cột ngay tại trang Người dùng (4 bước: Tải mẫu -> Chọn file -> Kiểm tra 3 nhóm -> Hoàn tất)
 import { $, api, html, put, modal, toast, opts, save } from './core.js';
-import { xlsx } from './xlsx.mjs';
+import { xlsxBytes } from './xlsx.mjs';
 import { slipsHtml } from './slips.mjs';
 
-const TEMPLATE_COLS = [
-  { title: 'Họ tên', width: 28 },
-  { title: 'Ngày sinh', width: 14, center: true },
-  { title: 'Giới tính', width: 10, center: true },
-  { title: 'Lớp', width: 14 },
-  { title: 'Trường học', width: 26 },
-  { title: 'Email / tên đăng nhập', width: 22 },
-  { title: 'SĐT hoặc Email phụ huynh', width: 22 },
-  { title: 'Mật khẩu tạm', width: 16 },
-];
+const TEMPLATE_HEADER = ['Họ tên', 'Ngày sinh', 'Giới tính', 'Lớp', 'Trường học', 'Email / tên đăng nhập', 'SĐT hoặc Email phụ huynh', 'Mật khẩu tạm'];
+const TEMPLATE_WIDTHS = [28, 14, 10, 14, 26, 22, 22, 16];
 
 function downloadTemplate() {
-  const buf = xlsx({
-    sheet: 'Mau_8_cot',
-    columns: TEMPLATE_COLS,
+  const buf = xlsxBytes({
+    name: 'Mau_8_cot',
+    header: TEMPLATE_HEADER,
+    widths: TEMPLATE_WIDTHS,
+    centerCols: [1, 2],
+    monoCols: [5, 7],
     rows: [
       ['Nguyễn Văn An', '15/05/2011', 'Nam', '10A1', 'THPT Mẫu', '', '', ''],
       ['Trần Thị Bình', '20/08/2011', 'Nữ', '10A1', 'THPT Mẫu', '', '', ''],
@@ -179,9 +174,12 @@ export function openUsersImportModal(classes = [], onDone) {
         </div>
       `);
       $('#uiExpXlsx', host)?.addEventListener('click', () => {
-        const buf = xlsx({
-          sheet: 'Tai_khoan_moi',
-          columns: TEMPLATE_COLS,
+        const buf = xlsxBytes({
+          name: 'Tai_khoan_moi',
+          header: TEMPLATE_HEADER,
+          widths: TEMPLATE_WIDTHS,
+          centerCols: [1, 2],
+          monoCols: [5, 7],
           rows: result.slips.map(s => [s.name, s.dob || '', s.gender || '', s.class_name || '', s.school || '', s.username, s.parent || '', s.pass]),
         });
         save('Danh_sach_tai_khoan_moi.xlsx', buf, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
