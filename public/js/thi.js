@@ -90,7 +90,7 @@ function downloadCardPng(studentName, tm) {
   ctx.fillText('Lịch thi:', 36, 300);
   ctx.font = '15px "Segoe UI", Arial, sans-serif';
   (tm.sessions || []).slice(0, 4).forEach((s, i) => {
-    ctx.fillText(`• ${s.subject_name}: ${s.exam_date} · Có mặt ${s.arrive_time} · Làm bài ${s.start_time} (${s.duration_min}')`, 44, 326 + i * 24);
+    ctx.fillText(`• ${s.subject_name}: ${fmtDateVn(s.exam_date)} · Có mặt ${s.arrive_time} · Làm bài ${s.start_time} (${s.duration_min}')`, 44, 326 + i * 24);
   });
   c.toBlob(blob => { if (blob) save(`the-du-thi-${tm.sbd || tm.id.slice(0, 6)}.png`, blob, 'image/png'); });
 }
@@ -176,13 +176,13 @@ async function studentThiPage(m, a, qs) {
   })() : '';
 
   put(m, html`${head(tStr('nav.my_exam_schedule'), tStr('thi.student_sub'))}
-    ${nextEv ? html`<div class="card thi-next"><div class="row sp"><div><span class="tag ok">${t('thi.next_exam')}</span><h2 class="mt" style="margin-bottom:4px">${nextEv.subject_name}</h2><p class="mut sm">${nextEv.term.title} · ${nextEv.exam_date} · ${t('thi.arrive')} ${nextEv.arrive_time} · ${t('thi.start')} ${nextEv.start_time} (${nextEv.duration_min}')</p></div><div class="thi-cd"><b>${cdText}</b>${nextEv.term.sbd ? html`<small>${t('thi.sbd')}: <span class="mono">${nextEv.term.sbd}</span></small>` : ''}</div></div></div>` : ''}
+    ${nextEv ? html`<div class="card thi-next"><div class="row sp"><div><span class="tag ok">${t('thi.next_exam')}</span><h2 class="mt" style="margin-bottom:4px">${nextEv.subject_name}</h2><p class="mut sm">${nextEv.term.title} · ${fmtDateVn(nextEv.exam_date)} · ${t('thi.arrive')} ${nextEv.arrive_time} · ${t('thi.start')} ${nextEv.start_time} (${nextEv.duration_min}')</p></div><div class="thi-cd"><b>${cdText}</b>${nextEv.term.sbd ? html`<small>${t('thi.sbd')}: <span class="mono">${nextEv.term.sbd}</span></small>` : ''}</div></div></div>` : ''}
     ${terms.length ? terms.map((tm, idx) => html`<section class="card">
       <div class="row sp"><div><h2>${tm.title}</h2><p class="mut sm">${tm.school_year || ''}${tm.class_name ? ' · ' + tm.class_name : ''}${tm.sbd ? html` · <b>${t('thi.sbd')}: <span class="mono">${tm.sbd}</span></b>` : ''}${tm.room_name ? html` · ${t('thi.room')}: <b>${tm.room_name}</b>` : ''}${tm.seat_no ? html` · ${t('thi.seat')}: <b>${tm.seat_no}</b>` : ''}</p></div>
         <div class="row"><button type="button" class="btn min pri" data-a="savePng" data-i="${idx}">${t('thi.save_card_png')}</button><button type="button" class="btn min" data-a="saveIcs" data-i="${idx}">${t('thi.add_ics')}</button></div>
       </div>
       ${tm.sessions.length ? html`<div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
-        ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b> ${s.scope === 'class' ? tag(tStr('thi.scope_class'), 'p') : ''}</td><td>${s.exam_date}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
+        ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b> ${s.scope === 'class' ? tag(tStr('thi.scope_class'), 'p') : ''}</td><td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
       </tbody></table></div>` : html`<p class="mut">${t('thi.no_sessions')}</p>`}
       ${studentSeatMapHtml(tm)}
     </section>`) : html`<div class="card"><p class="mut">${t('thi.student_empty')}</p></div>`}
@@ -204,13 +204,13 @@ function renderSessionsView(sessions, viewMode, refDate) {
       ${sessions.map(s => html`<tr>
         <td><b>${s.subject_name}</b>${s.contest_title ? html`<small class="mut">${t('thi.linked_contest')}: ${s.contest_title}</small>` : ''}</td>
         <td>${s.scope === 'class' ? html`${tag(tStr('thi.scope_class'), 'p')} <small>${(s.class_names || []).join(', ')}</small>` : html`${tag(tStr('thi.scope_common'), '')} <small class="mut">${s.grade ? tStr('material.khoi') + ' ' + s.grade : tStr('thi.all_grades')}</small>`}</td>
-        <td>${s.exam_date}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td>
+        <td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td>
         <td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td>
         <td class="mut sm">${s.notes || '—'}</td>
         <td><div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></td>
       </tr>`)}
     </tbody></table></div></div>
-    <div class="mob-cards">${sessions.map(s => html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${s.exam_date} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`)}</div>`;
+    <div class="mob-cards">${sessions.map(s => html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${fmtDateVn(s.exam_date)} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`)}</div>`;
   }
   const byDate = new Map();
   for (const s of sessions) { if (!byDate.has(s.exam_date)) byDate.set(s.exam_date, []); byDate.get(s.exam_date).push(s); }
@@ -423,11 +423,17 @@ export async function thiPage(m, a, qs) {
         <div id="sessClassBox" style="${initScope === 'class' ? '' : 'display:none'}">
           <div class="f"><span>${t('thi.classes')}</span><div class="sbd-cls-chips">${termCls.map(c => html`<label class="sbd-cls-chip"><input type="checkbox" name="sc_${c.id}" ${selCids.has(c.id) ? 'checked' : ''}><span><b>${c.name}</b></span></label>`)}</div></div>
         </div>
+        <div class="row wrap mb" style="gap:6px">
+          <span class="mut sm">Chọn nhanh khung giờ 24h:</span>
+          <button type="button" class="btn min" id="preSang">Sáng (07:15 / 07:30)</button>
+          <button type="button" class="btn min" id="preChieu">Chiều (12:45 / 13:00)</button>
+        </div>
         <div class="fg">
           <label class="f"><span>${t('thi.col_date')}</span><input type="date" name="exam_date" value="${s?.exam_date || curTerm.start_date || ''}" required></label>
-          <label class="f"><span>${t('thi.arrive')}</span><input type="time" name="arrive_time" value="${s?.arrive_time || '07:15'}" required></label>
-          <label class="f"><span>${t('thi.start')}</span><input type="time" name="start_time" value="${s?.start_time || '07:30'}" required></label>
+          <label class="f"><span>${t('thi.arrive')} (24h)</span><input type="text" name="arrive_time" list="thiTimeList" value="${s?.arrive_time || '07:15'}" placeholder="12:45" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
+          <label class="f"><span>${t('thi.start')} (24h)</span><input type="text" name="start_time" list="thiTimeList" value="${s?.start_time || '07:30'}" placeholder="13:00" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
           <label class="f"><span>${t('thi.col_dur')}</span><input type="number" name="duration_min" min="5" max="360" value="${s?.duration_min || 60}" required></label>
+          <datalist id="thiTimeList"><option value="07:00"><option value="07:15"><option value="07:30"><option value="08:00"><option value="09:45"><option value="10:00"><option value="10:40"><option value="10:55"><option value="12:45"><option value="13:00"><option value="13:15"><option value="13:30"><option value="14:00"><option value="15:15"><option value="15:30"></datalist>
         </div>
         <div class="fg">
           <label class="f"><span>${t('thi.col_mode')}</span><select name="mode">${opts([['paper', tStr('thi.mode_paper')], ['lab', tStr('thi.mode_lab')], ['online', tStr('thi.mode_online')]], s?.mode || 'paper')}</select></label>
@@ -466,12 +472,15 @@ export async function thiPage(m, a, qs) {
       if (cb) cb.style.display = isCls ? 'none' : '';
       if (lb) lb.style.display = isCls ? '' : 'none';
     });
+    const setTm = (a, st2) => { const ia = dlg.querySelector('input[name="arrive_time"]'), is = dlg.querySelector('input[name="start_time"]'); if (ia) ia.value = a; if (is) is.value = st2; };
+    $('#preSang', dlg)?.addEventListener('click', () => setTm('07:15', '07:30'));
+    $('#preChieu', dlg)?.addEventListener('click', () => setTm('12:45', '13:00'));
   };
 
   const openBatchClassModal = () => {
     if (!curTerm) return;
     const termCls = (curTerm.classes && curTerm.classes.length) ? curTerm.classes : activeClasses;
-    modal({
+    const dlg = modal({
       title: tStr('thi.batch_class_sched'),
       wide: true,
       body: html`
@@ -481,12 +490,17 @@ export async function thiPage(m, a, qs) {
           <label class="f"><span>${t('thi.col_dur')}</span><input type="number" name="duration_min" min="5" max="360" value="45" required></label>
           <label class="f"><span>${t('thi.col_mode')}</span><select name="mode">${opts([['paper', tStr('thi.mode_paper')], ['lab', tStr('thi.mode_lab')], ['online', tStr('thi.mode_online')]], 'paper')}</select></label>
         </div>
-        <div class="tw"><table><thead><tr><th>${t('mobile.lop')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
+        <div class="row wrap mb" style="gap:6px">
+          <span class="mut sm">Áp nhanh giờ 24h cho tất cả lớp:</span>
+          <button type="button" class="btn min" id="bPreSang">Sáng (07:15 / 07:30)</button>
+          <button type="button" class="btn min" id="bPreChieu">Chiều (12:45 / 13:00)</button>
+        </div>
+        <div class="tw"><table><thead><tr><th>${t('mobile.lop')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')} (24h)</th><th>${t('thi.start')} (24h)</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
           ${termCls.map(c => html`<tr>
             <td><b>${c.name}</b></td>
             <td><input type="date" name="d_${c.id}" value="${curTerm.start_date || ''}" style="min-width:130px"></td>
-            <td><input type="time" name="a_${c.id}" value="07:15"></td>
-            <td><input type="time" name="s_${c.id}" value="07:30"></td>
+            <td><input type="text" name="a_${c.id}" value="07:15" pattern="[0-2][0-9]:[0-5][0-9]" style="width:82px"></td>
+            <td><input type="text" name="s_${c.id}" value="07:30" pattern="[0-2][0-9]:[0-5][0-9]" style="width:82px"></td>
             <td><input name="n_${c.id}" placeholder="Phòng / ghi chú"></td>
           </tr>`)}
         </tbody></table></div>`,
@@ -500,6 +514,12 @@ export async function thiPage(m, a, qs) {
         reload();
       },
     });
+    const setAll = (a, st2) => {
+      dlg.querySelectorAll('input[name^="a_"]').forEach(el => { el.value = a; });
+      dlg.querySelectorAll('input[name^="s_"]').forEach(el => { el.value = st2; });
+    };
+    $('#bPreSang', dlg)?.addEventListener('click', () => setAll('07:15', '07:30'));
+    $('#bPreChieu', dlg)?.addEventListener('click', () => setAll('12:45', '13:00'));
   };
 
   const renderMain = () => {
@@ -512,7 +532,7 @@ export async function thiPage(m, a, qs) {
           ${terms.map(tm => html`<tr>
             <td><b>${tm.title}</b><small class="mut">${tm.steps[0].count} ${t('class.students')} · ${tm.steps[1].count} ${t('thi.sessions_word')}</small></td>
             <td>${tm.school_year || '—'}</td>
-            <td>${tm.start_date || '—'}${tm.end_date ? ' → ' + tm.end_date : ''}</td>
+            <td>${tm.start_date ? fmtDateVn(tm.start_date) : '—'}${tm.end_date ? ' → ' + fmtDateVn(tm.end_date) : ''}</td>
             <td>${STATUS_TAG(tm.status)}</td>
             <td><div class="row">
               <button type="button" class="btn min" data-a="editTerm" data-i="${tm.id}">${t('material.sua')}</button>

@@ -167,7 +167,8 @@ export function printSeatingChart(term, room, seats, { school = '', sessionLabel
 /** 4. Thẻ dự thi (lưới 2 cột trên A4). */
 export function printExamCards(term, rooms, sessions, { school = '' } = {}) {
   const allStus = rooms.flatMap(r => r.students.map(s => ({ ...s, room_name: r.name, location: r.location })));
-  const sessBrief = (sessions || []).slice(0, 6).map(s => `${s.subject_name} (${s.exam_date} ${s.start_time})`).join('; ');
+const fmtDateVn = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso || ''); };
+  const sessBrief = (sessions || []).slice(0, 6).map(s => `${s.subject_name} (${fmtDateVn(s.exam_date)} ${s.start_time})`).join('; ');
   const cards = allStus.map(s => `<div class="exam-card">
     <h3>Thẻ dự thi · ${esc(term.title)}</h3>
     <div class="kv"><span>Họ và tên:</span><b>${esc(s.name)}</b></div>
@@ -196,7 +197,8 @@ export function printDeskLabels(term, rooms, { school = '' } = {}) {
 export function printSchoolSchedule(term, sessions, { school = '' } = {}) {
   const modeLbl = { paper: 'Giấy', lab: 'Phòng máy', online: 'Trực tuyến' };
   const scopeLbl = s => s.scope === 'class' ? `Thi riêng (${(s.class_names || []).join(', ') || 'Lớp'})` : (s.grade ? `Thi chung · Khối ${s.grade}` : 'Thi chung');
-  const rows = (sessions || []).map((s, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(s.subject_name)}</b></td><td class="c">${esc(scopeLbl(s))}</td><td class="c">${esc(s.exam_date)}</td><td class="c">${esc(s.arrive_time)}</td><td class="c">${esc(s.start_time)}</td><td class="c">${s.duration_min}'</td><td class="c">${esc(modeLbl[s.mode] || s.mode)}</td><td>${esc(s.notes || '')}</td></tr>`).join('');
+  const fmtDateVn2 = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso || ''); };
+  const rows = (sessions || []).map((s, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(s.subject_name)}</b></td><td class="c">${esc(scopeLbl(s))}</td><td class="c">${esc(fmtDateVn2(s.exam_date))}</td><td class="c">${esc(s.arrive_time)}</td><td class="c">${esc(s.start_time)}</td><td class="c">${s.duration_min}'</td><td class="c">${esc(modeLbl[s.mode] || s.mode)}</td><td>${esc(s.notes || '')}</td></tr>`).join('');
   return openPrintDoc(`Lịch thi — ${term.title}`, `${docHeader(school, term, 'Lịch thi toàn trường')}<table><thead><tr><th class="c">STT</th><th>Môn thi</th><th class="c">Phạm vi / Lớp</th><th class="c">Ngày thi</th><th class="c">Có mặt</th><th class="c">Làm bài</th><th class="c">Thời lượng</th><th class="c">Hình thức</th><th>Ghi chú</th></tr></thead><tbody>${rows}</tbody></table>`);
 }
 
