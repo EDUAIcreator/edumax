@@ -5,6 +5,7 @@
 //   nút mở đúng bài/kết quả/lịch thi, cảnh báo "Nội dung này không còn" khi mục gốc đã xóa, Đánh dấu chưa đọc.
 import { $, api, html, put, modal, toast, head, tag, empty, ic, st, opts } from './core.js';
 import { notifIcon, notifTitle, notifBody, notifTime, notifBucket, notifBucketLabel, broadcastUnread } from './bell.js';
+import { openComposeNoticeModal, renderSentCampaignsTab, renderNoticeSettingsTab } from './notices-compose.js';
 
 const LEVEL_TAG = (level, label) => {
   if (level === 'urgent') return tag(`! ${label || 'Khẩn'}`, 'bad');
@@ -251,6 +252,7 @@ export async function openNoticeDrawer(id, { onChanged, syncHash = true } = {}) 
 export async function noticesPage(m, args) {
   const initialId = args?.[0] || '';
   const state = {
+    view: 'inbox', // inbox | sent | settings
     filter: 'all',
     q: '',
     list: [],
@@ -322,29 +324,52 @@ export async function noticesPage(m, args) {
     return html`<div class="card flat">${parts}</div>`;
   };
 
+  const isTeacher = st.me?.role === 'teacher' || st.me?.role === 'admin';
   let qTimer = null;
   const draw = () => {
     put(m, html`
       ${head('Thông báo', `${state.unread} chưa đọc · Tổng ${state.total} thông báo`, html`
-        <button type="button" class="btn" id="ntfReadAll" ${state.unread ? '' : 'disabled'}>Đánh dấu tất cả đã đọc</button>
+        ${isTeacher ? html`<button type="button" class="btn pri" id="ntfCompose">Soạn thông báo</button>` : ''}
+        ${state.view === 'inbox' ? html`<button type="button" class="btn" id="ntfReadAll" ${state.unread ? '' : 'disabled'}>Đánh dấu tất cả đã đọc</button>` : ''}
       `)}
-      ${state.pendingAcc > 1 && state.filter !== 'archived' ? html`
-        <div class="note warn mb row sp wrap" style="gap:8px">
-          <span><b>${state.pendingAcc} tài khoản đang chờ duyệt.</b> Bạn có thể bấm từng thông báo để duyệt ngay hoặc mở danh sách chờ duyệt.</span>
-          <a class="btn min pri" href="#/nguoi-dung?tab=pending">Mở danh sách chờ duyệt</a>
-        </div>
-      ` : ''}
-      <div class="card mb" style="padding:12px 14px">
-        <div class="row wrap" style="gap:8px;margin-bottom:10px">
-          <input type="search" id="ntfSearch" value="${state.q}" placeholder="Tìm theo tiêu đề, nội dung..." style="flex:1 1 240px">
-        </div>
-        <div class="row wrap" style="gap:6px">
-          ${FILTERS.map(([k, lbl]) => html`<button type="button" class="btn min ${state.filter === k ? 'pri' : ''}" data-nflt="${k}">${lbl}</button>`)}
-        </div>
+      <div class="tabs mb" role="tablist">
+        <button type="button" role="tab" aria-selected="${state.view === 'inbox'}" data-nview="inbox">Hộp thư (${state.unread})</button>
+        ${isTeacher ? html`<button type="button" role="tab" aria-selected="${state.view === 'sent'}" data-nview="sent">Đã gửi</button>` : ''}
+        <button type="button" role="tab" aria-selected="${state.view === 'settings'}" data-nview="settings">Cài đặt & Điện thoại</button>
       </div>
-      ${state.loading && !state.list.length ? html`<div class="card"><p class="mut">Đang tải thông báo...</p></div>` : renderGrouped()}
-      ${state.hasMore ? html`<div class="row mt" style="justify-content:center"><button type="button" class="btn" id="ntfMore">Tải thêm thông báo</button></div>` : ''}
+      ${state.view === 'inbox' ? html`
+        ${state.pendingAcc > 1 && state.filter !== 'archived' ? html`
+          <div class="note warn mb row sp wrap" style="gap:8px">
+            <span><b>${state.pendingAcc} tài khoản đang chờ duyệt.</b> Bạn có thể bấm từng thông báo để duyệt ngay hoặc mở danh sách chờ duyệt.</span>
+            <a class="btn min pri" href="#/nguoi-dung?tab=pending">Mở danh sách chờ duyệt</a>
+          </div>
+        ` : ''}
+        <div class="card mb" style="padding:12px 14px">
+          <div class="row wrap" style="gap:8px;margin-bottom:10px">
+            <input type="search" id="ntfSearch" value="${state.q}" placeholder="Tìm theo tiêu đề, nội dung..." style="flex:1 1 240px">
+          </div>
+          <div class="row wrap" style="gap:6px">
+            ${FILTERS.map(([k, lbl]) => html`<button type="button" class="btn min ${state.filter === k ? 'pri' : ''}" data-nflt="${k}">${lbl}</button>`)}
+          </div>
+        </div>
+        ${state.loading && !state.list.length ? html`<div class="card"><p class="mut">Đang tải thông báo...</p></div>` : renderGrouped()}
+        ${state.hasMore ? html`<div class="row mt" style="justify-content:center"><button type="button" class="btn" id="ntfMore">Tải thêm thông báo</button></div>` : ''}
+      ` : html`<div id="ntfSubHost"></div>`}
     `);
+
+    $('#ntfCompose', m)?.addEventListener('click', () => openComposeNoticeModal(() => {
+      if (state.view === 'sent') { const sh = $('#ntfSubHost', m); if (sh) renderSentCampaignsTab(sh); }
+      else load(false);
+    }));
+    m.querySelectorAll('[data-nview]').forEach(b => b.addEventListener('click', () => {
+      state.view = b.dataset.nview;
+      draw();
+      const sh = $('#ntfSubHost', m);
+      if (state.view === 'sent' && sh) renderSentCampaignsTab(sh);
+      else if (state.view === 'settings' && sh) renderNoticeSettingsTab(sh);
+    }));
+    if (state.view === 'sent') { const sh = $('#ntfSubHost', m); if (sh) renderSentCampaignsTab(sh); return; }
+    if (state.view === 'settings') { const sh = $('#ntfSubHost', m); if (sh) renderNoticeSettingsTab(sh); return; }
 
     $('#ntfSearch', m)?.addEventListener('input', e => {
       state.q = e.target.value;

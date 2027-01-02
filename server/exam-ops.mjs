@@ -2542,6 +2542,10 @@ export function prePublishCheck(u, d) {
 /** Công bố đợt thi: khóa SBD, chuyển trạng thái 'published'. CHỈ gửi thông báo khi send_notify === true. */
 export function publishExamTerm(u, d) {
   const term = termOf(u, d.term_id);
+  const isClone = /bản sao|copy/i.test(term.title || '');
+  if (isClone && d.send_notify === true && d.confirm_clone_notify !== true) {
+    throw new E('Đây là đợt thi BẢN SAO. Mặc định không gửi thông báo cho học sinh — hãy xác nhận riêng nếu bạn thật sự muốn gửi.', 409, 'confirm_clone_notify');
+  }
   const t = now();
   run("UPDATE exam_terms SET status='published',sbd_locked=1,published_at=coalesce(published_at,?),updated=? WHERE id=?", t, t, term.id);
   let notified = 0;

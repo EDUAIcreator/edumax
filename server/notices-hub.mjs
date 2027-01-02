@@ -3,10 +3,11 @@
 // - Giải quyết triệt để lỗi A1 (bấm thông báo không ra gì), A4 (không biết đã duyệt chưa),
 //   B1–B6 (khung chi tiết, nút hành động đúng chỗ, kiểm tra nội dung đã xóa, đánh dấu chưa đọc, #/thong-bao/[mã]).
 // - Bảo mật máy chủ (H): chỉ đúng người nhận mới đọc được thông báo; kiểm tra lại quyền trước mọi thao tác.
-import { all, one, run, tx, now } from './db.mjs';
+import { all, one, run, tx, uid, now } from './db.mjs';
 import { E, log } from './auth.mjs';
 import { checkPerm } from './rbac-hub.mjs';
-import { notify, ensureDeadlineNotices } from './notify.mjs';
+import { notify, notifyAdmins, ensureDeadlineNotices } from './notify.mjs';
+import { sendGeneralPush } from './push.mjs';
 
 // Mở rộng cột tùy chọn cho bảng notices (không chạm dữ liệu cũ)
 for (const sql of [
@@ -17,6 +18,29 @@ for (const sql of [
 ]) {
   try { run(sql); } catch { /* cột đã tồn tại */ }
 }
+
+// Bảng Đợt 2: chiến dịch thông báo của giáo viên (D) & cài đặt thông báo cá nhân (E)
+run(`CREATE TABLE IF NOT EXISTS notice_campaigns(
+  id TEXT PRIMARY KEY,
+  sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  link_url TEXT,
+  target_json TEXT NOT NULL,
+  recipient_ids TEXT NOT NULL,
+  recipient_count INTEGER DEFAULT 0,
+  scheduled_at INTEGER,
+  sent_at INTEGER,
+  edited_at INTEGER,
+  recalled_at INTEGER,
+  created INTEGER NOT NULL
+)`);
+run(`CREATE INDEX IF NOT EXISTS i_ncamp_sender ON notice_campaigns(sender_id, created DESC)`);
+run(`CREATE TABLE IF NOT EXISTS notice_prefs(
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  prefs_json TEXT NOT NULL,
+  updated INTEGER NOT NULL
+)`);
 
 const vnDay = (ts = now()) => new Date((+ts || 0) + 7 * 36e5).toISOString().slice(0, 10);
 const dtVn = ts => ts ? new Date(ts).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
@@ -88,6 +112,24 @@ export function resolveNoticeContext(u, n) {
     quick_approve: null, // { type: 'user'|'join', user_id, class_id?, user_name, username, dob, class_name? }
     extra_lines: [],
   };
+
+  // 0. Thông báo giáo viên soạn gửi (D): ref = camp:<campaignId> hoặc camprem:<campaignId>:<ts>
+  let mc = /^camp(?:rem)?:([\w-]+)/.exec(ref);
+  if (mc) {
+    const camp = one('SELECT c.*, u.name sender_name FROM notice_campaigns c LEFT JOIN users u ON u.id=c.sender_id WHERE c.id=?', mc[1]);
+    if (camp) {
+      out.sender = camp.sender_name || 'Giáo viên';
+      if (camp.edited_at) out.extra_lines.push(`Đã sửa lúc ${dtVn(camp.edited_at)}`);
+      if (camp.link_url) {
+        const safe = sanitizeNoticeLink(camp.link_url);
+        if (safe.url) {
+          out.action_url = safe.url;
+          out.action_label = safe.external ? `Mở liên kết ngoài (${safe.host})` : 'Mở liên kết đính kèm';
+        }
+      }
+      return out;
+    }
+  }
 
   // 1. Tài khoản mới chờ duyệt: kind='pending', ref là UUID user hoặc 'reg:<uid>'
   if (k === 'pending' && (/^[0-9a-f-]{8,}$/i.test(ref) || /^reg:([\w-]+)$/.test(ref) || /chờ duyệt/i.test(n.title || ''))) {
@@ -240,7 +282,7 @@ export function resolveNoticeContext(u, n) {
     const term = mt ? one('SELECT id, title FROM exam_terms WHERE id=?', mt[1]) : null;
     if (term) out.related_label = `Đợt thi: ${term.title}`;
     if (u.role === 'student' && term) {
-      const cand = one('SELECT sbd FROM exam_candidates WHERE term_id=? AND user_id=?', term.id, u.id);
+      const cand = one('SELECT sbd FROM exam_term_students WHERE term_id=? AND user_id=? AND removed=0', term.id, u.id);
       if (cand?.sbd) out.extra_lines.push(`Số báo danh của em: ${cand.sbd}`);
     }
     out.action_url = u.role === 'student' ? '#/thi' : '#/thi?tab=lich-thi';
@@ -330,6 +372,7 @@ export function resolveNoticeContext(u, n) {
 
 /** Danh sách thông báo có lọc, tìm kiếm, phân trang & gắn trạng thái duyệt cho thông báo chờ duyệt (A4). */
 export function noticesQuery(u, d = {}) {
+  lazySweepNotices();
   if (u.role === 'student') ensureDeadlineNotices(u);
   const filter = String(d.filter || 'all');
   const q = String(d.q || '').trim().toLowerCase();
@@ -524,4 +567,335 @@ export function noticeQuickApprove(u, d = {}) {
   }
 
   return noticeDetail(u, { id: n.id, mark_read: true });
+}
+
+
+/* =========================================================================
+ * ĐỢT 2: MỤC D (GIÁO VIÊN SOẠN & GỬI), E (CÀI ĐẶT CÁ NHÂN), F (NHẮC LỊCH THI)
+ * ========================================================================= */
+function sanitizeNoticeLink(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return { url: '', external: false, host: '' };
+  if (s.startsWith('#/') || s.startsWith('/')) return { url: s.startsWith('/') ? '#' + s : s, external: false, host: '' };
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { url: '', external: false, host: '' };
+    const isSelf = u.hostname === 'edumax.id.vn' || u.hostname.endsWith('.edumax.id.vn');
+    return { url: u.href, external: !isSelf, host: u.hostname };
+  } catch {
+    return { url: '', external: false, host: '' };
+  }
+}
+
+function resolveCampaignTargets(u, d = {}) {
+  const classIds = Array.isArray(d.class_ids) ? [...new Set(d.class_ids.map(String).filter(Boolean))] : [];
+  const userIds = Array.isArray(d.user_ids) ? [...new Set(d.user_ids.map(String).filter(Boolean))] : [];
+
+  // D6: Giáo viên chỉ được gửi cho lớp mình dạy
+  const allowedClasses = u.role === 'admin'
+    ? all('SELECT id, name FROM classes WHERE archived=0')
+    : all('SELECT id, name FROM classes WHERE teacher_id=? AND archived=0', u.id);
+  const allowedMap = new Map(allowedClasses.map(c => [c.id, c]));
+
+  const validClasses = [];
+  for (const cid of classIds) {
+    if (!allowedMap.has(cid)) throw new E('Bạn chỉ có thể gửi thông báo tới lớp mình phụ trách.', 403);
+    validClasses.push(allowedMap.get(cid));
+  }
+
+  const recipientSet = new Set();
+  if (validClasses.length) {
+    const ph = validClasses.map(() => '?').join(',');
+    for (const m of all(`SELECT DISTINCT m.user_id FROM members m JOIN users x ON x.id=m.user_id WHERE m.class_id IN (${ph}) AND m.status='active' AND x.status='active'`, ...validClasses.map(c => c.id))) {
+      recipientSet.add(m.user_id);
+    }
+  }
+  if (userIds.length) {
+    // Kiểm tra học sinh nằm trong lớp cho phép nếu không phải admin
+    const allowedClassIds = allowedClasses.map(c => c.id);
+    for (const uid2 of userIds) {
+      if (u.role === 'admin') {
+        if (one("SELECT 1 FROM users WHERE id=? AND status='active'", uid2)) recipientSet.add(uid2);
+      } else if (allowedClassIds.length) {
+        const ok = one(`SELECT 1 FROM members WHERE user_id=? AND status='active' AND class_id IN (${allowedClassIds.map(() => '?').join(',')})`, uid2, ...allowedClassIds);
+        if (ok) recipientSet.add(uid2);
+      }
+    }
+  }
+  return { validClasses, recipients: [...recipientSet] };
+}
+
+export function noticeCampaignPreview(u, d = {}) {
+  if (u.role !== 'admin' && u.role !== 'teacher') throw new E('Chỉ giáo viên và quản trị viên mới soạn thông báo.', 403);
+  const title = String(d.title || '').trim().slice(0, 140);
+  const body = String(d.body || '').trim().slice(0, 2000);
+  const { validClasses, recipients } = resolveCampaignTargets(u, d);
+  const safeLink = sanitizeNoticeLink(d.link_url);
+
+  // D5: Chống gửi trùng trong vòng 10 phút (cùng tiêu đề + nội dung + cùng người gửi)
+  const dup = title && body
+    ? one('SELECT id, created FROM notice_campaigns WHERE sender_id=? AND title=? AND body=? AND recalled_at IS NULL AND created > ? ORDER BY created DESC LIMIT 1', u.id, title, body, now() - 10 * 60_000)
+    : null;
+
+  return {
+    recipient_count: recipients.length,
+    class_count: validClasses.length,
+    class_names: validClasses.map(c => c.name),
+    summary: validClasses.length
+      ? `Sẽ gửi tới ${recipients.length} học sinh của ${validClasses.length} lớp (${validClasses.map(c => c.name).join(', ')}).`
+      : `Sẽ gửi tới ${recipients.length} học sinh đã chọn.`,
+    duplicate_warning: dup ? `Bạn vừa gửi một thông báo giống hệt lúc ${dtVn(dup.created)}. Vẫn muốn gửi tiếp?` : '',
+    link_preview: safeLink,
+  };
+}
+
+function deliverCampaignRow(camp) {
+  const recIds = (() => { try { return JSON.parse(camp.recipient_ids || '[]'); } catch { return []; } })();
+  const t = now();
+  tx(() => {
+    for (const rid of recIds) {
+      notify(rid, 'info', camp.title, camp.body, `camp:${camp.id}`);
+    }
+    run('UPDATE notice_campaigns SET sent_at=? WHERE id=? AND sent_at IS NULL', t, camp.id);
+  });
+  // Đẩy Web Push không đồng bộ (nếu đã cấu hình VAPID)
+  for (const rid of recIds) {
+    sendGeneralPush(rid, { title: camp.title, body: camp.body, url: '/#/thong-bao', tag: `camp:${camp.id}`, kind: 'info' }).catch(() => { });
+  }
+}
+
+export function noticeCampaignSend(u, d = {}) {
+  if (u.role !== 'admin' && u.role !== 'teacher') throw new E('Chỉ giáo viên và quản trị viên mới gửi thông báo.', 403);
+  const title = String(d.title || '').trim().slice(0, 140);
+  const body = String(d.body || '').trim().slice(0, 2000);
+  if (title.length < 2) throw new E('Tiêu đề thông báo cần ít nhất 2 ký tự.', 400);
+  if (body.length < 2) throw new E('Nội dung thông báo không được để trống.', 400);
+
+  const pv = noticeCampaignPreview(u, d);
+  if (!pv.recipient_count) throw new E('Chưa có học sinh nào trong phạm vi đã chọn.', 400);
+  if (pv.duplicate_warning && !d.force_duplicate) {
+    throw new E(pv.duplicate_warning, 409, 'duplicate_notice');
+  }
+
+  const { validClasses, recipients } = resolveCampaignTargets(u, d);
+  const safeLink = sanitizeNoticeLink(d.link_url);
+  const schedAt = d.scheduled_at ? Number(d.scheduled_at) : null;
+  const isScheduled = schedAt && Number.isFinite(schedAt) && schedAt > now() + 30_000;
+  const id = uid();
+  const t = now();
+  const camp = {
+    id,
+    sender_id: u.id,
+    title,
+    body,
+    link_url: safeLink.url || null,
+    target_json: JSON.stringify({ class_ids: validClasses.map(c => c.id), class_names: validClasses.map(c => c.name) }),
+    recipient_ids: JSON.stringify(recipients),
+    recipient_count: recipients.length,
+    scheduled_at: isScheduled ? schedAt : null,
+    sent_at: null,
+    created: t,
+  };
+  run(`INSERT INTO notice_campaigns(id,sender_id,title,body,link_url,target_json,recipient_ids,recipient_count,scheduled_at,sent_at,created)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    camp.id, camp.sender_id, camp.title, camp.body, camp.link_url, camp.target_json, camp.recipient_ids, camp.recipient_count, camp.scheduled_at, camp.sent_at, camp.created);
+
+  if (!isScheduled) deliverCampaignRow(camp);
+  log(u, isScheduled ? 'hẹn giờ gửi thông báo' : 'gửi thông báo lớp', `${title} (${recipients.length} HS)`);
+  return { ok: true, id, scheduled: !!isScheduled, recipient_count: recipients.length };
+}
+
+export function noticeCampaignList(u) {
+  if (u.role !== 'admin' && u.role !== 'teacher') throw new E('Chỉ giáo viên và quản trị viên mới xem mục này.', 403);
+  lazySweepNotices();
+  const rows = u.role === 'admin'
+    ? all('SELECT c.*, u.name sender_name FROM notice_campaigns c LEFT JOIN users u ON u.id=c.sender_id ORDER BY c.created DESC LIMIT 60')
+    : all('SELECT c.*, u.name sender_name FROM notice_campaigns c LEFT JOIN users u ON u.id=c.sender_id WHERE c.sender_id=? ORDER BY c.created DESC LIMIT 60', u.id);
+
+  return rows.map(r => {
+    const tgt = (() => { try { return JSON.parse(r.target_json || '{}'); } catch { return {}; } })();
+    const stats = r.sent_at && !r.recalled_at
+      ? one('SELECT count(*) total, sum(CASE WHEN read=1 THEN 1 ELSE 0 END) seen FROM notices WHERE ref=? AND deleted_at IS NULL', `camp:${r.id}`)
+      : { total: r.recipient_count, seen: 0 };
+    return {
+      id: r.id,
+      title: r.title,
+      body: r.body,
+      link_url: r.link_url || '',
+      sender_name: r.sender_name || '',
+      class_names: tgt.class_names || [],
+      recipient_count: r.recipient_count,
+      seen_count: Number(stats?.seen || 0),
+      scheduled_at: r.scheduled_at,
+      scheduled_text: r.scheduled_at ? dtVn(r.scheduled_at) : '',
+      sent_at: r.sent_at,
+      sent_text: r.sent_at ? dtVn(r.sent_at) : '',
+      edited_at: r.edited_at,
+      recalled_at: r.recalled_at,
+      status: r.recalled_at ? 'recalled' : r.sent_at ? 'sent' : 'scheduled',
+    };
+  });
+}
+
+export function noticeCampaignEdit(u, d = {}) {
+  const c = one('SELECT * FROM notice_campaigns WHERE id=?', String(d.id || ''));
+  if (!c) throw new E('Không tìm thấy thông báo đã gửi.', 404);
+  if (u.role !== 'admin' && c.sender_id !== u.id) throw new E('Bạn không có quyền sửa thông báo này.', 403);
+  if (c.recalled_at) throw new E('Thông báo đã bị thu hồi, không thể sửa.', 400);
+  const title = String(d.title || c.title).trim().slice(0, 140);
+  const body = String(d.body || c.body).trim().slice(0, 2000);
+  const t = now();
+  tx(() => {
+    run('UPDATE notice_campaigns SET title=?, body=?, edited_at=? WHERE id=?', title, body, t, c.id);
+    if (c.sent_at) {
+      run('UPDATE notices SET title=?, body=? WHERE ref=?', `${title} (Đã sửa)`, body, `camp:${c.id}`);
+    }
+  });
+  log(u, 'sửa thông báo đã gửi', title);
+  return { ok: true };
+}
+
+export function noticeCampaignRecall(u, d = {}) {
+  const c = one('SELECT * FROM notice_campaigns WHERE id=?', String(d.id || ''));
+  if (!c) throw new E('Không tìm thấy thông báo.', 404);
+  if (u.role !== 'admin' && c.sender_id !== u.id) throw new E('Bạn không có quyền thu hồi thông báo này.', 403);
+  const t = now();
+  tx(() => {
+    run('UPDATE notice_campaigns SET recalled_at=? WHERE id=?', t, c.id);
+    run('UPDATE notices SET deleted_at=? WHERE ref=?', t, `camp:${c.id}`);
+  });
+  log(u, 'thu hồi thông báo', c.title);
+  return { ok: true };
+}
+
+export function noticeCampaignRemindUnread(u, d = {}) {
+  const c = one('SELECT * FROM notice_campaigns WHERE id=?', String(d.id || ''));
+  if (!c || !c.sent_at || c.recalled_at) throw new E('Chỉ nhắc được các thông báo đã gửi và chưa thu hồi.', 400);
+  if (u.role !== 'admin' && c.sender_id !== u.id) throw new E('Bạn không có quyền thao tác thông báo này.', 403);
+  const unreadRows = all('SELECT user_id FROM notices WHERE ref=? AND read=0 AND deleted_at IS NULL', `camp:${c.id}`);
+  if (!unreadRows.length) return { ok: true, reminded: 0 };
+  const stamp = Math.floor(now() / 60000);
+  tx(() => {
+    for (const r of unreadRows) {
+      notify(r.user_id, 'info', `Nhắc nhẹ: ${c.title}`, `${c.body}\n\n(Thầy/cô nhắc bạn xem thông báo này nhé.)`, `camprem:${c.id}:${stamp}`);
+    }
+  });
+  log(u, 'nhắc học sinh chưa xem thông báo', `${c.title} (${unreadRows.length} HS)`);
+  return { ok: true, reminded: unreadRows.length };
+}
+
+/* ---------- E: Cài đặt thông báo của mỗi người ---------- */
+const DEF_PREFS = {
+  assignment: true,
+  score: true,
+  exam: true,
+  exam_change: true, // KHÔNG thể tắt theo yêu cầu mục E
+  class: true,
+  system: true,
+  quiet_enabled: true,
+  quiet_start: '21:30',
+  quiet_end: '06:00',
+  morning_digest: false,
+};
+
+export function noticePrefsGet(u) {
+  const row = one('SELECT prefs_json FROM notice_prefs WHERE user_id=?', u.id);
+  const saved = (() => { try { return JSON.parse(row?.prefs_json || '{}'); } catch { return {}; } })();
+  return { ...DEF_PREFS, ...saved, exam_change: true };
+}
+
+export function noticePrefsSave(u, d = {}) {
+  const cur = noticePrefsGet(u);
+  const next = {
+    assignment: d.assignment === undefined ? cur.assignment : !!d.assignment,
+    score: d.score === undefined ? cur.score : !!d.score,
+    exam: d.exam === undefined ? cur.exam : !!d.exam,
+    exam_change: true, // Luôn khóa BẬT: không tắt được tin lịch thi thay đổi
+    class: d.class === undefined ? cur.class : !!d.class,
+    system: d.system === undefined ? cur.system : !!d.system,
+    quiet_enabled: d.quiet_enabled === undefined ? cur.quiet_enabled : !!d.quiet_enabled,
+    quiet_start: /^\d{2}:\d{2}$/.test(String(d.quiet_start || '')) ? String(d.quiet_start) : cur.quiet_start,
+    quiet_end: /^\d{2}:\d{2}$/.test(String(d.quiet_end || '')) ? String(d.quiet_end) : cur.quiet_end,
+    morning_digest: d.morning_digest === undefined ? cur.morning_digest : !!d.morning_digest,
+  };
+  run('INSERT OR REPLACE INTO notice_prefs(user_id, prefs_json, updated) VALUES(?,?,?)', u.id, JSON.stringify(next), now());
+  return next;
+}
+
+/* ---------- F: Nhắc lịch thi tự động (trước 1 ngày & 60 phút, chặn giờ bất thường < 06:00 hoặc > 21:00) ---------- */
+function parseSessionStartMs(examDate, startTime) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(examDate || '')) || !/^\d{2}:\d{2}$/.test(String(startTime || ''))) return null;
+  const ms = Date.parse(`${examDate}T${startTime}:00+07:00`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function sweepExamTermReminders(at = now()) {
+  let warnedOdd = 0, remindedStudents = 0;
+  const hasTerms = !!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exam_terms'");
+  if (!hasTerms) return { warnedOdd, remindedStudents };
+
+  const sessions = all(`
+    SELECT s.*, t.title term_title, t.owner term_owner
+    FROM exam_term_sessions s
+    JOIN exam_terms t ON t.id=s.term_id
+    WHERE t.status='published'
+  `);
+
+  for (const s of sessions) {
+    const startMs = parseSessionStartMs(s.exam_date, s.start_time);
+    if (!startMs) continue;
+    const hour = Number(String(s.start_time || '').slice(0, 2));
+    // F: Giờ bất thường (trước 06:00 hoặc từ 21:00 trở đi, ví dụ 00:45) -> KHÔNG nhắc HS, chỉ báo GV/QT kiểm tra giờ!
+    if (hour < 6 || hour >= 21) {
+      const ref = `oddtime:${s.id}:${s.start_time}`;
+      const msg = `Buổi thi "${s.subject_name || 'Môn thi'}" (${s.term_title}) ngày ${s.exam_date} đang ghi giờ ${s.start_time} (ngoài khung 06:00–21:00). Hệ thống tạm không gửi nhắc tới học sinh — vui lòng kiểm tra và chỉnh lại giờ thi.`;
+      const r1 = s.term_owner ? notify(s.term_owner, 'exam', `Kiểm tra lại giờ thi bất thường (${s.start_time})`, msg, ref) : null;
+      notifyAdmins('exam', `Kiểm tra lại giờ thi bất thường (${s.start_time})`, msg, ref);
+      if (r1?.changes) warnedOdd++;
+      continue;
+    }
+
+    const diffMs = startMs - at;
+    if (diffMs <= 0 || diffMs > 25 * 3600_000) continue;
+    const tag = diffMs <= 70 * 60_000 ? '60m' : (diffMs >= 23 * 3600_000 && diffMs <= 25 * 3600_000 ? '1d' : '');
+    if (!tag) continue;
+
+    // Lấy danh sách thí sinh thuộc buổi thi này (nếu buổi gắn lớp riêng thì lọc theo lớp đó)
+    const cands = s.class_id
+      ? all(`SELECT c.user_id, c.sbd, r.name room_name, st.seat_no
+             FROM exam_term_students c
+             LEFT JOIN exam_term_room_students st ON st.term_id=c.term_id AND st.session_id=? AND st.user_id=c.user_id
+             LEFT JOIN exam_term_rooms r ON r.id=st.room_id
+             WHERE c.term_id=? AND c.removed=0 AND c.class_id=?`, s.id, s.term_id, s.class_id)
+      : all(`SELECT c.user_id, c.sbd, r.name room_name, st.seat_no
+             FROM exam_term_students c
+             LEFT JOIN exam_term_room_students st ON st.term_id=c.term_id AND st.session_id=? AND st.user_id=c.user_id
+             LEFT JOIN exam_term_rooms r ON r.id=st.room_id
+             WHERE c.term_id=? AND c.removed=0`, s.id, s.term_id);
+
+    const lead = tag === '60m' ? 'Còn khoảng 60 phút nữa đến giờ thi' : 'Nhắc lịch thi ngày mai';
+    for (const c of cands) {
+      const ref = `examrem:${s.id}:${tag}:${c.user_id}`;
+      const body = `${s.subject_name || 'Môn thi'} · ${s.start_time} ngày ${s.exam_date}${c.room_name ? ` · Phòng ${c.room_name}` : ''}${c.sbd ? ` · SBD ${c.sbd}` : ''}${c.seat_no ? ` · Chỗ ${c.seat_no}` : ''}. Chúc em chuẩn bị tốt và đến đúng giờ nhé!`;
+      const res = notify(c.user_id, 'exam', `${lead}: ${s.subject_name || s.term_title}`, body, ref);
+      if (res?.changes) remindedStudents++;
+    }
+  }
+  return { warnedOdd, remindedStudents };
+}
+
+let lastSweepAt = 0;
+export function lazySweepNotices() {
+  const t = now();
+  if (t - lastSweepAt < 60_000) return;
+  lastSweepAt = t;
+  try {
+    // 1. Gửi các chiến dịch hẹn giờ đã đến lúc
+    const due = all('SELECT * FROM notice_campaigns WHERE sent_at IS NULL AND recalled_at IS NULL AND scheduled_at IS NOT NULL AND scheduled_at <= ?', t);
+    for (const camp of due) deliverCampaignRow(camp);
+  } catch { /* không làm gián đoạn tải thông báo */ }
+  try {
+    // 2. Nhắc lịch thi tự động (mục F)
+    sweepExamTermReminders(t);
+  } catch { }
 }

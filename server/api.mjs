@@ -26,7 +26,7 @@ import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendanc
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
-import { noticesQuery, noticeDetail, noticeState, noticeQuickApprove } from './notices-hub.mjs';
+import { noticesQuery, noticeDetail, noticeState, noticeQuickApprove, noticeCampaignPreview, noticeCampaignSend, noticeCampaignList, noticeCampaignEdit, noticeCampaignRecall, noticeCampaignRemindUnread, noticePrefsGet, noticePrefsSave, sweepExamTermReminders } from './notices-hub.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
 import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, saveClassSessionsBatch, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, previewSbdV2, applySbdV2, listSbdVersions, restoreSbdVersion, toggleSbdPin, exportSbdXlsx, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, applyRoomTemplate, auditRooms4x5x2, upgradeDraftRooms4x6x2, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, assignVariantsOnly, restoreSeatingSnapshot, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
@@ -2297,6 +2297,15 @@ def('markNotices', ANY, (u, d) => {
 def('noticeDetail', ANY, (u, d) => noticeDetail(u, d));
 def('noticeState', ANY, (u, d) => noticeState(u, d));
 def('noticeQuickApprove', T, (u, d) => noticeQuickApprove(u, d));
+def('noticeCampaignPreview', T, (u, d) => noticeCampaignPreview(u, d));
+def('noticeCampaignSend', T, (u, d) => noticeCampaignSend(u, d));
+def('noticeCampaignList', T, u => noticeCampaignList(u));
+def('noticeCampaignEdit', T, (u, d) => noticeCampaignEdit(u, d));
+def('noticeCampaignRecall', T, (u, d) => noticeCampaignRecall(u, d));
+def('noticeCampaignRemindUnread', T, (u, d) => noticeCampaignRemindUnread(u, d));
+def('noticePrefsGet', ANY, u => noticePrefsGet(u));
+def('noticePrefsSave', ANY, (u, d) => noticePrefsSave(u, d));
+def('sweepExamTermReminders', 'a', () => sweepExamTermReminders());
 /** Thêm giờ cho từng học sinh trong một kỳ thi (phút). 0 là gỡ bỏ. Bài đang làm
  * dở được kéo dài hạn ngay; bài bắt đầu sau đó dùng hạn mới. */
 def('setExtraTime', T, (u, d) => {

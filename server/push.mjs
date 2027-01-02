@@ -82,9 +82,35 @@ export function savePushSub(u, d) {
   else run('INSERT INTO push_subs(id,user_id,endpoint,p256dh,auth,device,created) VALUES(?,?,?,?,?,?,?)', uid(), u.id, ep, p256dh, auth, device, now());
   return { ok: true };
 }
+export function removePushSub(u, d = {}) {
+  const ep = String(d.endpoint || '').trim();
+  if (ep) run('DELETE FROM push_subs WHERE user_id=? AND endpoint=?', u.id, ep);
+  else run('DELETE FROM push_subs WHERE user_id=?', u.id);
+  return { ok: true };
+}
 export function pushStatusFor(u, d = {}) {
   const ep = String(d.endpoint || '');
   return { vapid: vapidConfigured(), publicKey: vapidPublicKeyRaw(), subscribed: ep ? !!one('SELECT 1 FROM push_subs WHERE user_id=? AND endpoint=?', u.id, ep) : false, devices: all('SELECT id,device,created FROM push_subs WHERE user_id=? ORDER BY created DESC', u.id) };
+}
+/** Gửi Web Push chung (mục G): tôn trọng giờ yên lặng, KHÔNG bao giờ hiện điểm số trên màn hình khóa. */
+export async function sendGeneralPush(userId, { title, body, url = '/#/thong-bao', tag = 'edumax', kind = 'info', isExamChange = false } = {}) {
+  if (!vapidConfigured()) return 0;
+  // Mục G: tin trên màn hình khóa không hiện điểm số
+  const safeBody = kind === 'score' ? 'Bạn có kết quả bài làm mới trên EduMax. Mở ứng dụng để xem.' : String(body || '').slice(0, 140);
+  const safeTitle = kind === 'score' ? 'EduMax · Kết quả mới' : String(title || 'Thông báo EduMax').slice(0, 80);
+  if (!isExamChange) {
+    const h = vnHour();
+    if (h >= 22 || h < 6) return 0;
+  }
+  const subs = all('SELECT * FROM push_subs WHERE user_id=?', userId);
+  if (!subs.length) return 0;
+  const payload = JSON.stringify({ title: safeTitle, body: safeBody, url, tag });
+  let n = 0;
+  for (const s of subs) {
+    try { if ((await sendPushToSub({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload)).ok) n++; }
+    catch { /* bỏ qua lỗi mạng tạm thời */ }
+  }
+  return n;
 }
 /** Gửi nhắc lịch thi tới các thiết bị đã đăng ký của một người dùng. Chỉ gửi
  * khi còn trong giờ cho phép (xem pushAllowedFor). Trả về số thiết bị đã gửi. */
