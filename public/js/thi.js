@@ -6,6 +6,7 @@ import { $, $$, api, esc, html, put, st, ic, modal, confirm, menu, toast, head, 
 import { t, tStr } from './i18n.js';
 import * as S from './student.js';
 import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule, printSbdList } from './thi-print.js';
+import { openUnifiedSbdExportModal } from './thi-sbd-export.js';
 
 const dlXlsx = r => {
   const bin = atob(r.xlsx), bytes = new Uint8Array(bin.length);
@@ -603,7 +604,7 @@ export async function thiPage(m, a, qs) {
             <div class="sbd-step-head" style="margin-bottom:0"><span class="sbd-step-num">1</span><h2>${t('thi.sbd_step1')}</h2></div>
             <div class="row">
               <button type="button" class="btn min" data-a="stuTerm" data-i="${curTerm.id}">${t('thi.students_btn')}</button>
-              <button type="button" class="btn min" data-a="sbdExportModal">${t('thi.sbd_export_menu')}</button>
+              <button type="button" class="btn min pri" data-a="openSbdExport">⬇ Xuất danh sách SBD</button>
             </div>
           </div>
           <p class="mut sm" style="margin-bottom:8px"><b>${t('thi.sbd_total_sel', { n: filteredStu.length, cls: selClsCount })}</b></p>
@@ -712,12 +713,12 @@ export async function thiPage(m, a, qs) {
             <button type="button" class="btn" data-a="catRooms">${t('thi.rooms_catalog')} (${catRooms.length})</button>
             ${lastRoomMove ? html`<button type="button" class="btn" data-a="undoMove">${t('thi.room_undo_move')}</button>` : ''}
             <button type="button" class="btn" data-a="printMenu">${t('thi.print_menu')}</button>
-            <button type="button" class="btn" data-a="expRooms">⬇ Xuất Excel SBD & Phòng thi</button>
+            <button type="button" class="btn pri" data-a="openSbdExport">⬇ Xuất danh sách SBD</button>
           </div>
         </div>
         ${rooms.length ? html`<div class="grid">${rooms.map(r => html`<article class="card">
           <div class="row sp"><div><h3>${r.name} ${r.is_support ? tag(tStr('thi.room_support'), 'p') : ''}</h3><small class="mut">${r.location ? r.location + ' · ' : ''}${r.students.length}/${r.usable_capacity} ${t('class.students')} · ${r.cols_n}×${r.rows_n}×${r.seats_per_desk}${r.broken_seats.length || (r.broken_desks || []).length ? ` · ${r.broken_seats.length + (r.broken_desks || []).length * r.seats_per_desk} ${tStr('thi.seat_broken')}` : ''}</small></div>
-            <div class="row"><button type="button" class="btn min" data-a="editRoom" data-i="${r.id}">${t('material.sua')}</button><button type="button" class="btn min" data-a="goSeat" data-i="${r.id}">${t('thi.tab_seating')}</button><button type="button" class="btn min" data-a="expOneRoom" data-i="${r.id}" title="Xuất Excel SBD phòng này">⬇ Excel</button><button type="button" class="btn min dan" data-a="delRoom" data-i="${r.id}">${t('music.xoa')}</button></div>
+            <div class="row"><button type="button" class="btn min" data-a="editRoom" data-i="${r.id}">${t('material.sua')}</button><button type="button" class="btn min" data-a="goSeat" data-i="${r.id}">${t('thi.tab_seating')}</button><button type="button" class="btn min dan" data-a="delRoom" data-i="${r.id}">${t('music.xoa')}</button></div>
           </div>
           <p class="mut sm mt" style="margin-bottom:8px">${t('thi.room_p1')}: <b>${r.proctor1_name || '—'}</b> · ${t('thi.room_p2')}: <b>${r.proctor2_name || '—'}</b></p>
           ${r.students.length ? html`<div class="tw" style="max-height:220px;overflow:auto"><table><thead><tr><th>${t('thi.sbd')}</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th></th></tr></thead><tbody>
@@ -853,7 +854,7 @@ export async function thiPage(m, a, qs) {
               ${redoStack.length ? html`<button type="button" class="btn min" data-a="redoSeat">${t('thi.seat_redo')}</button>` : ''}
               ${rm && !isMismatch ? html`<button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
                 <button type="button" class="btn min" data-a="openProj">${t('thi.seat_projector')}</button>
-                <button type="button" class="btn min" data-a="expSeatXlsx" title="Xuất Excel SBD, chỗ ngồi & mã đề phòng đang xem">⬇ Xuất Excel</button>
+                <button type="button" class="btn min" data-a="openSbdExport">⬇ Xuất danh sách SBD</button>
                 <button type="button" class="btn min pri" data-a="printSeatMenu">${t('thi.print_seat')}</button>` : ''}
             </div>
           </div>
@@ -1369,6 +1370,15 @@ export async function thiPage(m, a, qs) {
       if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
       renderMain();
     },
+    openSbdExport: () => openUnifiedSbdExportModal({
+      terms,
+      curTerm,
+      selRoomId: tab === 'so-do' ? selRoomId : '',
+      selSessId: tab === 'so-do' ? selSessId : '',
+      onGoto: ({ tab: tk, term_id, room_id, session_id }) => {
+        location.hash = `#/thi?tab=${tk}&dot=${term_id || curTerm.id}${room_id ? '&phong=' + room_id : ''}${session_id ? '&buoi=' + session_id : ''}`;
+      },
+    }),
     expRooms: async () => {
       const rooms = termRoomsData?.rooms || [];
       if (!rooms.length) { toast('Chưa có phòng thi nào để xuất.', true); return; }

@@ -62,6 +62,7 @@ import {
   permCatalog, teacherPermsList, saveTeacherPerms, previewTeacherPerms,
   usersCleanupScan, usersFixNameCase, usersMergeAccounts, usersUndoMerge
 } from './rbac-hub.mjs';
+import { examSbdExportPrecheck, examSbdExportGenerate } from './exam-sbd-export.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -4072,6 +4073,8 @@ def('restoreExamSeatingSnapshot', T, (u, d) => restoreSeatingSnapshot(u, d));
 def('swapExamSeats', T, (u, d) => swapSeats(u, d));
 def('toggleExamSeatLock', T, (u, d) => toggleSeatLock(u, d));
 def('exportExamTermRooms', T, (u, d) => exportTermRoomsXlsx(u, d.term_id, { room_id: d.room_id, room_ids: d.room_ids, session_id: d.session_id }));
+def('examSbdExportPrecheck', T, (u, d) => examSbdExportPrecheck(u, d || {}));
+def('examSbdExportGenerate', T, (u, d) => examSbdExportGenerate(u, d || {}));
 def('examPrePublishCheck', T, (u, d) => prePublishCheck(u, d));
 def('publishExamTerm', T, (u, d) => publishExamTerm(u, d));
 def('notifyExamTermChange', T, (u, d) => notifyTermChange(u, d));
