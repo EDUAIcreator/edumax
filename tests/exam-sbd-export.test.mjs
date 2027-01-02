@@ -143,10 +143,31 @@ test('Tích hợp Xuất SBD: 8 phòng 372 em < 5s, khớp 100%, đổi chỗ, c
   assert.equal(pcStale.stale_since_last_export, true, 'Phải báo sơ đồ đã đổi từ lần xuất trước');
 
   const sAfter = (await call('examSeating', { term_id: tm1.id, room_id: r0.id }, admCk)).data;
-  const pdfData = (await call('examSbdExportGenerate', { scope: 'room', term_id: tm1.id, room_id: r0.id, format: 'pdf_data', sort: 'seat' }, admCk)).data;
+  const pdfData = (await call('examSbdExportGenerate', {
+    scope: 'room', term_id: tm1.id, room_id: r0.id, format: 'pdf_data', sort: 'seat',
+    school_name: 'Trường THPT Mẫu', font_family: 'Times New Roman', font_size: 12, include_variant: false, include_signatures: true,
+  }, admCk)).data;
   const webSeat1 = sAfter.seats.find(x => x.seat_no === 1);
   const expSeat1 = pdfData.rooms[0].students.find(x => x.seat_no === 1);
   assert.equal(expSeat1.sbd, webSeat1.sbd);
   assert.equal(expSeat1.name, webSeat1.name);
   assert.equal(expSeat1.variant_code, webSeat1.variant_code);
+  assert.equal(pdfData.school_name, 'Trường THPT Mẫu');
+  assert.equal(pdfData.font_family, 'Times New Roman');
+  assert.equal(pdfData.include_variant, false);
+  assert.equal(pdfData.include_signatures, true);
+
+  // Kiểm tra tùy chọn xuất Excel: tên trường, Times New Roman 12, Print_Titles, chữ ký GT1/GT2, ẩn cột Mã đề
+  const expCustom = await call('examSbdExportGenerate', {
+    scope: 'room', term_id: tm1.id, room_id: r0.id, format: 'xlsx', sort: 'seat',
+    school_name: 'Trường THPT Mẫu', font_family: 'Times New Roman', font_size: 12, include_variant: false, include_signatures: true,
+  }, admCk);
+  assert.equal(expCustom.status, 200);
+  const customXml = Buffer.from(expCustom.data.xlsx, 'base64').toString('utf8');
+  assert.ok(customXml.includes('TRƯỜNG THPT MẪU'), 'có tên trường ở đầu trang phòng');
+  assert.ok(customXml.includes('Times New Roman') && customXml.includes('sz val="12"'), 'áp dụng phông Times New Roman 12');
+  assert.ok(customXml.includes('_xlnm.Print_Titles'), 'có tiêu đề lặp lại mỗi trang in');
+  assert.ok(customXml.includes('GIÁM THỊ 1') && customXml.includes('GIÁM THỊ 2'), 'có phần ký tên Giám thị 1 & 2');
+  assert.ok(customXml.includes('Tổng cộng:'), 'có dòng tổng sĩ số cuối bảng');
+  assert.ok(!customXml.includes('>Mã đề<'), 'ẩn cột Mã đề khi tắt include_variant');
 });

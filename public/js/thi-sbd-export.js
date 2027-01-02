@@ -4,9 +4,13 @@ import { $, api, esc, html, put, modal, toast, save } from './core.js';
 const PREF_KEY = 'edumax-sbd-export-prefs-v1';
 const loadPrefs = () => {
   try {
-    return { scope: 'term', format: 'xlsx', sort: 'seat', extra_cols: [], ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}') };
+    return {
+      scope: 'term', format: 'xlsx', sort: 'seat', extra_cols: [],
+      font_preset: 'Arial:11', include_variant: true, include_signatures: true, school_name: '',
+      ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}'),
+    };
   } catch {
-    return { scope: 'term', format: 'xlsx', sort: 'seat', extra_cols: [] };
+    return { scope: 'term', format: 'xlsx', sort: 'seat', extra_cols: [], font_preset: 'Arial:11', include_variant: true, include_signatures: true, school_name: '' };
   }
 };
 const savePrefs = p => { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { } };
@@ -23,11 +27,21 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
   if (!w) { toast('Trình duyệt đang chặn cửa sổ bật lên — hãy cho phép để in PDF.', true); return false; }
 
   const extra = new Set(data.extra_cols || []);
+  const schoolLine = data.school_name ? `<div class="sch">${esc(data.school_name.toUpperCase())}</div>` : '';
+  const includeVariant = data.include_variant !== false;
+  const includeSignatures = data.include_signatures !== false;
+  const fontCss = data.font_family === 'Times New Roman' ? '"Times New Roman",Times,serif' : 'Arial,Helvetica,sans-serif';
+  const basePt = Number(data.font_size) === 12 ? 11 : 10;
   const pages = [];
 
   for (const rs of (data.rooms || [])) {
     const baseName = String(rs.room_name || '').replace(/^Phòng\s+/i, '').trim() || rs.room_name;
     const proctors = [rs.proctor1_name && `Giám thị 1: ${rs.proctor1_name}`, rs.proctor2_name && `Giám thị 2: ${rs.proctor2_name}`].filter(Boolean).join(' · ');
+    const sigHtml = includeSignatures ? `
+      <div class="sigs">
+        <div><b>GIÁM THỊ 1</b><br><i>(Ký, ghi rõ họ tên)</i><div class="sigsp"></div><b>${esc(rs.proctor1_name || '')}</b></div>
+        <div><b>GIÁM THỊ 2</b><br><i>(Ký, ghi rõ họ tên)</i><div class="sigsp"></div><b>${esc(rs.proctor2_name || '')}</b></div>
+      </div>` : '';
 
     if (doorOnly) {
       // Bản dán cửa: CHỈ STT, SBD, Họ và tên, Lớp, Ghế — KHÔNG có mã đề!
@@ -42,6 +56,7 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
       pages.push(`
         <section class="page">
           <div class="hd">
+            ${schoolLine}
             <h1>DANH SÁCH DÁN CỬA PHÒNG THI ${esc(baseName.toUpperCase())}</h1>
             <p>${esc(rs.term_title)}${rs.school_year ? ' · Năm học ' + esc(rs.school_year) : ''}</p>
             <p>Ngày giờ thi: <b>${esc(rs.exam_time)}</b> · Sĩ số: <b>${rs.students.length}</b> học sinh</p>
@@ -73,13 +88,14 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
         <td class="c b">${esc(s.sbd)}</td>
         <td class="nm">${esc(s.name)}</td>
         <td class="c">${esc(s.class_name)}</td>
-        <td class="c b">${esc(s.variant_code)}</td>
+        ${includeVariant ? `<td class="c b">${esc(s.variant_code)}</td>` : ''}
         ${exCols.map(([, fn]) => `<td class="c">${fn(s)}</td>`).join('')}
       </tr>`).join('');
 
     pages.push(`
       <section class="page">
         <div class="hd">
+          ${schoolLine}
           <h1>PHÒNG THI ${esc(baseName.toUpperCase())}${rs.subject_name ? ' · ' + esc(rs.subject_name.toUpperCase()) : ''}</h1>
           <p>${esc(rs.term_title)}${rs.school_year ? ' · Năm học ' + esc(rs.school_year) : ''}</p>
           <p>Ngày giờ thi: <b>${esc(rs.exam_time)}</b>${proctors ? ' · ' + esc(proctors) : ''}</p>
@@ -87,11 +103,13 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
         <table>
           <thead><tr>
             <th style="width:34px">STT</th><th style="width:42px">Ghế</th><th style="width:40px">Dãy</th><th style="width:40px">Bàn</th>
-            <th style="width:92px">SBD</th><th>Họ và tên</th><th style="width:70px">Lớp</th><th style="width:58px">Mã đề</th>
+            <th style="width:92px">SBD</th><th>Họ và tên</th><th style="width:70px">Lớp</th>${includeVariant ? '<th style="width:58px">Mã đề</th>' : ''}
             ${exCols.map(([lbl]) => `<th>${esc(lbl)}</th>`).join('')}
           </tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table>
+        <div class="sum">Tổng cộng: ${rs.students.length} học sinh</div>
+        ${sigHtml}
         <div class="ft">${esc(data.footer)}</div>
       </section>
     `);
@@ -123,6 +141,7 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
     pages.push(`
       <section class="page">
         <div class="hd">
+          ${schoolLine}
           <h1>SƠ ĐỒ CHỖ NGỒI — PHÒNG ${esc(baseName.toUpperCase())}</h1>
           <p>${esc(rs.term_title)} · Ngày giờ thi: <b>${esc(rs.exam_time)}</b> · Sĩ số: <b>${rs.students.length}</b></p>
         </div>
@@ -132,6 +151,7 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
           <div class="box">${(rs.desk_pos || 'left') === 'left' ? 'CỬA RA VÀO' : 'BÀN GIÁM THỊ'}</div>
         </div>
         <div class="aisles" style="grid-template-columns:repeat(${colsN},1fr)">${aislesHtml}</div>
+        ${sigHtml}
         <div class="ft">${esc(data.footer)}</div>
       </section>
     `);
@@ -140,18 +160,22 @@ export function printSbdRoomPackPdf(data, { doorOnly = false } = {}) {
   w.document.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>${doorOnly ? 'Danh sách dán cửa phòng thi' : 'Danh sách SBD & Sơ đồ phòng thi'}</title><style>
     @page{size:A4 portrait;margin:10mm}
     *{box-sizing:border-box}
-    body{font-family:Arial,Helvetica,sans-serif;font-size:10.5pt;color:#000;margin:0;background:#fff}
+    body{font-family:${fontCss};font-size:${basePt}pt;color:#000;margin:0;background:#fff}
     .page{page-break-after:always;padding-bottom:6mm}
     .page:last-child{page-break-after:auto}
     .hd{text-align:center;margin-bottom:8px}
+    .sch{font-size:10.5pt;font-weight:700;letter-spacing:.3px;margin-bottom:2px}
     .hd h1{font-size:13pt;margin:0 0 3px}
     .hd p{font-size:10pt;margin:2px 0;color:#222}
-    table{width:100%;border-collapse:collapse;font-size:10pt}
+    table{width:100%;border-collapse:collapse;font-size:${basePt}pt}
     th,td{border:1px solid #444;padding:3.5px 5px;vertical-align:middle}
     th{background:#d6e8fa;font-weight:700;text-align:center}
     td.c{text-align:center}
     td.b{font-weight:700}
     td.nm{word-break:break-word;line-height:1.25}
+    .sum{margin-top:6px;font-weight:700;font-size:${basePt}pt}
+    .sigs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px;text-align:center;font-size:9.5pt}
+    .sigsp{height:38px}
     .stage{display:grid;grid-template-columns:1fr 2fr 1fr;gap:8px;margin:8px 0}
     .board,.box{border:1.5px solid #222;padding:5px;text-align:center;font-weight:700;font-size:9.5pt}
     .box{border-style:dashed}
@@ -179,6 +203,11 @@ export function openUnifiedSbdExportModal({ terms = [], curTerm, selRoomId = '',
   if (scope === 'room' && !selRoomId) scope = 'term';
   let format = prefs.format || 'xlsx';
   let sort = prefs.sort || 'seat';
+  let fontPreset = prefs.font_preset || 'Arial:11';
+  let includeVariant = prefs.include_variant !== false;
+  let includeSignatures = prefs.include_signatures !== false;
+  let schoolName = prefs.school_name || '';
+  let schoolEdited = !!prefs.school_name;
   const extraSet = new Set(prefs.extra_cols || []);
   const multiTermIds = new Set([curTerm.id]);
   let precheck = null;
@@ -219,9 +248,24 @@ export function openUnifiedSbdExportModal({ terms = [], curTerm, selRoomId = '',
         </div>
       </div>
 
+      <div class="fg mb">
+        <label class="f"><span>Tên trường (đầu mỗi trang phòng, để trống nếu không cần)</span>
+          <input id="exSchool" type="text" maxlength="120" value="${schoolName}" placeholder="VD: TRƯỜNG THPT ...">
+        </label>
+        <label class="f"><span>Phông chữ & cỡ chữ</span>
+          <select id="exFont">
+            <option value="Arial:11" ${fontPreset === 'Arial:11' ? 'selected' : ''}>Arial 11 (mặc định)</option>
+            <option value="Times New Roman:11" ${fontPreset === 'Times New Roman:11' ? 'selected' : ''}>Times New Roman 11</option>
+            <option value="Times New Roman:12" ${fontPreset === 'Times New Roman:12' ? 'selected' : ''}>Times New Roman 12</option>
+          </select>
+        </label>
+      </div>
+
       <div class="mb">
-        <div class="sm" style="margin-bottom:4px"><b>d. Cột thêm (mặc định tắt):</b></div>
+        <div class="sm" style="margin-bottom:4px"><b>d. Cột & trình bày trang phòng:</b></div>
         <div class="row wrap" style="gap:12px">
+          <label class="chk" style="margin:0"><input type="checkbox" id="exIncVar" ${includeVariant ? 'checked' : ''}><span>Hiện cột Mã đề</span></label>
+          <label class="chk" style="margin:0"><input type="checkbox" id="exIncSig" ${includeSignatures ? 'checked' : ''}><span>Chỗ ký Giám thị 1, 2</span></label>
           ${[['dob', 'Ngày sinh'], ['sign', 'Ký tên'], ['score', 'Điểm'], ['notes', 'Ghi chú']].map(([k, lbl]) =>
             html`<label class="chk" style="margin:0"><input type="checkbox" data-excol="${k}" ${extraSet.has(k) ? 'checked' : ''}><span>${lbl}</span></label>`
           )}
@@ -237,15 +281,23 @@ export function openUnifiedSbdExportModal({ terms = [], curTerm, selRoomId = '',
     `,
   });
 
-  const buildPayload = () => ({
-    scope,
-    term_id: curTerm.id,
-    term_ids: scope === 'multi' ? [...multiTermIds] : [curTerm.id],
-    room_id: scope === 'room' ? selRoomId : undefined,
-    session_id: scope === 'room' ? selSessId : undefined,
-    sort,
-    extra_cols: [...extraSet],
-  });
+  const buildPayload = () => {
+    const [font_family, font_size_s] = String(fontPreset || 'Arial:11').split(':');
+    return {
+      scope,
+      term_id: curTerm.id,
+      term_ids: scope === 'multi' ? [...multiTermIds] : [curTerm.id],
+      room_id: scope === 'room' ? selRoomId : undefined,
+      session_id: scope === 'room' ? selSessId : undefined,
+      sort,
+      extra_cols: [...extraSet],
+      school_name: schoolName,
+      font_family,
+      font_size: Number(font_size_s) || 11,
+      include_variant: includeVariant,
+      include_signatures: includeSignatures,
+    };
+  };
 
   const runPrecheck = async () => {
     const host = $('#exPreHost', dlg);
@@ -253,6 +305,11 @@ export function openUnifiedSbdExportModal({ terms = [], curTerm, selRoomId = '',
     put(host, html`<p class="mut sm">Đang kiểm tra số liệu từng phòng...</p>`);
     try {
       precheck = await api('examSbdExportPrecheck', buildPayload());
+      if (!schoolEdited && precheck?.detected_school) {
+        schoolName = precheck.detected_school;
+        const scIn = $('#exSchool', dlg);
+        if (scIn && !scIn.value) scIn.value = schoolName;
+      }
     } catch (e) {
       put(host, html`<div class="note bad">${e.message}</div>`);
       precheck = null;
@@ -299,7 +356,15 @@ export function openUnifiedSbdExportModal({ terms = [], curTerm, selRoomId = '',
     }));
   };
 
-  const syncPrefs = () => savePrefs({ scope, format, sort, extra_cols: [...extraSet] });
+  const syncPrefs = () => savePrefs({
+    scope, format, sort, extra_cols: [...extraSet],
+    font_preset: fontPreset, include_variant: includeVariant, include_signatures: includeSignatures, school_name: schoolName,
+  });
+
+  $('#exSchool', dlg)?.addEventListener('input', e => { schoolName = e.target.value; schoolEdited = true; syncPrefs(); });
+  $('#exFont', dlg)?.addEventListener('change', e => { fontPreset = e.target.value; syncPrefs(); });
+  $('#exIncVar', dlg)?.addEventListener('change', e => { includeVariant = e.target.checked; syncPrefs(); });
+  $('#exIncSig', dlg)?.addEventListener('change', e => { includeSignatures = e.target.checked; syncPrefs(); });
 
   $('#exScope', dlg)?.addEventListener('change', e => {
     scope = e.target.value;

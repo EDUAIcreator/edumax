@@ -42,18 +42,23 @@ const escXml = s => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
 const escAttr = s => escXml(s).replace(/"/g, '&quot;');
 const colL = i => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - 1 - m) / 26; } return s; };
 
-// Styles:
-// 0: default | 1: header Arial 11 bold bg #D6E8FA center border | 2: text Arial 11 left wrap border
-// 3: SBD Arial 11 bold center text(@) border | 4: num Arial 11 right border | 5: num Arial 11 center border
-// 6: text Arial 11 center border | 7: title Arial 13 bold center | 8: subtitle Arial 10 center | 9: footer Arial 9 italic left
-const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+// Styles (dynamic font family & size):
+// 0: default | 1: header bold bg #D6E8FA center border | 2: text left wrap border
+// 3: SBD bold center text(@) border | 4: num right border | 5: num center border
+// 6: text center border | 7: title (+2pt) bold center | 8: subtitle (-1pt) center | 9: footer (-2pt) italic left
+// 10: school/sig bold center no-border | 11: sig sub italic center no-border | 12: summary bold left no-border
+function buildStylesXml(fontFamily = 'Arial', fontSize = 11) {
+  const ff = fontFamily === 'Times New Roman' ? 'Times New Roman' : 'Arial';
+  const sz = [10, 11, 12].includes(Number(fontSize)) ? Number(fontSize) : 11;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="5">
-  <font><name val="Arial"/><sz val="11"/></font>
-  <font><name val="Arial"/><sz val="11"/><b/></font>
-  <font><name val="Arial"/><sz val="13"/><b/></font>
-  <font><name val="Arial"/><sz val="10"/></font>
-  <font><name val="Arial"/><sz val="9"/><i/><color rgb="FF555555"/></font>
+<fonts count="6">
+  <font><name val="${ff}"/><sz val="${sz}"/></font>
+  <font><name val="${ff}"/><sz val="${sz}"/><b/></font>
+  <font><name val="${ff}"/><sz val="${sz + 2}"/><b/></font>
+  <font><name val="${ff}"/><sz val="${Math.max(9, sz - 1)}"/></font>
+  <font><name val="${ff}"/><sz val="${Math.max(8, sz - 2)}"/><i/><color rgb="FF555555"/></font>
+  <font><name val="${ff}"/><sz val="${Math.max(9, sz - 1)}"/><i/></font>
 </fonts>
 <fills count="3">
   <fill><patternFill patternType="none"/></fill>
@@ -65,7 +70,7 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <border><left style="thin"><color rgb="FFA6A6A6"/></left><right style="thin"><color rgb="FFA6A6A6"/></right><top style="thin"><color rgb="FFA6A6A6"/></top><bottom style="thin"><color rgb="FFA6A6A6"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="10">
+<cellXfs count="13">
   <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
   <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
   <xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
@@ -76,9 +81,13 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
   <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
   <xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  <xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
+}
 
 function sanitizeSheetName(raw, usedSet) {
   let base = String(raw || 'Phong').replace(/[:\\/?*\[\]']/g, ' ').replace(/\s+/g, ' ').trim();
@@ -109,7 +118,12 @@ function buildWorksheetXml(sh) {
   const xmlRows = [];
   let rNum = 1;
 
-  // Tiêu đề đầu trang (cho các trang phòng thi)
+  // Tên trường (nếu có) & Tiêu đề đầu trang
+  if (sh.schoolName) {
+    xmlRows.push(`<row r="${rNum}" ht="20" customHeight="1"><c r="A${rNum}" s="10" t="inlineStr"><is><t xml:space="preserve">${escXml(sh.schoolName.toUpperCase())}</t></is></c></row>`);
+    merges.push(`A${rNum}:${lastCol}${rNum}`);
+    rNum++;
+  }
   if (sh.title) {
     xmlRows.push(`<row r="${rNum}" ht="24" customHeight="1"><c r="A${rNum}" s="7" t="inlineStr"><is><t xml:space="preserve">${escXml(sh.title)}</t></is></c></row>`);
     merges.push(`A${rNum}:${lastCol}${rNum}`);
@@ -120,9 +134,10 @@ function buildWorksheetXml(sh) {
     merges.push(`A${rNum}:${lastCol}${rNum}`);
     rNum++;
   }
-  if (sh.title) rNum++; // 1 dòng trống nhẹ trước bảng
+  if (sh.title || sh.schoolName) rNum++; // 1 dòng trống nhẹ trước bảng
 
   const headerRowNum = rNum;
+  sh._headerRowNum = headerRowNum;
   xmlRows.push(`<row r="${headerRowNum}" ht="26" customHeight="1">${sh.header.map((h, i) => `<c r="${colL(i)}${headerRowNum}" s="1" t="inlineStr"><is><t xml:space="preserve">${escXml(h)}</t></is></c>`).join('')}</row>`);
   rNum++;
 
@@ -141,6 +156,30 @@ function buildWorksheetXml(sh) {
     rNum++;
   }
   const lastDataRow = rNum - 1;
+
+  if (sh.summaryText) {
+    xmlRows.push(`<row r="${rNum}" ht="20" customHeight="1"><c r="A${rNum}" s="12" t="inlineStr"><is><t xml:space="preserve">${escXml(sh.summaryText)}</t></is></c></row>`);
+    merges.push(`A${rNum}:${lastCol}${rNum}`);
+    rNum++;
+  }
+
+  if (sh.signatures) {
+    rNum++;
+    const mid = Math.max(2, Math.floor(colCount / 2));
+    const leftEnd = colL(mid - 1);
+    const rightStart = colL(mid);
+    xmlRows.push(`<row r="${rNum}" ht="20" customHeight="1"><c r="A${rNum}" s="10" t="inlineStr"><is><t xml:space="preserve">GIÁM THỊ 1</t></is></c><c r="${rightStart}${rNum}" s="10" t="inlineStr"><is><t xml:space="preserve">GIÁM THỊ 2</t></is></c></row>`);
+    merges.push(`A${rNum}:${leftEnd}${rNum}`, `${rightStart}${rNum}:${lastCol}${rNum}`);
+    rNum++;
+    xmlRows.push(`<row r="${rNum}" ht="17" customHeight="1"><c r="A${rNum}" s="11" t="inlineStr"><is><t xml:space="preserve">(Ký, ghi rõ họ tên)</t></is></c><c r="${rightStart}${rNum}" s="11" t="inlineStr"><is><t xml:space="preserve">(Ký, ghi rõ họ tên)</t></is></c></row>`);
+    merges.push(`A${rNum}:${leftEnd}${rNum}`, `${rightStart}${rNum}:${lastCol}${rNum}`);
+    rNum += 3; // chừa khoảng trống ký tên
+    if (sh.signatures.p1 || sh.signatures.p2) {
+      xmlRows.push(`<row r="${rNum}" ht="20" customHeight="1"><c r="A${rNum}" s="10" t="inlineStr"><is><t xml:space="preserve">${escXml(sh.signatures.p1 || '')}</t></is></c><c r="${rightStart}${rNum}" s="10" t="inlineStr"><is><t xml:space="preserve">${escXml(sh.signatures.p2 || '')}</t></is></c></row>`);
+      merges.push(`A${rNum}:${leftEnd}${rNum}`, `${rightStart}${rNum}:${lastCol}${rNum}`);
+      rNum++;
+    }
+  }
 
   if (sh.footer) {
     rNum++;
@@ -200,9 +239,15 @@ function zipStored(files) {
   return Buffer.from(out);
 }
 
-export function buildMultiSheetXlsx(sheets) {
+export function buildMultiSheetXlsx(sheets, { fontFamily = 'Arial', fontSize = 11 } = {}) {
   const used = new Set();
   const named = sheets.map((s, i) => ({ ...s, sheetName: sanitizeSheetName(s.name, used), sheetId: i + 1, tabSelected: i === 0 }));
+  const builtSheets = named.map(s => ({ ...s, xml: buildWorksheetXml(s) }));
+  const definedNamesXml = builtSheets.map((s, idx) => {
+    const hr = s._headerRowNum || 1;
+    const escName = String(s.sheetName).replace(/'/g, "''");
+    return `<definedName name="_xlnm.Print_Titles" localSheetId="${idx}">'${escXml(escName)}'!$${hr}:$${hr}</definedName>`;
+  }).join('');
   const created = new Date().toISOString();
   const files = {
     '[Content_Types].xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -213,7 +258,7 @@ export function buildMultiSheetXlsx(sheets) {
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
   <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
   <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
-  ${named.map(s => `<Override PartName="/xl/worksheets/sheet${s.sheetId}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('\n  ')}
+  ${builtSheets.map(s => `<Override PartName="/xl/worksheets/sheet${s.sheetId}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('\n  ')}
 </Types>`,
     '_rels/.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -227,16 +272,17 @@ export function buildMultiSheetXlsx(sheets) {
 <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>EduMax</Application></Properties>`,
     'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets>${named.map(s => `<sheet name="${escAttr(s.sheetName)}" sheetId="${s.sheetId}" r:id="rId${s.sheetId}"/>`).join('')}</sheets>
+  <sheets>${builtSheets.map(s => `<sheet name="${escAttr(s.sheetName)}" sheetId="${s.sheetId}" r:id="rId${s.sheetId}"/>`).join('')}</sheets>
+  <definedNames>${definedNamesXml}</definedNames>
 </workbook>`,
     'xl/_rels/workbook.xml.rels': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  ${named.map(s => `<Relationship Id="rId${s.sheetId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${s.sheetId}.xml"/>`).join('\n  ')}
-  <Relationship Id="rId${named.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${builtSheets.map(s => `<Relationship Id="rId${s.sheetId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${s.sheetId}.xml"/>`).join('\n  ')}
+  <Relationship Id="rId${builtSheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`,
-    'xl/styles.xml': STYLES_XML,
+    'xl/styles.xml': buildStylesXml(fontFamily, fontSize),
   };
-  for (const s of named) files[`xl/worksheets/sheet${s.sheetId}.xml`] = buildWorksheetXml(s);
+  for (const s of builtSheets) files[`xl/worksheets/sheet${s.sheetId}.xml`] = s.xml;
   return zipStored(files);
 }
 
@@ -438,9 +484,15 @@ function collectExportDataset(u, d = {}) {
   }
 
   const hasBlocking = warnings.some(w => w.blocking) || roomSheets.some(rs => rs.warnings.some(w => w.blocking));
+  let detectedSchool = '';
+  for (const tm of terms) {
+    const sc = one(`SELECT c.school FROM exam_term_students ts JOIN classes c ON c.id=ts.class_id WHERE ts.term_id=? AND ts.removed=0 AND c.school IS NOT NULL AND trim(c.school)<>'' LIMIT 1`, tm.id);
+    if (sc?.school) { detectedSchool = String(sc.school).trim(); break; }
+  }
   return {
     terms,
     multiTerm: terms.length > 1,
+    detectedSchool,
     roomSheets,
     allStudentsFlat,
     warnings,
@@ -457,6 +509,7 @@ export function examSbdExportPrecheck(u, d = {}) {
   const ds = collectExportDataset(u, d);
   return {
     multi_term: ds.multiTerm,
+    detected_school: ds.detectedSchool,
     total_students: ds.allStudentsFlat.length,
     total_rooms: ds.roomSheets.length,
     has_blocking: ds.hasBlocking,
@@ -492,6 +545,11 @@ export function examSbdExportGenerate(u, d = {}) {
 
   const sortMode = ['seat', 'sbd', 'name'].includes(d.sort) ? d.sort : 'seat';
   const extraCols = new Set(Array.isArray(d.extra_cols) ? d.extra_cols.map(String) : []);
+  const fontFamily = d.font_family === 'Times New Roman' ? 'Times New Roman' : 'Arial';
+  const fontSize = [10, 11, 12].includes(Number(d.font_size)) ? Number(d.font_size) : 11;
+  const includeVariant = d.include_variant !== false;
+  const includeSignatures = d.include_signatures !== false;
+  const schoolName = d.school_name !== undefined ? String(d.school_name || '').trim().slice(0, 120) : ds.detectedSchool;
   const exportedAt = now();
   const footerText = `Xuất lúc ${fmtTsVn(exportedAt)} · Sơ đồ cập nhật lần cuối ${fmtTsVn(ds.maxSeatingUpdated)}`;
 
@@ -513,6 +571,11 @@ export function examSbdExportGenerate(u, d = {}) {
     return {
       exported_at: exportedAt,
       footer: footerText,
+      school_name: schoolName,
+      font_family: fontFamily,
+      font_size: fontSize,
+      include_variant: includeVariant,
+      include_signatures: includeSignatures,
       multi_term: ds.multiTerm,
       extra_cols: [...extraCols],
       rooms: ds.roomSheets.map(rs => ({ ...rs, students: sortRoomStus(rs.students) })),
@@ -526,17 +589,17 @@ export function examSbdExportGenerate(u, d = {}) {
   const traSorted = [...ds.allStudentsFlat].sort((a, b) =>
     String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi', { numeric: true }) || compareViName(a.name, b.name)
   );
-  const traHeader = ['STT', ...(ds.multiTerm ? ['Đợt thi'] : []), 'Lớp', 'Họ và tên', 'SBD', 'Ghế', 'Mã đề'];
-  const traWidths = [6, ...(ds.multiTerm ? [24] : []), 12, 26, 14, 8, 10];
+  const traHeader = ['STT', ...(ds.multiTerm ? ['Đợt thi'] : []), 'Lớp', 'Họ và tên', 'SBD', 'Ghế', ...(includeVariant ? ['Mã đề'] : [])];
+  const traWidths = [6, ...(ds.multiTerm ? [24] : []), 12, 28, 14, 8, ...(includeVariant ? [10] : [])];
   const traBoldCols = [ds.multiTerm ? 4 : 3];
-  const traCenterCols = [0, ds.multiTerm ? 2 : 1, ds.multiTerm ? 4 : 3, ds.multiTerm ? 5 : 4, ds.multiTerm ? 6 : 5];
+  const traCenterCols = [0, ds.multiTerm ? 2 : 1, ds.multiTerm ? 4 : 3, ds.multiTerm ? 5 : 4, ...(includeVariant ? [ds.multiTerm ? 6 : 5] : [])];
   if (extraCols.has('dob')) { traHeader.push('Ngày sinh'); traWidths.push(13); traCenterCols.push(traHeader.length - 1); }
   if (extraCols.has('sign')) { traHeader.push('Ký tên'); traWidths.push(14); }
   if (extraCols.has('score')) { traHeader.push('Điểm'); traWidths.push(10); traCenterCols.push(traHeader.length - 1); }
   if (extraCols.has('notes')) { traHeader.push('Ghi chú'); traWidths.push(18); }
 
   const traRows = traSorted.map((s, idx) => {
-    const row = [idx + 1, ...(ds.multiTerm ? [s.term_title] : []), s.class_name, s.name, s.sbd, s.seat_no ?? '', s.variant_code];
+    const row = [idx + 1, ...(ds.multiTerm ? [s.term_title] : []), s.class_name, s.name, s.sbd, s.seat_no ?? '', ...(includeVariant ? [s.variant_code] : [])];
     if (extraCols.has('dob')) row.push(s.dob);
     if (extraCols.has('sign')) row.push('');
     if (extraCols.has('score')) row.push('');
@@ -570,10 +633,10 @@ export function examSbdExportGenerate(u, d = {}) {
       ? `${base} ${slugVi(rs.term_title).slice(0, 12)}`
       : base;
 
-    const rHeader = ['STT', 'Ghế', 'Dãy', 'Bàn', 'SBD', 'Họ và tên', 'Lớp', 'Mã đề'];
-    const rWidths = [6, 7, 7, 7, 14, 26, 12, 10];
+    const rHeader = ['STT', 'Ghế', 'Dãy', 'Bàn', 'SBD', 'Họ và tên', 'Lớp', ...(includeVariant ? ['Mã đề'] : [])];
+    const rWidths = [6, 7, 7, 7, 14, 28, 12, ...(includeVariant ? [10] : [])];
     const rBoldCols = [4];
-    const rCenterCols = [0, 1, 2, 3, 4, 6, 7];
+    const rCenterCols = [0, 1, 2, 3, 4, 6, ...(includeVariant ? [7] : [])];
     if (extraCols.has('dob')) { rHeader.push('Ngày sinh'); rWidths.push(13); rCenterCols.push(rHeader.length - 1); }
     if (extraCols.has('sign')) { rHeader.push('Ký tên'); rWidths.push(14); }
     if (extraCols.has('score')) { rHeader.push('Điểm'); rWidths.push(10); rCenterCols.push(rHeader.length - 1); }
@@ -581,7 +644,7 @@ export function examSbdExportGenerate(u, d = {}) {
 
     const sortedStus = sortRoomStus(rs.students);
     const rRows = sortedStus.map((s, idx) => {
-      const row = [idx + 1, s.seat_no ?? '', s.day, s.ban, s.sbd, s.name, s.class_name, s.variant_code];
+      const row = [idx + 1, s.seat_no ?? '', s.day, s.ban, s.sbd, s.name, s.class_name, ...(includeVariant ? [s.variant_code] : [])];
       if (extraCols.has('dob')) row.push(s.dob);
       if (extraCols.has('sign')) row.push('');
       if (extraCols.has('score')) row.push('');
@@ -593,6 +656,7 @@ export function examSbdExportGenerate(u, d = {}) {
     const sub2 = `Ngày giờ thi: ${rs.exam_time}${proctors ? ' · ' + proctors : ''}`;
     sheets.push({
       name: sheetTitleName,
+      schoolName,
       title: `PHÒNG THI ${base.toUpperCase()}${rs.subject_name ? ' · ' + rs.subject_name.toUpperCase() : ''}`,
       subtitles: [
         `${rs.term_title}${rs.school_year ? ' · Năm học ' + rs.school_year : ''}`,
@@ -603,6 +667,8 @@ export function examSbdExportGenerate(u, d = {}) {
       boldCols: rBoldCols,
       centerCols: rCenterCols,
       rows: rRows,
+      summaryText: `Tổng cộng: ${sortedStus.length} học sinh`,
+      signatures: includeSignatures ? { p1: rs.proctor1_name || '', p2: rs.proctor2_name || '' } : null,
       freezeHeader: false,
       autoFilter: false,
       fitOnePage: true,
@@ -610,7 +676,7 @@ export function examSbdExportGenerate(u, d = {}) {
     });
   }
 
-  const buf = buildMultiSheetXlsx(sheets);
+  const buf = buildMultiSheetXlsx(sheets, { fontFamily, fontSize });
   const dNow = new Date(exportedAt + 7 * 3600000);
   const stamp = `${dNow.getUTCFullYear()}${String(dNow.getUTCMonth() + 1).padStart(2, '0')}${String(dNow.getUTCDate()).padStart(2, '0')}-${String(dNow.getUTCHours()).padStart(2, '0')}${String(dNow.getUTCMinutes()).padStart(2, '0')}`;
   const termSlug = ds.multiTerm ? 'nhieu-dot' : slugVi(ds.terms[0].title);
