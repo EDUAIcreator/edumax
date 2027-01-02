@@ -15,6 +15,7 @@ import { startSync } from './sync.js'; /* --- Cập nhật nhanh (Mở đề bư
 import { mountTetBanner, openPomodoro, openQuickNotes, syncPomoBadge } from './pro-tools.js';
 import { thiPage } from './thi.js';
 import { myProfilePage } from './profile.js';
+import { noticesPage } from './notices-hub.js';
 const THEMES = [['theme.ink_blue', '#1d4e89'], ['theme.pine', '#1f6b4f'], ['theme.bay', '#0d6978'], ['theme.lotus', '#a3315c'], ['theme.dusk', '#5a45a0'], ['theme.earth', '#8f4a0c'], ['theme.tet', '#b91c1c']];
 const defTheme = () => (Date.now() <= Date.parse('2027-02-20T23:59:59+07:00') ? 6 : 0);
 const R = [
@@ -24,6 +25,8 @@ const R = [
   [/^\/tu-luan$/, S.essays], [/^\/tu-luan\/moi$/, S.essayEdit, 'ta'], [/^\/tu-luan\/([\w-]+)\/sua$/, S.essayEdit, 'ta'], [/^\/tu-luan\/([\w-]+)$/, S.essay], [/^\/cho-cham$/, CC.choCham, 'ta'], [/^\/cho-cham\/cham\/([\w-]+)\/([\w-]+)$/, GR.gradeRoom, 'ta', 1], [/^\/mon-hoc$/, T.subjects, 'ta'], [/^\/thung-rac$/, T.trash, 'ta'], [/^\/gop-y$/, T.feedback], [/^\/nguoi-dung$/, T.users, 'a'], [/^\/xem-thu-chuoi$/, T.streakPreview, 'a'], [/^\/duyet-de$/, () => { history.replaceState(null, '', '#/thu-vien'); GO('#/thu-vien'); }], [/^\/anh-cho-duyet$/, () => { history.replaceState(null, '', '#/nguoi-dung'); GO('#/nguoi-dung'); }], [/^\/lich-thi(?:\/([\w:%-]+))?$/, (m, a) => { const tgt = st.me?.role === 'student' ? '#/thi' : '#/thi?tab=lich-thi'; history.replaceState(null, '', tgt + (a?.[0] ? (tgt.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(a[0]) : '')); return thiPage(m, a, new URLSearchParams(tgt.split('?')[1] || '')); }],
   [/^\/tieu-chi$/, RB.hub, 'ta'], [/^\/cham\/([\w-]+)\/([\w-]+)$/, RB.gradeAttempt, 'ta'], [/^\/tu-luan\/([\w-]+)\/cham\/([\w-]+)$/, RB.gradeEssaySub, 'ta'], [/^\/danh-gia$/, RB.reviews, 's'], [/^\/ho-so$/, RB.portfolio, 's'], [/^\/ho-so\/([\w-]+)$/, RB.portfolioOf, 'ta'], [/^\/nop-lai\/([\w-]+)$/, RB.resubPage, 's'], [/^\/nop-lai-xem\/([\w-]+)$/, RB.resubCompare, 'ta'],
   [/^\/ho-so-cua-toi$/, myProfilePage, 'sta'],
+  [/^\/thong-bao$/, noticesPage, 'sta'],
+  [/^\/thong-bao\/([\w-]+)$/, noticesPage, 'sta'],
   [/^\/du-an$/, C.projects], [/^\/du-an\/moi$/, C.projectEdit, 'ta'], [/^\/du-an\/moi\/([\w-]+)$/, C.projectEdit, 'ta'], [/^\/du-an\/([\w-]+)$/, C.project], [/^\/hoi-dap\/([\w-]+)$/, C.qa]];
 /* --- Đợt 1 mục 4: route có trong bảng R không (chỉ thử regex, không chạy
    handler — handler '/' cần st.me nên không dùng hit ở nhánh khách). --- */

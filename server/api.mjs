@@ -26,6 +26,7 @@ import { migrateActivity, recordPing, pruneActivity, presenceMap, classAttendanc
 migrateActivity(); // tạo bảng activity_* + mốc "bắt đầu ghi nhận từ ..." (sao lưu trước: scripts/backup.mjs --force)
 import { runBackup, listBackups, maybeDailyBackup } from './backup.mjs';
 import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './notify.mjs';
+import { noticesQuery, noticeDetail, noticeState, noticeQuickApprove } from './notices-hub.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
 import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, saveClassSessionsBatch, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, previewSbdV2, applySbdV2, listSbdVersions, restoreSbdVersion, toggleSbdPin, exportSbdXlsx, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, applyRoomTemplate, auditRooms4x5x2, upgradeDraftRooms4x6x2, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, assignVariantsOnly, restoreSeatingSnapshot, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
@@ -2287,16 +2288,15 @@ def('teacherAttention', 'ta', u => teacherAttention(u));
 /* ---------- Mục 1–3: sao lưu, thêm giờ / mở lại / thi bù / nhiều lớp, thông báo ---------- */
 def('backups', 'a', () => listBackups());
 def('backupNow', 'a', (u, d) => { const r = runBackup(true); log(u, 'sao lưu dữ liệu', r.name); return r; });
-def('notices', ANY, (u, d) => {
-  if (u.role === 'student') ensureDeadlineNotices(u);
-  const list = all('SELECT * FROM notices WHERE user_id=? ORDER BY created DESC LIMIT 50', u.id).map(n => ({ ...n, read: !!n.read }));
-  return { unread: one('SELECT count(*) n FROM notices WHERE user_id=? AND read=0', u.id).n, list };
-});
+def('notices', ANY, (u, d) => noticesQuery(u, d || {}));
 def('markNotices', ANY, (u, d) => {
-  if (d.all) run('UPDATE notices SET read=1 WHERE user_id=?', u.id);
-  else if (Array.isArray(d.ids)) for (const id of d.ids.slice(0, 100)) run('UPDATE notices SET read=1 WHERE user_id=? AND id=?', u.id, id);
-  return { unread: one('SELECT count(*) n FROM notices WHERE user_id=? AND read=0', u.id).n };
+  if (d.all) return noticeState(u, { op: 'read_all' });
+  if (Array.isArray(d.ids)) for (const id of d.ids.slice(0, 100)) run('UPDATE notices SET read=1 WHERE user_id=? AND id=?', u.id, id);
+  return { unread: one('SELECT count(*) n FROM notices WHERE user_id=? AND deleted_at IS NULL AND coalesce(archived,0)=0 AND read=0', u.id).n };
 });
+def('noticeDetail', ANY, (u, d) => noticeDetail(u, d));
+def('noticeState', ANY, (u, d) => noticeState(u, d));
+def('noticeQuickApprove', T, (u, d) => noticeQuickApprove(u, d));
 /** Thêm giờ cho từng học sinh trong một kỳ thi (phút). 0 là gỡ bỏ. Bài đang làm
  * dở được kéo dài hạn ngay; bài bắt đầu sau đó dùng hạn mới. */
 def('setExtraTime', T, (u, d) => {
@@ -3714,7 +3714,7 @@ def('usersFixNameCase', T, (u, d) => usersFixNameCase(u, d || {}));
 def('usersMergeAccounts', 'a', (u, d) => usersMergeAccounts(u, d || {}));
 def('usersUndoMerge', 'a', (u, d) => usersUndoMerge(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
-def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
+def('teacherToday', T, u => teacherToday(u, API.home.fn(u), pendingGrading(u).total));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });
 def('dailyCandidates', T, (u, d) => dailyCandidates(String(d.day || ''), subj(d.subject_id), grd(d.grade)));
 

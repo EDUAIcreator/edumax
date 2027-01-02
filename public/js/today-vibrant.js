@@ -366,7 +366,7 @@ export function renderHonorStrip(newsItems) {
 export function renderTeacherHero(d, subLine) {
   const calm = isCalmMode();
   document.documentElement.dataset.calm = calm ? '1' : '0';
-  const pendingEssays = (d.essaysPending || []).reduce((a, e) => a + (e.pending || 0), 0);
+  const pendingEssays = d.pendingGradeTotal ?? (d.essaysPending || []).reduce((a, e) => a + (e.pending || 0), 0);
   const openCnt = (d.openContests || []).length;
   const needAttn = (d.absent || []).length + (d.pending || []).length;
   return html`

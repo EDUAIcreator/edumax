@@ -20,8 +20,32 @@ export const BELL = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path
  * học sinh luôn đi qua html`` nên được mã hóa — KHÔNG dùng raw cho nội
  * dung từ người dùng (XSS). */
 
-/* Ngày Việt Nam (UTC+7) của một mốc ms — so sánh "hôm nay / hôm qua". */
+/* Ngày Việt Nam (UTC+7) của một mốc ms — nhóm Hôm nay / Hôm qua / 7 ngày qua / Cũ hơn (sửa lỗi A3 lặp "Trước đó"). */
 export function notifDay(ts) { return new Date((+ts || 0) + 7 * 36e5).toISOString().slice(0, 10); }
+export function notifBucket(ts) {
+  const nowMs = Date.now();
+  const d = notifDay(ts);
+  if (d === notifDay(nowMs)) return 'today';
+  if (d === notifDay(nowMs - 864e5)) return 'yesterday';
+  if (nowMs - (+ts || 0) <= 7 * 864e5) return 'week';
+  return 'older';
+}
+export function notifBucketLabel(b) {
+  if (b === 'today') return 'Hôm nay';
+  if (b === 'yesterday') return 'Hôm qua';
+  if (b === 'week') return '7 ngày qua';
+  return 'Cũ hơn';
+}
+export function broadcastUnread(n) {
+  setBadge(n);
+  if (cache) cache.unread = n;
+  try { localStorage.setItem('edumax-bell-unread', JSON.stringify({ n, t: Date.now() })); } catch { }
+}
+addEventListener('storage', e => {
+  if (e.key === 'edumax-bell-unread' && e.newValue) {
+    try { const v = JSON.parse(e.newValue); if (typeof v.n === 'number') setBadge(v.n); } catch { }
+  }
+});
 
 /* Biểu tượng theo loại: có điểm = tích; bài mới / lịch = lịch;
  * sắp hết hạn = đồng hồ; vào lớp = nhóm người; lời nhắn = bong bóng. */
@@ -54,23 +78,21 @@ export function notifTime(ts) {
   return tStr('notif.time_older', { time: fmtTime(ts), date: fmtDate(ts) });
 }
 
-/* Một dòng thông báo. data-href dùng link() chung từ bảng đường dẫn —
- * bấm mở đúng trang, không ra "Không tìm thấy trang". */
+/* Một dòng thông báo: hiển thị thêm trạng thái duyệt (A4) và luôn mở khung chi tiết khi bấm (A1, B1). */
 export function notifRow(x) {
   const href = bellHref(x, st.me?.role);
-  return html`<button type="button" class="notif${x.read ? '' : ' unread'}" data-id="${x.id}"${href ? html` data-href="${href}"` : ''}><span class="notif-ic">${notifIcon(x.kind)}</span><span class="notif-body"><span class="notif-title">${notifTitle(x)}</span><span class="notif-text">${notifBody(x)}</span><span class="notif-time">${notifTime(x.created)}</span></span>${x.read ? '' : html`<span class="unread-dot" role="img" aria-label="${tStr('notif.unread')}"></span>`}</button>`;
+  const stBadge = x.status_badge ? html` <span class="tag ${x.status_badge === 'Đã duyệt' ? 'ok' : x.status_badge === 'Chờ duyệt' ? 'warn' : 'bad'}" style="font-size:11px;padding:1px 6px">${x.status_badge}</span>` : '';
+  return html`<button type="button" class="notif${x.read ? '' : ' unread'}" data-id="${x.id}"${href ? html` data-href="${href}"` : ''}><span class="notif-ic">${notifIcon(x.kind)}</span><span class="notif-body"><span class="notif-title">${notifTitle(x)}${stBadge}</span><span class="notif-text">${notifBody(x)}</span><span class="notif-time">${notifTime(x.created)}</span></span>${x.read ? '' : html`<span class="unread-dot" role="img" aria-label="${tStr('notif.unread')}"></span>`}</button>`;
 }
 
-/* Một trang thông báo (mặc định 10 dòng), có tiêu đề nhóm "Hôm nay" /
- * "Trước đó" chèn đúng ranh giới ngày — kể cả khi ranh giới nằm giữa hai
- * trang (so với dòng trước trong toàn danh sách). */
+/* Một trang thông báo (mặc định 10 dòng), nhóm theo Hôm nay / Hôm qua / 7 ngày qua / Cũ hơn — mỗi tiêu đề chỉ hiện 1 lần (sửa lỗi A3). */
 export function notifPageHtml(list, start, count = 10) {
   const end = Math.min(list.length, start + count);
   const parts = [];
-  const today = notifDay(Date.now());
   for (let i = start; i < end; i++) {
-    if (i === 0 || notifDay(list[i].created) !== notifDay(list[i - 1].created))
-      parts.push(html`<div class="notif-grp">${notifDay(list[i].created) === today ? t('notif.today') : t('notif.earlier')}</div>`);
+    const b = notifBucket(list[i].created);
+    if (i === 0 || b !== notifBucket(list[i - 1].created))
+      parts.push(html`<div class="notif-grp">${notifBucketLabel(b)}</div>`);
     parts.push(notifRow(list[i]));
   }
   return html`${parts}`;
@@ -205,7 +227,7 @@ async function openBell() {
   pop.className = 'bell-pop'; pop.id = 'bellPop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', tStr('bell.title'));
   document.body.append(pop);
   btn.setAttribute('aria-expanded', 'true');
-  put(pop, html`<div class="row sp bell-hd"><b>${tStr('bell.title')}</b><span class="bell-hd-act"><button type="button" class="btn min" data-bell="readAll" hidden>${tStr('notif.read_all')}</button><button type="button" class="ic" data-bell="close" aria-label="Đóng thông báo">${ic('x')}</button></span></div><div class="bell-list"><p class="mut">${tStr('bell.loading')}</p></div><div class="bell-ft"><a class="btn min" href="${link('/hom-nay')}">${t('app.back_today')}</a></div>`);
+  put(pop, html`<div class="row sp bell-hd"><b>${tStr('bell.title')}</b><span class="bell-hd-act"><button type="button" class="btn min" data-bell="readAll" hidden>${tStr('notif.read_all')}</button><button type="button" class="ic" data-bell="close" aria-label="Đóng thông báo">${ic('x')}</button></span></div><div class="bell-list"><p class="mut">${tStr('bell.loading')}</p></div><div class="bell-ft"><a class="btn min" href="#/thong-bao">Xem tất cả</a></div>`);
   positionPop(pop, btn);
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
@@ -222,19 +244,17 @@ async function openBell() {
   pop.addEventListener('click', async e => {
     const row = e.target.closest('.notif');
     if (row) {
-      const href = row.dataset.href;
-      if (row.classList.contains('unread')) {
-        try {
-          const r = await api('markNotices', { ids: [row.dataset.id] });
-          setBadge(r.unread);
-          row.classList.remove('unread'); row.querySelector('.unread-dot')?.remove();
-          if (cache) { cache.unread = r.unread; const it = cache.list.find(x => String(x.id) === row.dataset.id); if (it) it.read = true; }
-          syncHomeCard();
-        } catch { /* vẫn mở đích dù đánh dấu lỗi */ }
-        const all = $('[data-bell="readAll"]', pop); if (all) all.hidden = !(cache?.list || []).some(x => !x.read);
-      }
+      const nid = row.dataset.id;
       closeBell();
-      if (href) location.hash = href.slice(1);
+      try {
+        const { openNoticeDrawer } = await import('./notices-hub.js');
+        await openNoticeDrawer(nid, {
+          onChanged: () => { refreshBell(true); syncHomeCard(); },
+          syncHash: true,
+        });
+      } catch {
+        location.hash = `#/thong-bao/${encodeURIComponent(nid)}`;
+      }
       return;
     }
     const b = e.target.closest('[data-bell]');

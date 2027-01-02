@@ -841,7 +841,7 @@ export function rankOptOut(u, hidden) {
  *   contest/practice/daily); em chưa từng học thì tính từ ngày vào lớp.
  * - exam: ngày thi đếm ngược (quản trị sửa ngay trên trang Hôm nay). */
 const hasTable = t => !!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", t);
-export function teacherToday(u, h) {
+export function teacherToday(u, h, pendingGradeTotal = null) {
   const today = vnDay();
   const isAdmin = u.role === 'admin';
   const start = dayStartMs(today), end = start + 864e5;
@@ -903,7 +903,7 @@ export function teacherToday(u, h) {
   return {
     day: today, weekday: vnWeekday(today), date: fmtDay(today),
     isAdmin, classes: classes.map(c => ({ id: c.id, name: c.name, grade: c.grade })),
-    openContests, essaysPending, pending, pendingUsers: isAdmin ? (h.pendingUsers || 0) : 0,
+    openContests, essaysPending, pendingGradeTotal: pendingGradeTotal ?? essaysPending.reduce((a, e) => a + (e.pending || 0), 0), pending, pendingUsers: isAdmin ? (h.pendingUsers || 0) : 0,
     expiringToday: { contests: expiringContests, essays: expiringEssays },
     absent,
     neverLoggedIn,

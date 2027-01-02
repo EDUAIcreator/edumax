@@ -174,7 +174,7 @@ async function openNotices() {
   const first = pager.next();
   openSheet({
     title: tStr('bell.title'),
-    body: list.length ? first : html`<p class="mut">${tStr('notif.empty')}</p>`,
+    body: html`${list.length ? first : html`<p class="mut">${tStr('notif.empty')}</p>`}<div style="padding:12px 0 4px;text-align:center"><a class="btn min" href="#/thong-bao" data-m="notifAll">Xem tất cả</a></div>`,
     /* Nút "Đọc tất cả" nằm trên tiêu đề (đứng yên khi cuộn), chỉ hiện
        khi còn thông báo chưa đọc. */
     actions: list.some(x => !x.read) ? html`<button type="button" class="btn sm" data-m="notifReadAll">${tStr('notif.read_all')}</button>` : '',
@@ -192,17 +192,20 @@ async function openNotices() {
   el.addEventListener('click', async e => {
     const row = e.target.closest('.notif');
     if (row) {
-      const href = row.dataset.href;
-      if (row.classList.contains('unread')) {
-        try { await api('markNotices', { ids: [row.dataset.id] }); } catch { /* vẫn mở đích dù đánh dấu lỗi */ }
-        const it = list.find(x => String(x.id) === row.dataset.id); if (it) it.read = true;
-        row.classList.remove('unread'); row.querySelector('.unread-dot')?.remove();
-        updateBadge();
-        document.dispatchEvent(new CustomEvent('edumax-bell'));
+      const nid = row.dataset.id;
+      closeSheet(true);
+      try {
+        const { openNoticeDrawer } = await import('./notices-hub.js');
+        await openNoticeDrawer(nid, {
+          onChanged: () => { updateBadge(); document.dispatchEvent(new CustomEvent('edumax-bell')); },
+          syncHash: true,
+        });
+      } catch {
+        location.hash = `#/thong-bao/${encodeURIComponent(nid)}`;
       }
-      if (href) { closeSheet(true); location.hash = href.slice(1); }
       return;
     }
+    if (e.target.closest('[data-m="notifAll"]')) { closeSheet(true); return; }
     const ra = e.target.closest('[data-m="notifReadAll"]');
     if (ra) {
       try { await api('markNotices', { all: true }); } catch { /* nút vẫn ở đó để bấm lại */ }
