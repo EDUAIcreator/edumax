@@ -56,7 +56,8 @@ import {
 } from './class-hub-dot3.mjs';
 import {
   examActiveContestsCheck, myExamReports, resolveExamReport,
-  usersQuery, userProfileDrawer, suggestUsername, usersBulkAction, auditLogList
+  usersQuery, userProfileDrawer, suggestUsername, usersBulkAction, auditLogList,
+  usersImportPreview, usersImportCommit, userQuickUpdate
 } from './users-hub.mjs';
 import {
   permCatalog, teacherPermsList, saveTeacherPerms, previewTeacherPerms,
@@ -4153,3 +4154,6 @@ def('saveHomeBanner', T, (u, d) => {
   log(u, 'cập nhật banner tin tức', next.title || (fileId ? 'ảnh mới' : 'mặc định'));
   return next;
 });
+def('usersImportPreview', T, (u, d) => usersImportPreview(u, d));
+def('usersImportCommit', T, (u, d) => usersImportCommit(u, d));
+def('userQuickUpdate', T, (u, d) => userQuickUpdate(u, d));
