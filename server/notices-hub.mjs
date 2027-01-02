@@ -405,14 +405,36 @@ export function noticesQuery(u, d = {}) {
     }
   }
 
+  // A3: Kiểm tra trạng thái hiện tại của các cảnh báo giờ thi bất thường (oddtime:<sessionId>:<hhmm>)
+  const oddSessIds = [...new Set(rawRows.filter(r => r.ref && r.ref.startsWith('oddtime:')).map(r => r.ref.split(':')[1]).filter(Boolean))];
+  const oddSessMap = new Map();
+  if (oddSessIds.length) {
+    try {
+      for (const s of all(`SELECT id, start_time FROM exam_term_sessions WHERE id IN (${oddSessIds.map(() => '?').join(',')})`, ...oddSessIds)) {
+        oddSessMap.set(s.id, s.start_time);
+      }
+    } catch { }
+  }
+  const autoReadIds = [];
+
   const enriched = rawRows.map(r => {
     const meta = noticeCategory(r);
     let statusBadge = '';
+    let isRead = !!r.read;
     if (r.kind === 'pending' && r.ref) {
       const uid2 = r.ref.startsWith('reg:') ? r.ref.slice(4) : (/^[0-9a-f-]{8,}$/i.test(r.ref) ? r.ref : null);
       if (uid2) {
         const st = userStatusMap.get(uid2);
         statusBadge = st === 'pending' ? 'Chờ duyệt' : st === 'active' ? 'Đã duyệt' : st === 'locked' ? 'Đã khóa' : 'Đã xóa';
+      }
+    } else if (r.ref && r.ref.startsWith('oddtime:')) {
+      const sid = r.ref.split(':')[1];
+      const curTime = oddSessMap.get(sid);
+      const curHour = curTime ? Number(String(curTime).slice(0, 2)) : null;
+      const resolved = !curTime || (Number.isFinite(curHour) && curHour >= 6 && curHour < 21);
+      if (resolved) {
+        statusBadge = 'Đã xử lý';
+        if (!isRead) { isRead = true; autoReadIds.push(r.id); }
       }
     }
     return {
@@ -422,19 +444,22 @@ export function noticesQuery(u, d = {}) {
       body: r.body,
       ref: r.ref,
       created: r.created,
-      read: !!r.read,
+      read: isRead,
       pinned: !!r.pinned,
       archived: !!r.archived,
       cat: meta.cat,
-      level: meta.level,
-      level_label: meta.level_label,
+      level: statusBadge === 'Đã xử lý' ? 'info' : meta.level,
+      level_label: statusBadge === 'Đã xử lý' ? 'Đã xử lý' : meta.level_label,
       status_badge: statusBadge,
     };
   });
+  if (autoReadIds.length) {
+    run(`UPDATE notices SET read=1 WHERE id IN (${autoReadIds.map(() => '?').join(',')})`, ...autoReadIds);
+  }
 
   const filtered = enriched.filter(r => {
     if (filter === 'unread' && r.read) return false;
-    if (filter === 'action' && !(r.level === 'action' || r.level === 'urgent' || r.status_badge === 'Chờ duyệt')) return false;
+    if (filter === 'action' && (r.status_badge === 'Đã xử lý' || !(r.level === 'action' || r.level === 'urgent' || r.status_badge === 'Chờ duyệt'))) return false;
     if (['assignment', 'score', 'exam', 'class', 'system'].includes(filter) && r.cat !== filter) return false;
     if (q && !`${r.title} ${r.body} ${r.status_badge}`.toLowerCase().includes(q)) return false;
     return true;
@@ -845,7 +870,7 @@ export function sweepExamTermReminders(at = now()) {
     const startMs = parseSessionStartMs(s.exam_date, s.start_time);
     if (!startMs) continue;
     const hour = Number(String(s.start_time || '').slice(0, 2));
-    // F: Giờ bất thường (trước 06:00 hoặc từ 21:00 trở đi, ví dụ 00:45) -> KHÔNG nhắc HS, chỉ báo GV/QT kiểm tra giờ!
+    // F + A3: Giờ bất thường -> báo GV/QT; nếu giờ đã sửa về khung 06:00–20:59 thì tự đánh dấu đã xử lý
     if (hour < 6 || hour >= 21) {
       const ref = `oddtime:${s.id}:${s.start_time}`;
       const msg = `Buổi thi "${s.subject_name || 'Môn thi'}" (${s.term_title}) ngày ${s.exam_date} đang ghi giờ ${s.start_time} (ngoài khung 06:00–21:00). Hệ thống tạm không gửi nhắc tới học sinh — vui lòng kiểm tra và chỉnh lại giờ thi.`;
@@ -853,6 +878,8 @@ export function sweepExamTermReminders(at = now()) {
       notifyAdmins('exam', `Kiểm tra lại giờ thi bất thường (${s.start_time})`, msg, ref);
       if (r1?.changes) warnedOdd++;
       continue;
+    } else {
+      run("UPDATE notices SET read=1 WHERE ref LIKE ? AND read=0", `oddtime:${s.id}:%`);
     }
 
     const diffMs = startMs - at;

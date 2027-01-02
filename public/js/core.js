@@ -16,9 +16,21 @@ export const st = { me: null };
  * dưới điện thoại); phần còn lại của app vẫn dùng hash viết tay, chưa refactor. */
 export const PATHS = { home: '/', today: '/hom-nay', classes: '/lop-hoc', klass: id => '/lop-hoc/' + id, users: '/nguoi-dung', review: '/duyet-de' };
 export const link = p => '#' + p;
-export async function api(name, d = {}) {
-  let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-EduMax': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; /* --- Song ngữ (phần a): mã lỗi để giao diện dịch. --- */ e.errCode = 'common_no_network'; throw e; }
-  const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; /* --- Song ngữ (phần a): giữ mã lỗi + biến để giao diện tự dịch. --- */ e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; saveNext(location.hash); location.hash = '#/dang-nhap'; } throw e; } return j;
+export async function api(name, d = {}, opts = {}) {
+  const hdrs = { 'X-EduMax': '1', 'Content-Type': 'application/json' };
+  if (opts?.idempotencyKey) hdrs['X-Idempotency-Key'] = String(opts.idempotencyKey);
+  let r; try { r = await fetch('/api/' + name, { method: 'POST', headers: hdrs, body: JSON.stringify(d) }); } catch { const e = new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng.'); e.net = true; /* --- Song ngữ (phần a): mã lỗi để giao diện dịch. --- */ e.errCode = 'common_no_network'; throw e; }
+  const j = await r.json().catch(() => ({})); if (!r.ok) { const msg = r.status === 409 ? (j.error || 'Nội dung vừa được người khác đổi. Hãy tải lại để xem bản mới trước khi lưu.') : (j.error || 'Có lỗi xảy ra.'); const e = new Error(msg); e.status = r.status; e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; saveNext(location.hash); location.hash = '#/dang-nhap'; } throw e; }
+  if (name === 'logout') {
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('edumax-my-exam') || k.startsWith('edumax-slip-') || k.startsWith('edumax-thi-') || k.startsWith('edumax-exam-')) localStorage.removeItem(k);
+      }
+      sessionStorage.clear();
+    } catch { }
+    dispatchEvent(new Event('edumax-logout'));
+  }
+  return j;
 }
 export async function upload(kind, file) { const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'X-EduMax': '1' }, body: file }).catch(() => { throw new Error(tStr('core.upload_failed')); }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || tStr('core.upload_failed_short')); return j; }
 export function toast(m, bad) {

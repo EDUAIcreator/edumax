@@ -174,7 +174,7 @@ export function usersQuery(u, d = {}) {
     if (x.status === 'pending') counts.pending++;
     if (x.status === 'locked') counts.locked++;
     const lg = logins.get(x.id);
-    if (!lg || !lg.has_activity) counts.never_logged++;
+    if (x.role === 'student' && x.status === 'active' && (!lg || !lg.has_activity)) counts.never_logged++;
     if (x.status === 'active' && x.dob) {
       const k = `${foldVi(x.name)}|${x.dob}`;
       if (!activeKeyMap.has(k)) activeKeyMap.set(k, []);
@@ -184,7 +184,7 @@ export function usersQuery(u, d = {}) {
 
   const filtered = [];
   for (const x of visibleUsers) {
-    // Lọc theo tab (nếu đang bật bộ lọc never_logged hoặc status='locked' từ thẻ KPI thì không cắt mất GV khi bấm thẻ tổng)
+    // Lọc theo tab (nếu đang bật bộ lọc never_logged hoặc status='locked' từ thẻ KPI thì giữ khớp 100% với thẻ KPI)
     if (tab === 'students' && !neverLogged && statusF !== 'locked' && x.role !== 'student') continue;
     if (tab === 'teachers' && !['teacher', 'admin'].includes(x.role)) continue;
     if (tab === 'pending' && x.status !== 'pending') continue;
@@ -193,7 +193,7 @@ export function usersQuery(u, d = {}) {
     if (statusF && x.status !== statusF) continue;
 
     const lg = logins.get(x.id);
-    if (neverLogged && lg && lg.has_activity) continue;
+    if (neverLogged && (x.role !== 'student' || x.status !== 'active' || (lg && lg.has_activity))) continue;
 
     const clsList = clsMap.get(x.id) || [];
     if (noClass && clsList.length > 0) continue;

@@ -28,6 +28,8 @@ import { all, one, run, tx, uid, now } from './db.mjs';
 import { E } from './auth.mjs';
 import { problems, split, branches, activeQs, gkey, totalPoints, answered, percent } from './grading.mjs';
 import { gradeStateOfEssay } from './grade-state.mjs'; /* --- Chờ chấm C: Hôm nay dùng cùng quy tắc trạng thái chấm (không đếm graded=0) --- */
+import { neverLoggedStudents } from './metrics.mjs';
+import { lastSeenBatch } from './activity.mjs';
 // Ngày giờ VN: dùng chung bản sao trong golden.mjs (đã commit) để không phụ
 // thuộc streak.mjs (chuỗi học tập chưa commit khi viết phần này).
 import { vnDay, addDays, weekMonday, globalPublicOff, dayStartMs } from './golden.mjs'; // --- Trang Hôm nay (phần 5): dayStartMs cho "hết hạn hôm nay" ---
@@ -867,38 +869,23 @@ export function teacherToday(u, h, pendingGradeTotal = null) {
   const expiringContests = openContests.filter(c => (c.classes?.length ? c.classes.some(x => inToday(x.close_at)) : inToday(c.close_at))).map(c => ({ id: c.id, title: c.title, class_name: c.class_name, close_at: c.classes?.length ? (c.classes.find(x => inToday(x.close_at))?.close_at ?? c.close_at) : c.close_at }));
   const expiringEssays = essays.filter(e => e.status === 'open' && inToday(e.due)).map(e => ({ id: e.id, title: e.title, class_name: e.class_name, due: e.due }));
   const absent = [];
-  const neverLoggedIn = [];
+  const neverLoggedIn = neverLoggedStudents(u, isAdmin ? null : classIds);
+  const neverSet = new Set(neverLoggedIn.map(x => x.user_id));
   if (classIds.length) {
-    const students = all(`SELECT m.user_id,m.class_id,m.joined,x.name,c.name class_name FROM members m JOIN users x ON x.id=m.user_id JOIN classes c ON c.id=m.class_id WHERE m.status='active' AND m.class_id IN (${classIds.map(() => '?').join(',')}) ORDER BY m.joined DESC`, ...classIds);
-    const ids = [...new Set(students.map(s => s.user_id))];
-    const last = new Map();
-    const logged = new Set();
-    if (ids.length) {
-      const ph = ids.map(() => '?').join(',');
-      if (hasTable('streak_days')) for (const r of all(`SELECT user_id,max(day) d FROM streak_days WHERE user_id IN (${ph}) GROUP BY user_id`, ...ids)) { last.set(r.user_id, r.d); logged.add(r.user_id); }
-      for (const r of all(`SELECT user_id,submitted FROM attempts WHERE submitted IS NOT NULL AND kind IN ('contest','practice','daily') AND user_id IN (${ph})`, ...ids)) {
-        const d = vnDay(r.submitted);
-        if (!last.get(r.user_id) || d > last.get(r.user_id)) last.set(r.user_id, d);
-        logged.add(r.user_id);
-      }
-      if (hasTable('sessions')) for (const r of all(`SELECT DISTINCT user_id FROM sessions WHERE user_id IN (${ph})`, ...ids)) logged.add(r.user_id);
-      if (hasTable('activity_log')) for (const r of all(`SELECT DISTINCT user_id FROM activity_log WHERE user_id IN (${ph})`, ...ids)) logged.add(r.user_id);
-    }
+    const students = all(`SELECT m.user_id,m.class_id,m.joined,x.name,c.name class_name FROM members m JOIN users x ON x.id=m.user_id JOIN classes c ON c.id=m.class_id WHERE m.status='active' AND x.role='student' AND x.status='active' AND m.class_id IN (${classIds.map(() => '?').join(',')}) ORDER BY m.joined DESC`, ...classIds);
+    const logins = lastSeenBatch();
     const seen = new Set();
     for (const s of students) {
       if (seen.has(s.user_id)) continue; // một em học hai lớp: tính một lần theo lớp tham gia gần nhất
       seen.add(s.user_id);
-      const lastDay = last.get(s.user_id) || null;
-      if (!lastDay && !logged.has(s.user_id)) {
-        neverLoggedIn.push({ user_id: s.user_id, name: s.name, class_id: s.class_id, class_name: s.class_name, joined: s.joined });
-        continue;
-      }
+      if (neverSet.has(s.user_id)) continue;
+      const lg = logins.get(s.user_id);
+      const lastDay = lg?.last_at ? vnDay(lg.last_at) : null;
       const base = lastDay || vnDay(s.joined);
       const days = diffDays(today, base);
       if (days >= 5) absent.push({ user_id: s.user_id, name: s.name, class_id: s.class_id, class_name: s.class_name, days, last: lastDay });
     }
     absent.sort((a, b) => b.days - a.days || a.name.localeCompare(b.name, 'vi'));
-    neverLoggedIn.sort((a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || a.name.localeCompare(b.name, 'vi'));
   }
   return {
     day: today, weekday: vnWeekday(today), date: fmtDay(today),

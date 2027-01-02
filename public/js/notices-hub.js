@@ -260,7 +260,8 @@ export async function noticesPage(m, args) {
     unread: 0,
     pendingAcc: 0,
     hasMore: false,
-    loading: false,
+    loading: true,
+    loaded: false,
   };
 
   const FILTERS = [
@@ -290,6 +291,7 @@ export async function noticesPage(m, args) {
       state.unread = r.unread || 0;
       state.pendingAcc = r.pending_account_count || 0;
       state.hasMore = !!r.has_more;
+      state.loaded = true;
       broadcastUnread(state.unread);
     } catch (e) {
       toast(e.message || 'Không tải được thông báo.', true);
@@ -327,18 +329,21 @@ export async function noticesPage(m, args) {
   const isTeacher = st.me?.role === 'teacher' || st.me?.role === 'admin';
   let qTimer = null;
   const draw = () => {
+    const subLine = (!state.loaded && state.loading)
+      ? 'Đang tải thông báo…'
+      : `${state.unread} chưa đọc · Tổng ${state.total} thông báo`;
     put(m, html`
-      ${head('Thông báo', `${state.unread} chưa đọc · Tổng ${state.total} thông báo`, html`
+      ${head('Thông báo', subLine, html`
         ${isTeacher ? html`<button type="button" class="btn pri" id="ntfCompose">Soạn thông báo</button>` : ''}
-        ${state.view === 'inbox' ? html`<button type="button" class="btn" id="ntfReadAll" ${state.unread ? '' : 'disabled'}>Đánh dấu tất cả đã đọc</button>` : ''}
+        ${state.view === 'inbox' ? html`<button type="button" class="btn" id="ntfReadAll" ${state.loaded && state.unread ? '' : 'disabled'}>Đánh dấu tất cả đã đọc</button>` : ''}
       `)}
       <div class="tabs mb" role="tablist">
-        <button type="button" role="tab" aria-selected="${state.view === 'inbox'}" data-nview="inbox">Hộp thư (${state.unread})</button>
+        <button type="button" role="tab" aria-selected="${state.view === 'inbox'}" data-nview="inbox">${!state.loaded && state.loading ? 'Hộp thư' : `Hộp thư (${state.unread})`}</button>
         ${isTeacher ? html`<button type="button" role="tab" aria-selected="${state.view === 'sent'}" data-nview="sent">Đã gửi</button>` : ''}
         <button type="button" role="tab" aria-selected="${state.view === 'settings'}" data-nview="settings">Cài đặt & Điện thoại</button>
       </div>
       ${state.view === 'inbox' ? html`
-        ${state.pendingAcc > 1 && state.filter !== 'archived' ? html`
+        ${state.loaded && state.pendingAcc > 1 && state.filter !== 'archived' ? html`
           <div class="note warn mb row sp wrap" style="gap:8px">
             <span><b>${state.pendingAcc} tài khoản đang chờ duyệt.</b> Bạn có thể bấm từng thông báo để duyệt ngay hoặc mở danh sách chờ duyệt.</span>
             <a class="btn min pri" href="#/nguoi-dung?tab=pending">Mở danh sách chờ duyệt</a>
@@ -352,7 +357,9 @@ export async function noticesPage(m, args) {
             ${FILTERS.map(([k, lbl]) => html`<button type="button" class="btn min ${state.filter === k ? 'pri' : ''}" data-nflt="${k}">${lbl}</button>`)}
           </div>
         </div>
-        ${state.loading && !state.list.length ? html`<div class="card"><p class="mut">Đang tải thông báo...</p></div>` : renderGrouped()}
+        ${state.loading && !state.list.length ? html`<div class="card" aria-busy="true" aria-label="Đang tải thông báo">
+          <div class="skel-row"></div><div class="skel-row"></div><div class="skel-row"></div>
+        </div>` : renderGrouped()}
         ${state.hasMore ? html`<div class="row mt" style="justify-content:center"><button type="button" class="btn" id="ntfMore">Tải thêm thông báo</button></div>` : ''}
       ` : html`<div id="ntfSubHost"></div>`}
     `);

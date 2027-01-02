@@ -4176,6 +4176,16 @@ import { getMyProfile, updateMyProfile, restoreStudentPrevName, syncStudentNameT
 import { parentLinksList, parentLinkCreate, parentLinkAction, parentPreviewAsTeacher, parentTeacherMessages, parentTeacherReply, parentTeacherPrefs } from './parent-portal.mjs';
 import { zaloShareInfo, zaloTemplatesList, zaloTemplateSave, shortLinkToggle, zaloExamScheduleInfo } from './short-links.mjs';
 import { codeLabList, codeLabGetTeacher, codeLabSave, codeLabDelete, codeLabSubmissions, codeLabGrade, codeLabReturn, codeLabPublishScores, codeLabZipPreview, codeLabMyList, codeLabOpen, codeLabSaveDraft, codeLabSubmit, codeLabSimilarity } from './code-lab.mjs';
+import { auditMetricsConsistency } from './metrics.mjs';
+import { sseStats, setSseEnabled } from './sse.mjs';
+def('sseStatus', 'a', () => sseStats());
+def('sseToggle', 'a', (u, d) => setSseEnabled(!!d?.enabled));
+def('metricsAudit', 'a', u => auditMetricsConsistency(u, {
+  teacherTodayFn: x => API.teacherToday.fn(x, {}),
+  usersQueryFn: (x, p) => API.usersQuery.fn(x, p),
+  pendingGradingFn: x => pendingGrading(x).total,
+  noticesFn: (x, p) => API.notices.fn(x, p),
+}));
 def('myProfile', ANY, u => getMyProfile(u));
 def('updateMyProfile', ANY, (u, d) => updateMyProfile(u, d));
 def('restoreStudentPrevName', T, (u, d) => restoreStudentPrevName(u, d));

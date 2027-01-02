@@ -70,6 +70,23 @@ export function renderUpcomingExamsCard(sum, isTeacher = false) {
   const list = sum.upcomingExams || [];
   if (!list.length) return '';
   const moreHref = isTeacher ? '#/thi?tab=lich-thi' : '#/thi';
+  const renderRow = ev => {
+    const href = isTeacher ? `#/thi?tab=lich-thi&dot=${ev.term_id}` : '#/thi';
+    const clsStr = ev.class_names?.length ? ev.class_names.join(', ') : (ev.grade ? `Khối ${ev.grade}` : '');
+    const stuMeta = !isTeacher ? [ev.room_name && `Phòng ${ev.room_name}`, ev.sbd && `SBD ${ev.sbd}`, ev.seat_no && `Ghế #${ev.seat_no}`].filter(Boolean).join(' · ') : '';
+    return html`
+    <li>
+      <div class="grow">
+        <a href="${href}" lang="vi"><b>${ev.subject_name}</b>${clsStr ? ` — ${clsStr}` : ''}</a>
+        <span class="sub">${ev.term_title}${stuMeta ? ` · ${stuMeta}` : ''}${ev.term_status === 'draft' ? ' · (Nháp)' : ''}</span>
+      </div>
+      <div style="text-align:right;white-space:nowrap">
+        <b>${fmtExamDateVn(ev.exam_date)} · ${ev.start_time}</b>
+        <div class="mut sm">Có mặt ${ev.arrive_time} · ${ev.duration_min}'${ev.odd_time ? html` <span class="tag warn">⚠ Kiểm tra giờ</span>` : ''}</div>
+      </div>
+    </li>`;
+  };
+  const extraCount = Math.max(0, list.length - 8);
   return html`
   <section class="card homnay-upcoming-exams" data-testid="upcoming-exams">
     <div class="row sp" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
@@ -77,23 +94,10 @@ export function renderUpcomingExamsCard(sum, isTeacher = false) {
       <a class="btn min" href="${moreHref}">${isTeacher ? 'Mở danh mục Thi →' : 'Xem Lịch thi của tôi →'}</a>
     </div>
     <ul class="list">
-      ${list.slice(0, 8).map(ev => {
-        const href = isTeacher ? `#/thi?tab=lich-thi&dot=${ev.term_id}` : '#/thi';
-        const clsStr = ev.class_names?.length ? ev.class_names.join(', ') : (ev.grade ? `Khối ${ev.grade}` : '');
-        const stuMeta = !isTeacher ? [ev.room_name && `Phòng ${ev.room_name}`, ev.sbd && `SBD ${ev.sbd}`, ev.seat_no && `Ghế #${ev.seat_no}`].filter(Boolean).join(' · ') : '';
-        return html`
-        <li>
-          <div class="grow">
-            <a href="${href}" lang="vi"><b>${ev.subject_name}</b>${clsStr ? ` — ${clsStr}` : ''}</a>
-            <span class="sub">${ev.term_title}${stuMeta ? ` · ${stuMeta}` : ''}${ev.term_status === 'draft' ? ' · (Nháp)' : ''}</span>
-          </div>
-          <div style="text-align:right;white-space:nowrap">
-            <b>${fmtExamDateVn(ev.exam_date)} · ${ev.start_time}</b>
-            <div class="mut sm">Có mặt ${ev.arrive_time} · ${ev.duration_min}'${ev.odd_time ? html` <span class="tag warn">⚠ Kiểm tra giờ</span>` : ''}</div>
-          </div>
-        </li>`;
-      })}
+      ${list.slice(0, 8).map(renderRow)}
+      ${extraCount ? html`<div class="up-ex-extra" hidden>${list.slice(8).map(renderRow)}</div>` : ''}
     </ul>
+    ${extraCount ? html`<div class="mt"><button type="button" class="btn min" data-a="expandUpcoming">Xem thêm ${extraCount} buổi</button></div>` : ''}
   </section>`;
 }
 

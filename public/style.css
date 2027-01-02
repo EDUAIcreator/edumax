@@ -1866,3 +1866,6 @@ html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
 .mu-row-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mu-audio{width:200px;max-width:100%;height:34px}
 @media(max-width:480px){.mu-row-acts{width:100%}.mu-audio{flex:1;min-width:150px}}
+.skel-row{height:54px;border-radius:10px;margin:8px 0;background:linear-gradient(90deg,var(--line) 25%,color-mix(in srgb,var(--line) 45%,var(--card)) 50%,var(--line) 75%);background-size:200% 100%;animation:skelShimmer 1.2s infinite}
+@keyframes skelShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skel-row{animation:none}}

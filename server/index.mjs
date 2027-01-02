@@ -9,6 +9,7 @@ import { startScheduleSweep } from './schedule.mjs';
 import { parentVerify, parentOverview, parentSendMessage, parentAckMonth } from './parent-portal.mjs';
 import { handleShortLinkRequest } from './short-links.mjs';
 import { streamCodeLabZip } from './code-lab.mjs';
+import { handleSseRequest, emitForApiAction } from './sse.mjs';
 /* serverTarget() định nghĩa cục bộ phía dưới (bản đợt 1 mục 4 + gộp Xếp hạng);
  * nhóm này KHÔNG import serverTarget từ routes.js nữa. */
 /* --- Ảnh đại diện: cache riêng theo trạng thái duyệt (xem server/avatar.mjs) --- */
@@ -100,6 +101,9 @@ const server = createServer(async (req, res) => {
     }
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
+    if (path === '/api/events' && req.method === 'GET') {
+      return handleSseRequest(req, res, u, url);
+    }
     if (path.startsWith('/zip/code-lab/') && req.method === 'GET') {
       if (!full) return json(401, { error: 'Vui lòng đăng nhập.' });
       const labId = path.slice('/zip/code-lab/'.length);
@@ -139,7 +143,9 @@ const server = createServer(async (req, res) => {
     if (name === 'logout') { if (u) run('DELETE FROM sessions WHERE token=?', u.token); return json(200, {}, ck('', 0)); }
     const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404, 'common_not_found'); if (!u) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required');
     if (!a.open && !full) throw new E(u.must_change ? 'Vui lòng đổi mật khẩu trước.' : 'Tài khoản đang chờ duyệt.', 403, u.must_change ? 'auth_must_change' : 'auth_pending'); if (!a.roles.includes(u.role[0])) throw new E('Bạn không có quyền làm việc này.', 403, 'auth_forbidden');
-    json(200, a.fn(u, d));
+    const out = a.fn(u, d);
+    emitForApiAction(name, u, d, out);
+    json(200, out, { 'Cache-Control': 'no-store, private' });
   } catch (e) { if (e instanceof E) json(e.code, { error: e.message, ...(e.errCode ? { code: e.errCode, vars: e.vars || {} } : {}) }); else { const ref = 'SRV-' + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(); console.error(new Date().toISOString(), `[${ref}]`, req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: `Chưa lưu được, vui lòng thử lại (Mã lỗi: ${ref})`, code: 'server', ref }); } }
 });
 setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 30000).unref();

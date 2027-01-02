@@ -125,6 +125,15 @@ export const one = (sql, ...p) => st(sql).get(...fix(p));
 export const run = (sql, ...p) => st(sql).run(...fix(p));
 export const uid = () => randomUUID();
 export const now = () => Date.now();
+/* --- Tối ưu truy vấn theo EXPLAIN QUERY PLAN (Mục E1): loại bỏ full table SCAN --- */
+try {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS i_members_user ON members(user_id, status);
+    CREATE INDEX IF NOT EXISTS i_audit_at ON audit(at DESC);
+    CREATE INDEX IF NOT EXISTS i_users_role_status ON users(role, status);
+    CREATE INDEX IF NOT EXISTS i_sessions_user ON sessions(user_id);
+  `);
+} catch { }
 let txDepth = 0;
 export function tx(fn) {
   if (txDepth > 0) {

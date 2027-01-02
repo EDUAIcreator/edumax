@@ -302,6 +302,39 @@ export async function usersHubPage(m) {
     `;
   };
 
+  const openMetricsAuditModal = async () => {
+    let data;
+    try { data = await api('metricsAudit'); }
+    catch (e) { toast(e.message || 'Không chạy được đối chiếu số liệu.', true); return; }
+    modal({
+      title: 'Kiểm tra đối chiếu số liệu hệ thống (chỉ đọc)',
+      wide: true,
+      cancel: 'Đóng',
+      ok: null,
+      body: html`
+        <div class="note ${data.ok ? 'ok' : 'bad'} mb">
+          ${data.ok ? '<b>Tất cả số liệu khớp 100% giữa các trang!</b>' : html`<b>Phát hiện ${data.mismatch_count} mục lệch số liệu.</b> Chỉ báo cáo, hệ thống không tự sửa dữ liệu.`}
+        </div>
+        <div class="tw mb"><table>
+          <thead><tr><th>Chỉ số</th><th>Nguồn A</th><th class="n">Số A</th><th>Nguồn B</th><th class="n">Số B</th><th>Trạng thái</th></tr></thead>
+          <tbody>
+            ${(data.items || []).map(x => html`<tr>
+              <td><a href="${x.href}"><b>${x.label}</b></a></td>
+              <td class="mut sm">${x.source_a}</td><td class="n"><b>${x.val_a}</b></td>
+              <td class="mut sm">${x.source_b}</td><td class="n"><b>${x.val_b}</b></td>
+              <td>${x.match ? tag('Khớp', 'ok') : tag('Lệch', 'bad')}</td>
+            </tr>`)}
+          </tbody>
+        </table></div>
+        <details><summary><b>Bảng định nghĩa nguồn số liệu dùng chung (${(data.catalog || []).length} mục)</b></summary>
+          <div class="tw mt"><table><thead><tr><th>Chỉ số</th><th>Định nghĩa</th><th>Hàm máy chủ</th></tr></thead><tbody>
+            ${(data.catalog || []).map(c => html`<tr><td><b>${c.label}</b></td><td class="sm">${c.definition}</td><td class="mono sm">${c.server_fn}</td></tr>`)}
+          </tbody></table></div>
+        </details>
+      `,
+    });
+  };
+
   const openSystemSettingsModal = async () => {
     const freshMU = st.me?.role === 'admin' ? await api('musicList').catch(() => MU) : null;
     const dlg = modal({
@@ -532,6 +565,7 @@ export async function usersHubPage(m) {
       ['Dọn dữ liệu & Gộp trùng', () => openCleanupMergeModal(fetchList)],
       [`Thùng rác (${trashList.length})`, () => { location.hash = '#/thung-rac'; }],
       st.me?.role === 'admin' && ['Cài đặt hệ thống (Nhạc nền & Sao lưu)', openSystemSettingsModal],
+      st.me?.role === 'admin' && ['Đối chiếu số liệu hệ thống (chỉ đọc)', openMetricsAuditModal],
     ]));
     $('#uhMoreFltBtn', m)?.addEventListener('click', e => menu(e.currentTarget, [
       [`${state.no_class ? '✓ ' : ''}Chỉ học sinh chưa có lớp`, () => { state.no_class = !state.no_class; state.page = 1; fetchList(); }],

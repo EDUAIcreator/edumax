@@ -255,6 +255,14 @@ export async function today(m, _a, qs) {
 
   return {
     ...hub.handlers,
+    expandUpcoming: b => {
+      const ex = b.closest('.homnay-upcoming-exams')?.querySelector('.up-ex-extra');
+      if (ex) { ex.hidden = false; b.remove(); }
+    },
+    scrollTo: (b, e) => {
+      e?.preventDefault();
+      document.getElementById(b.dataset.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     stop: () => { stopFx?.(); },
     toggleCalm: () => { toggleCalmMode(); render(); },
     dismissBanner: () => { try { localStorage.setItem(BANNER_HIDE_KEY, '1'); } catch { } render(); },
@@ -373,16 +381,16 @@ export async function teacherToday(m, _a, qs) {
       <div class="card"><div class="row sp"><h2>${t('daily.essays_pending_title')}</h2><a href="#/tu-luan">${t('daily.see_all')}</a></div>
         ${d.essaysPending.length ? html`<ul class="list">${d.essaysPending.map(e => html`<li><div class="grow"><a href="#/tu-luan/${e.id}" lang="vi" data-user-content>${e.title}</a><span class="sub">${t('daily.essay_subs', { class: esc(e.class_name), subs: e.subs })}</span></div><b>${t('daily.pending_essays', { pending: e.pending })}${e.review ? t('daily.review_suffix', { count: e.review }) : ''}</b></li>`)}</ul>` : html`<p class="mut">${t('daily.no_pending_essays')}</p>`}
       </div>
-      <div class="card"><h2>${t('daily.pending_students_title')}</h2>
-        ${d.pending.length || d.pendingUsers ? html`${d.pending.length ? html`<ul class="list">${d.pending.map(p => html`<li><div class="grow"><b lang="vi" data-user-content>${p.name}</b><span class="sub">${t('daily.join_class', { class: esc(p.class_name) })}</span></div><a class="btn min" href="#/lop-hoc/${p.class_id}?tab=hs">${t('daily.approve_btn')}</a></li>`)}</ul>` : ''}${d.pendingUsers ? html`<p class="note warn"><a href="#/nguoi-dung">${t('daily.pending_accounts', { n: d.pendingUsers, count: d.pendingUsers })}</a></p>` : ''}` : html`<p class="mut">${t('daily.no_pending_students')}</p>`}
+      <div class="card" id="pendingCard"><h2>${t('daily.pending_students_title')}</h2>
+        ${d.pending.length || d.pendingUsers ? html`${d.pending.length ? html`<ul class="list">${d.pending.map(p => html`<li><div class="grow"><b lang="vi" data-user-content>${p.name}</b><span class="sub">${t('daily.join_class', { class: esc(p.class_name) })}</span></div><a class="btn min" href="#/lop-hoc/${p.class_id}?tab=hs">${t('daily.approve_btn')}</a></li>`)}</ul>` : ''}${d.pendingUsers ? html`<p class="note warn"><a href="#/nguoi-dung?tab=pending">${t('daily.pending_accounts', { n: d.pendingUsers, count: d.pendingUsers })}</a></p>` : ''}` : html`<p class="mut">${t('daily.no_pending_students')}</p>`}
       </div>
     </div><div class="span-r">
-      <div class="card"><h2>Vắng học gần đây (${(d.absent || []).length})</h2>
+      <div class="card" id="absentCard"><h2>Vắng học gần đây (${(d.absent || []).length})</h2>
         ${d.absent.length ? html`<ul class="list">${d.absent.slice(0, 10).map(a => html`<li><div class="grow"><a href="#/lop-hoc/${a.class_id}?tab=hocsinh" lang="vi" data-user-content><b>${a.name}</b></a><span class="sub"><span lang="vi" data-user-content>${a.class_name}</span>${a.last ? t('daily.last_studied', { date: fmtD(a.last) }) : ''}</span></div><b>${t('daily.absent_days', { days: a.days })}</b></li>`)}</ul>${d.absent.length > 10 ? html`<p class="mut sm">${t('daily.more_absent', { n: d.absent.length - 10 })}</p>` : ''}` : html`<p class="mut">${t('daily.no_absent')}</p>`}
       </div>
       ${(d.neverLoggedIn || []).length ? html`<div class="card"><h2>Chưa từng đăng nhập (${d.neverLoggedIn.length})</h2>
-        <ul class="list">${d.neverLoggedIn.slice(0, 10).map(a => html`<li><div class="grow"><a href="#/lop-hoc/${a.class_id}?tab=hocsinh" lang="vi" data-user-content><b>${a.name}</b></a><span class="sub" lang="vi" data-user-content>${a.class_name}</span></div><span class="tag">Chưa vào web</span></li>`)}</ul>
-        ${d.neverLoggedIn.length > 10 ? html`<p class="mut sm">Còn ${d.neverLoggedIn.length - 10} em chưa từng đăng nhập — <a href="#/nguoi-dung">xem toàn bộ ở trang Người dùng →</a></p>` : ''}
+        <ul class="list">${d.neverLoggedIn.slice(0, 10).map(a => html`<li><div class="grow"><a href="${a.class_id ? `#/lop-hoc/${a.class_id}?tab=hocsinh` : '#/nguoi-dung?tab=students&never_logged=1'}" lang="vi" data-user-content><b>${a.name}</b></a><span class="sub" lang="vi" data-user-content>${a.class_name}</span></div><span class="tag">Chưa vào web</span></li>`)}</ul>
+        ${d.neverLoggedIn.length > 10 ? html`<p class="mut sm">Còn ${d.neverLoggedIn.length - 10} em chưa từng đăng nhập — <a href="#/nguoi-dung?tab=students&never_logged=1">xem toàn bộ ở trang Người dùng →</a></p>` : ''}
       </div>` : ''}
       ${d.isAdmin ? html`<div class="card"><h2>${t('daily.exam_date_title')}</h2><p class="mut">${t('daily.exam_date_label')} ${d.exam.date ? fmtD(d.exam.date) + (d.exam.official ? tStr('daily.official_paren') : tStr('daily.tentative_paren')) : tStr('daily.not_entered')}.</p>
       <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
@@ -407,6 +415,14 @@ export async function teacherToday(m, _a, qs) {
   render();
   return {
     ...hub.handlers,
+    expandUpcoming: b => {
+      const ex = b.closest('.homnay-upcoming-exams')?.querySelector('.up-ex-extra');
+      if (ex) { ex.hidden = false; b.remove(); }
+    },
+    scrollTo: (b, e) => {
+      e?.preventDefault();
+      document.getElementById(b.dataset.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     stop: () => { stopFx?.(); },
     toggleCalm: () => { toggleCalmMode(); render(); },
     dismissBanner: () => { try { localStorage.setItem(BANNER_HIDE_KEY, '1'); } catch { } render(); },

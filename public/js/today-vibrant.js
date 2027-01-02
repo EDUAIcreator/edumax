@@ -368,7 +368,9 @@ export function renderTeacherHero(d, subLine) {
   document.documentElement.dataset.calm = calm ? '1' : '0';
   const pendingEssays = d.pendingGradeTotal ?? (d.essaysPending || []).reduce((a, e) => a + (e.pending || 0), 0);
   const openCnt = (d.openContests || []).length;
-  const needAttn = (d.absent || []).length + (d.pending || []).length;
+  const absentCnt = (d.absent || []).length;
+  const pendingTotal = (d.pendingUsers || 0) + (d.pending || []).length;
+  const pendingHref = (d.pendingUsers || 0) > 0 ? '#/nguoi-dung?tab=pending' : '#pendingCard';
   return html`
   <section class="hn-hero hn-hero-tc" aria-label="Tổng quan giáo viên hôm nay">
     <div class="hn-hero-bg" aria-hidden="true">
@@ -381,9 +383,10 @@ export function renderTeacherHero(d, subLine) {
         <button type="button" class="btn min hn-calm-btn" data-a="toggleCalm" aria-pressed="${calm}">${calm ? '✨ Đang yên tĩnh · Bật hiệu ứng' : '🌿 Tắt hiệu ứng (Yên tĩnh)'}</button>
       </div>
       <div class="hn-counters mt">
-        <div class="hn-cnt"><b class="hn-num" data-countup="${pendingEssays}">${pendingEssays}</b><span>Bài chờ chấm</span></div>
-        <div class="hn-cnt"><b class="hn-num" data-countup="${openCnt}">${openCnt}</b><span>Kỳ thi đang mở</span></div>
-        <div class="hn-cnt"><b class="hn-num" data-countup="${needAttn}">${needAttn}</b><span>Vắng học / chờ duyệt</span></div>
+        <a class="hn-cnt" href="#/cho-cham" style="text-decoration:none;color:inherit"><b class="hn-num" data-countup="${pendingEssays}">${pendingEssays}</b><span>Bài chờ chấm</span></a>
+        <a class="hn-cnt" href="#/ky-thi" style="text-decoration:none;color:inherit"><b class="hn-num" data-countup="${openCnt}">${openCnt}</b><span>Kỳ thi đang mở</span></a>
+        <a class="hn-cnt" href="#absentCard" data-a="scrollTo" data-target="absentCard" style="text-decoration:none;color:inherit"><b class="hn-num" data-countup="${absentCnt}">${absentCnt}</b><span>Vắng học gần đây</span></a>
+        <a class="hn-cnt" href="${pendingHref}" style="text-decoration:none;color:inherit"><b class="hn-num" data-countup="${pendingTotal}">${pendingTotal}</b><span>Chờ duyệt</span></a>
       </div>
       <div class="row mt" style="gap:8px;flex-wrap:wrap">
         <a class="btn pri" href="#/ky-thi/moi">+ Giao bài</a>

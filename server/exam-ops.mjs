@@ -703,6 +703,11 @@ export function saveTermSession(u, d) {
       id, term.id, d.subject_id || null, subjectName, grade, scope, JSON.stringify(classIds), examDate, arriveTime, startTime, duration, mode, contestId, notes, t, t);
     auditTerm(term.id, u, 'thêm buổi thi', `${subjectName} (${scope}) ${examDate} ${startTime}`);
   }
+  // A3: Nếu giờ thi đã sửa về khung hợp lệ (06:00–20:59) thì tự đánh dấu "Đã xử lý" / đã đọc cảnh báo giờ bất thường cũ
+  const hNum = Number(String(startTime || '').slice(0, 2));
+  if (hNum >= 6 && hNum < 21) {
+    try { run("UPDATE notices SET read=1 WHERE ref LIKE ? AND read=0", `oddtime:${id}:%`); } catch { }
+  }
   return { id, contestUpdated, conflicts: detectConflicts(term.id) };
 }
 
@@ -2949,6 +2954,7 @@ export function upcomingExamSessionsForUser(u, daysAhead = 14) {
     ORDER BY s.exam_date ASC, s.start_time ASC`, todayIso, endIso);
 
   const clsNameMap = new Map(all('SELECT id, name FROM classes').map(c => [String(c.id), c.name]));
+  const nowMs = now();
   const out = [];
   for (const s of rows) {
     const cids = J(s.class_ids, []).map(String);
@@ -2956,6 +2962,10 @@ export function upcomingExamSessionsForUser(u, daysAhead = 14) {
       const touchesMine = cids.some(id => myClassIds.has(id));
       if (!touchesMine) continue;
     }
+    const startMs = Date.parse(`${s.exam_date}T${s.start_time || '00:00'}:00+07:00`);
+    const endMs = Number.isFinite(startMs) ? startMs + (Number(s.duration_min) || 45) * 60_000 : null;
+    // A2: Buổi thi đã kết thúc thì rời danh sách "Thi sắp tới"
+    if (endMs && endMs <= nowMs) continue;
     out.push({
       id: s.id,
       term_id: s.term_id,
@@ -2968,6 +2978,9 @@ export function upcomingExamSessionsForUser(u, daysAhead = 14) {
       exam_date: s.exam_date,
       arrive_time: s.arrive_time,
       start_time: s.start_time,
+      start_ms: Number.isFinite(startMs) ? startMs : null,
+      end_ms: endMs,
+      is_past: false,
       duration_min: s.duration_min,
       mode: s.mode,
       odd_time: isOddExamTime(s.arrive_time) || isOddExamTime(s.start_time),
@@ -2987,6 +3000,7 @@ run(`CREATE TABLE IF NOT EXISTS exam_student_views(
   seen_sbd TEXT DEFAULT '',
   PRIMARY KEY(term_id, user_id)
 )`);
+try { run('CREATE INDEX IF NOT EXISTS i_exam_sess_date ON exam_term_sessions(exam_date, start_time)'); } catch { }
 
 export function examReadinessSummary(u, d = {}) {
   const term = termOf(u, d.term_id);
