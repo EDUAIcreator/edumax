@@ -21,8 +21,45 @@ export async function api(name, d = {}) {
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Có lỗi xảy ra.'); e.status = r.status; /* --- Song ngữ (phần a): giữ mã lỗi + biến để giao diện tự dịch. --- */ e.errCode = j.code || null; e.vars = j.vars || {}; if (r.status === 401 && st.me && name !== 'login') { st.me = null; saveNext(location.hash); location.hash = '#/dang-nhap'; } throw e; } return j;
 }
 export async function upload(kind, file) { const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'X-EduMax': '1' }, body: file }).catch(() => { throw new Error(tStr('core.upload_failed')); }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || tStr('core.upload_failed_short')); return j; }
-export function toast(m, bad) { const e = document.createElement('div'); e.className = 'toast' + (bad ? ' bad' : ''); e.textContent = m; $('#toasts').append(e); setTimeout(() => e.remove(), bad ? 7000 : 3200); }
-export const guard = async (f, btn) => { if (btn?.disabled) return; if (btn) btn.disabled = true; try { return await f(); } catch (e) { toast(errText(e), true); if (e.constructor !== Error) console.error(e); } finally { if (btn) btn.disabled = false; } };
+export function toast(m, bad) {
+  const box = $('#toasts');
+  if (!box) return;
+  const msg = String(m ?? '');
+  const isBad = !!bad;
+  const dup = [...box.children].find(el => el.dataset.msg === msg && el.dataset.bad === String(isBad));
+  if (dup) {
+    const cnt = (Number(dup.dataset.cnt) || 1) + 1;
+    dup.dataset.cnt = String(cnt);
+    dup.textContent = `${msg} (×${cnt})`;
+    clearTimeout(dup._tm);
+    dup._tm = setTimeout(() => dup.remove(), isBad ? 7000 : 3200);
+    return;
+  }
+  const e = document.createElement('div');
+  e.className = 'toast' + (isBad ? ' bad' : '');
+  e.dataset.msg = msg;
+  e.dataset.bad = String(isBad);
+  e.dataset.cnt = '1';
+  e.textContent = msg;
+  box.append(e);
+  e._tm = setTimeout(() => e.remove(), isBad ? 7000 : 3200);
+}
+export const guard = async (f, btn) => {
+  if (btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  try { return await f(); }
+  catch (e) {
+    const isRuntimeBug = e instanceof ReferenceError || e instanceof TypeError || e instanceof SyntaxError || e instanceof RangeError;
+    if (isRuntimeBug) {
+      const ref = 'CL-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+      console.error(`[${ref}]`, e);
+      toast(`Chưa lưu được, vui lòng thử lại (Mã lỗi: ${ref})`, true);
+    } else {
+      toast(errText(e), true);
+      if (e?.constructor !== Error) console.error(e);
+    }
+  } finally { if (btn) btn.disabled = false; }
+};
 export const num = (n, d = 2) => fmtNum(n, d);
 export const day = t => fmtDate(t);
 export const dt = t => t ? fmtTime(t) + ' · ' + fmtDate(t) : '';
@@ -103,7 +140,7 @@ export function modal({ title, body, ok, okText = null, wide, acts = {}, danger,
   if (okText === null) okText = tStr('common.save'); if (cancel === null) cancel = tStr('common.cancel');
   const d = document.createElement('dialog'); if (wide) d.className = 'w'; put(d, html`<form method="dialog" novalidate><header><h2>${title}</h2><button type="button" class="ic" data-x aria-label="${t('common.close')}">${ic('x')}</button></header><div class="bd">${body}</div>${foot && html`<footer><button type="button" class="btn" data-x>${cancel}</button>${ok && html`<button class="btn pri ${danger ? 'dan' : ''}">${okText}</button>`}</footer>`}</form>`);
   document.body.append(d); d.addEventListener('close', () => d.remove()); d.addEventListener('click', e => { if (e.target.closest('[data-x]')) return d.close(); const a = e.target.closest('[data-a]'); if (a && acts[a.dataset.a]) guard(() => acts[a.dataset.a](a, e, d)); });
-  $('form', d).addEventListener('submit', e => { e.preventDefault(); if (ok) guard(async () => { if (await ok(Object.fromEntries(new FormData(e.target)), d) !== false) d.close(); }, $('footer .pri', d)); }); d.showModal(); $('.bd input,.bd textarea,.bd select', d)?.focus(); return d;
+  $('form', d).addEventListener('submit', e => { e.preventDefault(); const okBtn = $('footer .pri', d); if (ok && !okBtn?.disabled) guard(async () => { if (await ok(Object.fromEntries(new FormData(e.target)), d) !== false) d.close(); }, okBtn); }); d.showModal(); $('.bd input,.bd textarea,.bd select', d)?.focus(); return d;
 }
 export const confirm = (title, text, okText, fn, danger = true) => modal({ title, body: html`<p>${text}</p>`, okText, danger, ok: fn });
 export function menu(btn, items) {

@@ -429,23 +429,41 @@ export function saveTerm(u, d) {
   if (startDate && endDate && endDate < startDate) throw new E('Ngày kết thúc không được trước ngày bắt đầu.');
   const t = now();
   let id = d.id ? String(d.id) : null;
-  if (id) {
-    const cur = termOf(u, id);
-    const status = ['draft', 'published', 'ended'].includes(d.status) ? d.status : cur.status;
-    const locked = status === 'published' ? 1 : cur.sbd_locked;
-    const pubAt = status === 'published' && !cur.published_at ? t : cur.published_at;
-    run('UPDATE exam_terms SET title=?,school_year=?,grades=?,class_ids=?,start_date=?,end_date=?,status=?,sbd_locked=?,published_at=?,updated=? WHERE id=?',
-      title, schoolYear, JSON.stringify(grades), JSON.stringify(classIds), startDate, endDate, status, locked, pubAt, t, id);
-    if (d.sync_students !== false) syncTermStudents(id, classIds, grades);
-    auditTerm(id, u, 'sửa đợt thi', `${title} (${status})`);
-  } else {
-    id = uid();
-    run('INSERT INTO exam_terms(id,title,school_year,grades,class_ids,start_date,end_date,status,owner,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      id, title, schoolYear, JSON.stringify(grades), JSON.stringify(classIds), startDate, endDate, 'draft', u.id, t, t);
-    syncTermStudents(id, classIds, grades);
-    auditTerm(id, u, 'tạo đợt thi', title);
-  }
-  return hydrateTerm(one('SELECT * FROM exam_terms WHERE id=?', id));
+  let changed = true;
+  tx(() => {
+    if (id) {
+      const cur = termOf(u, id);
+      const status = ['draft', 'published', 'ended'].includes(d.status) ? d.status : cur.status;
+      const locked = status === 'published' ? 1 : cur.sbd_locked;
+      const pubAt = status === 'published' && !cur.published_at ? t : cur.published_at;
+      const gradesJson = JSON.stringify(grades);
+      const classIdsJson = JSON.stringify(classIds);
+      const curGradesJson = JSON.stringify([...new Set(J(cur.grades, []).map(Number).filter(g => g >= 1 && g <= 12))].sort((a, b) => a - b));
+      const curClassIdsJson = JSON.stringify([...new Set(J(cur.class_ids, []).map(String).filter(Boolean))]);
+      const fieldsChanged = title !== (cur.title || '')
+        || schoolYear !== (cur.school_year || '')
+        || gradesJson !== curGradesJson
+        || classIdsJson !== curClassIdsJson
+        || startDate !== (cur.start_date || '')
+        || endDate !== (cur.end_date || '')
+        || status !== cur.status;
+      const syncRes = d.sync_students !== false ? syncTermStudents(id, classIds, grades) : { added: 0 };
+      if (fieldsChanged || syncRes.added > 0) {
+        run('UPDATE exam_terms SET title=?,school_year=?,grades=?,class_ids=?,start_date=?,end_date=?,status=?,sbd_locked=?,published_at=?,updated=? WHERE id=?',
+          title, schoolYear, gradesJson, classIdsJson, startDate, endDate, status, locked, pubAt, t, id);
+        auditTerm(id, u, 'sửa đợt thi', `${title} (${status})`);
+      } else {
+        changed = false;
+      }
+    } else {
+      id = uid();
+      run('INSERT INTO exam_terms(id,title,school_year,grades,class_ids,start_date,end_date,status,owner,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        id, title, schoolYear, JSON.stringify(grades), JSON.stringify(classIds), startDate, endDate, 'draft', u.id, t, t);
+      syncTermStudents(id, classIds, grades);
+      auditTerm(id, u, 'tạo đợt thi', title);
+    }
+  });
+  return { ...hydrateTerm(one('SELECT * FROM exam_terms WHERE id=?', id)), unchanged: !changed };
 }
 
 export function cloneTerm(u, d) {

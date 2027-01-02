@@ -140,7 +140,7 @@ const server = createServer(async (req, res) => {
     const a = Object.hasOwn(API, name) && API[name]; if (!a) throw new E('Không có chức năng này.', 404, 'common_not_found'); if (!u) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required');
     if (!a.open && !full) throw new E(u.must_change ? 'Vui lòng đổi mật khẩu trước.' : 'Tài khoản đang chờ duyệt.', 403, u.must_change ? 'auth_must_change' : 'auth_pending'); if (!a.roles.includes(u.role[0])) throw new E('Bạn không có quyền làm việc này.', 403, 'auth_forbidden');
     json(200, a.fn(u, d));
-  } catch (e) { if (e instanceof E) json(e.code, { error: e.message, ...(e.errCode ? { code: e.errCode, vars: e.vars || {} } : {}) }); else { console.error(new Date().toISOString(), req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: 'Máy chủ gặp lỗi. Vui lòng thử lại.', code: 'server' }); } }
+  } catch (e) { if (e instanceof E) json(e.code, { error: e.message, ...(e.errCode ? { code: e.errCode, vars: e.vars || {} } : {}) }); else { const ref = 'SRV-' + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(); console.error(new Date().toISOString(), `[${ref}]`, req.method, req.url?.split('?')[0], e?.stack || e); json(500, { error: `Chưa lưu được, vui lòng thử lại (Mã lỗi: ${ref})`, code: 'server', ref }); } }
 });
 setInterval(() => { try { sweep(); } catch (e) { console.error(e); } }, 30000).unref();
 startScheduleSweep(); // Lịch thi: quét nhắc 3d/1d/1h + kỳ thi vừa mở, mỗi 60 giây

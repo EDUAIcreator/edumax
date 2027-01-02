@@ -125,9 +125,18 @@ export const one = (sql, ...p) => st(sql).get(...fix(p));
 export const run = (sql, ...p) => st(sql).run(...fix(p));
 export const uid = () => randomUUID();
 export const now = () => Date.now();
+let txDepth = 0;
 export function tx(fn) {
+  if (txDepth > 0) {
+    const sp = `sp_${txDepth++}`;
+    db.exec(`SAVEPOINT ${sp}`);
+    try { const r = fn(); db.exec(`RELEASE SAVEPOINT ${sp}`); txDepth--; return r; }
+    catch (e) { db.exec(`ROLLBACK TO SAVEPOINT ${sp}`); db.exec(`RELEASE SAVEPOINT ${sp}`); txDepth--; throw e; }
+  }
+  txDepth = 1;
   db.exec('BEGIN IMMEDIATE');
-  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try { const r = fn(); db.exec('COMMIT'); txDepth = 0; return r; }
+  catch (e) { db.exec('ROLLBACK'); txDepth = 0; throw e; }
 }
 // --- Màu trạng thái câu (Phần B): cột seen lưu id các câu học sinh đã xem (giữ sau tải lại/đổi máy) ---
 if (!db.prepare("SELECT 1 FROM pragma_table_info('attempts') WHERE name='seen'").get()) db.exec("ALTER TABLE attempts ADD COLUMN seen TEXT DEFAULT '[]'");
