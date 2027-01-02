@@ -2401,9 +2401,12 @@ export function exportTermRoomsXlsx(u, termId, opts = {}) {
   const sessMap = new Map(links.sessions.map(s => [s.id, s]));
   const fmtVn = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso || ''); };
   const filterRoomId = opts.room_id ? String(opts.room_id) : '';
+  const filterRoomIds = Array.isArray(opts.room_ids) && opts.room_ids.length ? new Set(opts.room_ids.map(String)) : null;
   const filterSessId = opts.session_id ? String(opts.session_id) : '';
 
-  const targetRooms = filterRoomId ? data.rooms.filter(r => r.id === filterRoomId) : data.rooms;
+  const targetRooms = filterRoomIds
+    ? data.rooms.filter(r => filterRoomIds.has(r.id))
+    : filterRoomId ? data.rooms.filter(r => r.id === filterRoomId) : data.rooms;
   const rows = [];
   let stt = 0;
 

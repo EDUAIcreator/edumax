@@ -1364,7 +1364,35 @@ export async function thiPage(m, a, qs) {
       if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
       renderMain();
     },
-    expRooms: async () => { const r = await api('exportExamTermRooms', { term_id: curTerm.id }); dlXlsx(r); toast('Đã xuất file Excel SBD & Phòng thi.'); },
+    expRooms: async () => {
+      const rooms = termRoomsData?.rooms || [];
+      if (!rooms.length) { toast('Chưa có phòng thi nào để xuất.', true); return; }
+      const dlg = modal({
+        title: 'Chọn phòng thi để xuất Excel SBD',
+        okText: '⬇ Xuất Excel',
+        body: html`
+          <div class="row sp mb">
+            <span class="mut sm">Chọn 1 hoặc nhiều phòng cần xuất danh sách SBD, chỗ ngồi và mã đề:</span>
+            <div class="row" style="gap:6px">
+              <button type="button" class="btn min" id="exRmAll">Chọn tất cả</button>
+              <button type="button" class="btn min" id="exRmNone">Bỏ chọn</button>
+            </div>
+          </div>
+          <div class="kl-students">
+            ${rooms.map(r => html`<label class="chk"><input type="checkbox" name="rm_${r.id}" checked><span><b>${r.name}</b> <small class="mut">(${r.students.length} em${r.location ? ' · ' + r.location : ''})</small></span></label>`)}
+          </div>
+        `,
+        ok: async f => {
+          const room_ids = rooms.filter(r => f['rm_' + r.id]).map(r => r.id);
+          if (!room_ids.length) { toast('Hãy chọn ít nhất 1 phòng thi.', true); return false; }
+          const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_ids });
+          dlXlsx(r);
+          toast(`Đã xuất file Excel SBD cho ${room_ids.length} phòng thi.`);
+        },
+      });
+      $('#exRmAll', dlg)?.addEventListener('click', () => dlg.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = true; }));
+      $('#exRmNone', dlg)?.addEventListener('click', () => dlg.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; }));
+    },
     expOneRoom: async b => { const rid = b.dataset.i; const sid = curTerm.seating_mode === 'per_session' ? ((getRoomSessionsMap()[rid] || [])[0] || '') : ''; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: rid, session_id: sid }); dlXlsx(r); toast('Đã xuất file Excel SBD phòng thi.'); },
     expSeatXlsx: async () => { if (!selRoomId) return; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); dlXlsx(r); toast('Đã xuất file Excel SBD, chỗ ngồi & mã đề.'); },
     printMenu: b => {
