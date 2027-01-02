@@ -712,12 +712,12 @@ export async function thiPage(m, a, qs) {
             <button type="button" class="btn" data-a="catRooms">${t('thi.rooms_catalog')} (${catRooms.length})</button>
             ${lastRoomMove ? html`<button type="button" class="btn" data-a="undoMove">${t('thi.room_undo_move')}</button>` : ''}
             <button type="button" class="btn" data-a="printMenu">${t('thi.print_menu')}</button>
-            <button type="button" class="btn" data-a="expRooms">${t('thi.export_xlsx')}</button>
+            <button type="button" class="btn" data-a="expRooms">⬇ Xuất Excel SBD & Phòng thi</button>
           </div>
         </div>
         ${rooms.length ? html`<div class="grid">${rooms.map(r => html`<article class="card">
           <div class="row sp"><div><h3>${r.name} ${r.is_support ? tag(tStr('thi.room_support'), 'p') : ''}</h3><small class="mut">${r.location ? r.location + ' · ' : ''}${r.students.length}/${r.usable_capacity} ${t('class.students')} · ${r.cols_n}×${r.rows_n}×${r.seats_per_desk}${r.broken_seats.length || (r.broken_desks || []).length ? ` · ${r.broken_seats.length + (r.broken_desks || []).length * r.seats_per_desk} ${tStr('thi.seat_broken')}` : ''}</small></div>
-            <div class="row"><button type="button" class="btn min" data-a="editRoom" data-i="${r.id}">${t('material.sua')}</button><button type="button" class="btn min" data-a="goSeat" data-i="${r.id}">${t('thi.tab_seating')}</button><button type="button" class="btn min dan" data-a="delRoom" data-i="${r.id}">${t('music.xoa')}</button></div>
+            <div class="row"><button type="button" class="btn min" data-a="editRoom" data-i="${r.id}">${t('material.sua')}</button><button type="button" class="btn min" data-a="goSeat" data-i="${r.id}">${t('thi.tab_seating')}</button><button type="button" class="btn min" data-a="expOneRoom" data-i="${r.id}" title="Xuất Excel SBD phòng này">⬇ Excel</button><button type="button" class="btn min dan" data-a="delRoom" data-i="${r.id}">${t('music.xoa')}</button></div>
           </div>
           <p class="mut sm mt" style="margin-bottom:8px">${t('thi.room_p1')}: <b>${r.proctor1_name || '—'}</b> · ${t('thi.room_p2')}: <b>${r.proctor2_name || '—'}</b></p>
           ${r.students.length ? html`<div class="tw" style="max-height:220px;overflow:auto"><table><thead><tr><th>${t('thi.sbd')}</th><th>${t('teacher.ho_ten')}</th><th>${t('mobile.lop')}</th><th></th></tr></thead><tbody>
@@ -853,6 +853,7 @@ export async function thiPage(m, a, qs) {
               ${redoStack.length ? html`<button type="button" class="btn min" data-a="redoSeat">${t('thi.seat_redo')}</button>` : ''}
               ${rm && !isMismatch ? html`<button type="button" class="btn min" data-a="rotateSeat">${t('thi.seat_rotate')}</button>
                 <button type="button" class="btn min" data-a="openProj">${t('thi.seat_projector')}</button>
+                <button type="button" class="btn min" data-a="expSeatXlsx" title="Xuất Excel SBD, chỗ ngồi & mã đề phòng đang xem">⬇ Xuất Excel</button>
                 <button type="button" class="btn min pri" data-a="printSeatMenu">${t('thi.print_seat')}</button>` : ''}
             </div>
           </div>
@@ -1363,7 +1364,9 @@ export async function thiPage(m, a, qs) {
       if (seatData?.term?.steps) curTerm.steps = seatData.term.steps;
       renderMain();
     },
-    expRooms: async () => { const r = await api('exportExamTermRooms', { term_id: curTerm.id }); dlXlsx(r); },
+    expRooms: async () => { const r = await api('exportExamTermRooms', { term_id: curTerm.id }); dlXlsx(r); toast('Đã xuất file Excel SBD & Phòng thi.'); },
+    expOneRoom: async b => { const rid = b.dataset.i; const sid = curTerm.seating_mode === 'per_session' ? ((getRoomSessionsMap()[rid] || [])[0] || '') : ''; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: rid, session_id: sid }); dlXlsx(r); toast('Đã xuất file Excel SBD phòng thi.'); },
+    expSeatXlsx: async () => { if (!selRoomId) return; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); dlXlsx(r); toast('Đã xuất file Excel SBD, chỗ ngồi & mã đề.'); },
     printMenu: b => {
       const rooms = termRoomsData?.rooms || [], sess = termSessData?.sessions || [];
       const checkPop = ok => { if (!ok) toast(tStr('thi.popup_blocked'), true); };

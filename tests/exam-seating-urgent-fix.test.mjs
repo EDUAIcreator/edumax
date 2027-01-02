@@ -136,6 +136,13 @@ test('Tích hợp Sửa gấp Sơ đồ chỗ ngồi: 3 lớp 3 buổi riêng (1
 
   const runD3Codes = (await call('assignExamVariantsOnly', { term_id: tm.id, room_id: rD3.id, session_id: sD3, variants: '101, 102, 103, 104' }, ck)).data;
   assert.equal(runD3Codes.variantConflictSeats.length, 0);
+  // Kiểm tra xuất Excel SBD & Phòng thi (tất cả phòng + riêng phòng 11D7 theo đúng buổi)
+  const expAll = await call('exportExamTermRooms', { term_id: tm.id }, ck);
+  assert.equal(expAll.status, 200);
+  assert.equal(Buffer.from(expAll.data.xlsx, 'base64')[0], 0x50);
+  const expOne = await call('exportExamTermRooms', { term_id: tm.id, room_id: rD7.id, session_id: sD7 }, ck);
+  assert.equal(expOne.status, 200);
+  assert.equal(Buffer.from(expOne.data.xlsx, 'base64')[0], 0x50);
   const step5Done = runD3Codes.term.steps.find(x => x.key === 'seating');
   assert.equal(step5Done.count, 137);
   assert.equal(step5Done.coded, 137);

@@ -2394,21 +2394,69 @@ export function toggleSeatLock(u, d) {
   return { locked: !!locked };
 }
 
-export function exportTermRoomsXlsx(u, termId) {
+export function exportTermRoomsXlsx(u, termId, opts = {}) {
   const data = listTermRooms(u, { term_id: termId });
+  const term = data.term;
+  const links = roomSessionLinks(term.id);
+  const sessMap = new Map(links.sessions.map(s => [s.id, s]));
+  const fmtVn = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : String(iso || ''); };
+  const filterRoomId = opts.room_id ? String(opts.room_id) : '';
+  const filterSessId = opts.session_id ? String(opts.session_id) : '';
+
+  const targetRooms = filterRoomId ? data.rooms.filter(r => r.id === filterRoomId) : data.rooms;
   const rows = [];
-  for (const r of data.rooms) {
-    for (const s of r.students) {
-      rows.push([r.name, r.location || '', s.seat_no ?? '', s.sbd || '', s.name, s.class_name || '', s.variant_code || '', r.proctor1_name || '', r.proctor2_name || '']);
+  let stt = 0;
+
+  for (const r of targetRooms) {
+    const sids = term.seating_mode === 'per_session'
+      ? (filterSessId ? [filterSessId] : (links.roomSessionsMap[r.id]?.length ? links.roomSessionsMap[r.id] : ['']))
+      : [''];
+    for (const sid of sids) {
+      const sObj = sid ? sessMap.get(sid) : null;
+      const sessLbl = sObj ? `${sObj.subject_name} (${fmtVn(sObj.exam_date)} ${sObj.start_time})` : '';
+      let stus;
+      if (sid) {
+        const sRows = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, ts.sbd, u.name, u.dob, c.name class_name
+          FROM exam_term_room_students rs
+          JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+          JOIN users u ON u.id=rs.user_id
+          LEFT JOIN classes c ON c.id=ts.class_id
+          WHERE rs.term_id=? AND rs.session_id=? AND rs.room_id=?
+          ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, sid, r.id);
+        stus = sRows.length ? sRows : r.students;
+      } else {
+        stus = r.students;
+      }
+      for (const s of stus) {
+        stt++;
+        rows.push([
+          stt,
+          r.name,
+          r.location || '',
+          s.seat_no ?? '',
+          String(s.sbd || ''),
+          s.name,
+          fmtVn(s.dob || ''),
+          s.class_name || '',
+          s.variant_code || '',
+          sessLbl,
+          r.proctor1_name || '',
+          r.proctor2_name || '',
+        ]);
+      }
     }
   }
+
   const buf = xlsxBuffer({
-    name: 'Phong thi',
-    header: ['Phòng thi', 'Địa điểm', 'Số chỗ', 'Số báo danh', 'Họ và tên', 'Lớp', 'Mã đề', 'Giám thị 1', 'Giám thị 2'],
-    widths: [14, 16, 10, 14, 24, 14, 10, 20, 20],
+    name: filterRoomId && targetRooms[0] ? `Phong ${targetRooms[0].name}`.slice(0, 31) : 'SBD Phong thi',
+    header: ['STT', 'Phòng thi', 'Địa điểm', 'Số chỗ', 'Số báo danh', 'Họ và tên', 'Ngày sinh', 'Lớp', 'Mã đề', 'Buổi thi', 'Giám thị 1', 'Giám thị 2'],
+    widths: [6, 14, 14, 9, 14, 24, 12, 16, 9, 26, 18, 18],
+    monoCols: [4],
+    centerCols: [0, 3, 4, 6, 8],
     rows,
   });
-  return { filename: `edumax-phong-thi-${data.term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
+  const suffix = filterRoomId && targetRooms[0] ? targetRooms[0].name.replace(/[^a-zA-Z0-9_-]/g, '') : term.id.slice(0, 6);
+  return { filename: `edumax-sbd-phong-thi-${suffix}.xlsx`, xlsx: buf.toString('base64') };
 }
 
 /* ---------- 6. CÔNG BỐ, KIỂM TRA TRƯỚC CÔNG BỐ, ĐIỂM DANH & GIÁM THỊ (Đợt 3) ---------- */
