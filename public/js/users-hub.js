@@ -9,6 +9,7 @@
 // - Dòng gọn ~56px, aria-label="Chọn ..." (sửa lỗi cũ), điện thoại 360px đổi sang thẻ.
 import { $, api, html, put, modal, toast, dt, confirm, opts, grades, tag, empty, ic, menu } from './core.js';
 import { slipsHtml } from './slips.mjs';
+import { renderPermsTab, openCleanupMergeModal } from './rbac-ui.js';
 
 const COL_KEY = 'edumax-users-cols-v1';
 const DEF_STU_COLS = { dob: true, classes: true, status: true, last_login: true, created: false };
@@ -271,6 +272,7 @@ export async function usersHubPage(m) {
         </div>
         <div class="row wrap" style="gap:6px">
           <button type="button" class="btn pri" id="uhNewBtn">${ic('plus')} Tạo 1 tài khoản</button>
+          <button type="button" class="btn" id="uhCleanBtn">🧹 Dọn dữ liệu & Gộp trùng</button>
           <a class="btn" href="#/lop-hoc">📥 Nhập Excel 8 cột</a>
           <a class="btn" href="#/thung-rac">🗑 Thùng rác (${trashList.length})</a>
         </div>
@@ -289,17 +291,8 @@ export async function usersHubPage(m) {
         ${TABS.map(([tk, tl]) => html`<button type="button" data-utab="${tk}" aria-selected="${state.tab === tk}">${tl}</button>`)}
       </div>
 
-      ${state.tab === 'perms' ? html`
-        <div class="card">
-          <h2 style="margin-top:0">Mẫu phân quyền giáo viên (chuẩn bị Đợt 2)</h2>
-          <p class="mut">Theo kế hoạch an toàn, phân quyền công tắc chi tiết ở máy chủ sẽ bật ở <b>Đợt 2 (sau khi thi xong ngày 05/01/2027)</b>. Hiện tại mọi giáo viên đang giữ nguyên toàn bộ quyền trong phạm vi lớp mình dạy.</p>
-          <div class="ch-tools-grid mt">
-            <div class="card" style="margin:0"><b>Giáo viên (Mặc định)</b><p class="mut sm mt">Nhóm a–f trong phạm vi <b>Lớp mình dạy</b> (Lớp học, Tài khoản HS, Đề & bài, Thi, Nội dung, Dữ liệu).</p></div>
-            <div class="card" style="margin:0"><b>Tổ trưởng</b><p class="mut sm mt">Mở rộng phạm vi theo <b>Khối hoặc Môn</b> (có thể đặt ngày hết hạn).</p></div>
-            <div class="card" style="margin:0"><b>Toàn quyền</b><p class="mut sm mt">Nhóm a–g, phạm vi <b>Toàn trường</b> — mặc định TẮT, bật phải xác nhận mật khẩu.</p></div>
-          </div>
-        </div>
-      ` : state.tab === 'audit' ? html`
+      ${state.tab === 'perms' ? html`<div id="uhPermsHost"></div>`
+      : state.tab === 'audit' ? html`
         <div class="card">
           <div class="row sp wrap mb" style="gap:8px">
             <h2 style="margin:0">Nhật ký hệ thống (chỉ đọc, không sửa/xóa)</h2>
@@ -432,6 +425,9 @@ export async function usersHubPage(m) {
 
     // Bind events
     $('#uhNewBtn', m)?.addEventListener('click', openCreateModal);
+    $('#uhCleanBtn', m)?.addEventListener('click', () => openCleanupMergeModal(fetchList));
+    const pHost = $('#uhPermsHost', m);
+    if (pHost && state.tab === 'perms') renderPermsTab(pHost);
     m.querySelectorAll('[data-kpi]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.kpi;
       state.page = 1; state.sel.clear();

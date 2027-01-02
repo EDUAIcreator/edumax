@@ -7,6 +7,7 @@
 import { all, one, run, tx, uid, now } from './db.mjs';
 import { E, log, hash, tempPass } from './auth.mjs';
 import { notify } from './notify.mjs';
+import { checkPerm, allowedClassIdsForPerm, assertCanManageTargetUser, effectivePermsOf } from './rbac-hub.mjs';
 
 /* ---------- Mở rộng nhẹ bảng reports (idempotent, giữ nguyên dữ liệu cũ) ---------- */
 try { run('ALTER TABLE reports ADD COLUMN q_no INTEGER'); } catch { }
@@ -124,15 +125,46 @@ function userClassesMap() {
 }
 
 export function usersQuery(u, d = {}) {
-  if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới truy cập được danh sách người dùng.', 403);
+  let scopeInfo = { ok: true, scope: 'school', classIds: null };
+  if (u.role !== 'admin') {
+    const tabReq = String(d.tab || 'students');
+    if (tabReq === 'teachers') {
+      if (!checkPerm(u, 'sys_teachers').ok && !checkPerm(u, 'sys_grant').ok) {
+        throw new E('Bạn không có quyền xem danh sách giáo viên.', 403);
+      }
+    } else {
+      const sEdit = allowedClassIdsForPerm(u, 'stu_edit');
+      const sApp = allowedClassIdsForPerm(u, 'stu_approve');
+      scopeInfo = sEdit.ok ? sEdit : sApp;
+      if (!scopeInfo.ok) throw new E('Bạn không có quyền xem danh sách học sinh (quyền đã tắt).', 403);
+    }
+  }
   const allUsers = all("SELECT id, username, name, role, status, dob, must_change, created FROM users WHERE status<>'deleted'");
   const logins = lastLoginMap();
   const { map: clsMap, tMap: teacherClassCnt } = userClassesMap();
 
+  const tab = String(d.tab || 'students');
+  const qFold = foldVi(d.q || '');
+  const roleF = String(d.role || '');
+  const statusF = String(d.status || '');
+  const classF = String(d.class_id || '');
+  const gradeF = d.grade !== undefined && d.grade !== null && String(d.grade) !== '' ? Number(d.grade) : null;
+  const noClass = !!d.no_class;
+  const neverLogged = !!d.never_logged;
+
+  // Giới hạn phạm vi cho giáo viên không phải toàn trường
+  const visibleUsers = u.role === 'admin' || scopeInfo.scope === 'school'
+    ? allUsers
+    : allUsers.filter(x => {
+        if (x.role !== 'student') return tab === 'teachers';
+        const clsList = clsMap.get(x.id) || [];
+        return clsList.some(c => scopeInfo.classIds.has(c.id));
+      });
+
   // Tính bộ đếm KPI đầu trang (1 vòng duyệt duy nhất O(N))
-  const counts = { total: allUsers.length, students: 0, teachers: 0, admins: 0, pending: 0, never_logged: 0, locked: 0 };
-  const activeKeyMap = new Map(); // "foldedName|dob" -> [{ id, username, name }] để phát hiện trùng ở tab Chờ duyệt
-  for (const x of allUsers) {
+  const counts = { total: visibleUsers.length, students: 0, teachers: 0, admins: 0, pending: 0, never_logged: 0, locked: 0 };
+  const activeKeyMap = new Map();
+  for (const x of visibleUsers) {
     if (x.role === 'student') counts.students++;
     else if (x.role === 'teacher') counts.teachers++;
     else if (x.role === 'admin') counts.admins++;
@@ -147,17 +179,8 @@ export function usersQuery(u, d = {}) {
     }
   }
 
-  const tab = String(d.tab || 'students');
-  const qFold = foldVi(d.q || '');
-  const roleF = String(d.role || '');
-  const statusF = String(d.status || '');
-  const classF = String(d.class_id || '');
-  const gradeF = d.grade !== undefined && d.grade !== null && String(d.grade) !== '' ? Number(d.grade) : null;
-  const noClass = !!d.no_class;
-  const neverLogged = !!d.never_logged;
-
   const filtered = [];
-  for (const x of allUsers) {
+  for (const x of visibleUsers) {
     // Lọc theo tab
     if (tab === 'students' && x.role !== 'student') continue;
     if (tab === 'teachers' && !['teacher', 'admin'].includes(x.role)) continue;
@@ -195,7 +218,7 @@ export function usersQuery(u, d = {}) {
       login_count: lg?.login_count || 0,
       classes: clsList,
       class_count: x.role === 'student' ? clsList.length : (teacherClassCnt.get(x.id) || 0),
-      perm_template: x.role === 'admin' ? 'Toàn quyền' : x.role === 'teacher' ? 'Giáo viên' : '',
+      perm_template: x.role === 'admin' ? 'Toàn quyền' : x.role === 'teacher' ? ({ teacher: 'Giáo viên', head: 'Tổ trưởng', full: 'Toàn quyền', custom: 'Tùy chỉnh' }[effectivePermsOf(x).template] || 'Giáo viên') : '',
       possible_dups: possibleDups,
     });
   }
@@ -231,9 +254,8 @@ export function usersQuery(u, d = {}) {
 }
 
 export function userProfileDrawer(u, d = {}) {
-  if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới xem được hồ sơ người dùng.', 403);
   const target = one("SELECT id, username, name, role, status, dob, must_change, created FROM users WHERE id=? AND status<>'deleted'", String(d.user_id || ''));
-  if (!target) throw new E('Không tìm thấy tài khoản.', 404);
+  assertCanManageTargetUser(u, target, 'stu_edit');
   const classes = target.role === 'student'
     ? all(`SELECT c.id, c.name, c.grade, m.status, m.joined FROM members m JOIN classes c ON c.id=m.class_id WHERE m.user_id=? AND c.archived=0 ORDER BY c.name`, target.id)
     : all(`SELECT id, name, grade, created FROM classes WHERE teacher_id=? AND archived=0 ORDER BY name`, target.id);
@@ -280,11 +302,24 @@ export function suggestUsername(u, d = {}) {
 }
 
 export function usersBulkAction(u, d = {}) {
-  if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới thực hiện được thao tác hàng loạt.', 403);
   const ids = [...new Set((Array.isArray(d.user_ids) ? d.user_ids : []).map(String).filter(Boolean))];
   if (!ids.length) throw new E('Hãy chọn ít nhất một tài khoản.');
   const action = String(d.action || '');
+  const permByAction = {
+    approve: 'stu_approve', reject: 'stu_approve',
+    assign_class: 'cls_students', move_class: 'cls_students',
+    lock: 'stu_lock', unlock: 'stu_lock',
+    reset_pass: 'stu_reset_pass', delete: 'stu_trash',
+  };
+  const reqPerm = permByAction[action];
+  if (!reqPerm) throw new E('Thao tác không hợp lệ.', 400);
   const t = now();
+
+  // Kiểm quyền & phạm vi trên máy chủ cho TỪNG tài khoản đích trước (chặn 403 + ghi nhật ký nếu GV thử chạm admin!)
+  for (const id of ids) {
+    const tgt = one("SELECT id, name, username, role, status FROM users WHERE id=? AND status<>'deleted'", id);
+    if (tgt) assertCanManageTargetUser(u, tgt, reqPerm);
+  }
 
   // Chốt an toàn: không tự khóa / tự xóa chính mình, luôn còn ít nhất 1 admin hoạt động
   if (['lock', 'delete', 'reject'].includes(action)) {
@@ -348,7 +383,7 @@ export function usersBulkAction(u, d = {}) {
 }
 
 export function auditLogList(u, d = {}) {
-  if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới xem được nhật ký hệ thống.', 403);
+  if (u.role !== 'admin' && !checkPerm(u, 'sys_audit').ok) throw new E('Bạn không có quyền xem nhật ký hệ thống.', 403);
   const qFold = foldVi(d.q || '');
   const limit = Math.max(10, Math.min(300, Number(d.limit) || 100));
   const rows = all(`SELECT a.id, a.user_id, a.action, a.target, a.at, u.name actor_name, u.username actor_username

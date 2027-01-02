@@ -58,6 +58,10 @@ import {
   examActiveContestsCheck, myExamReports, resolveExamReport,
   usersQuery, userProfileDrawer, suggestUsername, usersBulkAction, auditLogList
 } from './users-hub.mjs';
+import {
+  permCatalog, teacherPermsList, saveTeacherPerms, previewTeacherPerms,
+  usersCleanupScan, usersFixNameCase, usersMergeAccounts, usersUndoMerge
+} from './rbac-hub.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -3683,12 +3687,20 @@ def('classAnalyticsGet', T, (u, d) => classAnalyticsGet(u, d || {}));
 def('classCoTeachersList', T, (u, d) => classCoTeachersList(u, d || {}));
 def('classCoTeacherSave', T, (u, d) => classCoTeacherSave(u, d || {}));
 def('classCoTeacherRemove', T, (u, d) => classCoTeacherRemove(u, d || {}));
-/* --- Nâng cấp Người dùng Đợt 1: bảng Người dùng máy chủ, Hồ sơ, Gợi ý username, Thao tác hàng loạt, Nhật ký --- */
-def('usersQuery', 'a', (u, d) => usersQuery(u, d || {}));
-def('userProfileDrawer', 'a', (u, d) => userProfileDrawer(u, d || {}));
+/* --- Nâng cấp Người dùng Đợt 1-3: bảng Người dùng máy chủ, Phân quyền RBAC, Dọn dữ liệu & Gộp trùng 30 ngày --- */
+def('usersQuery', T, (u, d) => usersQuery(u, d || {}));
+def('userProfileDrawer', T, (u, d) => userProfileDrawer(u, d || {}));
 def('suggestUsername', T, (u, d) => suggestUsername(u, d || {}));
-def('usersBulkAction', 'a', (u, d) => usersBulkAction(u, d || {}));
-def('auditLogList', 'a', (u, d) => auditLogList(u, d || {}));
+def('usersBulkAction', T, (u, d) => usersBulkAction(u, d || {}));
+def('auditLogList', T, (u, d) => auditLogList(u, d || {}));
+def('permCatalog', T, u => permCatalog(u));
+def('teacherPermsList', T, u => teacherPermsList(u));
+def('saveTeacherPerms', T, (u, d) => saveTeacherPerms(u, d || {}));
+def('previewTeacherPerms', T, (u, d) => previewTeacherPerms(u, d || {}));
+def('usersCleanupScan', T, u => usersCleanupScan(u));
+def('usersFixNameCase', T, (u, d) => usersFixNameCase(u, d || {}));
+def('usersMergeAccounts', 'a', (u, d) => usersMergeAccounts(u, d || {}));
+def('usersUndoMerge', 'a', (u, d) => usersUndoMerge(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });
