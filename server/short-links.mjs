@@ -292,6 +292,24 @@ export function zaloShareInfo(u, d = {}, reqHost = '') {
     return { kind: 'exam_term', target_id: term.id, title: stripMd(term.title), loai: '(lịch kiểm tra)', duration_min: 0, shared: item, per_class: [item], templates };
   }
 
+  if (kind === 'code_lab') {
+    const lab = one('SELECT * FROM code_labs WHERE id=?', targetId);
+    if (!lab) throw new E('Không tìm thấy bài thực hành.', 404);
+    if (u.role !== 'admin' && lab.owner_id !== u.id) throw new E('Bạn không có quyền chia sẻ bài này.', 403);
+    const clsList = all('SELECT c.id class_id, c.name class_name FROM code_lab_classes lc JOIN classes c ON c.id=lc.class_id WHERE lc.lab_id=? ORDER BY c.name', lab.id);
+    const sharedLink = getOrCreateShortLink('code_lab', lab.id, '', u.id);
+    const perClass = clsList.map(cl => {
+      const lnk = getOrCreateShortLink('code_lab', lab.id, cl.class_id, u.id);
+      return { class_id: cl.class_id, class_name: cl.class_name, class_bracket: fmtClassBracket(cl.class_name), code: lnk.code, disabled: !!lnk.disabled, url: `${origin}/b/${lnk.code}`, open_text: lab.open_at && lab.open_at > now() ? fmtVnDeadline(lab.open_at) : '', deadline_text: fmtVnDeadline(lab.close_at), unsubmitted_text: 'các bạn chưa nộp' };
+    });
+    const allClsNames = clsList.map(x => x.class_name).join(', ');
+    return {
+      kind: 'code_lab', target_id: lab.id, title: stripMd(lab.title), loai: '(bài thực hành code mới)', duration_min: 0,
+      shared: { code: sharedLink.code, disabled: !!sharedLink.disabled, url: `${origin}/b/${sharedLink.code}`, class_bracket: clsList.length === 1 ? fmtClassBracket(clsList[0].class_name) : `(${(allClsNames || 'CÁC LỚP').toLocaleUpperCase('vi-VN')})`, open_text: lab.open_at && lab.open_at > now() ? fmtVnDeadline(lab.open_at) : '', deadline_text: fmtVnDeadline(lab.close_at), unsubmitted_text: 'các bạn chưa nộp' },
+      per_class: perClass, templates,
+    };
+  }
+
   throw new E('Loại liên kết không hỗ trợ.', 400);
 }
 
@@ -498,6 +516,14 @@ export function handleShortLinkRequest(rawCode, user, ip, reqHost = '') {
     const nextPath = '/thi';
     if (fullUser) return { status: 302, headers: { ...hdrs, Location: `/#${nextPath}` } };
     return { status: 200, headers: hdrs, html: renderLandingHtml({ ogTitle: `${term.title} — Lịch thi EduMax`, ogDesc: 'Đăng nhập để xem lịch thi, phòng thi và chỗ ngồi của em.', ogUrl, badge: 'Lịch thi EduMax', title: term.title, bodyText: 'Đăng nhập để xem ngày giờ thi, phòng thi và vị trí chỗ ngồi của riêng em.', ctaHref: `/#/dang-nhap?next=${encodeURIComponent(nextPath)}`, ctaLabel: 'Đăng nhập xem lịch thi của tôi' }) };
+  }
+
+  if (lnk.kind === 'code_lab') {
+    const lab = one('SELECT * FROM code_labs WHERE id=?', lnk.target_id);
+    if (!lab) return { status: 404, headers: hdrs, html: renderLandingHtml({ ogTitle: 'Bài thực hành đã bị xóa', ogDesc: 'EduMax', ogUrl, title: 'Bài thực hành này đã bị xóa', ctaHref: '/code/', ctaLabel: 'Mở Phòng code' }) };
+    const nextPath = `/code/?lab=${encodeURIComponent(lab.id)}`;
+    if (fullUser) return { status: 302, headers: { ...hdrs, Location: nextPath } };
+    return { status: 200, headers: hdrs, html: renderLandingHtml({ ogTitle: `${lab.title} — Phòng code EduMax`, ogDesc: `Thời hạn: ${fmtVnDeadline(lab.close_at)}`, ogUrl, badge: 'Bài thực hành Phòng code', title: lab.title, deadlineLabel: fmtVnDeadline(lab.close_at), ctaHref: `/#/dang-nhap?next=${encodeURIComponent('/phong-code')}`, ctaLabel: 'Đăng nhập để làm bài thực hành' }) };
   }
 
   return { status: 404, headers: hdrs, html: renderLandingHtml({ ogTitle: 'EduMax', ogDesc: 'Không tìm thấy nội dung', ogUrl, title: 'Không tìm thấy đường dẫn', ctaHref: '/#/hom-nay', ctaLabel: 'Về EduMax' }) };

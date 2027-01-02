@@ -8,6 +8,7 @@ import { publicSchoolBoard, publicSchoolDetail } from './schools.mjs';
 import { startScheduleSweep } from './schedule.mjs';
 import { parentVerify, parentOverview, parentSendMessage, parentAckMonth } from './parent-portal.mjs';
 import { handleShortLinkRequest } from './short-links.mjs';
+import { streamCodeLabZip } from './code-lab.mjs';
 /* serverTarget() định nghĩa cục bộ phía dưới (bản đợt 1 mục 4 + gộp Xếp hạng);
  * nhóm này KHÔNG import serverTarget từ routes.js nữa. */
 /* --- Ảnh đại diện: cache riêng theo trạng thái duyệt (xem server/avatar.mjs) --- */
@@ -64,7 +65,7 @@ const server = createServer(async (req, res) => {
   const json = (s, d, h = {}) => { if (!res.headersSent) res.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h }).end(JSON.stringify(d ?? {})); };
   try {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
-    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) {
+    if (!/^\/(api|file|csv|xlsx|word|zip)\//.test(path)) {
       if (!['GET', 'HEAD'].includes(req.method)) return json(405, {});
       if (path.startsWith('/b/')) {
         const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]);
@@ -99,6 +100,16 @@ const server = createServer(async (req, res) => {
     }
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
+    if (path.startsWith('/zip/code-lab/') && req.method === 'GET') {
+      if (!full) return json(401, { error: 'Vui lòng đăng nhập.' });
+      const labId = path.slice('/zip/code-lab/'.length);
+      const class_ids = (url.searchParams.get('classes') || '').split(',').filter(Boolean);
+      const lang = url.searchParams.get('lang') || '';
+      const mode = url.searchParams.get('mode') || 'latest';
+      const drafts = url.searchParams.get('drafts') === '1';
+      streamCodeLabZip(u, labId, { class_ids, lang, mode, drafts }, res);
+      return;
+    }
     if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/') || path.startsWith('/word/')) {
       if (req.method !== 'GET' || !full) throw new E('Vui lòng đăng nhập.', 401, 'auth_login_required'); if (path.startsWith('/file/')) { const f = file(path.slice(6)); if (!canFile(u, f)) throw new E('Không tìm thấy tệp.', 404); return send(req, res, f, url.searchParams.has('dl'), f.kind === 'avatar' ? avatarCache(f) : undefined); }
       const [, , k, id] = path.split('/'), cls = url.searchParams.get('class') || undefined;
