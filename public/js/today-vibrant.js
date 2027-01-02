@@ -26,7 +26,6 @@ export function isCalmMode() {
     if (saved === '0') return false;
   } catch { }
   if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
-  if (typeof navigator !== 'undefined' && navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) return true;
   return false;
 }
 
@@ -63,7 +62,9 @@ function subjColor(name = '') {
 export function renderStudentHero(d, s, sum) {
   const calm = isCalmMode();
   document.documentElement.dataset.calm = calm ? '1' : '0';
-  const first = st.me?.name?.split(' ').at(-1) || '';
+  const rawNm = String(st.me?.name || '').trim();
+  const lastW = rawNm.split(/\s+/).at(-1) || '';
+  const first = /^(viên|admin)$/i.test(lastW) ? rawNm : lastW;
   const hour = new Date(Date.now() + 7 * 36e5).getUTCHours();
   const greetWord = hour < 11 ? 'Chào buổi sáng' : hour < 13 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
@@ -108,7 +109,7 @@ export function renderStudentHero(d, s, sum) {
       <div class="row sp" style="align-items:flex-start;gap:8px;flex-wrap:wrap">
         ${todayStyledTitle('')}
         <button type="button" class="btn min hn-calm-btn" data-a="toggleCalm" aria-pressed="${calm}" title="Tắt/bật chuyển động trang">
-          ${calm ? '✨ Bật hiệu ứng' : '🌿 Giao diện yên tĩnh'}
+          ${calm ? '✨ Đang yên tĩnh · Bật hiệu ứng' : '🌿 Tắt hiệu ứng (Yên tĩnh)'}
         </button>
       </div>
 
@@ -377,12 +378,12 @@ export function renderTeacherHero(d, subLine) {
     <div class="hn-hero-l" style="flex:1">
       <div class="row sp" style="align-items:flex-start;gap:8px;flex-wrap:wrap">
         ${todayStyledTitle(subLine)}
-        <button type="button" class="btn min hn-calm-btn" data-a="toggleCalm" aria-pressed="${calm}">${calm ? '✨ Bật hiệu ứng' : '🌿 Giao diện yên tĩnh'}</button>
+        <button type="button" class="btn min hn-calm-btn" data-a="toggleCalm" aria-pressed="${calm}">${calm ? '✨ Đang yên tĩnh · Bật hiệu ứng' : '🌿 Tắt hiệu ứng (Yên tĩnh)'}</button>
       </div>
       <div class="hn-counters mt">
         <div class="hn-cnt"><b class="hn-num" data-countup="${pendingEssays}">${pendingEssays}</b><span>Bài chờ chấm</span></div>
         <div class="hn-cnt"><b class="hn-num" data-countup="${openCnt}">${openCnt}</b><span>Kỳ thi đang mở</span></div>
-        <div class="hn-cnt"><b class="hn-num" data-countup="${needAttn}">${needAttn}</b><span>Em cần quan tâm</span></div>
+        <div class="hn-cnt"><b class="hn-num" data-countup="${needAttn}">${needAttn}</b><span>Vắng học / chờ duyệt</span></div>
       </div>
       <div class="row mt" style="gap:8px;flex-wrap:wrap">
         <a class="btn pri" href="#/ky-thi/moi">+ Giao bài</a>

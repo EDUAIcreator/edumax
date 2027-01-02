@@ -296,7 +296,11 @@ export function renderEventsTab(H) {
         </article>
       `)}
     </div>
-  `}`;
+  `}
+  <div class="mt">
+    ${renderPeachShowcaseCard(H.peaches)}
+    ${renderMinigamesShowcase(H.minigames)}
+  </div>`;
 }
 
 /* =========================================================================

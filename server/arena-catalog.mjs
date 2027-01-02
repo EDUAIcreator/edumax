@@ -3,7 +3,8 @@
 // các trò Đợt 2 (9,10,11,12,13,16,17,21,23) và Đợt 3 (18,19,20,22,24) giữ 'planned' và ẩn với học sinh.
 
 export const DOT1_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 14, 15]);
-export const ACTIVE_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
+// Chỉ mở 'ready' cho các bộ máy đã hoàn thiện tương tác đầy đủ; các bộ máy chưa đủ mô phỏng/hình ảnh/âm thanh (10,12,18,19,22,24) giữ 'wip' ("Đang làm") và ẩn với học sinh.
+export const ACTIVE_ENGINES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16, 17, 20, 21, 23]);
 
 export const ENGINES_24 = [
   { id: 1, key: 'quick', name: 'Chọn nhanh', stage: 'luyen-tap', dot: 1, how: 'Một câu hỏi, 2–4 lựa chọn, có đồng hồ.' },
@@ -203,8 +204,8 @@ export const GAMES_108 = RAW_108.map(([id, name, subject, engineId, minGrade, ma
     engine_name: eng.name,
     stage: eng.stage,
     dot: eng.dot,
-    // Mở 'ready' cho các bộ máy Đợt 1 + Đợt 2 (19/24 bộ máy = 82 trò); Đợt 3 giữ 'planned' và ẩn với HS
-    status: ACTIVE_ENGINES.has(engineId) ? 'ready' : 'planned',
+    // Chỉ trò thuộc ACTIVE_ENGINES mới 'ready'; còn lại là 'wip' ("Đang làm", ẩn với học sinh)
+    status: ACTIVE_ENGINES.has(engineId) ? 'ready' : 'wip',
     cap,
     min_grade: minGrade,
     max_grade: maxGrade,
@@ -245,7 +246,7 @@ export const SAMPLE_PACKS_BY_ENGINE = {
     ],
   },
   2: {
-    ten: 'Bộ mẫu: Đúng sai kèm lý do (An toàn mạng, Hóa, Thể thao — 6 câu)',
+    ten: 'Bộ mẫu: Đúng sai kèm lý do (An toàn mạng, Hóa, Tin, Thể thao — 10 câu)',
     is_sample: true,
     cau: [
       { loai: 'dung-sai', de: 'Tin nhắn báo trúng thưởng và yêu cầu nộp phí trước để nhận quà là chương trình hợp lệ.', dapAn: { tf: false, reason: 0 }, lyDo: ['Đòi nộp phí để nhận thưởng là dấu hiệu lừa đảo phổ biến', 'Chỉ cần gửi mã OTP là nhận được', 'Ngân hàng luôn thu phí nhận thưởng qua tin nhắn lạ'], loiGiai: 'Tuyệt đối không nộp phí hay gửi OTP cho tin nhắn trúng thưởng lạ.', giay: 25 },
@@ -254,6 +255,10 @@ export const SAMPLE_PACKS_BY_ENGINE = {
       { loai: 'dung-sai', de: 'Chia sẻ mật khẩu tài khoản học tập cho bạn thân giúp an toàn hơn.', dapAn: { tf: false, reason: 1 }, lyDo: ['Mật khẩu càng nhiều người biết càng khó nhớ', 'Mật khẩu là thông tin cá nhân cần giữ bí mật để tránh lộ hoặc mất tài khoản', 'Hệ thống tự động đổi mật khẩu mỗi giờ'], loiGiai: 'Không chia sẻ mật khẩu hoặc mã OTP cho bất kỳ ai.', giay: 20 },
       { loai: 'dung-sai', de: 'Nước nguyên chất ở 25°C có độ pH = 7 (môi trường trung tính).', dapAn: { tf: true, reason: -1 }, lyDo: [], loiGiai: 'Nước cất nguyên chất có pH = 7.', giay: 20 },
       { loai: 'dung-sai', de: 'Nhúng quỳ tím vào dung dịch HCl thì quỳ tím chuyển sang màu xanh.', dapAn: { tf: false, reason: 0 }, lyDo: ['HCl là acid nên làm quỳ tím hóa đỏ, không phải xanh', 'HCl là muối trung tính', 'Quỳ tím không đổi màu trong acid'], loiGiai: 'Acid làm quỳ tím hóa đỏ; base làm quỳ tím hóa xanh.', giay: 20 },
+      { loai: 'dung-sai', de: '1 KB theo quy ước nhị phân (KiB) bằng 1024 byte.', dapAn: { tf: true, reason: -1 }, lyDo: [], loiGiai: '2¹⁰ = 1024 byte.', giay: 20 },
+      { loai: 'dung-sai', de: 'Tất cả các số nguyên tố đều là số lẻ.', dapAn: { tf: false, reason: 0 }, lyDo: ['Số 2 là số nguyên tố chẵn duy nhất', 'Số 4 là số nguyên tố chẵn', 'Số 0 là số nguyên tố chẵn'], loiGiai: 'Số 2 là số nguyên tố chẵn duy nhất.', giay: 20 },
+      { loai: 'dung-sai', de: 'Trong Python, phép chia lấy nguyên dùng ký hiệu //.', dapAn: { tf: true, reason: -1 }, lyDo: [], loiGiai: 'Ví dụ 7 // 2 = 3.', giay: 20 },
+      { loai: 'dung-sai', de: 'Trái Đất tự quay quanh trục theo chiều từ Đông sang Tây.', dapAn: { tf: false, reason: 1 }, lyDo: ['Trái Đất không tự quay', 'Trái Đất tự quay từ Tây sang Đông nên thấy Mặt Trời mọc ở hướng Đông', 'Trái Đất quay từ Bắc xuống Nam'], loiGiai: 'Trái Đất tự quay từ Tây sang Đông.', giay: 20 },
     ],
   },
   3: {
@@ -283,6 +288,11 @@ export const SAMPLE_PACKS_BY_ENGINE = {
       { loai: 'dien-tu', de: 'Số nhị phân 1010 đổi sang hệ thập phân bằng bao nhiêu?', goiY: '1 số nguyên', dapAn: ['10'], loiGiai: '8 + 2 = 10.', giay: 20 },
       { loai: 'dien-tu', de: 'Kể 1 thiết bị đầu ra (Output) của máy tính:', goiY: 'VD: màn hình, loa, máy in', dapAn: ['man hinh', 'loa', 'may in', 'may chieu', 'tai nghe'], loiGiai: 'Màn hình, loa, máy in, máy chiếu đều là thiết bị ra.', giay: 20 },
       { loai: 'dien-tu', de: 'Tên đỉnh núi cao nhất Việt Nam:', goiY: '8 chữ cái', dapAn: ['fansipan', 'phan xi pang'], loiGiai: 'Đỉnh Fansipan (3.143 m) thuộc dãy Hoàng Liên Sơn.', giay: 20 },
+      { loai: 'dien-tu', de: '1 byte bằng bao nhiêu bit?', goiY: '1 số nguyên', dapAn: ['8'], loiGiai: '1 byte = 8 bit.', giay: 15 },
+      { loai: 'dien-tu', de: 'Công thức hóa học của nước là gì (viết không dấu chỉ số)?', goiY: 'VD: H2O', dapAn: ['h2o'], loiGiai: 'Nước có công thức H₂O.', giay: 15 },
+      { loai: 'dien-tu', de: 'Tổng ba góc trong một tam giác bằng bao nhiêu độ?', goiY: '1 số nguyên', dapAn: ['180'], loiGiai: 'Tổng 3 góc trong một tam giác phẳng là 180°.', giay: 15 },
+      { loai: 'dien-tu', de: 'Đơn vị đo cường độ dòng điện là gì (ký hiệu 1 chữ cái)?', goiY: '1 chữ cái', dapAn: ['a', 'ampe'], loiGiai: 'Đơn vị cường độ dòng điện là Ampe (A).', giay: 15 },
+      { loai: 'dien-tu', de: 'Thủ đô của Việt Nam là thành phố nào?', goiY: '2 tiếng', dapAn: ['ha noi', 'hanoi'], loiGiai: 'Thủ đô nước CHXHCN Việt Nam là Hà Nội.', giay: 15 },
     ],
   },
   6: {
@@ -319,7 +329,7 @@ export const SAMPLE_PACKS_BY_ENGINE = {
     ],
   },
   14: {
-    ten: 'Bộ mẫu: Chặng đua / Kéo co / Nhổ cờ (Tin học & Tiếng Anh — 6 câu)',
+    ten: 'Bộ mẫu: Chặng đua / Kéo co / Nhổ cờ (Tin học & Tiếng Anh — 10 câu)',
     is_sample: true,
     cau: [
       { loai: 'chon', de: 'Chia động từ: "Yesterday I ___ (go) to school."', luaChon: ['go', 'went', 'gone', 'going'], dapAn: 1, loiGiai: 'Yesterday dùng thì quá khứ đơn: go → went.', giay: 15 },
@@ -328,6 +338,10 @@ export const SAMPLE_PACKS_BY_ENGINE = {
       { loai: 'chon', de: 'Trên bàn phím chuẩn, hai phím có gờ nổi ở hàng phím cơ sở là:', luaChon: ['A và S', 'F và J', 'G và H', 'D và K'], dapAn: 1, loiGiai: 'Hai ngón trỏ đặt vào phím F và J có gờ nổi.', giay: 15 },
       { loai: 'chon', de: '1 KB (theo hệ nhị phân tin học) bằng bao nhiêu byte?', luaChon: ['100', '512', '1024', '2048'], dapAn: 2, loiGiai: '2¹⁰ = 1024 byte.', giay: 15 },
       { loai: 'chon', de: 'Thành phố nào từng là kinh đô triều Nguyễn (Di sản Cố đô)?', luaChon: ['Huế', 'Đà Nẵng', 'Cần Thơ', 'Hải Phòng'], dapAn: 0, loiGiai: 'Quần thể di tích Cố đô Huế.', giay: 15 },
+      { loai: 'chon', de: 'Kết quả của phép toán 2 ** 5 trong Python là:', luaChon: ['10', '16', '32', '64'], dapAn: 2, loiGiai: '2⁵ = 32.', giay: 15 },
+      { loai: 'chon', de: 'Trong bảng tuần hoàn, ký hiệu hóa học của Sắt là:', luaChon: ['Fe', 'Cu', 'Zn', 'Ag'], dapAn: 0, loiGiai: 'Fe (Ferrum) là ký hiệu của Sắt.', giay: 15 },
+      { loai: 'chon', de: 'Vận tốc ánh sáng trong chân không xấp xỉ:', luaChon: ['3×10⁵ m/s', '3×10⁸ m/s', '3×10⁶ m/s', '3×10¹⁰ m/s'], dapAn: 1, loiGiai: 'c ≈ 3×10⁸ m/s.', giay: 15 },
+      { loai: 'chon', de: 'Phím tắt sao chép nhanh trên Windows là:', luaChon: ['Ctrl + X', 'Ctrl + C', 'Ctrl + V', 'Ctrl + Z'], dapAn: 1, loiGiai: 'Ctrl + C là sao chép (Copy).', giay: 15 },
     ],
   },
   15: {

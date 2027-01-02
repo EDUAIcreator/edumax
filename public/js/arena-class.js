@@ -58,12 +58,12 @@ export async function loadClassData() {
   C.matches = matches || [];
   C.subjects = subjects || [];
   if (isTeacher()) {
-    const [cls, ex] = await Promise.all([
+    const [cls, lib] = await Promise.all([
       api('classes').catch(() => []),
-      api('exams').catch(() => []),
+      api('library').catch(() => ({ exams: [] })),
     ]);
     C.classes = Array.isArray(cls) ? cls : (cls?.items || []);
-    C.exams = Array.isArray(ex) ? ex : (ex?.items || []);
+    C.exams = Array.isArray(lib?.exams) ? lib.exams : [];
   }
 }
 
@@ -194,7 +194,11 @@ export function renderTheoryBank() {
     ${C.itemsWarn ? html`<div class="note warn mt">Bộ câu hiện có <b>${C.items.length}</b> câu (dưới 10 câu). Nên bổ sung thêm hoặc nhập từ "Đề của tôi" để trận đấu đa dạng hơn.</div>` : ''}
 
     <div class="cm-list mt">
-      ${C.items.length === 0 ? html`<p class="mut">Chưa có câu hỏi nào khớp bộ lọc. ${tc ? 'Bấm "+ Soạn câu mới" hoặc "Nhập từ Đề của tôi".' : ''}</p>` : C.items.map((it, i) => html`
+      ${C.items.length === 0 ? html`<div class="card" style="background:var(--soft);text-align:center;padding:18px">
+        <p style="margin:0 0 6px"><b>Kho Lý thuyết đang trống</b></p>
+        <p class="mut sm" style="margin:0 0 12px">${tc ? 'Bạn có thể tạo câu hỏi lý thuyết mới hoặc nhập nhanh câu hỏi sẵn có từ "Đề của tôi" (hệ thống tự chặn câu đang dùng cho kỳ thi mở).' : 'Giáo viên chưa thêm câu hỏi nào vào Kho Lý thuyết cho bộ lọc này.'}</p>
+        ${tc ? html`<div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button type="button" class="btn pri min" data-a="thAdd">+ Soạn câu mới</button><button type="button" class="btn min" data-a="thImport">Nhập từ Đề của tôi</button></div>` : ''}
+      </div>` : C.items.map((it, i) => html`
         <div class="cm-item">
           <div class="grow">
             <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:4px">
@@ -518,6 +522,7 @@ function startClassTick() {
 
 export function startClassPoll(m, soundBtn) {
   stopClassTimers();
+  const sigOf = s => !s ? '' : `${s.status}|${s.phase}|${s.q_idx}|${s.answered_mine ? 1 : 0}|${s.reveal ? 1 : 0}|${s.phase === 'lobby' ? (s.players?.length || 0) : 0}`;
   const once = async () => {
     if (!C.matchId) return;
     try {
@@ -525,10 +530,8 @@ export function startClassPoll(m, soundBtn) {
       const stt = await api('arenaClassState', { match_id: C.matchId });
       C.skew = stt.now - Date.now();
       C.state = stt;
-      // Chỉ vẽ lại khi trạng thái thay đổi hoặc câu/số người trả lời đổi (giữ nguyên input khi đang gõ fill!)
-      const activeEl = document.activeElement;
-      const typingFill = activeEl && activeEl.id === 'cmFillInput' && prev?.q_idx === stt.q_idx && prev?.phase === stt.phase && prev?.status === stt.status;
-      if (!typingFill) drawClassMatch(m, soundBtn);
+      if (prev && stt.phase === 'question' && sigOf(prev) === sigOf(stt)) return;
+      drawClassMatch(m, soundBtn);
     } catch { /* mất mạng tạm thời, sẽ thử lại sau 1.2s */ }
   };
   C.poll = setInterval(once, 1200);

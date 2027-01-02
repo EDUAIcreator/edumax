@@ -1,7 +1,7 @@
 // Sảnh & Bộ máy Đấu trường 108 trò chơi học tập — Đợt 1 (10 bộ máy: 1,2,3,4,5,6,7,8,14,15).
 // Hỗ trợ: chạm hai lần + bàn phím cho mọi trò kéo thả, chế độ máy chiếu 1920px (chữ >= 32px),
 // Chơi thử / Tự luyện / Tổ chức cho lớp (mã 6 ký tự + QR), Nhìn lại 3 câu sai & xuất Excel.
-import { $, api, html, put, raw, st, modal, toast, head, esc, rich } from './core.js';
+import { $, api, html, put, raw, st, modal, toast, head, esc, rich, confirm } from './core.js';
 import { qrSvg } from './qr.js';
 import { renderDot2Engine, buildDot2Handlers } from './arena-108-dot2.js';
 import { renderDot3Engine, buildDot3Handlers } from './arena-108-dot3.js';
@@ -65,8 +65,8 @@ export function renderA108Lobby(soundBtn) {
   <div class="card a108-hero">
     <div class="row sp" style="flex-wrap:wrap;gap:10px;align-items:center">
       <div>
-        <h2 style="margin:0">Đấu trường 108 trò chơi học tập (GDPT 2018)</h2>
-        <p class="mut sm" style="margin:4px 0 0">Hoàn thiện trọn bộ <b>${A.readyCount}/108</b> trò chơi học tập thuộc <b>24/24 bộ máy</b> (GDPT 2018 — máy tính, điện thoại 360px & máy chiếu 1920px).</p>
+        <h2 style="margin:0">Đấu trường trò chơi học tập (GDPT 2018)</h2>
+        <p class="mut sm" style="margin:4px 0 0">Đang mở sẵn sàng: <b>${A.readyCount}/108</b> trò chơi${108 - A.readyCount > 0 ? ` · ${108 - A.readyCount} trò đang hoàn thiện (ẩn với học sinh)` : ''}.</p>
       </div>
       <div class="row" style="gap:8px;flex-wrap:wrap">
         <input id="a108CodeInp" maxlength="6" placeholder="Mã phòng 6 ký tự" style="width:150px;text-transform:uppercase;font-weight:700">
@@ -97,17 +97,17 @@ export function renderA108Lobby(soundBtn) {
       <article class="card a108-card ${g.status !== 'ready' ? 'planned' : ''}" style="--gc:${g.color}">
         <div class="row sp" style="gap:6px">
           <span class="a108-subj" style="background:${g.color}18;color:${g.color}">${g.subject}</span>
-          <span class="tag ${g.status === 'ready' ? 'ok' : ''}">${g.status === 'ready' ? 'Sẵn sàng' : `Đợt ${g.dot}`}</span>
+          <span class="tag ${g.status === 'ready' ? 'ok' : 'warn'}">${g.status === 'ready' ? 'Sẵn sàng' : 'Đang làm'}</span>
         </div>
         <h3 style="margin:8px 0 4px;font-size:1.05rem" lang="vi">#${g.id} ${g.name}</h3>
         <p class="mut sm" style="margin:0 0 8px">${g.desc}</p>
         <div class="mut sm" style="margin-bottom:10px">⚙️ ${g.engine_name} · ${g.grade_label} · ⏱ ${g.duration}</div>
-        <div class="row sp" style="gap:6px;flex-wrap:wrap">
+        <div class="row sp" style="gap:6px;flex-wrap:wrap;align-items:center">
           ${g.status === 'ready' ? html`
             <button type="button" class="btn pri min" data-a="a108Detail" data-id="${g.id}">Mở trò chơi →</button>
-          ` : html`<span class="mut sm">Mở ở Đợt ${g.dot}</span>`}
+          ` : html`<span class="mut sm">Đang hoàn thiện (ẩn với học sinh)</span>`}
           ${isAdm() && g.status === 'ready' ? html`
-            <button type="button" class="btn min" data-a="a108Toggle" data-id="${g.id}" data-en="${g.enabled ? '0' : '1'}">${g.enabled ? 'Đang bật' : 'Đã tắt'}</button>
+            <label class="chk a108-vis-sw" style="margin:0;font-size:.82rem"><input type="checkbox" data-change="a108Toggle" data-id="${g.id}" data-name="${g.name}" ${g.enabled ? 'checked' : ''}><span>Học sinh thấy trò này</span></label>
           ` : ''}
         </div>
       </article>
@@ -439,6 +439,7 @@ function renderEngineBody(eid, q, rev, canPlay, dis) {
 
 export function startA108Poll(m, soundBtn) {
   stopA108Timers();
+  const sigOf = s => !s ? '' : `${s.status}|${s.phase}|${s.q_idx}|${s.answered_mine ? 1 : 0}|${s.reveal ? 1 : 0}|${s.phase === 'lobby' ? (s.players?.length || 0) : 0}`;
   const once = async () => {
     if (!A.sessionId) return;
     try {
@@ -446,9 +447,9 @@ export function startA108Poll(m, soundBtn) {
       const stt = await api('a108State', { session_id: A.sessionId });
       A.skew = stt.now - Date.now();
       A.state = stt;
-      const actEl = document.activeElement;
-      const typing = actEl && (actEl.id === 'a108Fill' || actEl.id === 'd3GroupTxt' || actEl.dataset?.input === 'a108Cw' || actEl.dataset?.input === 'd2Lock' || actEl.dataset?.input === 'd2Axis' || actEl.dataset?.input === 'd3Sim') && prev?.q_idx === stt.q_idx && prev?.phase === stt.phase;
-      if (!typing) drawA108Session(m, soundBtn);
+      // Chỉ vẽ lại khi pha/câu/trạng thái thay đổi — KHÔNG vẽ lại mỗi giây làm mất thanh trượt, ô gõ hay thẻ đang kéo!
+      if (prev && stt.phase === 'question' && sigOf(prev) === sigOf(stt)) return;
+      drawA108Session(m, soundBtn);
     } catch { }
   };
   A.poll = setInterval(once, 1400);
@@ -467,7 +468,16 @@ export function buildA108Handlers(m, redrawLobby, soundBtn) {
     a108Filter: async el => { A.f[el.dataset.k] = el.value; await loadA108Catalog(); redrawLobby(); },
     a108Detail: el => openGameDetail(+el.dataset.id, m, soundBtn),
     a108Toggle: async el => {
-      await api('a108AdminToggle', { game_id: +el.dataset.id, enabled: el.dataset.en === '1' });
+      const gid = +el.dataset.id, wantOn = !!el.checked, gname = el.dataset.name || `#${gid}`;
+      if (!wantOn) {
+        el.checked = true;
+        confirm('Ẩn trò chơi với học sinh?', `Tắt hiển thị trò "${gname}" với học sinh? Học sinh sẽ không còn thấy trò này trong Đấu trường.`, 'Ẩn trò này', async () => {
+          await api('a108AdminToggle', { game_id: gid, enabled: false });
+          await loadA108Catalog(); redrawLobby();
+        });
+        return;
+      }
+      await api('a108AdminToggle', { game_id: gid, enabled: true });
       await loadA108Catalog(); redrawLobby();
     },
     a108JoinCode: async () => {

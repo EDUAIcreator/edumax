@@ -94,13 +94,19 @@ const classForm = c => {
  * số liệu Học sinh | Bài đang mở | Điểm TB, ghim lớp hay dùng, tìm/lọc/
  * sắp xếp, đổi dạng thẻ/danh sách. Lớp lưu trữ nằm riêng phía dưới. --- */
 export async function classes(m, _, qs) {
-  const l = await api('classes'), s = st.me.role === 'student';
-  const F = { q: '', g: '', y: '', sort: 'pin', view: 'cards' };
+  const l = await api('classes'), s = st.me.role === 'student', isAdm = st.me.role === 'admin';
+  const F = { q: '', g: '', y: '', sc: '', tc: '', sort: 'pin', view: 'cards' };
   /* --- Điều chỉnh khối lớp (tính năng 1): chọn nhiều lớp + nhóm theo khối. --- */
   const SEL = new Set(); let selMode = false, groupByGrade = false;
   const years = [...new Set(l.map(schoolYearOf))].sort();
+  const schools = [...new Set(l.map(c => String(c.school || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  const teachers = [...new Set(l.map(c => String(c.teacher || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
   const filtered = () => l.filter(c => !c.archived)
-    .filter(c => (!F.g || String(c.grade) === F.g) && (!F.y || schoolYearOf(c) === F.y) && (!F.q || fold(c.name + ' ' + (c.school || '')).includes(fold(F.q))));
+    .filter(c => (!F.g || String(c.grade) === F.g)
+      && (!F.y || schoolYearOf(c) === F.y)
+      && (!F.sc || String(c.school || '').trim() === F.sc)
+      && (!F.tc || String(c.teacher || '').trim() === F.tc)
+      && (!F.q || fold(c.name + ' ' + (c.school || '') + ' ' + (c.teacher || '')).includes(fold(F.q))));
   const sorted = () => { const a = filtered(); const by = { name: (x, y) => x.name.localeCompare(y.name, 'vi'), students: (x, y) => y.students - x.students, recent: (x, y) => (y.created || 0) - (x.created || 0) }[F.sort] || (() => 0); return [...a].sort((x, y) => ((y.pinned ? 1 : 0) - (x.pinned ? 1 : 0)) || by(x, y)); };
   const itemHtml = c => {
     const inner = F.view === 'cards' ? classCardHtml(c, s ? 'student' : 'teacher') : classRowHtml(c, s ? 'student' : 'teacher');
@@ -134,6 +140,8 @@ export async function classes(m, _, qs) {
     <input type="search" data-input="q" placeholder="${t('class.search_ph')}" aria-label="${t('class.search_ph')}" style="max-width:280px">
     <select data-change="g" aria-label="${t('class.filter_grade')}" style="width:auto">${opts([['', t('class.filter_grade')], ...uniqueGrades])}</select>
     <select data-change="y" aria-label="${t('class.filter_year')}" style="width:auto">${opts([['', t('class.filter_year')], ...years.map(y => [y, t('class.school_year', { year: y })])])}</select>
+    ${isAdm && schools.length > 1 ? html`<select data-change="sc" aria-label="Lọc theo trường" style="width:auto">${opts([['', 'Tất cả trường'], ...schools.map(x => [x, x])])}</select>` : ''}
+    ${isAdm && teachers.length > 1 ? html`<select data-change="tc" aria-label="Lọc theo giáo viên" style="width:auto">${opts([['', 'Tất cả giáo viên'], ...teachers.map(x => [x, x])])}</select>` : ''}
     <select data-change="sort" aria-label="${t('class.sort')}" style="width:auto">${opts([['pin', tStr('teacher.ghim_truoc')], ['name', t('class.sort_name')], ['students', t('class.sort_students')], ['recent', t('class.sort_recent')]])}</select>
     ${seg([['cards', t('class.view_cards')], ['list', t('class.view_list')]], F.view, 'view')}
     ${s ? '' : html`<button type="button" class="btn min" data-a="group" aria-pressed="${groupByGrade}">${t('khoilop.group_by_grade')}</button><button type="button" class="btn min" data-a="selmode" aria-pressed="${selMode}">${t('khoilop.select')}</button>`}
@@ -167,6 +175,8 @@ export async function classes(m, _, qs) {
     q: b => { F.q = b.value; drawList(); },
     g: b => { F.g = b.value; drawList(); },
     y: b => { F.y = b.value; drawList(); },
+    sc: b => { F.sc = b.value; drawList(); },
+    tc: b => { F.tc = b.value; drawList(); },
     sort: b => { F.sort = b.value; drawList(); },
     view: b => { F.view = b.dataset.k; $$('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawList(); },
     pin: async b => { const c = l.find(x => x.id === b.dataset.i); if (!c) return; const r = await api('pinClass', { class_id: c.id }); c.pinned = r.pinned; drawList(); },
@@ -291,8 +301,31 @@ export async function klass(m, [id], qs) {
   let km = null, kSubj = '', kSubjects = [];
   const loadKMap = async () => { try { if (!kSubjects.length) kSubjects = (await api('kTrees')).filter(t => t.grade === c.grade); if (!kSubj) kSubj = kSubjects[0]?.subject_id || ''; if (!kSubj) { km = { class: { id: c.id, name: c.name }, reqs: [], students: [], groups: [], subjects: [] }; draw(); return; } km = await api('kClassMap', { class_id: id, subject_id: kSubj }); km.subjects = kSubjects; if (k === 'kienthuc') draw(); } catch (e) { toast(e.message, true); } };
   const loadStreak = async () => { try { const [a, b] = await Promise.all([api('classStreaks', { class_id: id }), api('classBreaks', { class_id: id })]); sk = a; br = b; if (k === 'streak') draw(); } catch (e) { toast(e.message, true); } };
+  const EXTRA_TABS = [
+    ['to-hd', 'Tổ & Hoạt động'],
+    ['lich', 'Lịch lớp'],
+    ['duan', tStr('teacher.du_an_hoi_dap')],
+    ['streak', 'Chuỗi học tập'],
+    ['kienthuc', 'Bản đồ kiến thức'],
+    ['xh', 'Bảng xếp hạng'],
+  ];
   const draw = () => {
-    const th = tabs([['tong-quan', t('class.overview')], ['bai', `${tHtml('teacher.bai_da_giao')} (${c.contests.length})`], ...(s ? [] : [['hs', `${tHtml('mobile.hoc_sinh')} (${c.students.length})`], ['diem', 'Điểm'], ['chuyencan', 'Chuyên cần'], ['tailieu', 'Tài liệu & TB'], ['to-hd', 'Tổ & Hoạt động'], ['phan-tich', 'Phân tích & CĐ'], ['lich', 'Lịch lớp'], ['duan', t('teacher.du_an_hoi_dap')], ['streak', 'Chuỗi học tập'], ['kienthuc', 'Bản đồ kiến thức']]), ['xh', 'Bảng xếp hạng']], k);
+    const mainTabs = s
+      ? [['tong-quan', t('class.overview')], ['bai', `${tHtml('teacher.bai_da_giao')} (${c.contests.length})`], ['xh', 'Bảng xếp hạng']]
+      : [
+          ['tong-quan', t('class.overview')],
+          ['bai', `${tHtml('teacher.bai_da_giao')} (${c.contests.length})`],
+          ['hs', `${tHtml('mobile.hoc_sinh')} (${c.students.length})`],
+          ['diem', 'Điểm'],
+          ['chuyencan', 'Chuyên cần'],
+          ['tailieu', 'Tài liệu & Thông báo'],
+          ['phan-tich', 'Phân tích & Cài đặt'],
+        ];
+    const activeExtra = !s ? EXTRA_TABS.find(([ek]) => ek === k) : null;
+    const th = html`<div class="row sp" style="align-items:center;gap:8px;flex-wrap:wrap">
+      ${tabs(mainTabs, k)}
+      ${!s ? html`<button type="button" class="btn min ${activeExtra ? 'pri' : ''}" data-a="moreTabs" style="margin-bottom:14px">${activeExtra ? activeExtra[1] + ' ▾' : 'Thêm ▾'}</button>` : ''}
+    </div>`;
     put($('#t'), html`${th}${views[k]()}`);
     const bar = $('#lhBarTabs'); if (bar) put(bar, th);
     const d2 = $('#chDot2Host');
@@ -327,6 +360,7 @@ export async function klass(m, [id], qs) {
   attIv = setInterval(() => { if (document.hidden || k !== 'chuyencan') return; const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return; loadAtt(); }, 30000);
   return {
     tab: b => { k = normalizeClassTab(b.dataset.k); history.replaceState(null, '', '#/lop-hoc/' + id + '?tab=' + k); draw(); },
+    moreTabs: b => menu(b, EXTRA_TABS.map(([ek, lbl]) => [lbl, () => { k = ek; history.replaceState(null, '', '#/lop-hoc/' + id + '?tab=' + k); draw(); }])),
     copy: () => copy(c.code, ts('class.copied')),
     kSubj: b => { kSubj = b.value; km = null; loadKMap(); },
     chAsgView: b => { asgView = b.dataset.k; draw(); },

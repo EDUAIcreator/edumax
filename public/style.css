@@ -16,6 +16,8 @@ h1{font-size:28px;line-height:1.25;margin:0;letter-spacing:-.015em;overflow-wrap
  * music.js đặt); chế độ im lặng mục 7 vẫn ẩn nút bằng [hidden]. */
 .side>.nav{flex:1 1 auto;min-height:0;overflow-y:auto}
 .side>.brand,.side>.find,.side>.stk-chip-slot,.side>.me{flex:none}
+.stk-chip-slot:empty{display:none}
+main#main:focus{outline:none}
 /* --- Khối thương hiệu đầu menu trái (27/12) --- */
 .brand{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:82px;padding:14px;border-radius:18px;overflow:hidden;isolation:isolate;text-decoration:none;background:linear-gradient(135deg,color-mix(in srgb,var(--ps) 55%,#fff) 0%,var(--ps) 60%,color-mix(in srgb,var(--ps) 80%,#fff) 100%);border:1px solid color-mix(in srgb,var(--p) 25%,transparent)}
 .brand-logo{position:relative;width:52px;height:52px;padding:4px;border-radius:16px;background:#fff;object-fit:contain;flex:none;box-shadow:0 4px 12px rgb(11 79 168 / .16);transition:transform .25s ease}
@@ -58,8 +60,8 @@ main{padding:30px clamp(16px,3.4vw,48px) 70px;max-width:1280px;width:100%;margin
 .hd{display:flex;gap:16px;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;margin-bottom:22px}.hd>.grow{flex:1 1 320px;min-width:min(260px,100%)}.hd>.row{flex:0 1 auto;justify-content:flex-end}.hd p{color:var(--mut);margin:5px 0 0;max-width:68ch}.crumb{font-size:14px;color:var(--mut);margin-bottom:6px;width:100%}.crumb a{color:inherit}
 .row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.sp{justify-content:space-between}.grow{flex:1;min-width:0}.right{margin-left:auto}.mt{margin-top:16px}.mb{margin-bottom:16px}
 .btn{display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:40px;padding:8px 15px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600;text-decoration:none;color:var(--ink);white-space:nowrap}.btn:hover{border-color:var(--mut)}.btn.pri{background:var(--p);border-color:var(--p);color:var(--on)}.btn.pri:hover{background:var(--pd)}.btn.dan{color:var(--bad)}.btn.pri.dan{background:var(--bad);border-color:var(--bad);color:var(--on)}.btn.min{min-height:33px;padding:4px 11px;font-size:14px}.btn:disabled{opacity:.5;cursor:not-allowed}.ic{width:36px;height:36px;border:0;background:none;border-radius:9px;display:grid;place-items:center;flex:none;color:var(--mut)}.ic:hover{background:var(--soft);color:var(--ink)}.ic:disabled{opacity:.35}.lnk{background:none;border:0;padding:0;color:var(--p);text-decoration:underline;font-weight:500}
-.cellbtn,.uh-name-btn{background:none;border:0;padding:0;color:var(--ink);text-align:left;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;line-height:1.3}
-.cellbtn:hover b,.uh-name-btn:hover .uh-name{color:var(--p);text-decoration:underline}
+.cellbtn,.uh-name-btn,[data-a="chProfile"]{background:none;border:0;padding:0;color:var(--ink);text-align:left;font:inherit;cursor:pointer;display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;line-height:1.3;text-decoration:none}
+.cellbtn:hover,.cellbtn:hover b,.uh-name-btn:hover .uh-name,[data-a="chProfile"]:hover{color:var(--p);text-decoration:underline}
 .cellbtn small,.uh-uname{color:var(--mut);font-weight:400;font-size:12.5px;display:block;word-break:break-all}
 .uh-user-cell{display:flex;align-items:center;gap:10px;min-width:0;text-align:left}
 .uh-user-cell .av{flex:none;width:36px;height:36px}

@@ -210,9 +210,9 @@ function drawLobby(m) {
     </div>
   </div>` : ''}
   <div class="tabs" role="tablist">
-    <button role="tab" data-a="tab" data-k="108" aria-selected="${S.tab === '108'}">108 Trò chơi (${A108.readyCount} sẵn sàng)</button>
+    <button role="tab" data-a="tab" data-k="108" aria-selected="${S.tab === '108'}">Trò chơi học tập (${A108.readyCount} sẵn sàng)</button>
     <button role="tab" data-a="tab" data-k="class" aria-selected="${S.tab === 'class'}">Trận trên lớp (15')</button>
-    <button role="tab" data-a="tab" data-k="theory" aria-selected="${S.tab === 'theory'}">Kho Lý thuyết (${CM.items.length})</button>
+    <button role="tab" data-a="tab" data-k="theory" aria-selected="${S.tab === 'theory'}">Kho Lý thuyết${CM.items.length ? ` (${CM.items.length})` : ''}</button>
     ${S.isStu ? html`<button role="tab" data-a="tab" data-k="bot" aria-selected="${S.tab === 'bot'}">${t('arena.bot')}</button>` : ''}
   </div>
   ${S.tab === '108' ? renderA108Lobby(arenaSoundBtn()) : S.tab === 'class' ? renderClassLobby(arenaSoundBtn()) : S.tab === 'theory' ? renderTheoryBank() : html`
