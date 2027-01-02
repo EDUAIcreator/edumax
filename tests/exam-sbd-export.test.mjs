@@ -170,4 +170,8 @@ test('Tích hợp Xuất SBD: 8 phòng 372 em < 5s, khớp 100%, đổi chỗ, c
   assert.ok(customXml.includes('GIÁM THỊ 1') && customXml.includes('GIÁM THỊ 2'), 'có phần ký tên Giám thị 1 & 2');
   assert.ok(customXml.includes('Tổng cộng:'), 'có dòng tổng sĩ số cuối bảng');
   assert.ok(!customXml.includes('>Mã đề<'), 'ẩn cột Mã đề khi tắt include_variant');
+  // Kiểm tra đúng thứ tự chuẩn OOXML cho Microsoft Excel (printOptions trước pageMargins trước pageSetup, không có fitToPage trên pageSetup)
+  assert.ok(customXml.indexOf('<printOptions') < customXml.indexOf('<pageMargins'), 'printOptions phải đứng trước pageMargins');
+  assert.ok(customXml.indexOf('<pageMargins') < customXml.indexOf('<pageSetup'), 'pageMargins phải đứng trước pageSetup');
+  assert.ok(!/<pageSetup[^>]*fitToPage=/.test(customXml), 'pageSetup không được chứa thuộc tính fitToPage');
 });

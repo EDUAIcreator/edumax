@@ -204,9 +204,9 @@ ${freezeXml}
 <sheetData>${xmlRows.join('')}</sheetData>
 ${autoFilterXml}
 ${mergeXml}
-<pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.25" footer="0.25"/>
-<pageSetup paperSize="9" orientation="portrait" fitToPage="1" fitToWidth="1" fitToHeight="${fitH}"/>
 <printOptions horizontalCentered="1"/>
+<pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.25" footer="0.25"/>
+<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="${fitH}"/>
 </worksheet>`;
 }
 
