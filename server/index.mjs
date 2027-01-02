@@ -7,6 +7,7 @@ import { publicGoldenBoard } from './golden.mjs';
 import { publicSchoolBoard, publicSchoolDetail } from './schools.mjs';
 import { startScheduleSweep } from './schedule.mjs';
 import { parentVerify, parentOverview, parentSendMessage, parentAckMonth } from './parent-portal.mjs';
+import { handleShortLinkRequest } from './short-links.mjs';
 /* serverTarget() định nghĩa cục bộ phía dưới (bản đợt 1 mục 4 + gộp Xếp hạng);
  * nhóm này KHÔNG import serverTarget từ routes.js nữa. */
 /* --- Ảnh đại diện: cache riêng theo trạng thái duyệt (xem server/avatar.mjs) --- */
@@ -65,6 +66,12 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
     if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) {
       if (!['GET', 'HEAD'].includes(req.method)) return json(405, {});
+      if (path.startsWith('/b/')) {
+        const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]);
+        const r = handleShortLinkRequest(path.slice(3), u, ip, req.headers.host || '');
+        res.writeHead(r.status, r.headers).end(req.method === 'HEAD' ? undefined : (r.html || ''));
+        return;
+      }
       if (path.startsWith('/ph/')) {
         const b = readFileSync(join(PUB, 'ph.html'));
         res.writeHead(200, {

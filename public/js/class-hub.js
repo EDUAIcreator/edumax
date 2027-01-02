@@ -175,6 +175,7 @@ export function renderTeacherAssignmentsHub(mat, viewMode = 'board') {
               <div class="mut sm mt">Đã nộp: <b>${x.done}/${x.members}</b>${x.pendingGrade ? ` · Chờ chấm: ${x.pendingGrade}` : ''}</div>
               <div class="mut sm">${x.close_at ? 'Hạn: ' + dt(x.close_at) : 'Không hạn đóng'}</div>
               <div class="prog mt"><i style="width:${x.members ? Math.round((x.done / x.members) * 100) : 0}%"></i></div>
+              <div class="row mt" style="gap:6px"><button type="button" class="btn min" data-a="zaloC" data-i="${x.id}">Gửi nhóm Zalo</button><a class="btn min" href="#/ky-thi/${x.id}">Mở bài</a></div>
             </article>
           `) : html`<p class="mut sm" style="padding:8px">Trống</p>`}
         </div>
