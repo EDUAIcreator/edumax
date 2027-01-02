@@ -3733,11 +3733,13 @@ def('dailyCandidates', T, (u, d) => dailyCandidates(String(d.day || ''), subj(d.
  * (đã có Range + kiểm chữ ký trong server/files.mjs); canFile rẽ sang
  * canMusic ở trên. Không thêm thư viện, không đổi CSP (media-src rơi
  * về default-src 'self' nên nhạc cùng nguồn đã được phép). */
-import { canMusic, playerData, adminList, setEnabled, saveTrack, deleteTrack, toggleTrack, reorderTracks, saveSeason, deleteSeason, examState, SEASONS } from './music.mjs';
+import { canMusic, playerData, adminList, setEnabled, saveTrack, renameTrack, deleteTrack, restoreTrack, toggleTrack, reorderTracks, saveSeason, deleteSeason, examState, SEASONS } from './music.mjs';
 def('musicPlayer', ANY, () => playerData());
 def('musicList', 'a', () => ({ ...adminList(), seasonsAllowed: SEASONS }));
 def('musicSave', 'a', (u, d) => saveTrack(u, d));
+def('musicRename', 'a', (u, d) => renameTrack(u, d));
 def('musicDelete', 'a', (u, d) => deleteTrack(u, d.id));
+def('musicRestore', 'a', (u, d) => restoreTrack(u, d.id));
 def('musicToggle', 'a', (u, d) => toggleTrack(u, d.id, d.hidden));
 def('musicReorder', 'a', (u, d) => reorderTracks(u, d.ids));
 def('musicEnabled', 'a', (u, d) => setEnabled(u, d.enabled));

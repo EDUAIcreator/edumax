@@ -14,11 +14,14 @@ import { join } from 'node:path';
 import { FILES, one, all, run, uid, now } from './db.mjs';
 import { E } from './auth.mjs';
 import { configOf } from './exam-config.mjs';
+import { musicDiskStats } from './files.mjs';
 
 /* --- Bảng mới (chỉ cộng thêm) --- */
 run(`CREATE TABLE IF NOT EXISTS music_tracks(id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES files(id), title TEXT NOT NULL, artist TEXT NOT NULL, grp TEXT NOT NULL, season_id TEXT, source TEXT NOT NULL, license_url TEXT NOT NULL, pos INTEGER NOT NULL DEFAULT 0, hidden INTEGER DEFAULT 0, created INTEGER)`);
 run(`CREATE TABLE IF NOT EXISTS music_seasons(id TEXT PRIMARY KEY, label TEXT NOT NULL, start_day TEXT NOT NULL, end_day TEXT NOT NULL, created INTEGER)`);
 run(`CREATE TABLE IF NOT EXISTS music_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+if (!one("SELECT 1 FROM pragma_table_info('music_tracks') WHERE name='duration_sec'")) run('ALTER TABLE music_tracks ADD COLUMN duration_sec INTEGER');
+if (!one("SELECT 1 FROM pragma_table_info('music_tracks') WHERE name='deleted'")) run('ALTER TABLE music_tracks ADD COLUMN deleted INTEGER DEFAULT 0');
 // --- Nhạc nền: cờ tắt nhạc của từng kỳ thi (giáo viên đặt khi giao bài) ---
 if (!one("SELECT 1 FROM pragma_table_info('contests') WHERE name='music_off'")) run('ALTER TABLE contests ADD COLUMN music_off INTEGER DEFAULT 0');
 
@@ -30,7 +33,9 @@ const getSetting = (k, dflt) => one('SELECT value FROM music_settings WHERE key=
 const setSetting = (k, v) => run('INSERT INTO music_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, String(v));
 export const musicEnabled = () => getSetting('enabled', '1') === '1';
 const str = (v, max, label) => { const s = String(v ?? '').normalize('NFC').trim(); if (!s) throw new E(`Vui lòng nhập ${label}.`); if (s.length > max) throw new E(`${label} quá dài (tối đa ${max} ký tự).`); return s; };
-const urlOk = v => { let u; try { u = new URL(String(v || '').trim()); } catch { throw new E('Liên kết giấy phép không hợp lệ.'); } if (!/^https?:$/.test(u.protocol)) throw new E('Liên kết giấy phép phải bắt đầu bằng http:// hoặc https://.'); return u.href; };
+const sanitizeTitle = v => String(v ?? '').normalize('NFC').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+export const titleFromFilename = name => sanitizeTitle(String(name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')) || 'Nhạc nền';
+const urlOk = v => { const s = String(v || '').trim(); if (!s) return ''; let u; try { u = new URL(s); } catch { throw new E('Liên kết giấy phép không hợp lệ.'); } if (!/^https?:$/.test(u.protocol)) throw new E('Liên kết giấy phép phải bắt đầu bằng http:// hoặc https://.'); return u.href; };
 const dayOk = v => { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) || Number.isNaN(Date.parse(v))) throw new E('Ngày không hợp lệ (dạng YYYY-MM-DD).'); return String(v); };
 const seasonActive = s => s && s.start_day <= vnDay() && vnDay() <= s.end_day;
 
@@ -38,7 +43,7 @@ const seasonActive = s => s && s.start_day <= vnDay() && vnDay() <= s.end_day;
  * (chủ tệp/quản trị viên đã được canFile cho qua trước khi tới đây). */
 export function canMusic(u, f) {
   if (!musicEnabled()) return false;
-  const t = one('SELECT t.*, s.start_day, s.end_day FROM music_tracks t LEFT JOIN music_seasons s ON s.id=t.season_id WHERE t.file_id=?', f.id);
+  const t = one('SELECT t.*, s.start_day, s.end_day FROM music_tracks t LEFT JOIN music_seasons s ON s.id=t.season_id WHERE t.file_id=? AND coalesce(t.deleted,0)=0', f.id);
   if (!t || t.hidden) return false;
   if (t.grp === 'season' && !seasonActive(t)) return false;
   return true;
@@ -48,24 +53,34 @@ export function canMusic(u, f) {
  * Nhóm theo mùa chỉ hiện khi đang trong dịp; nhóm đó lên đầu danh sách. */
 export function playerData() {
   if (!musicEnabled()) return { enabled: false, groups: [], credits: [] };
-  const rows = all('SELECT t.*, s.label season_label, s.start_day, s.end_day FROM music_tracks t LEFT JOIN music_seasons s ON s.id=t.season_id WHERE t.hidden=0 ORDER BY t.pos');
+  const rows = all('SELECT t.*, s.label season_label, s.start_day, s.end_day FROM music_tracks t LEFT JOIN music_seasons s ON s.id=t.season_id WHERE t.hidden=0 AND coalesce(t.deleted,0)=0 ORDER BY t.pos');
   const vis = rows.filter(t => t.grp !== 'season' || seasonActive(t));
   const groups = [];
   const seasonal = vis.filter(t => t.grp === 'season');
   if (seasonal.length) groups.push({ key: 'season', label: `Theo mùa · ${seasonal[0].season_label}`, tracks: seasonal.map(pub) });
   for (const k of ['focus', 'relax', 'nature']) { const ts = vis.filter(t => t.grp === k); if (ts.length) groups.push({ key: k, label: GROUPS[k], tracks: ts.map(pub) }); }
   const seen = new Set(), credits = [];
-  for (const t of vis) { const k = t.source + '|' + t.license_url; if (!seen.has(k)) { seen.add(k); credits.push({ title: t.title, artist: t.artist, source: t.source, license_url: t.license_url }); } }
+  for (const t of vis) {
+    if (!t.source && !t.license_url) continue;
+    const k = t.source + '|' + t.license_url;
+    if (!seen.has(k)) { seen.add(k); credits.push({ title: t.title, artist: t.artist, source: t.source, license_url: t.license_url }); }
+  }
   return { enabled: true, groups, credits };
-  function pub(t) { return { id: t.id, file_id: t.file_id, title: t.title, artist: t.artist, source: t.source, license_url: t.license_url, season_label: t.season_label || null }; }
+  function pub(t) { return { id: t.id, file_id: t.file_id, title: t.title, artist: t.artist || '', source: t.source || '', license_url: t.license_url || '', season_label: t.season_label || null, duration_sec: t.duration_sec ?? null }; }
 }
 
-/* --- Quản trị viên: danh sách đầy đủ (kể cả bài đã ẩn) + mùa + công tắc --- */
+/* --- Quản trị viên: danh sách đầy đủ (kể cả bài đã ẩn) + dung lượng ổ đĩa --- */
 export function adminList() {
   return {
     enabled: musicEnabled(),
-    tracks: all('SELECT t.*, s.label season_label FROM music_tracks t LEFT JOIN music_seasons s ON s.id=t.season_id ORDER BY t.pos').map(t => ({ ...t, file_id: t.file_id })),
+    tracks: all(`SELECT t.*, s.label season_label, coalesce(f.size, 0) size
+      FROM music_tracks t
+      LEFT JOIN music_seasons s ON s.id=t.season_id
+      LEFT JOIN files f ON f.id=t.file_id
+      WHERE coalesce(t.deleted,0)=0
+      ORDER BY t.pos, t.created DESC`).map(t => ({ ...t, file_id: t.file_id, size: Number(t.size || 0), duration_sec: t.duration_sec ?? null })),
     seasons: all('SELECT * FROM music_seasons ORDER BY start_day'),
+    storage: musicDiskStats(),
   };
 }
 export function setEnabled(u, v) { if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới đổi được cài đặt này.', 403); setSetting('enabled', v ? '1' : '0'); return { enabled: musicEnabled() }; }
@@ -74,25 +89,51 @@ export function saveTrack(u, d) {
   const f = one("SELECT * FROM files WHERE id=? AND deleted IS NULL", String(d.file_id || ''));
   if (!f || f.kind !== 'music') throw new E('Chưa chọn tệp nhạc đã tải lên.');
   if (f.owner !== u.id && u.role !== 'admin') throw new E('Không dùng được tệp này.');
-  if (one('SELECT 1 FROM music_tracks WHERE file_id=?', f.id)) throw new E('Tệp này đã là một bài nhạc.');
-  const title = str(d.title, 200, 'tên bài'), artist = str(d.artist, 200, 'tác giả'), source = str(d.source, 500, 'nguồn và giấy phép'), license_url = urlOk(d.license_url);
-  const grp = String(d.grp || '');
-  if (!GROUPS[grp]) throw new E('Nhóm nhạc không hợp lệ.');
+  if (one('SELECT 1 FROM music_tracks WHERE file_id=? AND coalesce(deleted,0)=0', f.id)) throw new E('Tệp này đã là một bài nhạc.');
+  const title = sanitizeTitle(d.title) || titleFromFilename(f.name);
+  const artist = sanitizeTitle(d.artist || '');
+  const source = sanitizeTitle(d.source || '');
+  const license_url = urlOk(d.license_url || '');
+  const grp = GROUPS[String(d.grp || '')] ? String(d.grp) : 'focus';
   let season_id = null;
   if (grp === 'season') { season_id = String(d.season_id || ''); if (!one('SELECT 1 FROM music_seasons WHERE id=?', season_id)) throw new E('Hãy chọn một mùa cho nhóm Theo mùa.'); }
-  const pos = (one('SELECT coalesce(max(pos),-1) m FROM music_tracks')?.m ?? -1) + 1;
+  const durRaw = Number(d.duration_sec);
+  const duration_sec = Number.isFinite(durRaw) && durRaw >= 0 && durRaw <= 86400 ? Math.round(durRaw) : null;
+  const pos = (one('SELECT coalesce(max(pos),-1) m FROM music_tracks WHERE coalesce(deleted,0)=0')?.m ?? -1) + 1;
   const id = uid();
-  run('INSERT INTO music_tracks(id,file_id,title,artist,grp,season_id,source,license_url,pos,hidden,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, f.id, title, artist, grp, season_id, source, license_url, pos, 0, now());
-  return { id };
+  run('INSERT INTO music_tracks(id,file_id,title,artist,grp,season_id,source,license_url,pos,hidden,duration_sec,deleted,created) VALUES(?,?,?,?,?,?,?,?,?,0,?,0,?)', id, f.id, title, artist, grp, season_id, source, license_url, pos, duration_sec, now());
+  return { id, title, size: Number(f.size || 0), duration_sec, file_id: f.id };
+}
+export function renameTrack(u, d) {
+  if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới đổi tên nhạc được.', 403);
+  const t = one('SELECT * FROM music_tracks WHERE id=? AND coalesce(deleted,0)=0', String(d?.id || ''));
+  if (!t) throw new E('Không tìm thấy bài nhạc.', 404);
+  const title = sanitizeTitle(d?.title);
+  if (!title) throw new E('Tên bài không được để trống.');
+  run('UPDATE music_tracks SET title=? WHERE id=?', title, t.id);
+  return { id: t.id, title };
 }
 export function deleteTrack(u, id) {
   if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới xóa nhạc được.', 403);
-  const t = one('SELECT * FROM music_tracks WHERE id=?', String(id || ''));
-  if (!t) throw new E('Không tìm thấy bài nhạc.');
-  run('DELETE FROM music_tracks WHERE id=?', t.id);
-  run('UPDATE files SET deleted=1 WHERE id=?', t.file_id);
-  try { unlinkSync(join(FILES, t.file_id)); } catch { /* tệp đã mất thì thôi */ }
-  return { ok: true };
+  const t = one('SELECT * FROM music_tracks WHERE id=? AND coalesce(deleted,0)=0', String(id || ''));
+  if (!t) throw new E('Không tìm thấy bài nhạc.', 404);
+  // Xóa mềm để hỗ trợ Hoàn tác ngay trên giao diện; tệp sẽ được dọn khi quá hạn 7 ngày
+  run('UPDATE music_tracks SET deleted=? WHERE id=?', now(), t.id);
+  // Dọn các bài đã xóa quá 7 ngày
+  const cutoff = now() - 7 * 86400_000;
+  for (const old of all('SELECT id, file_id FROM music_tracks WHERE deleted > 0 AND deleted < ?', cutoff)) {
+    run('DELETE FROM music_tracks WHERE id=?', old.id);
+    run('UPDATE files SET deleted=1 WHERE id=?', old.file_id);
+    try { unlinkSync(join(FILES, old.file_id)); } catch { }
+  }
+  return { ok: true, id: t.id, title: t.title };
+}
+export function restoreTrack(u, id) {
+  if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới khôi phục nhạc được.', 403);
+  const t = one('SELECT * FROM music_tracks WHERE id=? AND deleted > 0', String(id || ''));
+  if (!t) throw new E('Không tìm thấy bài nhạc để hoàn tác.', 404);
+  run('UPDATE music_tracks SET deleted=0 WHERE id=?', t.id);
+  return { ok: true, id: t.id, title: t.title };
 }
 export function toggleTrack(u, id, hidden) {
   if (u.role !== 'admin') throw new E('Chỉ quản trị viên mới đổi được.', 403);

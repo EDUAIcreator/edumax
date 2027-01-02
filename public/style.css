@@ -1845,3 +1845,24 @@ html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
 .stu-me-lbl{font-size:9px;line-height:1.1;letter-spacing:.02em;color:#fde68a}
 .stu-me-sbd{font-family:Consolas,monospace;font-size:12px;font-weight:800;color:#fff}
 @media(max-width:480px){.stu-exam-hero{padding:14px}.stu-map-stage{padding:6px}.stu-map-grid{gap:4px}.stu-desk{padding:3px}.stu-seat{min-height:30px;font-size:9.5px}.stu-me-lbl{font-size:8px}.stu-me-sbd{font-size:10.5px}}
+/* --- Đăng nhạc nền rút gọn (1 ô kéo thả + tiến độ + đổi tên + hoàn tác) --- */
+.mu-drop{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:24px 16px;border:2px dashed var(--line);border-radius:12px;background:var(--bg);text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.mu-drop:hover,.mu-drop.on{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 8%,var(--bg))}
+.mu-drop b{font-size:15px}
+.mu-queue{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.mu-q-item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+.mu-q-item.is-err{border-color:#dc2626;background:color-mix(in srgb,#dc2626 6%,var(--card))}
+.mu-q-name{word-break:break-word}
+.mu-q-err{margin-top:6px;font-size:13px;color:#b91c1c;font-weight:600}
+[data-dark="1"] .mu-q-err{color:#fca5a5}
+.mu-prog{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:8px}
+.mu-prog>div{height:100%;background:var(--pri);transition:width .15s}
+.mu-list{display:flex;flex-direction:column;gap:8px}
+.mu-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.mu-row-main{display:flex;flex-direction:column;gap:2px;min-width:160px;flex:1}
+.mu-title-btn{background:none;border:0;padding:0;margin:0;text-align:left;font:inherit;font-weight:700;color:var(--fg);cursor:pointer;word-break:break-word}
+.mu-title-btn:hover{color:var(--pri);text-decoration:underline}
+.mu-rename-in{width:100%;max-width:320px;min-height:34px;padding:4px 8px;font-size:14px}
+.mu-row-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mu-audio{width:200px;max-width:100%;height:34px}
+@media(max-width:480px){.mu-row-acts{width:100%}.mu-audio{flex:1;min-width:150px}}

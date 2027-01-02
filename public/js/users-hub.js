@@ -11,7 +11,7 @@ import { $, api, html, put, modal, toast, dt, confirm, opts, grades, tag, empty,
 import { avatarHtml } from './avatar.js';
 import { slipsHtml } from './slips.mjs';
 import { renderPermsTab, openCleanupMergeModal } from './rbac-ui.js';
-import { musicAdminCard, musicAdminActions } from './music.js';
+import { musicAdminCard, bindMusicAdmin } from './music.js';
 import { openUsersImportModal } from './users-import.js';
 
 const COL_KEY = 'edumax-users-cols-v1';
@@ -302,24 +302,24 @@ export async function usersHubPage(m) {
     `;
   };
 
-  const openSystemSettingsModal = () => {
-    modal({
+  const openSystemSettingsModal = async () => {
+    const freshMU = st.me?.role === 'admin' ? await api('musicList').catch(() => MU) : null;
+    const dlg = modal({
       title: 'Cài đặt hệ thống — Nhạc nền & Sao lưu',
       wide: true,
       cancel: 'Đóng',
       ok: null,
       body: html`
-        ${musicAdminCard(MU)}
+        ${musicAdminCard(freshMU)}
         <div class="card mt">
           <div class="row sp"><h2>Sao lưu dữ liệu</h2><button type="button" class="btn" id="sysBkBtn">Sao lưu ngay</button></div>
-          <p class="mut sm">Tự động sao lưu mỗi ngày, giữ 7 bản gần nhất.</p>
+          <p class="mut sm">Tự động sao lưu mỗi ngày, giữ 7 bản gần nhất (gồm cả tệp nhạc nền).</p>
           ${B.length ? html`<ul class="list">${B.map(b => html`<li><div class="grow"><b>${b.name}</b><span class="sub">${b.created ? dt(b.created) : ''}</span></div></li>`)}</ul>` : html`<p class="mut">Chưa có bản sao lưu nào.</p>`}
         </div>
       `,
     });
-    setTimeout(() => {
-      document.getElementById('sysBkBtn')?.addEventListener('click', async () => { await api('backupNow'); toast('Đã sao lưu.'); reload(); });
-    }, 30);
+    bindMusicAdmin(dlg, freshMU);
+    $('#sysBkBtn', dlg)?.addEventListener('click', async () => { await api('backupNow'); toast('Đã sao lưu.'); reload(); });
   };
 
   const draw = () => {
@@ -684,6 +684,6 @@ export async function usersHubPage(m) {
   await fetchList();
   return {
     bk: async () => { await api('backupNow'); toast('Đã sao lưu.'); reload(); },
-    ...musicAdminActions(),
+    sysSettings: () => openSystemSettingsModal(),
   };
 }
