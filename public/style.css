@@ -16,6 +16,8 @@ h1{font-size:28px;line-height:1.25;margin:0;letter-spacing:-.015em;overflow-wrap
  * music.js đặt); chế độ im lặng mục 7 vẫn ẩn nút bằng [hidden]. */
 .side>.nav{flex:1 1 auto;min-height:0;overflow-y:auto}
 .side>.brand,.side>.find,.side>.stk-chip-slot,.side>.me{flex:none}
+.stk-chip-slot:empty{display:none}
+main#main:focus{outline:none}
 /* --- Khối thương hiệu đầu menu trái (27/12) --- */
 .brand{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:82px;padding:14px;border-radius:18px;overflow:hidden;isolation:isolate;text-decoration:none;background:linear-gradient(135deg,color-mix(in srgb,var(--ps) 55%,#fff) 0%,var(--ps) 60%,color-mix(in srgb,var(--ps) 80%,#fff) 100%);border:1px solid color-mix(in srgb,var(--p) 25%,transparent)}
 .brand-logo{position:relative;width:52px;height:52px;padding:4px;border-radius:16px;background:#fff;object-fit:contain;flex:none;box-shadow:0 4px 12px rgb(11 79 168 / .16);transition:transform .25s ease}

@@ -24,7 +24,7 @@ const BLOSSOM_SVG = `<svg class="tet-blossom" viewBox="0 0 28 28" aria-hidden="t
 
 export function mountTetBanner(host, { isTet, onToggleTet }) {
   if (!host || location.hash.startsWith('#/lam-bai/')) return;
-  try { if (sessionStorage.getItem('edumax-tet-hide') === '1') return; } catch { }
+  try { if (localStorage.getItem('edumax-tet-hide-v2') === '1') return; } catch { }
   const days = tetDaysLeft();
   if (days === null) return;
   let bar = $('.tet-bar', host);
@@ -39,7 +39,7 @@ export function mountTetBanner(host, { isTet, onToggleTet }) {
     const b = e.target.closest('[data-tet]');
     if (!b) return;
     if (b.dataset.tet === 'close') {
-      try { sessionStorage.setItem('edumax-tet-hide', '1'); } catch { }
+      try { localStorage.setItem('edumax-tet-hide-v2', '1'); } catch { }
       bar.remove();
     } else if (b.dataset.tet === 'toggle') {
       onToggleTet?.();

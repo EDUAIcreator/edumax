@@ -26,10 +26,20 @@ import { renderMinigamesShowcase } from './minigames.js';
 const GO = h => location.hash = h;
 
 /* Banner tin tức / sự kiện trên trang Hôm nay (mặc định ảnh Chúc mừng năm mới 2027, GV/Admin sửa trực tiếp). */
+const BANNER_HIDE_KEY = 'edumax-home-banner-hide';
+const isBannerDismissed = () => { try { return localStorage.getItem(BANNER_HIDE_KEY) === '1'; } catch { return false; } };
+const greetDisplayName = full => {
+  const s = String(full || '').trim();
+  if (!s) return '';
+  if (/^(quản trị viên|giáo viên|admin)$/i.test(s)) return s;
+  const last = s.split(/\s+/).at(-1) || s;
+  return /^(viên|admin)$/i.test(last) ? s : last;
+};
 const canEditBanner = () => st.me && (st.me.role === 'admin' || st.me.role === 'teacher');
 function homeBannerHtml(bn) {
   if (!bn) return '';
   const editable = canEditBanner();
+  if (isBannerDismissed()) return '';
   if (!bn.visible) {
     if (!editable) return '';
     return html`<div class="home-banner-hidden"><span>${t('daily.banner_hidden')}</span><button type="button" class="btn min" data-a="editBanner">${t('daily.banner_edit')}</button></div>`;
@@ -40,7 +50,10 @@ function homeBannerHtml(bn) {
   return html`<section class="home-banner" aria-label="${t('daily.banner_aria')}">
     <div class="home-banner-media">
       ${safeLink ? html`<a href="${safeLink}" ${isExt ? 'target="_blank" rel="noopener noreferrer"' : ''}>${imgTag}</a>` : imgTag}
-      ${editable ? html`<button type="button" class="btn min home-banner-edit" data-a="editBanner">${ic('edit')}${t('daily.banner_edit')}</button>` : ''}
+      <div class="home-banner-edit row" style="gap:6px">
+        ${editable ? html`<button type="button" class="btn min" data-a="editBanner">${ic('edit')}${t('daily.banner_edit')}</button>` : ''}
+        <button type="button" class="btn min" data-a="dismissBanner" title="Đóng banner này" aria-label="Đóng banner">✕</button>
+      </div>
     </div>
     ${(bn.title || bn.body || safeLink) ? html`<div class="home-banner-cap">
       <div class="grow">
@@ -185,7 +198,7 @@ export async function today(m, _a, qs) {
     put(m, html`${todayStyledTitle(tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`);
     return { retry: () => reload() };
   }
-  const first = st.me?.name?.split(' ').at(-1) || '';
+  const first = greetDisplayName(st.me?.name);
   const hour = new Date(Date.now() + 7 * 36e5).getUTCHours();
   const greet = hour < 11 ? tStr('daily.greet_morning') : hour < 13 ? tStr('daily.greet_noon') : hour < 18 ? tStr('daily.greet_afternoon') : tStr('daily.greet_evening');
   const examLine = d.exam ? (d.exam.daysLeft === 0 ? tStr('daily.today_is_exam') : tStr('daily.days_to_exam', { days: d.exam.daysLeft, suffix: d.exam.official ? '' : tStr('daily.tentative_paren') })) : '';
@@ -205,8 +218,8 @@ export async function today(m, _a, qs) {
       ${renderAssignedVibrant(d.assigned)}
       ${renderExploreGrid()}
       ${renderNewsEventsShowcase(hub.H.news, hub.H.events)}
-      ${renderPeachShowcaseCard(hub.H.peaches)}
-      ${renderMinigamesShowcase(hub.H.minigames)}
+      ${(hub.H.peaches || []).some(p => p.state === 'open') ? renderPeachShowcaseCard(hub.H.peaches) : ''}
+      ${(hub.H.minigames || []).length ? renderMinigamesShowcase(hub.H.minigames) : ''}
       ${renderClassPodium(d)}
       ${renderHonorStrip(hub.H.news)}
       ${homeBannerHtml(bn)}
@@ -233,6 +246,7 @@ export async function today(m, _a, qs) {
     ...hub.handlers,
     stop: () => { stopFx?.(); },
     toggleCalm: () => { toggleCalmMode(); render(); },
+    dismissBanner: () => { try { localStorage.setItem(BANNER_HIDE_KEY, '1'); } catch { } render(); },
     retry: () => reload(),
     hideStreak: async () => { await api('setPrefs', { ...st.me.prefs, hideStreak: true }); st.me.prefs.hideStreak = true; reload(); },
     showStreak: async () => { await api('setPrefs', { ...st.me.prefs, hideStreak: false }); st.me.prefs.hideStreak = false; reload(); },
@@ -333,8 +347,8 @@ export async function teacherToday(m, _a, qs) {
       : html`
     ${renderTeacherHero(d, subLine)}
     ${todayTabsBar(tab, hub.H.sum)}
-    ${renderPeachShowcaseCard(hub.H.peaches)}
-    ${renderMinigamesShowcase(hub.H.minigames)}
+    ${(hub.H.peaches || []).some(p => p.state === 'open') ? renderPeachShowcaseCard(hub.H.peaches) : ''}
+    ${(hub.H.minigames || []).length ? renderMinigamesShowcase(hub.H.minigames) : ''}
     ${homeBannerHtml(bn)}
     <div class="today-grid"><div class="span-l">
       ${renderUpcomingExamsCard(hub.H.sum, true)}
@@ -352,9 +366,13 @@ export async function teacherToday(m, _a, qs) {
         ${d.pending.length || d.pendingUsers ? html`${d.pending.length ? html`<ul class="list">${d.pending.map(p => html`<li><div class="grow"><b lang="vi" data-user-content>${p.name}</b><span class="sub">${t('daily.join_class', { class: esc(p.class_name) })}</span></div><a class="btn min" href="#/lop-hoc/${p.class_id}?tab=hs">${t('daily.approve_btn')}</a></li>`)}</ul>` : ''}${d.pendingUsers ? html`<p class="note warn"><a href="#/nguoi-dung">${t('daily.pending_accounts', { n: d.pendingUsers, count: d.pendingUsers })}</a></p>` : ''}` : html`<p class="mut">${t('daily.no_pending_students')}</p>`}
       </div>
     </div><div class="span-r">
-      <div class="card"><h2>${t('daily.absent_title')}</h2>
-        ${d.absent.length ? html`<ul class="list">${d.absent.slice(0, 10).map(a => html`<li><div class="grow"><b lang="vi" data-user-content>${a.name}</b><span class="sub"><span lang="vi" data-user-content>${a.class_name}</span>${a.last ? t('daily.last_studied', { date: fmtD(a.last) }) : t('daily.never_studied')}</span></div><b>${t('daily.absent_days', { days: a.days })}</b></li>`)}</ul>${d.absent.length > 10 ? html`<p class="mut sm">${t('daily.more_absent', { n: d.absent.length - 10 })}</p>` : ''}` : html`<p class="mut">${t('daily.no_absent')}</p>`}
+      <div class="card"><h2>Vắng học gần đây (${(d.absent || []).length})</h2>
+        ${d.absent.length ? html`<ul class="list">${d.absent.slice(0, 10).map(a => html`<li><div class="grow"><a href="#/lop-hoc/${a.class_id}?tab=hocsinh" lang="vi" data-user-content><b>${a.name}</b></a><span class="sub"><span lang="vi" data-user-content>${a.class_name}</span>${a.last ? t('daily.last_studied', { date: fmtD(a.last) }) : ''}</span></div><b>${t('daily.absent_days', { days: a.days })}</b></li>`)}</ul>${d.absent.length > 10 ? html`<p class="mut sm">${t('daily.more_absent', { n: d.absent.length - 10 })}</p>` : ''}` : html`<p class="mut">${t('daily.no_absent')}</p>`}
       </div>
+      ${(d.neverLoggedIn || []).length ? html`<div class="card"><h2>Chưa từng đăng nhập (${d.neverLoggedIn.length})</h2>
+        <ul class="list">${d.neverLoggedIn.slice(0, 10).map(a => html`<li><div class="grow"><a href="#/lop-hoc/${a.class_id}?tab=hocsinh" lang="vi" data-user-content><b>${a.name}</b></a><span class="sub" lang="vi" data-user-content>${a.class_name}</span></div><span class="tag">Chưa vào web</span></li>`)}</ul>
+        ${d.neverLoggedIn.length > 10 ? html`<p class="mut sm">Còn ${d.neverLoggedIn.length - 10} em chưa từng đăng nhập — <a href="#/nguoi-dung">xem toàn bộ ở trang Người dùng →</a></p>` : ''}
+      </div>` : ''}
       ${d.isAdmin ? html`<div class="card"><h2>${t('daily.exam_date_title')}</h2><p class="mut">${t('daily.exam_date_label')} ${d.exam.date ? fmtD(d.exam.date) + (d.exam.official ? tStr('daily.official_paren') : tStr('daily.tentative_paren')) : tStr('daily.not_entered')}.</p>
       <div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">
         <label class="f" style="min-width:180px"><span>${t('daily.exam_date_field')}</span><input type="date" data-change="examDateCh" value="${edDate}"></label>
@@ -377,6 +395,7 @@ export async function teacherToday(m, _a, qs) {
     ...hub.handlers,
     stop: () => { stopFx?.(); },
     toggleCalm: () => { toggleCalmMode(); render(); },
+    dismissBanner: () => { try { localStorage.setItem(BANNER_HIDE_KEY, '1'); } catch { } render(); },
     retry: async () => { await load(); await hub.loadSummary(); render(); },
     editBanner: () => openBannerEditor(bn, saved => { bn = saved; render(); }),
     examDateCh: el => { edDate = el.value; },
