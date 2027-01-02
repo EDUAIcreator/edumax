@@ -2758,7 +2758,7 @@ export function seatPositionInfo(seatNo, rowsN = 6, spd = 2, doorPos = 'right') 
   return { day, ban, side, direction };
 }
 
-export function studentExamOverview(u) {
+export function studentExamOverview(u, { recordView = true } = {}) {
   if (u.role !== 'student') return { server_now: now(), terms: [] };
   const tNow = now();
   const myTerms = all(`SELECT t.id, t.title, t.school_year, t.start_date, t.end_date, t.updated,
@@ -2768,6 +2768,17 @@ export function studentExamOverview(u) {
     LEFT JOIN classes c ON c.id=ts.class_id
     WHERE t.status='published'
     ORDER BY t.start_date ASC, t.created DESC`, u.id);
+
+  // Mục E3: Ghi nhận học sinh đã xem lịch thi (không ghi khi giáo viên "Xem như học sinh")
+  if (recordView && myTerms.length) {
+    try {
+      for (const t of myTerms) {
+        run(`INSERT INTO exam_student_views(term_id,user_id,first_seen_at,last_seen_at,seen_sbd) VALUES(?,?,?,?,?)
+             ON CONFLICT(term_id,user_id) DO UPDATE SET last_seen_at=excluded.last_seen_at, seen_sbd=excluded.seen_sbd`,
+          t.id, u.id, tNow, tNow, t.sbd || '');
+      }
+    } catch { }
+  }
 
   const loadSeat = (termId, sessionId) => one(`SELECT rs.seat_no, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats, r.broken_desks, r.door_pos, r.desk_pos
     FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
@@ -2946,4 +2957,126 @@ export function upcomingExamSessionsForUser(u, daysAhead = 14) {
     });
   }
   return out;
+}
+
+
+/* ---------- Đợt 2 (Mục D3, E3, G1, G3): Theo dõi học sinh đã xem, Bảng Sẵn sàng & Xem như học sinh ---------- */
+run(`CREATE TABLE IF NOT EXISTS exam_student_views(
+  term_id TEXT NOT NULL REFERENCES exam_terms(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  first_seen_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  seen_sbd TEXT DEFAULT '',
+  PRIMARY KEY(term_id, user_id)
+)`);
+
+export function examReadinessSummary(u, d = {}) {
+  const term = termOf(u, d.term_id);
+  const stus = all(`SELECT ts.user_id, ts.class_id, ts.sbd, u.name, u.username, u.dob, c.name class_name, c.grade
+    FROM exam_term_students ts
+    JOIN users u ON u.id=ts.user_id
+    LEFT JOIN classes c ON c.id=ts.class_id
+    WHERE ts.term_id=? AND ts.removed=0`, term.id);
+  stus.sort((a, b) => compareViName(a.name, b.name));
+
+  const sessions = all('SELECT * FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date ASC, start_time ASC', term.id);
+  const seats = all(`SELECT rs.user_id, rs.session_id, rs.seat_no, r.name room_name, r.location, r.rows_n, r.seats_per_desk, r.door_pos
+    FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
+    WHERE rs.term_id=?`, term.id);
+  const views = new Map(all('SELECT user_id, last_seen_at, seen_sbd FROM exam_student_views WHERE term_id=?', term.id).map(v => [v.user_id, v]));
+
+  const seatByUid = new Map();
+  for (const s of seats) {
+    if (!seatByUid.has(s.user_id) || s.session_id !== '') seatByUid.set(s.user_id, s);
+  }
+
+  const byClass = new Map();
+  const slips = [];
+  for (const st of stus) {
+    const cid = st.class_id || '__none__';
+    const cname = st.class_name || 'Khác';
+    if (!byClass.has(cid)) {
+      const clsSess = sessions.filter(s => sessionAppliesTo(s, { class_id: st.class_id, grade: st.grade }));
+      const oddSess = clsSess.filter(s => isStudentOddTime(s.start_time) || isStudentOddTime(s.arrive_time));
+      byClass.set(cid, {
+        class_id: st.class_id || '',
+        class_name: cname,
+        total: 0,
+        has_sbd: 0,
+        has_room: 0,
+        has_seat: 0,
+        has_location: 0,
+        session_count: clsSess.length,
+        odd_time_count: oddSess.length,
+        seen_count: 0,
+        unseen_students: [],
+      });
+    }
+    const g = byClass.get(cid);
+    const seat = seatByUid.get(st.user_id);
+    const v = views.get(st.user_id);
+    g.total++;
+    if (st.sbd) g.has_sbd++;
+    if (seat?.room_name) g.has_room++;
+    if (seat?.seat_no != null) g.has_seat++;
+    if (seat?.location) g.has_location++;
+    if (v) g.seen_count++;
+    else g.unseen_students.push({ id: st.user_id, name: st.name, username: st.username, sbd: st.sbd || '' });
+
+    const pos = seat?.seat_no != null ? seatPositionInfo(seat.seat_no, seat.rows_n || 6, seat.seats_per_desk || 2, seat.door_pos || 'right') : { day: null, ban: null, side: '', direction: '' };
+    const clsSess = sessions.filter(s => sessionAppliesTo(s, { class_id: st.class_id, grade: st.grade }));
+    const firstS = clsSess[0] || null;
+    const odd = firstS ? (isStudentOddTime(firstS.start_time) || isStudentOddTime(firstS.arrive_time)) : false;
+    slips.push({
+      user_id: st.user_id,
+      name: st.name,
+      username: st.username,
+      dob: st.dob || '',
+      class_id: st.class_id || '',
+      class_name: cname,
+      sbd: st.sbd || '',
+      room_name: seat?.room_name || '',
+      location: seat?.location || '',
+      seat_no: seat?.seat_no ?? null,
+      ...pos,
+      subject_name: firstS?.subject_name || '',
+      exam_date: firstS?.exam_date || '',
+      start_time: odd ? '' : (firstS?.start_time || ''),
+      arrive_time: odd ? '' : (firstS?.arrive_time || ''),
+      time_pending: odd,
+      duration_min: firstS?.duration_min || 45,
+      seen_at: v?.last_seen_at || null,
+    });
+  }
+
+  const classes = [...byClass.values()].sort((a, b) => a.class_name.localeCompare(b.class_name, 'vi'));
+  const totalSeen = classes.reduce((a, c) => a + c.seen_count, 0);
+  return {
+    term: { id: term.id, title: term.title, school_year: term.school_year, status: term.status, updated: term.updated },
+    total_students: stus.length,
+    total_seen: totalSeen,
+    total_unseen: Math.max(0, stus.length - totalSeen),
+    classes,
+    slips,
+  };
+}
+
+/** Mục G3: Giáo viên "Xem như học sinh" — chọn 1 em để xem đúng màn hình em đó sẽ thấy (chỉ đọc, không ghi đã xem, không lộ mã đề). */
+export function studentExamPreviewForTeacher(u, d = {}) {
+  const term = termOf(u, d.term_id);
+  const stuId = String(d.user_id || '').trim();
+  const inTerm = one('SELECT 1 FROM exam_term_students WHERE term_id=? AND user_id=? AND removed=0', term.id, stuId);
+  if (!inTerm) throw new E('Học sinh này không nằm trong đợt thi.', 404);
+  const stu = one('SELECT id, name, username, dob, role FROM users WHERE id=?', stuId);
+  if (!stu) throw new E('Không tìm thấy học sinh.', 404);
+  const ov = studentExamOverview({ ...stu, role: 'student' }, { recordView: false });
+  const myTerm = (ov.terms || []).find(t => t.id === term.id) || null;
+  return {
+    server_now: ov.server_now,
+    student_name: stu.name,
+    student_dob: stu.dob || '',
+    term_status: term.status,
+    term: myTerm,
+    note: term.status !== 'published' ? 'Đợt thi đang ở trạng thái Nháp — học sinh chỉ thấy sau khi Công bố.' : '',
+  };
 }

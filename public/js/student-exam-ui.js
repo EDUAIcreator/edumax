@@ -4,11 +4,29 @@
 // - Sơ đồ 4x6x2 khớp 100% với giáo viên & Excel: Bảng trên giữa, Bàn giám thị trái, Cửa phải, Dãy 1 phía cửa.
 // - Ghế học sinh tô nổi "EM NGỒI ĐÂY" + SBD; ghế khác xám, KHÔNG hiện tên hay SBD bạn khác.
 // - Lưu đệm offline vào localStorage để mất mạng vẫn xem lại được kèm giờ cập nhật.
-import { $, html, modal, toast, tag, save } from './core.js';
+import { $, api, esc, html, modal, toast, tag, save } from './core.js';
 
 const OFFLINE_KEY = 'edumax-my-exam-cache-v1';
 const SEEN_CHANGE_KEY = 'edumax-exam-change-seen-v1';
+const SLIP_SAVED_KEY = 'edumax-slip-saved-v1';
 const VN_WD = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+
+export function markSlipSaved(termId) {
+  if (!termId) return;
+  try {
+    const m = JSON.parse(localStorage.getItem(SLIP_SAVED_KEY) || '{}');
+    m[termId] = Date.now();
+    localStorage.setItem(SLIP_SAVED_KEY, JSON.stringify(m));
+  } catch { }
+}
+export function isSlipOutdated(termId, termUpdatedMs) {
+  if (!termId || !termUpdatedMs) return false;
+  try {
+    const m = JSON.parse(localStorage.getItem(SLIP_SAVED_KEY) || '{}');
+    const savedAt = Number(m[termId] || 0);
+    return savedAt > 0 && savedAt < Number(termUpdatedMs);
+  } catch { return false; }
+}
 
 export function fmtExamDateFull(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return String(iso || 'Thầy/cô sẽ cập nhật');
@@ -240,6 +258,7 @@ export function downloadStudentSlipPng(ev) {
 
   cv.toBlob(blob => {
     if (blob) save(`Phieu-du-thi-${ev.sbd || 'EduMax'}.png`, blob, 'image/png');
+    markSlipSaved(ev.term_id);
     toast('Đã lưu Phiếu dự thi (ảnh PNG).');
   }, 'image/png');
 }
@@ -252,6 +271,7 @@ export function renderStudentUpcomingHero(list) {
   const cd = !primary.time_pending ? fmtCountdown(primary.start_ms, primary.server_now) : '';
   const sbdDigitsAria = primary.sbd ? primary.sbd.split('').join(' ') : 'chưa có';
   const showSbdChanged = primary.prev_sbd && primary.sbd && primary.prev_sbd !== primary.sbd && !isSbdChangeSeen(primary.term_id, primary.sbd);
+  const showSlipOld = isSlipOutdated(primary.term_id, primary.updated);
 
   const posText = primary.seat_no != null
     ? `Phòng ${primary.room_name || '—'} · Dãy ${primary.day} · Bàn ${primary.ban} · ${primary.side}`
@@ -277,6 +297,12 @@ export function renderStudentUpcomingHero(list) {
         <div class="note warn row sp wrap mt" id="stuSbdChgNote" style="gap:8px;margin-bottom:8px">
           <span><b>SBD của em đã đổi:</b> ${primary.prev_sbd} thành <b>${primary.sbd}</b></span>
           <button type="button" class="btn min pri" data-se-seen="${primary.term_id}" data-se-sbd="${primary.sbd}">Em đã xem</button>
+        </div>
+      ` : ''}
+      ${showSlipOld ? html`
+        <div class="note warn row sp wrap mt" id="stuSlipOldNote" style="gap:8px;margin-bottom:8px">
+          <span><b>Phiếu dự thi đã lưu trước đó đã cũ</b> (thông tin thi vừa được cập nhật), hãy lưu lại!</span>
+          <button type="button" class="btn min pri" data-se-slip="0">Lưu lại phiếu mới</button>
         </div>
       ` : ''}
 
@@ -316,11 +342,220 @@ export function bindStudentUpcomingHero(root, list) {
   }));
   root.querySelectorAll('[data-se-slip]').forEach(b => b.addEventListener('click', () => {
     const ev = list[Number(b.dataset.seSlip)];
-    if (ev) downloadStudentSlipPng(ev);
+    if (ev) {
+      downloadStudentSlipPng(ev);
+      document.getElementById('stuSlipOldNote')?.remove();
+    }
   }));
   root.querySelectorAll('[data-se-seen]').forEach(b => b.addEventListener('click', () => {
     markSbdChangeSeen(b.dataset.seSeen, b.dataset.seSbd);
     document.getElementById('stuSbdChgNote')?.remove();
     toast('Đã ghi nhận em đã xem SBD mới.');
   }));
+}
+
+/** Mục D3: Giáo viên in Phiếu dự thi cả lớp — đúng 4 phiếu / 1 trang A4, có đường cắt nét đứt, KHÔNG lộ mã đề. */
+export function printClassExamSlipsA4(term, slips, classIdFilter = '') {
+  const list = classIdFilter ? slips.filter(s => String(s.class_id || '') === String(classIdFilter)) : slips;
+  if (!list.length) { toast('Không có học sinh nào để in phiếu.', true); return false; }
+  const w = window.open('', '_blank');
+  if (!w) { toast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép popup rồi thử lại.', true); return false; }
+
+  const pages = [];
+  for (let i = 0; i < list.length; i += 4) pages.push(list.slice(i, i + 4));
+  const updatedStr = fmtUpdatedVn(term.updated || Date.now());
+
+  const slipHtml = s => {
+    const dob = s.dob ? String(s.dob).split('-').reverse().join('/') : '—';
+    const timeStr = s.time_pending
+      ? 'Giờ thi đang được xác nhận'
+      : (s.start_time ? `${s.start_time} (${s.duration_min || 45} phút) · Có mặt ${s.arrive_time || s.start_time}` : 'Thầy/cô sẽ cập nhật');
+    const posStr = s.seat_no != null
+      ? `Ghế #${s.seat_no} · Dãy ${s.day} · Bàn ${s.ban} · ${s.side}`
+      : 'Chưa xếp chỗ ngồi';
+    return `<div class="slip">
+      <div class="slip-hd">
+        <div class="slip-brand">PHIẾU DỰ THI — EDUMAX</div>
+        <div class="slip-term">${esc(term.title || '')}</div>
+      </div>
+      <div class="slip-sbd-box">
+        <div class="slip-sbd-lbl">SỐ BÁO DANH</div>
+        <div class="slip-sbd-val">${esc(s.sbd || 'CHƯA CẤP')}</div>
+      </div>
+      <table class="slip-tbl">
+        <tr><td>Họ và tên:</td><td><b>${esc(s.name || '')}</b></td></tr>
+        <tr><td>Lớp / Ngày sinh:</td><td><b>${esc(s.class_name || '—')}</b> · ${esc(dob)}</td></tr>
+        <tr><td>Môn thi:</td><td><b>${esc(s.subject_name || 'Thầy/cô sẽ cập nhật')}</b></td></tr>
+        <tr><td>Ngày thi:</td><td>${esc(s.exam_date ? fmtExamDateFull(s.exam_date) : 'Thầy/cô sẽ cập nhật')}</td></tr>
+        <tr><td>Giờ thi:</td><td>${esc(timeStr)}</td></tr>
+        <tr><td>Phòng thi:</td><td><b>${esc(s.room_name || 'Chưa xếp phòng')}</b>${s.location ? ` (${esc(s.location)})` : ''}</td></tr>
+        <tr><td>Chỗ ngồi:</td><td><b>${esc(posStr)}</b></td></tr>
+      </table>
+      ${s.direction ? `<div class="slip-dir">${esc(s.direction)}</div>` : ''}
+      <div class="slip-ft">Cập nhật lúc ${esc(updatedStr)} · edumax.id.vn · Giữ phiếu khi vào phòng thi</div>
+    </div>`;
+  };
+
+  w.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Phiếu dự thi — ${esc(term.title || 'EduMax')}</title>
+  <style>
+    @page { size: A4 portrait; margin: 8mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, "Segoe UI", sans-serif; color: #0f172a; background: #fff; }
+    .no-print { padding: 10px 16px; background: #eff6ff; border-bottom: 1px solid #bfdbfe; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .no-print button { padding: 8px 16px; border: 0; border-radius: 8px; background: #1D4E89; color: #fff; font-weight: 700; cursor: pointer; }
+    .page { width: 194mm; height: 280mm; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 0; page-break-after: always; margin: 0 auto; }
+    .page:last-child { page-break-after: auto; }
+    .slip { border: 1.5px dashed #64748b; padding: 6mm 6.5mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
+    .slip-hd { border-bottom: 2px solid #1D4E89; padding-bottom: 4px; margin-bottom: 6px; }
+    .slip-brand { font-size: 11px; font-weight: 800; color: #1D4E89; letter-spacing: .04em; }
+    .slip-term { font-size: 12px; font-weight: 700; margin-top: 2px; }
+    .slip-sbd-box { background: #f1f5f9; border: 1.5px solid #1D4E89; border-radius: 6px; padding: 6px 10px; text-align: center; margin-bottom: 6px; }
+    .slip-sbd-lbl { font-size: 10px; font-weight: 700; color: #475569; letter-spacing: .08em; }
+    .slip-sbd-val { font-family: Consolas, "Courier New", monospace; font-size: 28px; font-weight: 900; letter-spacing: .08em; line-height: 1.15; }
+    .slip-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; line-height: 1.4; }
+    .slip-tbl td { padding: 2px 3px; vertical-align: top; }
+    .slip-tbl td:first-child { width: 34%; color: #475569; white-space: nowrap; }
+    .slip-dir { margin-top: 4px; padding: 4px 6px; background: #eff6ff; border-left: 3px solid #1D4E89; font-size: 10.5px; color: #1e3a8a; }
+    .slip-ft { margin-top: 6px; padding-top: 4px; border-top: 1px solid #cbd5e1; font-size: 9.5px; color: #64748b; text-align: center; }
+    @media print { .no-print { display: none; } }
+  </style></head><body>
+  <div class="no-print">
+    <span><b>In phiếu dự thi (${list.length} em · ${pages.length} trang A4, 4 phiếu/trang)</b> — Cắt theo đường nét đứt.</span>
+    <button onclick="window.print()">In ngay (Ctrl+P)</button>
+  </div>
+  ${pages.map(pg => `<div class="page">${pg.map(slipHtml).join('')}</div>`).join('')}
+  </body></html>`);
+  w.document.close();
+  return true;
+}
+
+/** Mục G1 + E3 + G3 + D3: Bảng "Sẵn sàng cho học sinh xem", lọc em chưa xem, in 4 phiếu/A4 và "Xem như học sinh". */
+export async function openExamReadinessModal(termId) {
+  if (!termId) { toast('Hãy chọn một đợt thi trước.', true); return; }
+  let data;
+  try {
+    data = await api('examReadinessSummary', { term_id: termId });
+  } catch (e) {
+    toast(e.message || 'Không tải được bảng sẵn sàng.', true);
+    return;
+  }
+
+  const classes = data.classes || [];
+  const slips = data.slips || [];
+  const dlg = modal({
+    title: `Sẵn sàng cho học sinh xem — ${data.term.title}`,
+    wide: true,
+    cancel: 'Đóng',
+    foot: false,
+    body: html`
+      <div class="row sp wrap mb" style="gap:8px">
+        <div class="row wrap" style="gap:8px">
+          ${tag(`Tổng: ${data.total_students} em`, '')}
+          ${tag(`Đã xem lịch: ${data.total_seen} em`, 'ok')}
+          ${tag(`Chưa xem: ${data.total_unseen} em`, data.total_unseen > 0 ? 'warn' : 'ok')}
+          ${data.term.status !== 'published' ? tag('Đợt đang Nháp — HS chưa thấy', 'warn') : ''}
+        </div>
+        <button type="button" class="btn pri min" id="rdPrintAll">In phiếu cả đợt (4 phiếu/A4)</button>
+      </div>
+
+      <div class="tw mb"><table>
+        <thead><tr>
+          <th>Lớp</th><th class="n">Sĩ số</th><th class="n">SBD</th><th class="n">Phòng</th><th class="n">Chỗ ngồi</th><th>Giờ thi</th><th>Đã xem / Chưa xem</th><th></th>
+        </tr></thead>
+        <tbody>
+          ${classes.map((c, idx) => html`<tr>
+            <td><b>${c.class_name}</b></td>
+            <td class="n">${c.total}</td>
+            <td class="n">${c.has_sbd}/${c.total}</td>
+            <td class="n">${c.has_room}/${c.total}</td>
+            <td class="n">${c.has_seat}/${c.total}</td>
+            <td>${c.odd_time_count > 0 ? tag(`⚠ ${c.odd_time_count} buổi giờ bất thường`, 'warn') : (c.session_count > 0 ? tag('Hợp lệ', 'ok') : tag('Chưa có lịch', 'warn'))}</td>
+            <td>
+              <b>${c.seen_count}/${c.total}</b>
+              ${c.unseen_students.length ? html` <button type="button" class="btn min" data-unseen-idx="${idx}">Chưa xem (${c.unseen_students.length})</button>` : html` ${tag('Đủ', 'ok')}`}
+            </td>
+            <td><button type="button" class="btn min" data-print-cls="${c.class_id}">In 4 phiếu/A4</button></td>
+          </tr>`)}
+        </tbody>
+      </table></div>
+
+      <div id="rdUnseenBox" class="note warn mb" style="display:none"></div>
+
+      <div class="card flat" style="padding:12px">
+        <div class="row sp wrap mb" style="gap:8px">
+          <div>
+            <b>Xem như học sinh (kiểm tra trước khi công bố)</b>
+            <p class="mut sm" style="margin:2px 0 0">Chọn bất kỳ học sinh nào để xem đúng thẻ Hôm nay và sơ đồ chỗ ngồi em đó sẽ thấy. Không ghi nhận "đã xem", không lộ mã đề.</p>
+          </div>
+        </div>
+        <div class="row wrap" style="gap:8px">
+          <select id="rdPreviewStu" style="flex:1;min-width:220px">
+            ${slips.map(s => html`<option value="${s.user_id}">${s.class_name} — ${s.name}${s.sbd ? ` (SBD ${s.sbd})` : ''}</option>`)}
+          </select>
+          <button type="button" class="btn pri" id="rdPreviewBtn">Xem màn hình của em này</button>
+        </div>
+      </div>
+    `,
+  });
+
+  $('#rdPrintAll', dlg)?.addEventListener('click', () => printClassExamSlipsA4(data.term, slips, ''));
+  dlg.querySelectorAll('[data-print-cls]').forEach(b => b.addEventListener('click', () => {
+    printClassExamSlipsA4(data.term, slips, b.dataset.printCls);
+  }));
+  dlg.querySelectorAll('[data-unseen-idx]').forEach(b => b.addEventListener('click', () => {
+    const cls = classes[Number(b.dataset.unseenIdx)];
+    const box = $('#rdUnseenBox', dlg);
+    if (!cls || !box) return;
+    box.style.display = '';
+    box.innerHTML = `<b>${esc(cls.class_name)} — ${cls.unseen_students.length} em chưa mở xem lịch thi:</b><div class="sm mt">${cls.unseen_students.map(u => `${esc(u.name)}${u.sbd ? ` (${esc(u.sbd)})` : ''}`).join(', ')}</div>`;
+  }));
+  $('#rdPreviewBtn', dlg)?.addEventListener('click', async () => {
+    const uid = $('#rdPreviewStu', dlg)?.value;
+    if (!uid) return;
+    let pv;
+    try {
+      pv = await api('studentExamPreviewForTeacher', { term_id: termId, user_id: uid });
+    } catch (e) {
+      toast(e.message || 'Không xem thử được.', true);
+      return;
+    }
+    const tm = pv.term;
+    const evs = tm ? (tm.sessions || []).map(s => ({
+      ...s,
+      term_id: tm.id,
+      term_title: tm.title,
+      class_name: tm.class_name || '',
+      student_name: pv.student_name,
+      student_dob: pv.student_dob,
+      sbd: tm.sbd || '',
+      prev_sbd: tm.prev_sbd || '',
+      room_name: s.room_name || tm.room_name || '',
+      location: s.location || tm.location || '',
+      seat_no: s.seat_no ?? tm.seat_no ?? null,
+      day: s.day ?? tm.day ?? null,
+      ban: s.ban ?? tm.ban ?? null,
+      side: s.side || tm.side || '',
+      direction: s.direction || tm.direction || '',
+      room_grid: s.room_grid || tm.room_grid || null,
+      updated: tm.updated || pv.server_now,
+      server_now: pv.server_now,
+    })) : [];
+
+    const pvDlg = modal({
+      title: `Xem như học sinh — ${pv.student_name}`,
+      wide: true,
+      cancel: 'Đóng xem thử',
+      foot: false,
+      body: html`
+        <div class="note ok mb">Chế độ xem thử của giáo viên (chỉ đọc). Không ghi nhận "đã xem", không hiển thị mã đề hay thông tin bạn khác.</div>
+        ${pv.note ? html`<div class="note warn mb">${pv.note}</div>` : ''}
+        ${evs.length ? html`
+          ${renderStudentUpcomingHero(evs)}
+          <div class="mt">${renderStudentSeatingMap(evs[0])}</div>
+        ` : html`<div class="note warn">Học sinh này hiện chưa thấy buổi thi nào cho đợt này (kiểm tra trạng thái Công bố và lịch thi của lớp).</div>`}
+      `,
+    });
+    if (evs.length) bindStudentUpcomingHero(pvDlg, evs);
+    $('#stuMapStage', pvDlg)?.addEventListener('click', e => e.currentTarget.classList.toggle('zoomed'));
+  });
 }

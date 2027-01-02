@@ -77,6 +77,25 @@ test('Học sinh xem Lịch thi & Sơ đồ: so khớp 48/48 em (HS = GV = Excel
   const gvByUid = new Map((gvSeat.data.seats || []).map(x => [x.user_id, x]));
   assert.equal(gvByUid.size, 48, 'Sơ đồ giáo viên phải có đủ 48 em');
 
+  // 0. Trước khi học sinh nào mở xem: bảng Sẵn sàng báo 0/48 đã xem, 1 buổi giờ bất thường, không lộ mã đề
+  const rd0 = await call('examReadinessSummary', { term_id: termId }, admCk);
+  assert.equal(rd0.status, 200);
+  assert.equal(rd0.data.total_students, 48);
+  assert.equal(rd0.data.total_seen, 0, 'Ban đầu chưa em nào xem');
+  assert.equal(rd0.data.total_unseen, 48);
+  assert.equal(rd0.data.classes[0].odd_time_count, 1, 'Phải báo đúng 1 buổi giờ bất thường 00:45');
+  assert.equal(rd0.data.slips.length, 48);
+  assert.ok(!/M101|M102|M103|M104/.test(JSON.stringify(rd0.data.slips)), 'Phiếu dự thi cả lớp KHÔNG được chứa mã đề');
+
+  // 0b. Giáo viên "Xem như học sinh" (G3): khớp dữ liệu HS #1, không lộ mã đề, KHÔNG tăng bộ đếm đã xem
+  const pvStu = await call('studentExamPreviewForTeacher', { term_id: termId, user_id: 'se-stu-1' }, admCk);
+  assert.equal(pvStu.status, 200);
+  assert.equal(pvStu.data.term.sbd, gvByUid.get('se-stu-1').sbd);
+  assert.equal(pvStu.data.term.seat_no, gvByUid.get('se-stu-1').seat_no);
+  assert.ok(!/M101|M102|M103|M104/.test(JSON.stringify(pvStu.data)), 'Xem như học sinh KHÔNG được lộ mã đề');
+  const rdAfterPv = await call('examReadinessSummary', { term_id: termId }, admCk);
+  assert.equal(rdAfterPv.data.total_seen, 0, 'Xem như học sinh KHÔNG được ghi nhận là học sinh đã xem');
+
   // 1. So khớp 48/48 em giữa màn hình HS, sơ đồ GV và hàm Excel aisleDeskOf()
   let matched = 0;
   for (const s of students) {
@@ -105,5 +124,10 @@ test('Học sinh xem Lịch thi & Sơ đồ: so khớp 48/48 em (HS = GV = Excel
     matched++;
   }
   assert.equal(matched, 48, 'Phải khớp đủ 48/48 học sinh');
+
+  // 2. Sau khi cả 48 em mở xem lịch thi: bảng Sẵn sàng cập nhật 48/48 đã xem, 0 chưa xem (E3)
+  const rd1 = await call('examReadinessSummary', { term_id: termId }, admCk);
+  assert.equal(rd1.data.total_seen, 48, 'Sau khi 48 em xem, total_seen phải là 48');
+  assert.equal(rd1.data.total_unseen, 0, 'total_unseen phải là 0');
   db.close();
 });

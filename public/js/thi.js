@@ -8,7 +8,7 @@ import * as S from './student.js';
 import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule, printSbdList } from './thi-print.js';
 import { openUnifiedSbdExportModal } from './thi-sbd-export.js';
 import { openZaloExamModal, wasExamSessionCopied } from './zalo-share.js';
-import { renderStudentSeatingMap, downloadStudentSlipPng, saveExamOfflineCache, loadExamOfflineCache, fmtExamDateFull, fmtUpdatedVn, fmtCountdown } from './student-exam-ui.js';
+import { renderStudentSeatingMap, downloadStudentSlipPng, saveExamOfflineCache, loadExamOfflineCache, fmtExamDateFull, fmtUpdatedVn, fmtCountdown, isSlipOutdated, openExamReadinessModal } from './student-exam-ui.js';
 
 const dlXlsx = r => {
   const bin = atob(r.xlsx), bytes = new Uint8Array(bin.length);
@@ -214,6 +214,7 @@ async function studentThiPage(m, a, qs) {
             <button type="button" class="btn" data-a="saveIcs" data-i="${idx}">Thêm vào lịch điện thoại (.ics)</button>
           </div>
         </div>
+        ${isSlipOutdated(tm.id, tm.updated) ? html`<div class="note warn row sp wrap mb" style="gap:8px"><span><b>Phiếu dự thi đã lưu trước đó đã cũ</b> (thông tin thi vừa được cập nhật), hãy lưu lại phiếu mới!</span><button type="button" class="btn min pri" data-a="savePng" data-i="${idx}">Lưu lại phiếu mới</button></div>` : ''}
         <div class="stu-eh-sbd-box mb">
           <span class="stu-eh-sbd-lbl">SỐ BÁO DANH</span>
           <div class="stu-eh-sbd-val" aria-label="Số báo danh ${sbdAria}">${tm.sbd || 'Thầy/cô sẽ cập nhật'}</div>
@@ -639,7 +640,7 @@ export async function thiPage(m, a, qs) {
   };
 
   const renderMain = () => {
-    const termPicker = terms.length ? html`<div class="row mb thi-term-bar"><label class="thi-term-lbl"><b>${t('thi.current_term')}:</b><select class="thi-term-sel" data-change="pickTerm">${opts(terms.map(x => [x.id, `${x.title} (${x.school_year || '—'})`]), curTerm?.id || '')}</select></label>${curTerm ? STATUS_TAG(curTerm.status) : ''}</div>` : '';
+    const termPicker = terms.length ? html`<div class="row mb thi-term-bar"><label class="thi-term-lbl"><b>${t('thi.current_term')}:</b><select class="thi-term-sel" data-change="pickTerm">${opts(terms.map(x => [x.id, `${x.title} (${x.school_year || '—'})`]), curTerm?.id || '')}</select></label>${curTerm ? STATUS_TAG(curTerm.status) : ''}${curTerm ? html`<button type="button" class="btn min" data-a="stuReady" data-i="${curTerm.id}">Sẵn sàng & Phiếu dự thi (HS)</button>` : ''}</div>` : '';
     let body = '';
     if (tab === 'dot-thi') {
       body = html`
@@ -1716,5 +1717,6 @@ export async function thiPage(m, a, qs) {
         [tStr('thi.print_labels'), () => checkPop(printDeskLabels(curTerm, [{ ...rmFull, students: seatData.seats }]))],
       ]);
     },
+    stuReady: b => openExamReadinessModal(b.dataset.i || curTerm?.id),
   };
 }

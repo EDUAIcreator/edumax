@@ -29,7 +29,7 @@ import { notify, notifyAdmins, notifyMembers, ensureDeadlineNotices } from './no
 import { noticesQuery, noticeDetail, noticeState, noticeQuickApprove, noticeCampaignPreview, noticeCampaignSend, noticeCampaignList, noticeCampaignEdit, noticeCampaignRecall, noticeCampaignRemindUnread, noticePrefsGet, noticePrefsSave, sweepExamTermReminders } from './notices-hub.mjs';
 // --- Giao cho nhiều lớp (Phần A) ---
 import { migrateMultiClass, classRowsOf, classState, studentState, studentCloseCap, studentEffTimes, validateClassIds, distinctStudents, parseClassTimes, allClosed, classContestStats, globalState, effOpen, effClose, bestFor, classVersion, bumpClassVersion, bumpClassVersions } from './multiclass.mjs';
-import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, saveClassSessionsBatch, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, previewSbdV2, applySbdV2, listSbdVersions, restoreSbdVersion, toggleSbdPin, exportSbdXlsx, studentExamOverview, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, applyRoomTemplate, auditRooms4x5x2, upgradeDraftRooms4x6x2, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, assignVariantsOnly, restoreSeatingSnapshot, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
+import { listTerms, saveTerm, cloneTerm, deleteTerm, termStudents, toggleTermStudent, listTermSessions, saveTermSession, saveClassSessionsBatch, deleteTermSession, importTermSessions, exportTermSessionsXlsx, previewSbd, generateSbd, importSbd, previewSbdV2, applySbdV2, listSbdVersions, restoreSbdVersion, toggleSbdPin, exportSbdXlsx, studentExamOverview, examReadinessSummary, studentExamPreviewForTeacher, listCatalogRooms, saveCatalogRoom, deleteCatalogRoom, applyRoomTemplate, auditRooms4x5x2, upgradeDraftRooms4x6x2, listTermRooms, saveTermRoom, deleteTermRoom, autoAssignRooms, moveStudentRoom, setSupportStudent, setSeatingMode, getSeating, autoArrangeSeats, assignVariantsOnly, restoreSeatingSnapshot, swapSeats, toggleSeatLock, exportTermRoomsXlsx, prePublishCheck, publishExamTerm, notifyTermChange, myProctorRooms, proctorRoomSeating, markExamAttendance } from './exam-ops.mjs';
 import { listSessions, sessionDetail, upcomingFor, saveSession, cancelSession, setContestRemind, rowsToSessions, importSessions, icsFor, readCounts, lazySweep, parsePaste, parseCsv, DEFAULT_REMIND } from './schedule.mjs';
 import { vapidConfigured, vapidPublicKeyRaw, savePushSub, pushStatusFor } from './push.mjs';
 /* --- Đấu trường (phần 1): Luyện với cá heo — bảng arena_* riêng, điểm đấu
@@ -4102,6 +4102,8 @@ def('myProctorRooms', T, u => myProctorRooms(u));
 def('proctorRoomSeating', T, (u, d) => proctorRoomSeating(u, d));
 def('markExamAttendance', T, (u, d) => markExamAttendance(u, d));
 def('myExamSchedule', S, u => studentExamOverview(u));
+def('examReadinessSummary', T, (u, d) => examReadinessSummary(u, d));
+def('studentExamPreviewForTeacher', T, (u, d) => studentExamPreviewForTeacher(u, d));
 
 /* ---------- Banner tin tức / sự kiện trên trang "Hôm nay" (sửa được thường xuyên) ---------- */
 const DEFAULT_BANNER = {
