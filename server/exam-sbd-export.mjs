@@ -551,7 +551,11 @@ export function examSbdExportGenerate(u, d = {}) {
   const includeSignatures = d.include_signatures !== false;
   const schoolName = d.school_name !== undefined ? String(d.school_name || '').trim().slice(0, 120) : ds.detectedSchool;
   const exportedAt = now();
-  const footerText = `Xuất lúc ${fmtTsVn(exportedAt)} · Sơ đồ cập nhật lần cuối ${fmtTsVn(ds.maxSeatingUpdated)}`;
+  const sbdVerParts = ds.terms.map(tm => {
+    const v = one('SELECT ver_no, created_at FROM exam_sbd_versions WHERE term_id=? ORDER BY ver_no DESC LIMIT 1', tm.id);
+    return v ? `Lần ${v.ver_no} (${fmtTsVn(v.created_at)})` : '';
+  }).filter(Boolean);
+  const footerText = `Xuất lúc ${fmtTsVn(exportedAt)}${sbdVerParts.length ? ` · SBD ${sbdVerParts.join('; ')}` : ''} · Sơ đồ cập nhật lần cuối ${fmtTsVn(ds.maxSeatingUpdated)}`;
 
   // Ghi nhận thời điểm xuất & nhật ký audit (không lưu file lên máy chủ!)
   for (const tm of ds.terms) {

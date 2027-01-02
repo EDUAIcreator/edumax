@@ -193,7 +193,13 @@ const taskLine = p => {
 const projectCards = ps => !ps?.length ? '' : html`<section class="card span-l" data-testid="my-projects"><div class="row sp"><h2>${t('collab.du_an_cua_em')}</h2><a href="#/du-an">${t('daily.see_all')}</a></div><ul class="list">${ps.map(p => html`<li><div class="grow"><a href="#/du-an/${p.id}"><b lang="vi" data-user-content>${p.title}</b></a><span class="sub"><span lang="vi" data-user-content>${p.group_name}</span> · <span lang="vi" data-user-content>${p.class_name}</span></span><span class="sub">${taskLine(p)}</span><span class="sub">${p.due ? t('collab.han_gan_nhat', { date: day(p.due) }) : t('collab.chua_co_han')}</span></div><a class="btn min pri" href="#/du-an/${p.id}">${t('collab.mo_du_an')}</a></li>`)}</ul></section>`;
 
 export async function today(m, _a, qs) {
-  const [d, s, tk, bn] = await Promise.all([api('todayData').catch(() => null), api('streak').catch(() => null), api('dailyTasks').catch(() => null), api('homeBanner').catch(() => null)]);
+  const [d, s, tk, bn, codeLabs] = await Promise.all([
+    api('todayData').catch(() => null),
+    api('streak').catch(() => null),
+    api('dailyTasks').catch(() => null),
+    api('homeBanner').catch(() => null),
+    api('codeLabMyList').catch(() => []),
+  ]);
   if (!d) {
     put(m, html`${todayStyledTitle(tStr('daily.load_fail'))}${empty(tStr('daily.load_fail_short'), tStr('daily.check_network'), html`<button class="btn pri" data-a="retry">${t('daily.retry')}</button>`)}`);
     return { retry: () => reload() };
@@ -216,6 +222,7 @@ export async function today(m, _a, qs) {
       ${renderRealMarquee(d, hub.H.sum)}
       ${renderUpcomingExamsCard(hub.H.sum, false)}
       ${renderAssignedVibrant(d.assigned)}
+      ${codeLabs?.length ? html`<section class="card mt mb"><div class="row sp mb"><h2 style="margin:0">Bài thực hành Phòng code (${codeLabs.length})</h2><a class="btn min" href="/code/">Mở Phòng code →</a></div><ul class="list">${codeLabs.slice(0, 6).map(cl => html`<li><div class="grow"><a href="/code/?lab=${encodeURIComponent(cl.id)}"><b>${cl.title}</b></a><span class="sub">${cl.question_count} câu · ${(cl.langs || []).map(x => x.toUpperCase()).join(', ')}${cl.close_at ? ' · Hạn ' + dt(cl.close_at) : ''}</span></div><a class="btn min pri" href="/code/?lab=${encodeURIComponent(cl.id)}">${cl.latest_status === 'submitted' ? 'Xem lại' : 'Làm bài'}</a></li>`)}</ul></section>` : ''}
       ${renderExploreGrid()}
       ${renderNewsEventsShowcase(hub.H.news, hub.H.events)}
       ${(hub.H.peaches || []).some(p => p.state === 'open') ? renderPeachShowcaseCard(hub.H.peaches) : ''}
