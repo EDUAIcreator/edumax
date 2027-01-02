@@ -186,32 +186,42 @@ async function studentThiPage(m, a, qs) {
         ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b> ${s.scope === 'class' ? tag(tStr('thi.scope_class'), 'p') : ''}</td><td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
       </tbody></table></div>` : html`<p class="mut">${t('thi.no_sessions')}</p>`}
       ${studentSeatMapHtml(tm)}
-    </section>`) : html`<div class="card"><p class="mut">${t('thi.student_empty')}</p></div>`}
-    <div id="legacySched"></div>`);
-  // Giữ lịch thi cũ (#/lich-thi) ngay bên dưới để không mất dữ liệu cũ
-  const leg = $('#legacySched', m);
-  if (leg) { try { await S.schedule(leg, a, qs); } catch { } }
+    </section>`) : html`<div class="card"><p class="mut">${t('thi.student_empty')}</p></div>`}`);
   return {
     savePng: b => { const tm = terms[+b.dataset.i]; if (tm) downloadCardPng(stuName, tm); },
     saveIcs: b => { const tm = terms[+b.dataset.i]; if (tm) downloadTermIcs(tm); },
   };
 }
 
+const isOddExamTime = hhmm => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return false;
+  const mins = Number(m[1]) * 60 + Number(m[2]);
+  return mins < 6 * 60 || mins > 18 * 60;
+};
+
 /* ---------- Lịch thi theo Tháng / Tuần / Danh sách ---------- */
 function renderSessionsView(sessions, viewMode, refDate) {
   if (viewMode === 'list') {
     if (!sessions.length) return empty(tStr('thi.no_sessions'), tStr('thi.no_sessions_sub'));
-    return html`<div class="card flat desk-tbl"><div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_grade')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th><th></th></tr></thead><tbody>
-      ${sessions.map(s => html`<tr>
+    const oddSessions = sessions.filter(s => isOddExamTime(s.arrive_time) || isOddExamTime(s.start_time));
+    return html`${oddSessions.length ? html`<div class="note warn mb" role="alert"><b>⚠ Cảnh báo giờ thi ngoài khung 06:00–18:00:</b> Có ${oddSessions.length} buổi thi (${oddSessions.map(s => `${(s.class_names && s.class_names.length ? s.class_names.join(', ') : s.subject_name)} — ${fmtDateVn(s.exam_date)} ${s.start_time}`).join('; ')}). Hãy bấm <b>Sửa</b> để kiểm tra lại giờ 24h nếu bị nhầm sáng/chiều.</div>` : ''}<div class="card flat desk-tbl"><div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_grade')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th><th></th></tr></thead><tbody>
+      ${sessions.map(s => {
+        const odd = isOddExamTime(s.arrive_time) || isOddExamTime(s.start_time);
+        return html`<tr>
         <td><b>${s.subject_name}</b>${s.contest_title ? html`<small class="mut">${t('thi.linked_contest')}: ${s.contest_title}</small>` : ''}</td>
         <td>${s.scope === 'class' ? html`${tag(tStr('thi.scope_class'), 'p')} <small>${(s.class_names || []).join(', ')}</small>` : html`${tag(tStr('thi.scope_common'), '')} <small class="mut">${s.grade ? tStr('material.khoi') + ' ' + s.grade : tStr('thi.all_grades')}</small>`}</td>
-        <td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td>
+        <td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td><b>${s.start_time}</b>${odd ? html` <div>${tag('⚠ Ngoài 06:00–18:00', 'warn')}</div>` : ''}</td><td class="n">${s.duration_min}'</td>
         <td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td>
         <td class="mut sm">${s.notes || '—'}</td>
         <td><div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></td>
-      </tr>`)}
+      </tr>`;
+      })}
     </tbody></table></div></div>
-    <div class="mob-cards">${sessions.map(s => html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${fmtDateVn(s.exam_date)} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`)}</div>`;
+    <div class="mob-cards">${sessions.map(s => {
+      const odd = isOddExamTime(s.arrive_time) || isOddExamTime(s.start_time);
+      return html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${fmtDateVn(s.exam_date)} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${odd ? html`<p class="sm">${tag('⚠ Ngoài 06:00–18:00 — kiểm tra giờ 24h', 'warn')}</p>` : ''}${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`;
+    })}</div>`;
   }
   const byDate = new Map();
   for (const s of sessions) { if (!byDate.has(s.exam_date)) byDate.set(s.exam_date, []); byDate.get(s.exam_date).push(s); }
@@ -431,10 +441,14 @@ export async function thiPage(m, a, qs) {
         </div>
         <div class="fg">
           <label class="f"><span>${t('thi.col_date')}</span><input type="date" name="exam_date" value="${s?.exam_date || curTerm.start_date || ''}" required></label>
-          <label class="f"><span>${t('thi.arrive')} (24h)</span><input type="text" name="arrive_time" list="thiTimeList" value="${s?.arrive_time || '07:15'}" placeholder="12:45" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
-          <label class="f"><span>${t('thi.start')} (24h)</span><input type="text" name="start_time" list="thiTimeList" value="${s?.start_time || '07:30'}" placeholder="13:00" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
+          <label class="f"><span>${t('thi.arrive')} (24h, VD 12:45)</span><input type="text" inputmode="numeric" name="arrive_time" list="thiTimeList" value="${s?.arrive_time || '07:15'}" placeholder="12:45" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
+          <label class="f"><span>${t('thi.start')} (24h, VD 13:00)</span><input type="text" inputmode="numeric" name="start_time" list="thiTimeList" value="${s?.start_time || '07:30'}" placeholder="13:00" pattern="[0-2][0-9]:[0-5][0-9]" required></label>
           <label class="f"><span>${t('thi.col_dur')}</span><input type="number" name="duration_min" min="5" max="360" value="${s?.duration_min || 60}" required></label>
           <datalist id="thiTimeList"><option value="07:00"><option value="07:15"><option value="07:30"><option value="08:00"><option value="09:45"><option value="10:00"><option value="10:40"><option value="10:55"><option value="12:45"><option value="13:00"><option value="13:15"><option value="13:30"><option value="14:00"><option value="15:15"><option value="15:30"></datalist>
+        </div>
+        <div id="oddTimeWarn" class="note warn mb" style="display:${(isOddExamTime(s?.arrive_time) || isOddExamTime(s?.start_time)) ? '' : 'none'}">
+          <b>⚠ Giờ thi nằm ngoài khung 06:00–18:00!</b> Hãy kiểm tra xem có nhập nhầm giờ chiều (ví dụ <code>12:45</code> thay vì <code>00:45</code>) không.
+          <label class="chk mt" style="margin-bottom:0"><input type="checkbox" name="confirm_odd_time"><span>Tôi xác nhận đúng giờ thi ngoài 06:00–18:00 này</span></label>
         </div>
         <div class="fg">
           <label class="f"><span>${t('thi.col_mode')}</span><select name="mode">${opts([['paper', tStr('thi.mode_paper')], ['lab', tStr('thi.mode_lab')], ['online', tStr('thi.mode_online')]], s?.mode || 'paper')}</select></label>
@@ -446,6 +460,12 @@ export async function thiPage(m, a, qs) {
       ok: async f => {
         const sc = f.scope === 'class' ? 'class' : 'common';
         const class_ids = sc === 'class' ? termCls.filter(c => f['sc_' + c.id]).map(c => c.id) : [];
+        const odd = isOddExamTime(f.arrive_time) || isOddExamTime(f.start_time);
+        if (odd && !f.confirm_odd_time) {
+          const w = $('#oddTimeWarn', dlg);
+          if (w) w.style.display = '';
+          throw new Error('Giờ thi ngoài khung 06:00–18:00 — hãy kiểm tra định dạng 24h hoặc tick xác nhận để lưu.');
+        }
         await api('saveExamTermSession', {
           id: s?.id,
           term_id: curTerm.id,
@@ -460,6 +480,7 @@ export async function thiPage(m, a, qs) {
           mode: f.mode,
           contest_id: f.contest_id || null,
           sync_contest_time: !!f.sync_contest_time,
+          confirm_odd_time: !!f.confirm_odd_time,
           notes: f.notes,
         });
         toast(tStr('thi.saved'));
@@ -473,7 +494,15 @@ export async function thiPage(m, a, qs) {
       if (cb) cb.style.display = isCls ? 'none' : '';
       if (lb) lb.style.display = isCls ? '' : 'none';
     });
-    const setTm = (a, st2) => { const ia = dlg.querySelector('input[name="arrive_time"]'), is = dlg.querySelector('input[name="start_time"]'); if (ia) ia.value = a; if (is) is.value = st2; };
+    const checkOdd = () => {
+      const ia = dlg.querySelector('input[name="arrive_time"]')?.value || '';
+      const is = dlg.querySelector('input[name="start_time"]')?.value || '';
+      const w = $('#oddTimeWarn', dlg);
+      if (w) w.style.display = (isOddExamTime(ia) || isOddExamTime(is)) ? '' : 'none';
+    };
+    dlg.querySelector('input[name="arrive_time"]')?.addEventListener('input', checkOdd);
+    dlg.querySelector('input[name="start_time"]')?.addEventListener('input', checkOdd);
+    const setTm = (a, st2) => { const ia = dlg.querySelector('input[name="arrive_time"]'), is = dlg.querySelector('input[name="start_time"]'); if (ia) ia.value = a; if (is) is.value = st2; checkOdd(); };
     $('#preSang', dlg)?.addEventListener('click', () => setTm('07:15', '07:30'));
     $('#preChieu', dlg)?.addEventListener('click', () => setTm('12:45', '13:00'));
   };
@@ -500,17 +529,27 @@ export async function thiPage(m, a, qs) {
           ${termCls.map(c => html`<tr>
             <td><b>${c.name}</b></td>
             <td><input type="date" name="d_${c.id}" value="${curTerm.start_date || ''}" style="min-width:130px"></td>
-            <td><input type="text" name="a_${c.id}" value="07:15" pattern="[0-2][0-9]:[0-5][0-9]" style="width:82px"></td>
-            <td><input type="text" name="s_${c.id}" value="07:30" pattern="[0-2][0-9]:[0-5][0-9]" style="width:82px"></td>
+            <td><input type="text" inputmode="numeric" name="a_${c.id}" value="07:15" pattern="[0-2][0-9]:[0-5][0-9]" style="width:82px"></td>
+            <td><input type="text" inputmode="numeric" name="s_${c.id}" value="07:30" pattern="[0-2][0-9]:[0-5][0-9]" style="width:82px"></td>
             <td><input name="n_${c.id}" placeholder="Phòng / ghi chú"></td>
           </tr>`)}
-        </tbody></table></div>`,
+        </tbody></table></div>
+        <div id="batchOddWarn" class="note warn mt" style="display:none">
+          <b>⚠ Có lớp có giờ thi ngoài khung 06:00–18:00.</b> Kiểm tra lại định dạng 24 giờ trước khi lưu.
+          <label class="chk mt" style="margin-bottom:0"><input type="checkbox" name="confirm_odd_time"><span>Tôi xác nhận đúng các giờ thi ngoài 06:00–18:00</span></label>
+        </div>`,
       okText: tStr('common.save'),
       ok: async f => {
         const items = termCls
           .filter(c => f['d_' + c.id] && f['s_' + c.id])
           .map(c => ({ class_id: c.id, exam_date: f['d_' + c.id], arrive_time: f['a_' + c.id] || f['s_' + c.id], start_time: f['s_' + c.id], notes: f['n_' + c.id] || '' }));
-        const r = await api('saveExamClassSessions', { term_id: curTerm.id, subject_name: f.subject_name, duration_min: Number(f.duration_min) || 45, mode: f.mode, items });
+        const hasOdd = items.some(it => isOddExamTime(it.arrive_time) || isOddExamTime(it.start_time));
+        if (hasOdd && !f.confirm_odd_time) {
+          const w = $('#batchOddWarn', dlg);
+          if (w) w.style.display = '';
+          throw new Error('Có lớp có giờ thi ngoài 06:00–18:00 — hãy kiểm tra định dạng 24h hoặc tick xác nhận.');
+        }
+        const r = await api('saveExamClassSessions', { term_id: curTerm.id, subject_name: f.subject_name, duration_min: Number(f.duration_min) || 45, mode: f.mode, items, confirm_odd_time: !!f.confirm_odd_time });
         toast(tStr('thi.batch_class_done', { n: r.created }));
         reload();
       },
@@ -524,7 +563,7 @@ export async function thiPage(m, a, qs) {
   };
 
   const renderMain = () => {
-    const termPicker = terms.length ? html`<div class="row mb" style="align-items:center"><label class="row" style="gap:8px"><b>${t('thi.current_term')}:</b><select data-change="pickTerm" style="width:auto;min-width:240px">${opts(terms.map(x => [x.id, `${x.title} (${x.school_year || '—'})`]), curTerm?.id || '')}</select></label>${curTerm ? STATUS_TAG(curTerm.status) : ''}</div>` : '';
+    const termPicker = terms.length ? html`<div class="row mb thi-term-bar"><label class="thi-term-lbl"><b>${t('thi.current_term')}:</b><select class="thi-term-sel" data-change="pickTerm">${opts(terms.map(x => [x.id, `${x.title} (${x.school_year || '—'})`]), curTerm?.id || '')}</select></label>${curTerm ? STATUS_TAG(curTerm.status) : ''}</div>` : '';
     let body = '';
     if (tab === 'dot-thi') {
       body = html`
@@ -563,8 +602,7 @@ export async function thiPage(m, a, qs) {
             <button type="button" class="btn min" data-a="expSess">${t('thi.export_xlsx')}</button>
           </div>
         </div>
-        ${renderSessionsView(sessList, viewMode, curTerm.start_date)}
-        <div id="legacySched" class="mt"></div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
+        ${renderSessionsView(sessList, viewMode, curTerm.start_date)}` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     } else if (tab === 'sbd') {
       const stuAll = termStuData?.students || [];
       const classCounts = termStuData?.class_counts || [];
@@ -782,7 +820,7 @@ export async function thiPage(m, a, qs) {
                 isMatch ? 'match' : '',
               ].filter(Boolean).join(' ');
               const tip = s ? `#${no} · ${s.sbd || '—'} · ${s.name}${s.class_name ? ' (' + s.class_name + ')' : ''}${s.variant_code ? ' · Mã ' + s.variant_code : ''}` : `#${no}`;
-              const shortSbd = s?.sbd ? (isCompact ? s.sbd.slice(-3) : s.sbd) : '';
+              const shortSbd = s?.sbd || '';
               if (forProj) {
                 pair.push(html`<div class="${cls}" title="${tip}">
                   <div class="thi-seat-top"><span class="thi-seat-no">${no}</span>${s?.variant_code ? html`<span class="thi-var-badge mono">${s.variant_code}</span>` : ''}</div>
@@ -898,10 +936,6 @@ export async function thiPage(m, a, qs) {
       ${tabs(TABS, tab)}
       ${termPicker}
       ${body}`);
-    if (tab === 'lich-thi') {
-      const leg = $('#legacySched', m);
-      if (leg) S.schedule(leg, a, qs).catch(() => {});
-    }
     if (tab === 'sbd' && sbdPreview && sbdOrder === 'custom') {
       const tbl = $('#sbdTbl tbody', m);
       if (tbl) {

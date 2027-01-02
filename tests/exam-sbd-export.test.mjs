@@ -95,7 +95,7 @@ test('Tích hợp Xuất SBD: 8 phòng 372 em < 5s, khớp 100%, đổi chỗ, c
 
   // Tạo Đợt thi 1 (Tin 10: 8 phòng, 372 em), buổi có giờ 00:45 để kiểm cảnh báo!
   const tm1 = (await call('saveExamTerm', { title: 'Tin học 10', school_year: '2026-2027', grades: [10], class_ids: classIds, start_date: '2027-01-04', end_date: '2027-01-05' }, admCk)).data;
-  await call('saveExamTermSession', { term_id: tm1.id, subject_name: 'Tin học', grade: 10, scope: 'common', exam_date: '2027-01-05', arrive_time: '00:30', start_time: '00:45', duration_min: 45, mode: 'lab' }, admCk);
+  await call('saveExamTermSession', { term_id: tm1.id, subject_name: 'Tin học', grade: 10, scope: 'common', exam_date: '2027-01-05', arrive_time: '00:30', start_time: '00:45', duration_min: 45, mode: 'lab', confirm_odd_time: true }, admCk);
   await call('generateExamSbd', { term_id: tm1.id, prefix: 'TIN-', start: 1, digits: 4 }, admCk);
   await call('autoAssignExamRooms', { term_id: tm1.id, max_per_room: 48, mode: 'by_class' }, admCk);
   const rms = (await call('examTermRooms', { term_id: tm1.id }, admCk)).data.rooms;

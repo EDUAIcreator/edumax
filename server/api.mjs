@@ -1508,10 +1508,11 @@ const renderableQs = (content, o) => {
     const q = by.get(id);
     const why = !q ? 'missing' : !VALID_QTYPES.has(q.type) ? 'type' : ((q.type === 'mc' || q.type === 'tf') && !Array.isArray(q.options)) ? 'options' : null;
     if (why) { const b = { id, broken: true, pos: i + 1, why }; questions.push(b); broken.push(b); return; }
-    const p = Array.isArray(o.o?.[id]) ? o.o[id].filter(j => Number.isInteger(j) && j >= 0 && j < q.options.length) : null;
-    const ord = p?.length ? p : q.options.map((_, j) => j);
+    const optsArr = Array.isArray(q.options) ? q.options : [];
+    const p = Array.isArray(o.o?.[id]) ? o.o[id].filter(j => Number.isInteger(j) && j >= 0 && j < optsArr.length) : null;
+    const ord = p?.length ? p : optsArr.map((_, j) => j);
     if ((q.type === 'mc' || q.type === 'tf') && !ord.length) { const b = { id, broken: true, pos: i + 1, why: 'options' }; questions.push(b); broken.push(b); return; }
-    questions.push({ ...q, options: ord.map(j => ({ i: j, t: q.options[j] })) });
+    questions.push({ ...q, options: ord.map(j => ({ i: j, t: optsArr[j] })) });
   });
   return { questions, broken };
 };
@@ -1559,6 +1560,15 @@ def('saveAttempt', ANY, (u, d) => {
   const seen = new Set(J(a.seen) || []); for (const id of (Array.isArray(d.seen) ? d.seen : [])) if (ok.has(id)) seen.add(id);
   run('UPDATE attempts SET saved=?,times=?,flags=?,seen=? WHERE id=? AND submitted IS NULL', JSON.stringify(sv), JSON.stringify(ts), JSON.stringify(Array.isArray(d.flags) ? d.flags.filter(f => ok.has(f)) : J(a.flags)), JSON.stringify([...seen]), a.id);
   return { now: now(), deadline: a.deadline, min_submit_at: a.min_submit_at ?? null, allow_early: !!a.allow_early, allow_exit: !!a.allow_exit };
+});
+def('reloadAttemptQuestion', ANY, (u, d) => {
+  const a = mine(u, d.id), s = setOf(a.set_id);
+  if (a.submitted) return { submitted: true };
+  const o = J(a.ord), content = J(s.content), { questions } = renderableQs(content, o);
+  const pos = Number.isInteger(Number(d.pos)) ? Number(d.pos) : -1;
+  const q = (d.qid ? questions.find(x => x.id === String(d.qid)) : null) || (pos >= 0 ? questions[pos] : null);
+  if (!q) return { ok: false, broken: true, why: 'missing' };
+  return { ok: !q.broken, broken: !!q.broken, question: q };
 });
 /* --- Chặn nộp khi đề chưa hiện câu nào & chặn nộp sớm trước min_submit_at trên máy chủ --- */
 def('submitAttempt', ANY, (u, d) => {

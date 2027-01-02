@@ -628,6 +628,13 @@ export function listTermSessions(u, d) {
   };
 }
 
+const isOddExamTime = hhmm => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return false;
+  const mins = Number(m[1]) * 60 + Number(m[2]);
+  return mins < 6 * 60 || mins > 18 * 60;
+};
+
 export function saveTermSession(u, d) {
   const term = termOf(u, d.term_id);
   const subjectName = String(d.subject_name || '').trim();
@@ -636,7 +643,10 @@ export function saveTermSession(u, d) {
   if (!IS_DATE(examDate)) throw new E('Ngày thi không hợp lệ (YYYY-MM-DD).');
   const arriveTime = String(d.arrive_time || '').trim();
   const startTime = String(d.start_time || '').trim();
-  if (!IS_TIME(arriveTime) || !IS_TIME(startTime)) throw new E('Giờ có mặt / giờ làm bài phải dạng HH:MM.');
+  if (!IS_TIME(arriveTime) || !IS_TIME(startTime)) throw new E('Giờ có mặt / giờ làm bài phải dạng 24 giờ HH:MM (ví dụ 13:00).');
+  if ((isOddExamTime(arriveTime) || isOddExamTime(startTime)) && d.confirm_odd_time !== true) {
+    throw new E(`Giờ thi (${arriveTime} / ${startTime}) nằm ngoài khung 06:00–18:00. Hãy kiểm tra lại định dạng 24 giờ (ví dụ 13:00 thay vì 01:00) và xác nhận nếu đúng giờ này.`, 400, 'need_confirm_odd_time');
+  }
   const duration = Math.max(5, Math.min(360, Number(d.duration_min) || 60));
   const mode = ['paper', 'lab', 'online'].includes(d.mode) ? d.mode : 'paper';
   const scope = d.scope === 'class' ? 'class' : 'common';
@@ -687,6 +697,10 @@ export function saveClassSessionsBatch(u, d) {
   const mode = ['paper', 'lab', 'online'].includes(d.mode) ? d.mode : 'paper';
   const items = Array.isArray(d.items) ? d.items : [];
   if (!items.length) throw new E('Nhập ít nhất một lớp có ngày giờ thi.');
+  const oddItems = items.filter(it => it.class_id && IS_DATE(it.exam_date) && IS_TIME(it.start_time) && (isOddExamTime(it.start_time) || (IS_TIME(it.arrive_time) && isOddExamTime(it.arrive_time))));
+  if (oddItems.length && d.confirm_odd_time !== true) {
+    throw new E(`Có ${oddItems.length} lớp có giờ thi ngoài khung 06:00–18:00 (${oddItems.slice(0, 3).map(x => x.start_time).join(', ')}). Hãy kiểm tra định dạng 24 giờ và xác nhận trước khi lưu.`, 400, 'need_confirm_odd_time');
+  }
   const createdIds = [];
   for (const it of items) {
     if (!it.class_id || !IS_DATE(it.exam_date) || !IS_TIME(it.start_time)) continue;
@@ -702,6 +716,7 @@ export function saveClassSessionsBatch(u, d) {
       duration_min: Number(it.duration_min) || duration,
       mode,
       notes: it.notes || '',
+      confirm_odd_time: !!d.confirm_odd_time,
     });
     createdIds.push(res.id);
   }
@@ -2669,4 +2684,76 @@ export function studentExamOverview(u) {
       };
     }),
   };
+}
+
+/** Lấy danh sách buổi thi sắp tới (mặc định 14 ngày tới) cho trang "Hôm nay"
+ *  của cả giáo viên/quản trị và học sinh, lấy trực tiếp từ danh mục Thi. */
+export function upcomingExamSessionsForUser(u, daysAhead = 14) {
+  if (!u) return [];
+  const vnNow = new Date(now() + 7 * 36e5);
+  const todayIso = vnNow.toISOString().slice(0, 10);
+  const endIso = new Date(vnNow.getTime() + daysAhead * 864e5).toISOString().slice(0, 10);
+
+  if (u.role === 'student') {
+    const ov = studentExamOverview(u);
+    const out = [];
+    for (const tm of (ov.terms || [])) {
+      for (const s of (tm.sessions || [])) {
+        if (!s.exam_date || s.exam_date < todayIso || s.exam_date > endIso) continue;
+        out.push({
+          id: s.id,
+          term_id: tm.id,
+          term_title: tm.title,
+          subject_name: s.subject_name,
+          exam_date: s.exam_date,
+          arrive_time: s.arrive_time,
+          start_time: s.start_time,
+          duration_min: s.duration_min,
+          mode: s.mode,
+          room_name: tm.room_name || '',
+          seat_no: tm.seat_no ?? null,
+          sbd: tm.sbd || '',
+          notes: s.notes || '',
+        });
+      }
+    }
+    return out.sort((a, b) => (a.exam_date + a.start_time).localeCompare(b.exam_date + b.start_time));
+  }
+
+  // Giáo viên / Quản trị: lấy các buổi thi trong 14 ngày tới của các đợt chưa kết thúc
+  const isAdmin = u.role === 'admin';
+  const myClassIds = isAdmin ? null : new Set(all('SELECT id FROM classes WHERE teacher_id=? AND archived=0', u.id).map(x => x.id));
+  const rows = all(`SELECT s.*, t.title term_title, t.status term_status, t.owner term_owner
+    FROM exam_term_sessions s
+    JOIN exam_terms t ON t.id=s.term_id
+    WHERE t.status <> 'ended' AND s.exam_date >= ? AND s.exam_date <= ?
+    ORDER BY s.exam_date ASC, s.start_time ASC`, todayIso, endIso);
+
+  const clsNameMap = new Map(all('SELECT id, name FROM classes').map(c => [String(c.id), c.name]));
+  const out = [];
+  for (const s of rows) {
+    const cids = J(s.class_ids, []).map(String);
+    if (!isAdmin && s.term_owner !== u.id) {
+      const touchesMine = cids.some(id => myClassIds.has(id));
+      if (!touchesMine) continue;
+    }
+    out.push({
+      id: s.id,
+      term_id: s.term_id,
+      term_title: s.term_title,
+      term_status: s.term_status,
+      subject_name: s.subject_name,
+      scope: s.scope === 'class' ? 'class' : 'common',
+      grade: s.grade,
+      class_names: cids.map(id => clsNameMap.get(id)).filter(Boolean),
+      exam_date: s.exam_date,
+      arrive_time: s.arrive_time,
+      start_time: s.start_time,
+      duration_min: s.duration_min,
+      mode: s.mode,
+      odd_time: isOddExamTime(s.arrive_time) || isOddExamTime(s.start_time),
+      notes: s.notes || '',
+    });
+  }
+  return out;
 }

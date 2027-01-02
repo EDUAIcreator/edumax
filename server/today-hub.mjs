@@ -7,6 +7,7 @@ import { E } from './auth.mjs';
 import { doingNow } from './activity.mjs';
 import { saveBuffer } from './files.mjs';
 import { xlsxBuffer } from './xlsx.mjs';
+import { upcomingExamSessionsForUser } from './exam-ops.mjs';
 
 const J = s => { try { return JSON.parse(s || 'null'); } catch { return null; } };
 
@@ -524,7 +525,7 @@ export function eventExportXlsx(u, d = {}) {
 export function todayHubSummary(u) {
   const t = now();
   if (u.role === 'student' && doingNow(u.id)) {
-    return { latestNews: [], activeEvent: null, unreadNews: 0, openEvents: 0, examActive: true };
+    return { latestNews: [], activeEvent: null, unreadNews: 0, openEvents: 0, upcomingExams: [], examActive: true };
   }
   const nList = newsList(u).items;
   const eList = eventList(u).items;
@@ -533,6 +534,7 @@ export function todayHubSummary(u) {
   const soonEventsList = eList.filter(e => e.state === 'soon');
   const activeEvent = openEventsList[0] || soonEventsList[0] || null;
   const unreadNews = nList.filter(n => !n.read_by_me && (t - (n.publish_at || n.created)) < 7 * 864e5).length;
+  const upcomingExams = upcomingExamSessionsForUser(u, 14);
   return {
     latestNews,
     activeEvent,
@@ -540,5 +542,6 @@ export function todayHubSummary(u) {
     openEvents: openEventsList.length,
     totalNews: nList.length,
     totalEvents: eList.length,
+    upcomingExams,
   };
 }

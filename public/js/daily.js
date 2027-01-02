@@ -19,7 +19,7 @@ import { streakCardHtml } from './streak-ui.js';
 /* --- Chuỗi học tập (mục 3): thẻ "Nhiệm vụ hôm nay" — 3 việc nhỏ do máy chủ
    chọn theo tình hình của em, hoàn thành chỉ tính khi việc học thật xảy ra. --- */
 import { tasksCardHtml } from './tasks-ui.js';
-import { todayStyledTitle, todayTabsBar, renderTodayHighlights, renderNewsTab, renderEventsTab, createHubController } from './today-hub.js';
+import { todayStyledTitle, todayTabsBar, renderUpcomingExamsCard, renderTodayHighlights, renderNewsTab, renderEventsTab, createHubController } from './today-hub.js';
 import { renderStudentHero, renderTeacherHero, renderRealMarquee, renderAssignedVibrant, renderExploreGrid, renderNewsEventsShowcase, renderClassPodium, renderHonorStrip, toggleCalmMode, activateTodayEffects } from './today-vibrant.js';
 import { renderPeachShowcaseCard } from './peach-tree.js';
 import { renderMinigamesShowcase } from './minigames.js';
@@ -201,6 +201,7 @@ export async function today(m, _a, qs) {
       ${renderStudentHero(d, s, hub.H.sum)}
       ${todayTabsBar(tab, hub.H.sum)}
       ${renderRealMarquee(d, hub.H.sum)}
+      ${renderUpcomingExamsCard(hub.H.sum, false)}
       ${renderAssignedVibrant(d.assigned)}
       ${renderExploreGrid()}
       ${renderNewsEventsShowcase(hub.H.news, hub.H.events)}
@@ -336,6 +337,7 @@ export async function teacherToday(m, _a, qs) {
     ${renderMinigamesShowcase(hub.H.minigames)}
     ${homeBannerHtml(bn)}
     <div class="today-grid"><div class="span-l">
+      ${renderUpcomingExamsCard(hub.H.sum, true)}
       <div class="card"><div class="row sp"><h2>${t('daily.open_contests')}</h2><a href="#/ky-thi">${t('daily.see_all')}</a></div>
         ${d.openContests.length ? html`<ul class="list">${d.openContests.slice(0, 6).map(c => html`<li><div class="grow"><a href="#/ky-thi/${c.id}" lang="vi" data-user-content>${c.title}</a><span class="sub">${c.class_name ? html`<span lang="vi" data-user-content>${c.class_name}</span>` : ''}${c.code ? t('daily.code_suffix', { code: c.code }) : ''}</span></div><span class="mut sm">${t('daily.submitted_count', { done: c.done, total: c.members })}${c.doing ? t('daily.doing_count', { doing: c.doing }) : ''}</span></li>`)}</ul>` : empty(tStr('daily.no_exams_open'), tStr('daily.no_exams_hint'), html`<a class="btn pri" href="#/ky-thi/moi">${t('daily.assign_btn')}</a>`)}
       </div>
