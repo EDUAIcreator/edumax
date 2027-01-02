@@ -172,18 +172,60 @@ const SH = {
   get rejected() { return [tStr('examedit.share_rejected'), 'bad']; },
 };
 export const shareTag = s => tag(...SH[s]);
-export function shareForm(e) { const m = e.share_meta && typeof e.share_meta === 'object' ? e.share_meta : {}; modal({ title: tStr('examedit.share_title'), okText: tStr('examedit.share_send_btn'), body: html`<p class="mut">${t('examedit.share_note')}</p><label class="f"><span>${t('examedit.share_topic')}</span><input name="topic" value="${m.topic}" maxlength="120"></label><div class="fg"><label class="f"><span>${t('examedit.share_kind')}</span><select name="kind">${opts([['Luyện bài', tStr('examedit.share_kind_practice')], ['Kiểm tra chương', tStr('examedit.share_kind_chapter')], ['Giữa kỳ', tStr('examedit.share_kind_mid')], ['Cuối kỳ', tStr('examedit.share_kind_final')], ['Khác', tStr('examedit.share_kind_misc')]], m.kind)}</select></label><label class="f"><span>${t('examedit.share_book')}</span><input name="book" value="${m.book}" placeholder="${t('examedit.share_book_ph')}"></label></div><label class="f"><span>${t('examedit.share_scope')}</span><select name="scope">${opts([['teacher', tStr('examedit.share_scope_t')], ['student', tStr('examedit.share_scope_ts')]], m.scope)}</select></label>`, ok: async d => { await api('shareExam', { id: e.id, ...d }); toast(tStr('examedit.share_sent')); reload(); } }); }
+export async function shareForm(e) {
+  const m = e.share_meta && typeof e.share_meta === 'object' ? e.share_meta : {};
+  const chk = await api('shareExam', { id: e.id, check: true }).catch(() => ({ activeContests: [] }));
+  const act = chk.activeContests || [];
+  modal({
+    title: 'Đăng lên Ngân hàng đề chung',
+    okText: 'Đăng ngay',
+    body: html`
+      <div class="note mb">Đề sẽ được <b>đăng ngay</b> lên Ngân hàng đề chung (không cần chờ duyệt) và ghi tên người đăng. Vui lòng kiểm tra kỹ đáp án trước khi đăng.</div>
+      ${act.length ? html`<div class="note bad mb"><b>Cảnh báo:</b> Đề này đang được dùng cho ${act.length} kỳ thi đang mở hoặc sắp mở (${act.map(c => c.title).join(', ')}). Đăng công khai có thể lộ câu hỏi cho học sinh!</div>` : ''}
+      <label class="f"><span>${t('examedit.share_topic')}</span><input name="topic" value="${m.topic || ''}" maxlength="120"></label>
+      <div class="fg">
+        <label class="f"><span>${t('examedit.share_kind')}</span><select name="kind">${opts([['Luyện bài', tStr('examedit.share_kind_practice')], ['Kiểm tra chương', tStr('examedit.share_kind_chapter')], ['Giữa kỳ', tStr('examedit.share_kind_mid')], ['Cuối kỳ', tStr('examedit.share_kind_final')], ['Khác', tStr('examedit.share_kind_misc')]], m.kind)}</select></label>
+        <label class="f"><span>${t('examedit.share_book')}</span><input name="book" value="${m.book || ''}" placeholder="${t('examedit.share_book_ph')}"></label>
+      </div>
+      <label class="f"><span>${t('examedit.share_scope')}</span><select name="scope">${opts([['teacher', tStr('examedit.share_scope_t')], ['student', tStr('examedit.share_scope_ts')]], m.scope)}</select></label>
+    `,
+    ok: async d => {
+      await api('shareExam', { id: e.id, ...d });
+      toast('Đã đăng đề lên Ngân hàng đề chung.');
+      reload();
+    },
+  });
+}
 export const renameForm = (kind, x) => modal({ title: tStr('examedit.rename'), body: html`<label class="f"><span>${t('examedit.new_name')}</span><input name="name" value="${x.title || x.name}" maxlength="200"></label>`, ok: async d => { await api('renameItem', { kind, id: x.id, name: d.name }); reload(); } });
 export const trashIt = (kind, id, to) => confirm(tStr('examedit.trash_title'), tStr('examedit.trash_note'), tStr('examedit.trash_btn'), async () => { await api('trashItem', { kind, id }); toast(tStr('examedit.trashed')); to ? GO(to) : reload(); });
 export async function view(m, [id]) {
   /* --- Sửa iPhone 27/12 (R-024): khôi phục dòng tải đề bị mất khi gộp Công thức (phần 2) — render thiếu dòng này nên MỌI trang #/de/:id đều ném "e is not defined" rồi rơi vào "Không tải được nội dung" (đây mới là lỗi thật khi Chloe bấm vào đề). Dòng này giống hệt cây main a5e394a. --- */
-  const e = await api('exam', { id }), ks = [...new Set(e.questions.map(gkey))];
+  const [e, repData] = await Promise.all([api('exam', { id }), api('myExamReports', { exam_id: id }).catch(() => ({ total: 0, groups: [] }))]);
+  const ks = [...new Set(e.questions.map(gkey))];
+  const repHtml = repData?.groups?.length ? html`<div class="card noprint mb" style="border-left:4px solid var(--warn)">
+    <h3 style="margin:0 0 8px">Báo lỗi câu hỏi từ học sinh (${repData.total})</h3>
+    <ul class="list">${repData.groups.map(g => html`<li>
+      <div class="grow">
+        <b>${g.q_no ? `Câu ${g.q_no} có ${g.count} báo lỗi` : `Đề có ${g.count} báo lỗi chung`}</b>
+        ${g.items.map(it => html`<div class="sub">${it.reporter_name}: ${it.body}</div>`)}
+      </div>
+      <div class="row wrap" style="gap:4px">
+        <a class="btn min pri" href="#/de/${id}/sua">Sửa câu</a>
+        <button type="button" class="btn min ok" data-a="repResolve" data-ids="${g.items.map(x => x.id).join(',')}">Đã xử lý</button>
+        <button type="button" class="btn min" data-a="repIgnore" data-ids="${g.items.map(x => x.id).join(',')}">Bỏ qua</button>
+      </div>
+    </li>`)}</ul>
+  </div>` : '';
   /* --- Công thức (phần 2): liệt kê công thức lỗi cú pháp trong đề (câu nào,
    * chỗ nào, lỗi gì) để giáo viên sửa; học sinh không vào được trang này. --- */
   const fb = e.questions.flatMap((q, i) => ['text', 'guide', 'explain'].flatMap(f => formulaBad(q[f] || '').map(b => ({ ...b, q: i, field: f }))).concat((q.options || []).flatMap((o, j) => formulaBad(o || '').map(b => ({ ...b, q: i, field: 'options', opt: j })))));
-  put(m, html`${head(e.title, `${e.subject || 'Chưa chọn môn'} · Lớp ${e.grade} · ${e.questions.length} câu · ${e.duration} phút`, html`${e.status === 'ready' ? html`<a class="btn" href="#/luyen/${id}">${t('exam.trial')}</a><a class="btn pri" href="#/ky-thi/moi?exam=${id}">${t('examedit.assign')}</a>` : ''}<a class="btn" href="#/de/${id}/sua">${ic('pen')}${t('examedit.edit_exam')}</a><button class="ic" data-a="more" aria-label="${tStr('examedit.more_aria')}">${ic('dots')}</button>`, [['Đề của tôi', '#/thu-vien'], [e.title]])}<div class="row mb noprint">${e.status === 'ready' ? tag(tStr('examedit.ready_tag'), 'ok') : tag(tStr('examedit.draft_tag'), 'warn')}${shareTag(e.share)}<span class="mut sm">${t('examedit.used_in', { n: e.used })} ${dt(e.updated)}</span>${e.source && html`<a class="sm" href="/file/${e.source.id}?dl">${t('examedit.dl_source')}</a>`}</div>${e.share === 'rejected' && e.share_meta.note ? html`<div class="note bad">Lý do trả lại: ${e.share_meta.note}</div>` : ''}${e.status === 'draft' && e.problems.length ? html`<div class="note warn noprint"><b>${t('examedit.need_finish')}</b><ul>${e.problems.slice(0, 8).map(p => html`<li>${p}</li>`)}</ul></div>` : ''}${st.me.role !== 'student' && fb.length ? html`<div class="note bad noprint"><b>${tStr('formula.bad_title')} (${fb.length})</b><ul>${fb.slice(0, 8).map(b => html`<li>${tStr('formula.bad_q', { n: b.q + 1 })} · ${tStr('formula.scan_field_' + b.field)}: <code>${b.src}</code> — ${b.err}</li>`)}</ul><p class="mut sm">${tStr('formula.bad_hint')}</p></div>` : ''}<div class="card flat noprint"><div class="tw"><table><thead><tr><th>${t('examedit.tbl_group')}</th><th class="n">${t('examedit.tbl_n')}</th><th class="n">${t('examedit.tbl_pts')}</th><th class="n">${t('examedit.tbl_each')}</th></tr></thead><tbody>${ks.map(k => { const es = e.questions.filter(q => gkey(q) === k), per = k.split('_')[0] === 'essay' && es.some(q => q.pts != null); return html`<tr><td>${glabel(k)}</td><td class="n">${es.length}</td><td class="n">${num(e.groups[k] || 0)}</td><td class="n">${per ? tStr('examedit.per_each') : num((e.groups[k] || 0) / es.length, 3)}</td></tr>`; })}</tbody></table></div></div>${e.questions.map(keyed)}`);
+  put(m, html`${head(e.title, `${e.subject || 'Chưa chọn môn'} · Lớp ${e.grade} · ${e.questions.length} câu · ${e.duration} phút`, html`${e.status === 'ready' ? html`<a class="btn" href="#/luyen/${id}">${t('exam.trial')}</a><a class="btn pri" href="#/ky-thi/moi?exam=${id}">${t('examedit.assign')}</a>` : ''}<a class="btn" href="#/de/${id}/sua">${ic('pen')}${t('examedit.edit_exam')}</a><button class="ic" data-a="more" aria-label="${tStr('examedit.more_aria')}">${ic('dots')}</button>`, [['Đề của tôi', '#/thu-vien'], [e.title]])}${repHtml}<div class="row mb noprint">${e.status === 'ready' ? tag(tStr('examedit.ready_tag'), 'ok') : tag(tStr('examedit.draft_tag'), 'warn')}${shareTag(e.share)}<span class="mut sm">${t('examedit.used_in', { n: e.used })} ${dt(e.updated)}</span>${e.source && html`<a class="sm" href="/file/${e.source.id}?dl">${t('examedit.dl_source')}</a>`}</div>${e.share === 'rejected' && e.share_meta.note ? html`<div class="note bad">Lý do trả lại: ${e.share_meta.note}</div>` : ''}${e.status === 'draft' && e.problems.length ? html`<div class="note warn noprint"><b>${t('examedit.need_finish')}</b><ul>${e.problems.slice(0, 8).map(p => html`<li>${p}</li>`)}</ul></div>` : ''}${st.me.role !== 'student' && fb.length ? html`<div class="note bad noprint"><b>${tStr('formula.bad_title')} (${fb.length})</b><ul>${fb.slice(0, 8).map(b => html`<li>${tStr('formula.bad_q', { n: b.q + 1 })} · ${tStr('formula.scan_field_' + b.field)}: <code>${b.src}</code> — ${b.err}</li>`)}</ul><p class="mut sm">${tStr('formula.bad_hint')}</p></div>` : ''}<div class="card flat noprint"><div class="tw"><table><thead><tr><th>${t('examedit.tbl_group')}</th><th class="n">${t('examedit.tbl_n')}</th><th class="n">${t('examedit.tbl_pts')}</th><th class="n">${t('examedit.tbl_each')}</th></tr></thead><tbody>${ks.map(k => { const es = e.questions.filter(q => gkey(q) === k), per = k.split('_')[0] === 'essay' && es.some(q => q.pts != null); return html`<tr><td>${glabel(k)}</td><td class="n">${es.length}</td><td class="n">${num(e.groups[k] || 0)}</td><td class="n">${per ? tStr('examedit.per_each') : num((e.groups[k] || 0) / es.length, 3)}</td></tr>`; })}</tbody></table></div></div>${e.questions.map(keyed)}`);
   const pr = hide => { document.body.classList.toggle('hidekey', hide); print(); document.body.classList.remove('hidekey'); };
-  return { more: b => menu(b, [['Đổi tên', () => renameForm('exam', e)], e.status === 'ready' && ['none', 'rejected'].includes(e.share) && ['Gửi duyệt chia sẻ', () => shareForm(e)], ['pending', 'approved'].includes(e.share) && ['Thu hồi chia sẻ', async () => { await api('shareExam', { id, cancel: true }); reload(); }], e.status === 'ready' && ['Chuyển về nháp', async () => { await api('draftExam', { id }); reload(); }], ['Nhân bản', async () => { const r = await api('copyExam', { id }); toast('Đã tạo bản sao.'); GO('#/de/' + r.id); }], [tStr('formula.scan_title'), () => scanFormulasUI(id)], ['In đề', () => pr(true)], ['In đề kèm đáp án', () => pr(false)], [tStr('formula.word_export'), () => location.assign('/word/exam/' + id)], ['Chuyển vào thùng rác', () => trashIt('exam', id, '#/thu-vien'), 'dan']]) };
+  return {
+    repResolve: async b => { for (const rid of String(b.dataset.ids || '').split(',').filter(Boolean)) await api('resolveExamReport', { id: rid, action: 'resolved' }); toast('Đã đánh dấu đã xử lý.'); reload(); },
+    repIgnore: async b => { for (const rid of String(b.dataset.ids || '').split(',').filter(Boolean)) await api('resolveExamReport', { id: rid, action: 'ignored' }); toast('Đã bỏ qua báo lỗi.'); reload(); },
+    more: b => menu(b, [['Đổi tên', () => renameForm('exam', e)], e.status === 'ready' && ['none', 'rejected'].includes(e.share) && ['Đăng lên Ngân hàng đề chung', () => shareForm(e)], ['pending', 'approved'].includes(e.share) && ['Gỡ khỏi Ngân hàng đề chung', async () => { await api('shareExam', { id, cancel: true }); toast('Đã gỡ khỏi Ngân hàng đề chung.'); reload(); }], e.status === 'ready' && ['Chuyển về nháp', async () => { await api('draftExam', { id }); reload(); }], ['Nhân bản', async () => { const r = await api('copyExam', { id }); toast('Đã tạo bản sao.'); GO('#/de/' + r.id); }], [tStr('formula.scan_title'), () => scanFormulasUI(id)], ['In đề', () => pr(true)], ['In đề kèm đáp án', () => pr(false)], [tStr('formula.word_export'), () => location.assign('/word/exam/' + id)], ['Chuyển vào thùng rác', () => trashIt('exam', id, '#/thu-vien'), 'dan']])
+  };
 }
 /* --- Công thức (phần 1): kiểm tra đề cũ, gợi ý chỗ nghi mất chỉ số.
  * Chỉ gợi ý — giáo viên duyệt từng chỗ, không tự sửa, không đổi điểm. --- */

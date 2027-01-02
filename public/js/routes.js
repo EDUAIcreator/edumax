@@ -109,7 +109,6 @@ export const ROUTES = [
   { key: 'trash', path: '/thung-rac', label: 'nav.trash', icon: 'trash', roles: 'ta', nav: ['t', 'a'], more: { roles: ['t', 'a'], sub: 'mobile.khoi_phuc_muc_da_xoa' } },
   { key: 'feedback', path: '/gop-y', label: 'nav.feedback', icon: 'chat', roles: 'sta', nav: ['s', 't', 'a'], more: { roles: ['s', 't', 'a'], sub: 'mobile.gui_gop_y_cho_edumax' } },
   { key: 'users', path: '/nguoi-dung', label: 'nav.users', icon: 'users', roles: 'a', nav: ['a'], more: { roles: ['a'], sub: 'mobile.tai_khoan_giao_vien_hoc_sinh' } },
-  { key: 'review', path: '/duyet-de', label: 'nav.review', icon: 'check', roles: 'a', nav: ['a'], more: { roles: ['a'], sub: 'mobile.de_chia_se_cho_duyet' } },
   /* Ảnh chờ duyệt (R-017): handler T.avatarPending (teacher.js:459) đã có
      từ phần avatar, link ở trang Người dùng (#/anh-cho-duyet) trước đây
      rơi vào "Không tìm thấy trang" vì thiếu route. Không có mục menu

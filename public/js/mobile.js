@@ -8,7 +8,7 @@ import { BELL, notifPageHtml, createPager } from './bell.js'; /* --- Sửa thôn
 const MQ = matchMedia('(max-width: 900px)');
 /* --- Sửa iPhone 27/12 (R-024): số phiên bản hiện ở cuối mục "Thêm" để Chloe
    đối chiếu bản trên điện thoại với bản mới; trùng ?v= trong index.html. --- */
-export const APP_VERSION = '2027.01.02-seatfix2';
+export const APP_VERSION = '2027.01.02-usr1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const key = () => location.hash.slice(1) || '/';
 const pathOf = (h = key()) => h.split('?')[0] || '/';
@@ -45,7 +45,7 @@ const MORE_T = () => [
   ['/gop-y', 'chat', tStr('mobile.gop_y_phan_mem'), tStr('mobile.gui_gop_y_cho_edumax')],
   ['/mon-hoc', 'tag', tStr('material.mon_hoc'), tStr('mobile.mon_cay_kien_thuc_bang_tieu_chi')], ['/thung-rac', 'trash', tStr('mobile.thung_rac'), tStr('mobile.khoi_phuc_muc_da_xoa')],
 ];
-const MORE_A = () => [...MORE_T(), ['/nguoi-dung', 'users', 'Người dùng', 'Tài khoản giáo viên, học sinh'], ['/duyet-de', 'check', 'Duyệt đề & báo lỗi', 'Đề chia sẻ chờ duyệt']];
+const MORE_A = () => [...MORE_T(), ['/nguoi-dung', 'users', 'Người dùng', 'Tài khoản giáo viên, học sinh']];
 const CREATE = () => [
   ['/ky-thi/moi', 'cal', tStr('mobile.giao_bai'), tStr('mobile.to_chuc_thi_hoac_giao_bai_tap')], ['/de/moi', 'pen', tStr('mobile.soan_de'), tStr('mobile.soan_de_moi_tu_dau')],
   ['/nhap-word', 'img', tStr('mobile.nhap_word'), tStr('mobile.tai_file_word_de_tach_cau_hoi')], ['/lop-hoc?tao=1', 'cls', tStr('class.create'), tStr('mobile.tao_lop_roi_gui_ma_cho_hoc_sinh')],

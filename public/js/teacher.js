@@ -11,6 +11,7 @@ import { classCardHtml, classRowHtml, classHeaderHtml, showQr, loadOverview, ret
 import { normalizeClassTab, openCloneClassModal, openBulkNoticeModal, openInviteModal, openStudentProfileModal, renderTeacherAssignmentsHub, renderStudentMyClass } from './class-hub.js';
 import { renderTeacherGradebookTab, renderTeacherAttendanceTab, renderTeacherMaterialsNoticesTab, renderClassScheduleTab, mountStudentDot2Tab } from './class-hub-dot2.js';
 import { renderTeacherTeamsActivitiesTab, renderTeacherAnalyticsSettingsTab, mountStudentLopEmExtras } from './class-hub-dot3.js';
+import { usersHubPage } from './users-hub.js';
 import { t, tHtml, tStr, fmtNum, fmtDate } from './i18n.js';
 /* Chuỗi thường từ t() để đưa vào toast/copy: t() ở HEAD trả chuỗi; bản
  * refactor song ngữ trong cây làm việc trả đối tượng Raw — lấy .s khi cần. */
@@ -690,6 +691,7 @@ const ROLE = { student: 'Học sinh', teacher: 'Giáo viên', admin: 'Quản tr�
 /* ---------- Sao lưu dữ liệu (Mục 1) ---------- */
 const backupCard = B => html`<div class="card"><div class="row sp"><h2>Sao lưu dữ liệu</h2><button class="btn" data-a="bk">Sao lưu ngay</button></div><p class="mut sm">Tự động sao lưu mỗi ngày (cơ sở dữ liệu và tệp đính kèm), giữ 7 bản gần nhất. Khôi phục: dừng máy chủ rồi chạy <code>node scripts/restore.mjs &lt;ngày&gt; --i-stopped-the-server</code>.</p>${B.length ? html`<ul class="list">${B.map(b => html`<li><div class="grow"><b lang="vi" data-user-content>${b.name}</b><span class="sub">${b.created ? dt(b.created) : 'không rõ giờ tạo'}${b.counts ? ` · ${b.counts.users} tài khoản, ${b.counts.classes} lớp, ${b.counts.exams} đề, ${b.counts.attempts} bài làm` : ''}</span></div></li>`)}</ul>` : html`<p class="mut">Chưa có bản sao lưu nào.</p>`}</div>`;
 export async function users(m) {
+  if (!location.hash.includes('legacy=1')) return usersHubPage(m);
   const l = await api('users'), B = await api('backups'), CL = await api('classes');
   /* --- Xóa người dùng (tính năng 5, 28/12): chọn nhiều + Thùng rác 30 ngày. --- */
   const TR = await api('deletedUsers').catch(() => []);

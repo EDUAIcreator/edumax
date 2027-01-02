@@ -54,6 +54,10 @@ import {
   classKudosList, classKudosAdd, classChallengeList, classChallengeSave, classChallengeDelete,
   classAnalyticsGet, classCoTeachersList, classCoTeacherSave, classCoTeacherRemove
 } from './class-hub-dot3.mjs';
+import {
+  examActiveContestsCheck, myExamReports, resolveExamReport,
+  usersQuery, userProfileDrawer, suggestUsername, usersBulkAction, auditLogList
+} from './users-hub.mjs';
 import { saveBuffer } from './files.mjs';
 /* --- Xóa người dùng (tính năng 5, 28/12): Thùng rác 30 ngày, khôi phục,
  *  xóa vĩnh viễn, bàn giao, chặn xóa khi đang thi. --- */
@@ -1069,12 +1073,42 @@ def('applyFormulaFix', T, (u, d) => {
 });
 
 /* ---------- Ngân hàng đề ---------- */
-def('shareExam', T, (u, d) => { const e = exam(u, d.id); if (d.cancel) return void run("UPDATE exams SET share='none' WHERE id=?", e.id); if (e.status !== 'ready') throw new E('Đề cần ở trạng thái Sẵn sàng giao bài.'); if (!['Luyện bài', 'Kiểm tra chương', 'Giữa kỳ', 'Cuối kỳ', 'Khác'].includes(d.kind) || !['teacher', 'student'].includes(d.scope)) throw new E('Thông tin chia sẻ chưa đủ.'); run("UPDATE exams SET share='pending',share_meta=? WHERE id=?", JSON.stringify({ topic: str(d.topic, 120), kind: d.kind, book: str(d.book, 60), scope: d.scope }), e.id); notifyAdmins('pending', 'Đề chờ duyệt chia sẻ', `Đề “${e.title}” đang chờ duyệt để vào ngân hàng chung.`, e.id); });
+def('shareExam', T, (u, d) => {
+  const e = adm(u) ? one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.id) : exam(u, d.id);
+  if (!e) deny();
+  if (d.check) return { activeContests: examActiveContestsCheck(e.id) };
+  if (d.cancel) {
+    run("UPDATE exams SET share='none' WHERE id=?", e.id);
+    log(u, 'gỡ đề khỏi ngân hàng chung', e.id);
+    return { share: 'none' };
+  }
+  if (e.status !== 'ready') throw new E('Đề cần ở trạng thái Sẵn sàng giao bài.');
+  if (!['Luyện bài', 'Kiểm tra chương', 'Giữa kỳ', 'Cuối kỳ', 'Khác'].includes(d.kind) || !['teacher', 'student'].includes(d.scope)) throw new E('Thông tin chia sẻ chưa đủ.');
+  // Phần 1.2: Đăng trực tiếp lên Ngân hàng đề chung, không chờ duyệt, ghi tên người đăng
+  const meta = { topic: str(d.topic, 120), kind: d.kind, book: str(d.book, 60), scope: d.scope, publisher_name: u.name || u.username, publisher_id: u.id, published_at: now() };
+  run("UPDATE exams SET share='approved',share_meta=?,updated=? WHERE id=?", JSON.stringify(meta), now(), e.id);
+  log(u, 'đăng đề lên ngân hàng chung', e.id);
+  return { share: 'approved', publisher_name: meta.publisher_name };
+});
 def('bank', ANY, u => { const sv = new Set(all("SELECT item_id FROM saved WHERE user_id=? AND kind='exam'", u.id).map(x => x.item_id)); return all("SELECT e.id,e.title,e.grade,e.duration,e.share,e.deleted,e.share_meta,e.updated,json_array_length(e.questions) count,s.name subject,o.name author FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.share='approved' AND e.deleted IS NULL ORDER BY e.updated DESC").filter(e => bankOk(u, e)).map(e => ({ ...e, meta: J(e.share_meta), share_meta: undefined, saved: sv.has(e.id) })); });
 def('bankExam', T, (u, d) => { const e = one('SELECT e.*,o.name author,s.name subject FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.id=? AND e.deleted IS NULL', d.id); if (!e || !(bankOk(u, e) || (adm(u) && e.share === 'pending'))) deny(); return { ...e, questions: normQuestions(J(e.questions)), groups: normGroups(J(e.groups)), meta: J(e.share_meta) || {} }; });
 def('review', 'a', () => ({ exams: all("SELECT e.id,e.title,e.grade,e.share_meta,o.name author,s.name subject,json_array_length(e.questions) count FROM exams e JOIN users o ON o.id=e.owner LEFT JOIN subjects s ON s.id=e.subject_id WHERE e.share='pending' AND e.deleted IS NULL").map(e => ({ ...e, meta: J(e.share_meta) })), reports: all('SELECT r.*,e.title,u.name FROM reports r JOIN exams e ON e.id=r.exam_id JOIN users u ON u.id=r.user_id WHERE r.done=0 ORDER BY r.created DESC') }));
 def('reviewExam', 'a', (u, d) => { const e = one("SELECT * FROM exams WHERE id=? AND share IN('pending','approved')", d.id); if (!e) deny(); run('UPDATE exams SET share=?,share_meta=? WHERE id=?', d.ok ? 'approved' : 'rejected', JSON.stringify({ ...J(e.share_meta), note: d.ok ? '' : str(d.note, 500, 'lý do trả lại') }), e.id); log(u, d.ok ? 'duyệt đề' : 'trả lại đề', e.id); });
-def('reportExam', ANY, (u, d) => { const e = one('SELECT * FROM exams WHERE id=?', d.id); if (!e || !bankOk(u, e)) deny(); limit('rep' + u.id, 20, 36e5); run('INSERT INTO reports(id,exam_id,user_id,body,created) VALUES(?,?,?,?,?)', uid(), e.id, u.id, str(d.body, 1000, 'nội dung lỗi'), now()); });
+def('reportExam', ANY, (u, d) => {
+  const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.id);
+  if (!e) deny();
+  limit('rep' + u.id, 20, 36e5);
+  const qNo = d.q_no != null && Number.isInteger(Number(d.q_no)) && Number(d.q_no) > 0 ? Number(d.q_no) : null;
+  const body = str(d.body, 1000, 'nội dung lỗi');
+  run("INSERT INTO reports(id,exam_id,user_id,q_no,body,status,done,created) VALUES(?,?,?,?,?,'open',0,?)", uid(), e.id, u.id, qNo, body, now());
+  // Phần 1.3: Gửi thẳng cho giáo viên soạn đề, không gửi lên mục Duyệt đề cũ
+  if (e.owner && e.owner !== u.id) {
+    notify(e.owner, 'info', `Báo lỗi câu hỏi trong đề “${e.title}”`, `${u.name || 'Học sinh'}${qNo ? ` (Câu ${qNo})` : ''}: ${body.slice(0, 160)}`, 'exam:' + e.id);
+  }
+  return { ok: true };
+});
+def('myExamReports', T, (u, d) => myExamReports(u, d || {}));
+def('resolveExamReport', T, (u, d) => resolveExamReport(u, d || {}));
 def('doneReport', 'a', (u, d) => { run('UPDATE reports SET done=1 WHERE id=?', d.id); });
 def('toggleSave', ANY, (u, d) => { if (!['exam', 'material'].includes(d.kind)) deny(); if (d.kind === 'exam') { const e = one('SELECT * FROM exams WHERE id=?', d.id); if (!e || !bankOk(u, e)) deny(); } else material(u, d.id); if (!run('DELETE FROM saved WHERE user_id=? AND kind=? AND item_id=?', u.id, d.kind, d.id).changes) run('INSERT INTO saved VALUES(?,?,?)', u.id, d.kind, d.id); });
 
@@ -3649,6 +3683,12 @@ def('classAnalyticsGet', T, (u, d) => classAnalyticsGet(u, d || {}));
 def('classCoTeachersList', T, (u, d) => classCoTeachersList(u, d || {}));
 def('classCoTeacherSave', T, (u, d) => classCoTeacherSave(u, d || {}));
 def('classCoTeacherRemove', T, (u, d) => classCoTeacherRemove(u, d || {}));
+/* --- Nâng cấp Người dùng Đợt 1: bảng Người dùng máy chủ, Hồ sơ, Gợi ý username, Thao tác hàng loạt, Nhật ký --- */
+def('usersQuery', 'a', (u, d) => usersQuery(u, d || {}));
+def('userProfileDrawer', 'a', (u, d) => userProfileDrawer(u, d || {}));
+def('suggestUsername', T, (u, d) => suggestUsername(u, d || {}));
+def('usersBulkAction', 'a', (u, d) => usersBulkAction(u, d || {}));
+def('auditLogList', 'a', (u, d) => auditLogList(u, d || {}));
 /* --- Trang Hôm nay (phần 5): trang hôm nay giáo viên + quản trị đề hôm nay --- */
 def('teacherToday', T, u => teacherToday(u, API.home.fn(u)));
 def('dailyPool', T, (u, d) => { const e = one('SELECT * FROM exams WHERE id=? AND deleted IS NULL', d.exam_id); if (!e) deny(); if (!(e.owner === u.id || adm(u) || bankOk(u, e))) deny(); return poolList(e); });
