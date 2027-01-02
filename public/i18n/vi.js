@@ -13,6 +13,7 @@ import fragArena from './frag.arena.js';
 import fragSugg from './frag.sugg.js';
 const base = {
   // --- Khung chung ---
+  'nav.code': 'Phòng code',
   'common.close': 'Đóng',
   'common.cancel': 'Hủy',
   'common.save': 'Lưu',

@@ -13,6 +13,7 @@ import fragArena from './frag.arena.js';
 import fragSugg from './frag.sugg.js';
 const base = {
   // --- Shared ---
+  'nav.code': 'Code Lab',
   'common.close': 'Close',
   'common.cancel': 'Cancel',
   'common.save': 'Save',
