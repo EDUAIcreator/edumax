@@ -20,6 +20,7 @@ import { streakCardHtml } from './streak-ui.js';
    chọn theo tình hình của em, hoàn thành chỉ tính khi việc học thật xảy ra. --- */
 import { tasksCardHtml } from './tasks-ui.js';
 import { todayStyledTitle, todayTabsBar, renderUpcomingExamsCard, renderTodayHighlights, renderNewsTab, renderEventsTab, createHubController } from './today-hub.js';
+import { renderStudentUpcomingHero, bindStudentUpcomingHero } from './student-exam-ui.js';
 import { renderStudentHero, renderTeacherHero, renderRealMarquee, renderAssignedVibrant, renderExploreGrid, renderNewsEventsShowcase, renderClassPodium, renderHonorStrip, toggleCalmMode, activateTodayEffects } from './today-vibrant.js';
 import { renderPeachShowcaseCard } from './peach-tree.js';
 import { renderMinigamesShowcase } from './minigames.js';
@@ -217,10 +218,10 @@ export async function today(m, _a, qs) {
     const body = tab === 'tin-tuc' ? html`${todayStyledTitle(subLine)}${todayTabsBar(tab, hub.H.sum)}${renderNewsTab(hub.H)}`
       : tab === 'su-kien' ? html`${todayStyledTitle(subLine)}${todayTabsBar(tab, hub.H.sum)}${renderEventsTab(hub.H)}`
       : html`
+      ${renderStudentUpcomingHero(hub.H.sum?.upcomingExams)}
       ${renderStudentHero(d, s, hub.H.sum)}
       ${todayTabsBar(tab, hub.H.sum)}
       ${renderRealMarquee(d, hub.H.sum)}
-      ${renderUpcomingExamsCard(hub.H.sum, false)}
       ${renderAssignedVibrant(d.assigned)}
       ${codeLabs?.length ? html`<section class="card mt mb"><div class="row sp mb"><h2 style="margin:0">Bài thực hành Phòng code (${codeLabs.length})</h2><a class="btn min" href="/code/">Mở Phòng code →</a></div><ul class="list">${codeLabs.slice(0, 6).map(cl => html`<li><div class="grow"><a href="/code/?lab=${encodeURIComponent(cl.id)}"><b>${cl.title}</b></a><span class="sub">${cl.question_count} câu · ${(cl.langs || []).map(x => x.toUpperCase()).join(', ')}${cl.close_at ? ' · Hạn ' + dt(cl.close_at) : ''}</span></div><a class="btn min pri" href="/code/?lab=${encodeURIComponent(cl.id)}">${cl.latest_status === 'submitted' ? 'Xem lại' : 'Làm bài'}</a></li>`)}</ul></section>` : ''}
       ${renderExploreGrid()}
@@ -240,7 +241,10 @@ export async function today(m, _a, qs) {
         ${collabCard(d.classes)}
       </div>`;
     put(m, html`<div class="hn-canvas">${body}</div>`);
-    if (tab === 'viec') stopFx = activateTodayEffects(m);
+    if (tab === 'viec') {
+      bindStudentUpcomingHero(m, hub.H.sum?.upcomingExams);
+      stopFx = activateTodayEffects(m);
+    }
   };
 
   const hub = createHubController(render);
@@ -389,7 +393,10 @@ export async function teacherToday(m, _a, qs) {
       <p class="mut sm">${t('daily.exam_date_hint')}</p></div>` : ''}
     </div></div>`;
     put(m, html`<div class="hn-canvas">${body}</div>`);
-    if (tab === 'viec') stopFx = activateTodayEffects(m);
+    if (tab === 'viec') {
+      bindStudentUpcomingHero(m, hub.H.sum?.upcomingExams);
+      stopFx = activateTodayEffects(m);
+    }
   };
   const hub = createHubController(render);
   const initTab = qs?.get('tab');

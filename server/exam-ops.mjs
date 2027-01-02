@@ -2726,42 +2726,133 @@ export function markExamAttendance(u, d) {
 /* ---------- 7. MÀN HÌNH HỌC SINH ("Lịch thi của tôi") — BẢO MẬT TUYỆT ĐỐI ---------- */
 /** Học sinh CHỈ nhận được đợt thi ĐÃ CÔNG BỐ có tên CHÍNH MÌNH, kèm SBD, buổi thi
  *  và cấu trúc lưới phòng (CHỈ tô chỗ của em đó — tuyệt đối không gửi tên/SBD bạn khác). */
+function isStudentOddTime(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return false;
+  const h = Number(m[1]);
+  return h < 6 || h >= 21;
+}
+
+/** Tính Dãy, Bàn, Ghế trái/phải và câu chỉ đường bằng lời — khớp 100% với aisleDeskOf() ở Excel và sơ đồ GV. */
+export function seatPositionInfo(seatNo, rowsN = 6, spd = 2, doorPos = 'right') {
+  if (!seatNo || seatNo < 1) return { day: null, ban: null, side: '', direction: '' };
+  const r = Math.max(1, Number(rowsN) || 6);
+  const k = Math.max(1, Number(spd) || 2);
+  const perAisle = r * k;
+  const zero = Number(seatNo) - 1;
+  const day = Math.floor(zero / perAisle) + 1;
+  const ban = Math.floor((zero % perAisle) / k) + 1;
+  const inDesk = zero % k;
+  let side = '';
+  let sidePhrase = '';
+  if (k === 2) {
+    // Phòng chuẩn nhìn lên bảng: cửa bên phải (door_pos='right'), ghế số nhỏ (inDesk=0) gần cửa = Ghế phải; inDesk=1 = Ghế trái.
+    const isRight = doorPos === 'left' ? inDesk === 1 : inDesk === 0;
+    side = isRight ? 'Ghế phải' : 'Ghế trái';
+    sidePhrase = isRight ? 'ghế bên phải khi nhìn lên bảng' : 'ghế bên trái khi nhìn lên bảng';
+  } else {
+    side = `Ghế ${inDesk + 1}`;
+    sidePhrase = `ghế số ${inDesk + 1} tính từ phía cửa`;
+  }
+  const direction = `Từ cửa vào: dãy ${day}, bàn thứ ${ban} tính từ bảng xuống, ${sidePhrase}.`;
+  return { day, ban, side, direction };
+}
+
 export function studentExamOverview(u) {
-  if (u.role !== 'student') return { terms: [] };
-  const myTerms = all(`SELECT t.id, t.title, t.school_year, t.start_date, t.end_date, ts.sbd, ts.class_id, c.name class_name, c.grade
+  if (u.role !== 'student') return { server_now: now(), terms: [] };
+  const tNow = now();
+  const myTerms = all(`SELECT t.id, t.title, t.school_year, t.start_date, t.end_date, t.updated,
+    ts.sbd, ts.prev_sbd, ts.class_id, c.name class_name, c.grade
     FROM exam_terms t
     JOIN exam_term_students ts ON ts.term_id=t.id AND ts.user_id=? AND ts.removed=0
     LEFT JOIN classes c ON c.id=ts.class_id
     WHERE t.status='published'
     ORDER BY t.start_date ASC, t.created DESC`, u.id);
+
+  const loadSeat = (termId, sessionId) => one(`SELECT rs.seat_no, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats, r.broken_desks, r.door_pos, r.desk_pos
+    FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
+    WHERE rs.term_id=? AND rs.session_id=? AND rs.user_id=?`, termId, sessionId, u.id);
+
+  const packSeat = s => {
+    if (!s) return { room_name: '', location: '', seat_no: null, day: null, ban: null, side: '', direction: '', room_grid: null };
+    const doorPos = s.door_pos || 'right';
+    const deskPos = s.desk_pos || 'left';
+    const rowsN = Number(s.rows_n) || 6;
+    const colsN = Number(s.cols_n) || 4;
+    const spd = Number(s.seats_per_desk) || 2;
+    const pos = seatPositionInfo(s.seat_no, rowsN, spd, doorPos);
+    return {
+      room_name: s.room_name || '',
+      location: s.location || '',
+      seat_no: s.seat_no ?? null,
+      ...pos,
+      room_grid: {
+        rows_n: rowsN, cols_n: colsN, seats_per_desk: spd,
+        broken_seats: J(s.broken_seats, []), broken_desks: J(s.broken_desks, []),
+        door_pos: doorPos, desk_pos: deskPos,
+      },
+    };
+  };
+
   return {
+    server_now: tNow,
     student_name: u.name,
+    student_dob: u.dob || '',
     terms: myTerms.map(t => {
+      const baseSeat = packSeat(loadSeat(t.id, ''));
       const allSess = all(`SELECT id, subject_name, grade, scope, class_ids, exam_date, arrive_time, start_time, duration_min, mode, contest_id, notes
         FROM exam_term_sessions WHERE term_id=?
         ORDER BY exam_date ASC, start_time ASC`, t.id);
       const sessions = allSess
         .filter(s => sessionAppliesTo(s, { class_id: t.class_id, grade: t.grade }))
-        .map(s => ({ id: s.id, subject_name: s.subject_name, grade: s.grade, scope: s.scope === 'class' ? 'class' : 'common', exam_date: s.exam_date, arrive_time: s.arrive_time, start_time: s.start_time, duration_min: s.duration_min, mode: s.mode, contest_id: s.contest_id, notes: s.notes }));
-      const seat = one(`SELECT rs.seat_no, rs.variant_code, r.name room_name, r.location, r.rows_n, r.cols_n, r.seats_per_desk, r.broken_seats, r.broken_desks, r.door_pos, r.desk_pos
-        FROM exam_term_room_students rs JOIN exam_term_rooms r ON r.id=rs.room_id
-        WHERE rs.term_id=? AND rs.session_id='' AND rs.user_id=?`, t.id, u.id);
+        .map(s => {
+          const perSeatRow = loadSeat(t.id, s.id);
+          const sp = perSeatRow ? packSeat(perSeatRow) : baseSeat;
+          // Mục G2: Buổi thi trước 06:00 hoặc sau 21:00 -> học sinh thấy "Giờ thi đang được xác nhận", không hiện giờ sai!
+          const odd = isStudentOddTime(s.start_time) || isStudentOddTime(s.arrive_time);
+          const startMs = !odd && s.exam_date && s.start_time ? Date.parse(`${s.exam_date}T${s.start_time}:00+07:00`) : null;
+          const endMs = startMs ? startMs + (Number(s.duration_min) || 60) * 60_000 : null;
+          const isPast = !!(endMs && endMs < tNow);
+          return {
+            id: s.id,
+            subject_name: s.subject_name,
+            grade: s.grade,
+            scope: s.scope === 'class' ? 'class' : 'common',
+            exam_date: s.exam_date,
+            arrive_time: odd ? '' : s.arrive_time,
+            start_time: odd ? '' : s.start_time,
+            time_pending: odd,
+            duration_min: Number(s.duration_min) || 60,
+            mode: s.mode,
+            contest_id: s.contest_id,
+            notes: s.notes || '',
+            start_ms: startMs,
+            end_ms: endMs,
+            is_past: isPast,
+            status_label: isPast ? 'Đã thi' : (odd ? 'Dự kiến' : 'Chính thức'),
+            ...sp,
+          };
+        });
+      // Nếu có buổi có seat riêng thì lấy buổi gần nhất làm đại diện cho thẻ đợt
+      const firstSeated = sessions.find(x => x.seat_no != null) || baseSeat;
       return {
         id: t.id,
         title: t.title,
         school_year: t.school_year,
         start_date: t.start_date,
         end_date: t.end_date,
+        updated: t.updated || tNow,
         class_name: t.class_name || '',
         sbd: t.sbd || '',
-        room_name: seat?.room_name || '',
-        location: seat?.location || '',
-        seat_no: seat?.seat_no ?? null,
-        room_grid: seat ? {
-          rows_n: seat.rows_n, cols_n: seat.cols_n, seats_per_desk: seat.seats_per_desk,
-          broken_seats: J(seat.broken_seats, []), broken_desks: J(seat.broken_desks, []),
-          door_pos: seat.door_pos || 'left', desk_pos: seat.desk_pos || 'right',
-        } : null,
+        prev_sbd: t.prev_sbd || '',
+        room_name: firstSeated.room_name || baseSeat.room_name || '',
+        location: firstSeated.location || baseSeat.location || '',
+        seat_no: firstSeated.seat_no ?? baseSeat.seat_no ?? null,
+        day: firstSeated.day ?? baseSeat.day ?? null,
+        ban: firstSeated.ban ?? baseSeat.ban ?? null,
+        side: firstSeated.side || baseSeat.side || '',
+        direction: firstSeated.direction || baseSeat.direction || '',
+        room_grid: firstSeated.room_grid || baseSeat.room_grid || null,
         sessions,
       };
     }),
@@ -2786,20 +2877,37 @@ export function upcomingExamSessionsForUser(u, daysAhead = 14) {
           id: s.id,
           term_id: tm.id,
           term_title: tm.title,
+          class_name: tm.class_name || '',
+          student_name: ov.student_name || '',
+          student_dob: ov.student_dob || '',
           subject_name: s.subject_name,
           exam_date: s.exam_date,
           arrive_time: s.arrive_time,
           start_time: s.start_time,
+          time_pending: !!s.time_pending,
           duration_min: s.duration_min,
           mode: s.mode,
-          room_name: tm.room_name || '',
-          seat_no: tm.seat_no ?? null,
+          start_ms: s.start_ms,
+          end_ms: s.end_ms,
+          is_past: !!s.is_past,
+          status_label: s.status_label || 'Chính thức',
+          room_name: s.room_name || tm.room_name || '',
+          location: s.location || tm.location || '',
+          seat_no: s.seat_no ?? tm.seat_no ?? null,
+          day: s.day ?? tm.day ?? null,
+          ban: s.ban ?? tm.ban ?? null,
+          side: s.side || tm.side || '',
+          direction: s.direction || tm.direction || '',
+          room_grid: s.room_grid || tm.room_grid || null,
           sbd: tm.sbd || '',
+          prev_sbd: tm.prev_sbd || '',
+          updated: tm.updated || ov.server_now,
+          server_now: ov.server_now,
           notes: s.notes || '',
         });
       }
     }
-    return out.sort((a, b) => (a.exam_date + a.start_time).localeCompare(b.exam_date + b.start_time));
+    return out.sort((a, b) => (a.is_past - b.is_past) || (a.exam_date + (a.start_time || '99:99')).localeCompare(b.exam_date + (b.start_time || '99:99')));
   }
 
   // Giáo viên / Quản trị: lấy các buổi thi trong 14 ngày tới của các đợt chưa kết thúc

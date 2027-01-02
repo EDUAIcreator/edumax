@@ -8,6 +8,7 @@ import * as S from './student.js';
 import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule, printSbdList } from './thi-print.js';
 import { openUnifiedSbdExportModal } from './thi-sbd-export.js';
 import { openZaloExamModal, wasExamSessionCopied } from './zalo-share.js';
+import { renderStudentSeatingMap, downloadStudentSlipPng, saveExamOfflineCache, loadExamOfflineCache, fmtExamDateFull, fmtUpdatedVn, fmtCountdown } from './student-exam-ui.js';
 
 const dlXlsx = r => {
   const bin = atob(r.xlsx), bytes = new Uint8Array(bin.length);
@@ -156,40 +157,91 @@ function studentSeatMapHtml(tm) {
     </div></div>`;
 }
 
-/* ---------- Màn hình Học sinh: "Lịch thi của tôi" ---------- */
+/* ---------- Màn hình Học sinh: "Lịch thi của em" (Mục B, C, D, G2) ---------- */
 async function studentThiPage(m, a, qs) {
-  const d = await api('myExamSchedule');
+  let d = null, offlineAt = null;
+  try {
+    d = await api('myExamSchedule');
+    saveExamOfflineCache(d);
+  } catch {
+    const cached = loadExamOfflineCache();
+    if (cached?.data) { d = cached.data; offlineAt = cached.saved_at; }
+  }
+  if (!d) {
+    put(m, html`${head('Lịch thi của em', 'Không có kết nối mạng và chưa có bản lưu trên máy.')}<div class="card"><p class="mut">Hãy kết nối mạng và tải lại trang.</p></div>`);
+    return {};
+  }
   const terms = d.terms || [];
   const stuName = d.student_name || st.me?.name || '';
-  const nowMs = Date.now();
-  const upcoming = [];
-  for (const tm of terms) {
-    for (const s of tm.sessions || []) {
-      const ts = Date.parse(`${s.exam_date}T${s.start_time}:00+07:00`);
-      upcoming.push({ ...s, term: tm, ts });
-    }
-  }
-  upcoming.sort((x, y) => x.ts - y.ts);
-  const nextEv = upcoming.find(x => x.ts > nowMs);
-  const cdText = nextEv ? (() => {
-    const diff = nextEv.ts - nowMs;
-    const days = Math.floor(diff / 864e5), hrs = Math.floor((diff % 864e5) / 36e5);
-    return days > 0 ? tStr('thi.cd_days', { days, hrs }) : tStr('thi.cd_hours', { hrs: Math.max(1, hrs) });
-  })() : '';
+  const stuDob = d.student_dob || '';
+  const srvNow = d.server_now || Date.now();
 
-  put(m, html`${head(tStr('nav.my_exam_schedule'), tStr('thi.student_sub'))}
-    ${nextEv ? html`<div class="card thi-next"><div class="row sp"><div><span class="tag ok">${t('thi.next_exam')}</span><h2 class="mt" style="margin-bottom:4px">${nextEv.subject_name}</h2><p class="mut sm">${nextEv.term.title} · ${fmtDateVn(nextEv.exam_date)} · ${t('thi.arrive')} ${nextEv.arrive_time} · ${t('thi.start')} ${nextEv.start_time} (${nextEv.duration_min}')</p></div><div class="thi-cd"><b>${cdText}</b>${nextEv.term.sbd ? html`<small>${t('thi.sbd')}: <span class="mono">${nextEv.term.sbd}</span></small>` : ''}</div></div></div>` : ''}
-    ${terms.length ? terms.map((tm, idx) => html`<section class="card">
-      <div class="row sp"><div><h2>${tm.title}</h2><p class="mut sm">${tm.school_year || ''}${tm.class_name ? ' · ' + tm.class_name : ''}${tm.sbd ? html` · <b>${t('thi.sbd')}: <span class="mono">${tm.sbd}</span></b>` : ''}${tm.room_name ? html` · ${t('thi.room')}: <b>${tm.room_name}</b>` : ''}${tm.seat_no ? html` · ${t('thi.seat')}: <b>${tm.seat_no}</b>` : ''}</p></div>
-        <div class="row"><button type="button" class="btn min pri" data-a="savePng" data-i="${idx}">${t('thi.save_card_png')}</button><button type="button" class="btn min" data-a="saveIcs" data-i="${idx}">${t('thi.add_ics')}</button></div>
-      </div>
-      ${tm.sessions.length ? html`<div class="tw"><table><thead><tr><th>${t('thi.col_subject')}</th><th>${t('thi.col_date')}</th><th>${t('thi.arrive')}</th><th>${t('thi.start')}</th><th class="n">${t('thi.col_dur')}</th><th>${t('thi.col_mode')}</th><th>${t('thi.col_notes')}</th></tr></thead><tbody>
-        ${tm.sessions.map(s => html`<tr><td><b>${s.subject_name}</b> ${s.scope === 'class' ? tag(tStr('thi.scope_class'), 'p') : ''}</td><td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td>${s.start_time}</td><td class="n">${s.duration_min}'</td><td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td><td class="mut sm">${s.notes || '—'}</td></tr>`)}
-      </tbody></table></div>` : html`<p class="mut">${t('thi.no_sessions')}</p>`}
-      ${studentSeatMapHtml(tm)}
-    </section>`) : html`<div class="card"><p class="mut">${t('thi.student_empty')}</p></div>`}`);
+  const buildEv = (tm, s) => ({
+    ...s,
+    term_id: tm.id,
+    term_title: tm.title,
+    class_name: tm.class_name || '',
+    student_name: stuName,
+    student_dob: stuDob,
+    sbd: tm.sbd || '',
+    prev_sbd: tm.prev_sbd || '',
+    room_name: s?.room_name || tm.room_name || '',
+    location: s?.location || tm.location || '',
+    seat_no: s?.seat_no ?? tm.seat_no ?? null,
+    day: s?.day ?? tm.day ?? null,
+    ban: s?.ban ?? tm.ban ?? null,
+    side: s?.side || tm.side || '',
+    direction: s?.direction || tm.direction || '',
+    room_grid: s?.room_grid || tm.room_grid || null,
+    updated: tm.updated || srvNow,
+    server_now: srvNow,
+  });
+
+  put(m, html`
+    ${head('Lịch thi của em', 'Chỉ hiển thị lịch thi, số báo danh và chỗ ngồi của riêng em.')}
+    ${offlineAt ? html`<div class="note warn mb">Đang mất mạng — hiển thị bản lưu lúc <b>${fmtUpdatedVn(offlineAt)}</b>.</div>` : ''}
+    ${terms.length ? terms.map((tm, idx) => {
+      const firstEv = buildEv(tm, tm.sessions?.[0] || {});
+      const sbdAria = tm.sbd ? tm.sbd.split('').join(' ') : 'chưa có';
+      return html`<section class="card mb">
+        <div class="row sp wrap mb" style="gap:8px">
+          <div>
+            <h2 style="margin:0">${tm.title}</h2>
+            <p class="mut sm" style="margin:4px 0 0">${tm.school_year || ''}${tm.class_name ? ` · Lớp ${tm.class_name}` : ''}</p>
+          </div>
+          <div class="row wrap" style="gap:8px">
+            <button type="button" class="btn pri" data-a="savePng" data-i="${idx}">Lưu phiếu dự thi</button>
+            <button type="button" class="btn" data-a="saveIcs" data-i="${idx}">Thêm vào lịch điện thoại (.ics)</button>
+          </div>
+        </div>
+        <div class="stu-eh-sbd-box mb">
+          <span class="stu-eh-sbd-lbl">SỐ BÁO DANH</span>
+          <div class="stu-eh-sbd-val" aria-label="Số báo danh ${sbdAria}">${tm.sbd || 'Thầy/cô sẽ cập nhật'}</div>
+          <div class="stu-eh-pos" style="margin-top:6px">
+            ${tm.seat_no != null ? `Phòng ${tm.room_name || '—'}${tm.location ? ` (${tm.location})` : ''} · Dãy ${tm.day} · Bàn ${tm.ban} · ${tm.side}` : (tm.room_name ? `Phòng ${tm.room_name} · Chưa có chỗ ngồi` : 'Thầy/cô sẽ cập nhật phòng thi')}
+          </div>
+        </div>
+        ${tm.sessions?.length ? html`<div class="tw mb"><table><thead><tr><th>Môn thi</th><th>Ngày thi</th><th>Giờ có mặt</th><th>Giờ làm bài</th><th class="n">Thời lượng</th><th>Phòng</th><th>Ghi chú</th></tr></thead><tbody>
+          ${tm.sessions.map(s => {
+            const cd = !s.time_pending ? fmtCountdown(s.start_ms, srvNow) : '';
+            return html`<tr>
+              <td><b>${s.subject_name}</b> ${tag(s.status_label || 'Chính thức', s.is_past ? '' : s.time_pending ? 'warn' : 'ok')}</td>
+              <td>${fmtExamDateFull(s.exam_date)}</td>
+              <td>${s.time_pending ? html`<span class="mut">Đang xác nhận</span>` : (s.arrive_time || 'Thầy/cô sẽ cập nhật')}</td>
+              <td>${s.time_pending ? html`<span class="tag warn">Giờ thi đang được xác nhận</span>` : html`<b>${s.start_time}</b>${cd ? html`<div class="mut sm">${cd}</div>` : ''}`}</td>
+              <td class="n">${s.duration_min || 45} phút</td>
+              <td>${s.room_name || tm.room_name || 'Thầy/cô sẽ cập nhật'}</td>
+              <td class="mut sm">${s.notes || 'Thầy/cô sẽ cập nhật'}</td>
+            </tr>`;
+          })}
+        </tbody></table></div>` : html`<p class="mut">Thầy/cô sẽ cập nhật lịch chi tiết.</p>`}
+        ${renderStudentSeatingMap(firstEv)}
+      </section>`;
+    }) : html`<div class="card"><p class="mut">Hiện chưa có đợt thi nào được công bố cho lớp của em.</p></div>`}
+  `);
+  m.querySelectorAll('#stuMapStage').forEach(el => el.addEventListener('click', () => el.classList.toggle('zoomed')));
   return {
-    savePng: b => { const tm = terms[+b.dataset.i]; if (tm) downloadCardPng(stuName, tm); },
+    savePng: b => { const tm = terms[+b.dataset.i]; if (tm) downloadStudentSlipPng(buildEv(tm, tm.sessions?.[0] || {})); },
     saveIcs: b => { const tm = terms[+b.dataset.i]; if (tm) downloadTermIcs(tm); },
   };
 }

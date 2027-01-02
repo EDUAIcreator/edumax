@@ -1808,3 +1808,40 @@ html[data-dark="1"] .mg-mem-card.done{background:#14532D;color:#DCFCE7}
 .uh-drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:var(--card);z-index:211;display:flex;flex-direction:column;box-shadow:-8px 0 32px rgba(15,23,42,.18);border-left:1px solid var(--line)}
 @media (max-width:960px){.ch-4col{grid-template-columns:repeat(2,minmax(0,1fr))}.uh-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:639px){.ch-4col,.ch-tools-grid{grid-template-columns:1fr}.uh-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ch-att-grid{grid-template-columns:1fr}}
+
+
+/* --- Mục A & C: Thẻ lớn "Thi sắp tới" đầu trang Hôm nay & Sơ đồ chỗ ngồi 4x6x2 học sinh --- */
+.stu-exam-hero{background:var(--card);border:2px solid var(--p,#1D4E89);border-radius:16px;padding:18px;margin-bottom:18px;box-shadow:0 8px 24px rgba(29,78,137,.1)}
+.stu-eh-term{font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--p,#1D4E89)}
+.stu-eh-subj{margin:2px 0 4px;font-size:22px;line-height:1.3;color:var(--ink)}
+.stu-eh-date{font-size:16px;font-weight:600;color:var(--ink)}
+.stu-eh-time{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:16px;margin-top:4px}
+.stu-eh-cd{display:inline-block;padding:2px 10px;border-radius:999px;background:#fef3c7;color:#92400e;font-weight:700;font-size:14px}
+.stu-eh-sbd-box{margin:14px 0;padding:14px 16px;border-radius:12px;background:var(--ps,#eaf2fb);border:1.5px solid var(--p,#1D4E89);text-align:center}
+.stu-eh-sbd-lbl{display:block;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:var(--pd,#1D4E89)}
+.stu-eh-sbd-val{font-family:Consolas,"Courier New",monospace;font-size:clamp(42px,11vw,54px);font-weight:900;line-height:1.12;letter-spacing:.08em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px;word-break:break-all}
+.stu-eh-pos{font-size:16px;font-weight:700;color:var(--ink);text-align:center;margin-bottom:14px}
+.stu-eh-acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.stu-eh-acts .btn{min-height:46px;flex:1 1 160px;font-size:15.5px}
+.stu-eh-more{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.stu-eh-mini{padding:6px 0;border-bottom:1px dashed var(--line);font-size:14.5px}
+.stu-eh-mini:last-child{border-bottom:0}
+
+.stu-map-stage{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;cursor:zoom-in;transition:transform .2s;transform-origin:top center}
+.stu-map-stage.zoomed{cursor:zoom-out;overflow-x:auto}
+.stu-map-stage.zoomed .stu-map-grid{min-width:640px}
+.stu-map-front{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:10px;font-size:12px;font-weight:700}
+.stu-map-board{background:#1D4E89;color:#fff;padding:5px 20px;border-radius:6px;letter-spacing:.08em}
+.stu-map-desk-gv,.stu-map-door{padding:4px 8px;border-radius:6px;background:var(--soft);color:var(--mut);border:1px solid var(--line)}
+.stu-map-grid{display:grid;gap:6px}
+.stu-aisle{display:flex;flex-direction:column;gap:5px;min-width:0}
+.stu-aisle-hd{text-align:center;font-size:12px;font-weight:800;color:var(--p,#1D4E89);padding:2px 0}
+.stu-desk{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:4px}
+.stu-desk-no{font-size:10px;color:var(--mut);text-align:center;margin-bottom:3px;font-weight:600}
+.stu-desk-seats{display:grid;gap:3px}
+.stu-seat{min-height:36px;border-radius:6px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;text-align:center;color:var(--mut);font-size:10.5px}
+.stu-seat.brk{background:repeating-linear-gradient(45deg,var(--soft),var(--soft) 4px,var(--line) 4px,var(--line) 8px)}
+.stu-seat.me{background:#1D4E89;color:#fff;border:3px solid #f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.35);min-height:52px}
+.stu-me-lbl{font-size:9px;line-height:1.1;letter-spacing:.02em;color:#fde68a}
+.stu-me-sbd{font-family:Consolas,monospace;font-size:12px;font-weight:800;color:#fff}
+@media(max-width:480px){.stu-exam-hero{padding:14px}.stu-map-stage{padding:6px}.stu-map-grid{gap:4px}.stu-desk{padding:3px}.stu-seat{min-height:30px;font-size:9.5px}.stu-me-lbl{font-size:8px}.stu-me-sbd{font-size:10.5px}}
