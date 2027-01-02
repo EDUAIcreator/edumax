@@ -4170,7 +4170,7 @@ def('userQuickUpdate', T, (u, d) => userQuickUpdate(u, d));
 /* --- Phần 2: Hồ sơ của tôi & Phần 3: Cổng Phụ huynh theo dõi con bằng link --- */
 import { getMyProfile, updateMyProfile, restoreStudentPrevName, syncStudentNameToExamTerms, getPublicUserProfile } from './profile-hub.mjs';
 import { parentLinksList, parentLinkCreate, parentLinkAction, parentPreviewAsTeacher, parentTeacherMessages, parentTeacherReply, parentTeacherPrefs } from './parent-portal.mjs';
-import { zaloShareInfo, zaloTemplatesList, zaloTemplateSave, shortLinkToggle } from './short-links.mjs';
+import { zaloShareInfo, zaloTemplatesList, zaloTemplateSave, shortLinkToggle, zaloExamScheduleInfo } from './short-links.mjs';
 import { codeLabList, codeLabGetTeacher, codeLabSave, codeLabDelete, codeLabSubmissions, codeLabGrade, codeLabReturn, codeLabPublishScores, codeLabZipPreview, codeLabMyList, codeLabOpen, codeLabSaveDraft, codeLabSubmit, codeLabSimilarity } from './code-lab.mjs';
 def('myProfile', ANY, u => getMyProfile(u));
 def('updateMyProfile', ANY, (u, d) => updateMyProfile(u, d));
@@ -4188,6 +4188,7 @@ def('zaloShareInfo', T, (u, d, req) => zaloShareInfo(u, d, req?.headers?.host ||
 def('zaloTemplatesList', T, u => zaloTemplatesList(u));
 def('zaloTemplateSave', T, (u, d) => zaloTemplateSave(u, d));
 def('shortLinkToggle', T, (u, d) => shortLinkToggle(u, d));
+def('zaloExamScheduleInfo', T, (u, d, req) => zaloExamScheduleInfo(u, d, req?.headers?.host || ''));
 def('codeLabList', T, (u, d) => codeLabList(u, d));
 def('codeLabGetTeacher', T, (u, d) => codeLabGetTeacher(u, d));
 def('codeLabSave', T, (u, d) => codeLabSave(u, d));

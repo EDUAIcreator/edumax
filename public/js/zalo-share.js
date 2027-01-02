@@ -242,3 +242,148 @@ export async function openZaloShareModal({ kind = 'contest', target_id, defaultT
 
   draw();
 }
+
+
+/* ---------- Bổ sung: Khung "Gửi lịch thi vào Zalo" (Thi > Lịch thi & từng buổi thi) ---------- */
+const EXAM_COPY_KEY = 'edumax-zalo-exam-copied-v1';
+function loadCopiedExamSessions() {
+  try { return JSON.parse(localStorage.getItem(EXAM_COPY_KEY) || '{}'); } catch { return {}; }
+}
+function markExamSessionCopied(sessionId, timeFull) {
+  try {
+    const m = loadCopiedExamSessions();
+    m[sessionId] = { at: Date.now(), time: timeFull };
+    localStorage.setItem(EXAM_COPY_KEY, JSON.stringify(m));
+  } catch { }
+}
+export function wasExamSessionCopied(sessionId) {
+  const m = loadCopiedExamSessions();
+  return m[sessionId] || null;
+}
+
+function buildExamZaloMessage(tplBody, it, oldTimeStr = '') {
+  let s = String(tplBody || '');
+  const map = {
+    '{lớp}': it.class_bracket,
+    '{môn}': it.subject_name,
+    '{giờ thi}': it.time_full,
+    '{giờ mới}': it.time_full,
+    '{giờ cũ}': oldTimeStr || '(ghi giờ cũ tại đây)',
+    '{giờ có mặt}': it.arrive_time,
+    '{thời lượng}': `${it.duration_min} phút`,
+    '{phòng}': it.room_name,
+    '{link}': it.url,
+  };
+  for (const [k, v] of Object.entries(map)) s = s.replaceAll(k, v);
+  return s;
+}
+
+export async function openZaloExamModal({ term_id, session_id = '', defaultTpl = 'exam_new', oldTime = '', heading = '' }) {
+  let info;
+  try {
+    info = await api('zaloExamScheduleInfo', { term_id, session_id: session_id || undefined });
+  } catch (e) {
+    toast(e.message || 'Không tải được lịch thi để gửi Zalo.', true);
+    return;
+  }
+
+  let tplKey = defaultTpl;
+  let oldTimeVal = oldTime || '';
+  const copiedCodes = new Set();
+  const confirmedOddCodes = new Set();
+
+  const dlg = modal({
+    title: heading || (session_id ? 'Gửi lịch thi vào Zalo' : `Gửi cả đợt vào Zalo — ${info.term_title}`),
+    wide: true,
+    cancel: 'Đóng',
+    foot: false,
+    body: html`<div id="zExamHost"></div>`,
+  });
+  const host = $('#zExamHost', dlg);
+
+  const draw = () => {
+    const tpl = info.templates.find(x => x.key === tplKey) || info.templates[0];
+    put(host, html`
+      <div class="row wrap mb" style="gap:6px">
+        ${info.templates.map(tp => html`<button type="button" class="btn min ${tp.key === tplKey ? 'pri' : ''}" data-zetpl="${tp.key}">${tp.name}</button>`)}
+      </div>
+
+      ${tplKey === 'exam_fix' ? html`
+        <label class="f mb">
+          <span>Giờ cũ (để ghi rõ trong tin đính chính)</span>
+          <input id="zeOldTime" value="${oldTimeVal}" placeholder="VD: 00:45 thứ Hai, 04/01/2027">
+        </label>
+      ` : ''}
+
+      <div style="display:grid;gap:14px;max-height:62vh;overflow:auto;padding-right:2px">
+        ${info.items.map((it, idx) => {
+          const msg = buildExamZaloMessage(tpl.body, it, oldTimeVal);
+          const lockedByOdd = it.odd_time && !confirmedOddCodes.has(it.code);
+          const isCopied = copiedCodes.has(it.code);
+          return html`
+            <div class="card" style="padding:14px;margin:0;${it.odd_time ? 'border-color:var(--warn)' : ''}">
+              <div class="row sp wrap mb" style="gap:8px">
+                <div>
+                  <b>${it.class_name} · ${it.subject_name}</b>
+                  <span class="mut sm" style="margin-left:6px">${it.url}</span>
+                  ${isCopied ? html` ${tag('Đã chép', 'ok')}` : ''}
+                  ${it.odd_time ? html` ${tag('⚠ Kiểm tra lại giờ thi', 'warn')}` : ''}
+                </div>
+                <span class="mut sm">${it.start_time} · ${it.date_weekday}</span>
+              </div>
+              ${it.odd_time ? html`
+                <div class="note warn mb" style="padding:10px 12px">
+                  <b>Kiểm tra lại giờ thi:</b> Buổi thi đang ghi <b>${it.start_time}</b> (có mặt ${it.arrive_time}), ngoài khung 06:00–21:00. Nút chép tạm khóa để tránh gửi nhầm giờ cho phụ huynh.
+                  <label class="row mt" style="gap:8px;font-size:13.5px"><input type="checkbox" data-zeodd="${it.code}" ${confirmedOddCodes.has(it.code) ? 'checked' : ''}><span>Tôi đã kiểm tra và xác nhận giờ thi này là đúng (mở khóa chép tin)</span></label>
+                </div>
+              ` : ''}
+              <textarea id="zeMsg${idx}" rows="8" style="line-height:1.5;font-size:14.5px;margin-bottom:10px">${msg}</textarea>
+              <div class="row wrap" style="gap:8px">
+                <button type="button" class="btn pri" data-zecopy="${idx}" data-zecode="${it.code}" data-zesess="${it.session_id}" data-zetime="${it.time_full}" ${lockedByOdd ? 'disabled' : ''}>Chép tin nhắn</button>
+                ${typeof navigator.share === 'function' ? html`<button type="button" class="btn" data-zeshare="${idx}" ${lockedByOdd ? 'disabled' : ''}>Chia sẻ (chọn Zalo)</button>` : ''}
+                <button type="button" class="btn" data-zelink="${it.url}" ${lockedByOdd ? 'disabled' : ''}>Chỉ chép link</button>
+                <button type="button" class="btn" data-zeqr="${it.url}" data-zename="${it.code}" ${lockedByOdd ? 'disabled' : ''}>Tải mã QR</button>
+              </div>
+            </div>
+          `;
+        })}
+      </div>
+      <p class="mut sm mt" style="margin-bottom:0">Tin gửi nhóm tuyệt đối không chứa mã đề, SBD hay chỗ ngồi cá nhân. Học sinh bấm link và đăng nhập sẽ thấy đúng SBD và chỗ ngồi của mình.</p>
+    `);
+
+    host.querySelectorAll('[data-zetpl]').forEach(b => b.addEventListener('click', () => { tplKey = b.dataset.zetpl; draw(); }));
+    $('#zeOldTime', host)?.addEventListener('input', e => {
+      oldTimeVal = e.target.value;
+      info.items.forEach((it, idx) => {
+        const ta = $(`#zeMsg${idx}`, host);
+        if (ta) ta.value = buildExamZaloMessage(tpl.body, it, oldTimeVal);
+      });
+    });
+    host.querySelectorAll('[data-zeodd]').forEach(cb => cb.addEventListener('change', () => {
+      if (cb.checked) confirmedOddCodes.add(cb.dataset.zeodd);
+      else confirmedOddCodes.delete(cb.dataset.zeodd);
+      draw();
+    }));
+    host.querySelectorAll('[data-zecopy]').forEach(b => b.addEventListener('click', async () => {
+      const ta = $(`#zeMsg${b.dataset.zecopy}`, host);
+      const ok = await copyTextSafe(ta?.value || '', ta);
+      if (ok) {
+        copiedCodes.add(b.dataset.zecode);
+        markExamSessionCopied(b.dataset.zesess, b.dataset.zetime);
+        draw();
+      }
+    }));
+    host.querySelectorAll('[data-zeshare]').forEach(b => b.addEventListener('click', async () => {
+      const ta = $(`#zeMsg${b.dataset.zeshare}`, host);
+      try { await navigator.share({ title: info.term_title, text: ta?.value || '' }); }
+      catch (e) { if (e?.name !== 'AbortError') toast('Không mở được bảng chia sẻ, hãy dùng Chép tin nhắn.', true); }
+    }));
+    host.querySelectorAll('[data-zelink]').forEach(b => b.addEventListener('click', () => copyTextSafe(b.dataset.zelink, null)));
+    host.querySelectorAll('[data-zeqr]').forEach(b => b.addEventListener('click', () => {
+      downloadQrPng(b.dataset.zeqr, `EduMax-LichThi-${b.dataset.zename}`);
+      toast('Đã tải mã QR lịch thi.');
+    }));
+  };
+
+  draw();
+}

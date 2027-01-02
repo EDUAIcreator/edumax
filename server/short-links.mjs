@@ -510,6 +510,37 @@ export function handleShortLinkRequest(rawCode, user, ip, reqHost = '') {
     return { status: 200, headers: hdrs, html: renderLandingHtml({ ogTitle: `Lớp ${cl.name} — EduMax`, ogDesc: `Mở để vào lớp ${cl.name} trên EduMax.`, ogUrl, badge: 'Lớp học EduMax', title: `Lớp ${cl.name}`, classLabel: cl.name, ctaHref: `/#/dang-nhap?next=${encodeURIComponent(nextPath)}`, ctaLabel: 'Đăng nhập để vào lớp' }) };
   }
 
+  if (lnk.kind === 'exam_session') {
+    const s = one('SELECT s.*, t.title term_title FROM exam_term_sessions s JOIN exam_terms t ON t.id=s.term_id WHERE s.id=?', lnk.target_id);
+    if (!s) return { status: 404, headers: hdrs, html: renderLandingHtml({ ogTitle: 'Buổi thi không tồn tại', ogDesc: 'EduMax', ogUrl, title: 'Buổi thi này đã bị xóa', ctaHref: '/#/thi', ctaLabel: 'Mở Lịch thi' }) };
+    const cls = lnk.class_id ? one('SELECT id, name FROM classes WHERE id=?', lnk.class_id) : null;
+    const clsLabel = cls?.name || (s.grade ? `Khối ${s.grade}` : 'Lịch thi chung');
+    const shortCls = cls ? String(cls.name || '').split(/[-–—]/)[0].trim().toLowerCase() : '';
+    const room = shortCls ? all('SELECT name FROM exam_term_rooms WHERE term_id=?', s.term_id).find(r => String(r.name || '').toLowerCase().includes(shortCls)) : null;
+    const dateWd = fmtDateWithWeekday(s.exam_date);
+    if (fullUser) {
+      return { status: 302, headers: { ...hdrs, Location: user.role === 'student' ? '/#/thi' : '/#/thi?tab=lich-thi' } };
+    }
+    const ogTitle = `Lịch thi ${s.subject_name} — ${clsLabel}`;
+    const ogDesc = `${s.start_time} ${dateWd} · Có mặt ${s.arrive_time} · ${s.duration_min} phút${room ? ` · Phòng ${room.name}` : ''}. Đăng nhập xem SBD và chỗ ngồi.`;
+    return {
+      status: 200,
+      headers: hdrs,
+      html: renderLandingHtml({
+        ogTitle,
+        ogDesc,
+        ogUrl,
+        badge: s.term_title || 'Lịch thi EduMax',
+        title: `Lịch thi môn ${s.subject_name}`,
+        classLabel: clsLabel,
+        deadlineLabel: `${s.start_time} ${dateWd} (Có mặt ${s.arrive_time} · ${s.duration_min} phút${room ? ` · Phòng ${room.name}` : ''})`,
+        bodyText: 'Đăng nhập bằng tài khoản học sinh để xem Số báo danh, phòng thi và sơ đồ chỗ ngồi của riêng em.',
+        ctaHref: `/#/dang-nhap?next=${encodeURIComponent('/thi')}`,
+        ctaLabel: 'Đăng nhập xem SBD & chỗ ngồi của em',
+      }),
+    };
+  }
+
   if (lnk.kind === 'exam_term') {
     const term = one('SELECT * FROM exam_terms WHERE id=?', lnk.target_id);
     if (!term) return { status: 404, headers: hdrs, html: renderLandingHtml({ ogTitle: 'Lịch thi không tồn tại', ogDesc: 'EduMax', ogUrl, title: 'Đợt thi này không còn tồn tại', ctaHref: '/#/hom-nay', ctaLabel: 'Về EduMax' }) };
@@ -527,4 +558,100 @@ export function handleShortLinkRequest(rawCode, user, ip, reqHost = '') {
   }
 
   return { status: 404, headers: hdrs, html: renderLandingHtml({ ogTitle: 'EduMax', ogDesc: 'Không tìm thấy nội dung', ogUrl, title: 'Không tìm thấy đường dẫn', ctaHref: '/#/hom-nay', ctaLabel: 'Về EduMax' }) };
+}
+
+
+/* ---------- Bổ sung: Gửi lịch thi vào Zalo (theo từng buổi hoặc cả đợt, khóa giờ < 06:00 hoặc >= 21:00) ---------- */
+function fmtDateWithWeekday(isoDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return String(isoDate || '');
+  const d = new Date(`${isoDate}T12:00:00+07:00`);
+  const wd = VN_DAYS[d.getUTCDay()];
+  const [y, m, day] = isoDate.split('-');
+  return `${wd}, ${day}/${m}/${y}`;
+}
+
+function isOddSchedTime(hhmm) {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!m) return false;
+  const h = Number(m[1]);
+  return h < 6 || h >= 21;
+}
+
+export const EXAM_ZALO_TEMPLATES = [
+  {
+    key: 'exam_new',
+    name: 'Lịch thi mới',
+    body: `Quý phụ huynh và các bạn học sinh lớp {lớp} chú ý, lịch kiểm tra môn {môn} trên edumax.id.vn:\n\n• Thời gian thi: {giờ thi}\n• Giờ có mặt: {giờ có mặt}\n• Thời gian làm bài: {thời lượng}\n• Phòng thi: {phòng}\n• Xem lịch & SBD của em: {link}\n\nCác bạn chuẩn bị đầy đủ và có mặt đúng giờ nhé!`,
+  },
+  {
+    key: 'exam_remind_1d',
+    name: 'Nhắc trước 1 ngày',
+    body: `Quý phụ huynh và các bạn học sinh lớp {lớp} chú ý, ngày mai có buổi kiểm tra môn {môn}:\n\n• Thời gian thi: {giờ thi}\n• Giờ có mặt: {giờ có mặt}\n• Thời gian làm bài: {thời lượng}\n• Phòng thi: {phòng}\n• Xem phòng & chỗ ngồi của em: {link}\n\nCác bạn ôn tập tốt, ngủ sớm và đến đúng giờ nhé!`,
+  },
+  {
+    key: 'exam_fix',
+    name: 'Đính chính lịch',
+    body: `Quý phụ huynh và các bạn học sinh lớp {lớp} chú ý ĐÍNH CHÍNH lịch kiểm tra môn {môn}:\n\n• Giờ cũ: {giờ cũ}\n• Giờ mới: {giờ mới}\n• Giờ có mặt mới: {giờ có mặt}\n• Thời gian làm bài: {thời lượng}\n• Phòng thi: {phòng}\n• Xem lịch cập nhật: {link}\n\nCác bạn cập nhật theo giờ mới để không bị nhầm nhé!`,
+  },
+];
+
+export function zaloExamScheduleInfo(u, d = {}, reqHost = '') {
+  if (u.role !== 'admin' && u.role !== 'teacher') throw new E('Chỉ giáo viên và quản trị viên mới tạo tin lịch thi Zalo.', 403);
+  const termId = String(d.term_id || '').trim();
+  const sessId = String(d.session_id || '').trim();
+  const term = one('SELECT * FROM exam_terms WHERE id=?', termId);
+  if (!term) throw new E('Không tìm thấy đợt thi.', 404);
+  if (u.role !== 'admin' && term.owner !== u.id) throw new E('Bạn không có quyền chia sẻ đợt thi này.', 403);
+
+  const sessions = sessId
+    ? all('SELECT * FROM exam_term_sessions WHERE id=? AND term_id=?', sessId, term.id)
+    : all('SELECT * FROM exam_term_sessions WHERE term_id=? ORDER BY exam_date ASC, start_time ASC', term.id);
+  if (!sessions.length) throw new E('Đợt thi này chưa có buổi thi nào.', 400);
+
+  const termClassIds = (() => { try { return JSON.parse(term.class_ids || '[]'); } catch { return []; } })();
+  const allClasses = all('SELECT id, name FROM classes').reduce((m, c) => (m.set(c.id, c), m), new Map());
+  const rooms = all('SELECT id, name FROM exam_term_rooms WHERE term_id=? ORDER BY name', term.id);
+  const origin = resolveBaseOrigin(reqHost);
+
+  const items = [];
+  for (const s of sessions) {
+    const sessClassIds = (() => { try { return JSON.parse(s.class_ids || '[]'); } catch { return []; } })();
+    const targetClsIds = (s.scope === 'class' && sessClassIds.length) ? sessClassIds : (termClassIds.length ? termClassIds : ['']);
+
+    for (const cid of targetClsIds) {
+      const cls = cid ? allClasses.get(cid) : null;
+      const clsName = cls?.name || (s.grade ? `Khối ${s.grade}` : 'Toàn đợt thi');
+      const shortCls = cls ? String(cls.name || '').split(/[-–—]/)[0].trim().toLowerCase() : '';
+      const room = (shortCls && rooms.find(r => String(r.name || '').toLowerCase().includes(shortCls)))
+        || (rooms.length === 1 ? rooms[0] : null);
+      const lnk = getOrCreateShortLink('exam_session', s.id, cid || '', u.id);
+      const dateWd = fmtDateWithWeekday(s.exam_date);
+      const odd = isOddSchedTime(s.start_time) || isOddSchedTime(s.arrive_time);
+      items.push({
+        session_id: s.id,
+        class_id: cid || '',
+        class_name: clsName,
+        class_bracket: fmtClassBracket(clsName, s.subject_name),
+        subject_name: s.subject_name,
+        exam_date: s.exam_date,
+        date_weekday: dateWd,
+        start_time: s.start_time,
+        arrive_time: s.arrive_time,
+        time_full: `${s.start_time} ${dateWd}`,
+        duration_min: Number(s.duration_min) || 60,
+        room_name: room?.name || 'Xem phòng khi đăng nhập edumax.id.vn',
+        odd_time: odd,
+        code: lnk.code,
+        disabled: !!lnk.disabled,
+        url: `${origin}/b/${lnk.code}`,
+      });
+    }
+  }
+
+  return {
+    term_id: term.id,
+    term_title: stripMd(term.title),
+    items,
+    templates: EXAM_ZALO_TEMPLATES,
+  };
 }

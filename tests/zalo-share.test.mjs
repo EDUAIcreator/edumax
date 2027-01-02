@@ -135,5 +135,37 @@ test('Gửi nhóm Zalo & /b/[mã]: OG tags không lộ đề, đúng lớp/sai l
   assert.equal(okTpl.status, 200);
   const resetTpl = await call('zaloTemplateSave', { key: 'assign', reset: true }, admCk);
   assert.equal(resetTpl.status, 200);
+
+  // 8. Bổ sung: Gửi lịch thi vào Zalo (3 mẫu, khóa giờ 00:45, /b/[code] không lộ SBD/mã đề)
+  const term = await call('saveExamTerm', { title: 'Kiểm tra HK1 - Tin 10', school_year: '2026-2027', grade: 10, class_ids: [c1.data.id, c2.data.id] }, admCk);
+  assert.equal(term.status, 200);
+  const termId = term.data.id || term.data.term?.id;
+  const sOk = await call('saveExamTermSession', { term_id: termId, subject_name: 'Tin học', scope: 'class', class_ids: [c1.data.id], exam_date: '2027-01-04', arrive_time: '09:45', start_time: '10:00', duration_min: 45, mode: 'lab' }, admCk);
+  assert.equal(sOk.status, 200, JSON.stringify(sOk.data));
+  const sOdd = await call('saveExamTermSession', { term_id: termId, subject_name: 'Tin học', scope: 'class', class_ids: [c2.data.id], exam_date: '2027-01-05', arrive_time: '00:30', start_time: '00:45', duration_min: 45, mode: 'lab', confirm_odd_time: true }, admCk);
+  assert.equal(sOdd.status, 200, JSON.stringify(sOdd.data));
+
+  const exZalo = await call('zaloExamScheduleInfo', { term_id: termId }, admCk);
+  assert.equal(exZalo.status, 200);
+  assert.equal(exZalo.data.templates.length, 3, 'Phải có đủ 3 mẫu lịch thi');
+  assert.equal(exZalo.data.items.length, 2, 'Phải sinh đủ 2 tin cho 2 lớp');
+  const itemOk = exZalo.data.items.find(x => x.start_time === '10:00');
+  const itemOdd = exZalo.data.items.find(x => x.start_time === '00:45');
+  assert.equal(itemOk.odd_time, false);
+  assert.equal(itemOdd.odd_time, true, 'Buổi 00:45 phải gắn cờ odd_time=true để khóa nút chép');
+
+  // Chưa đăng nhập mở /b/[code] của buổi thi: chỉ hiện lịch lớp, KHÔNG lộ SBD hay mã đề
+  const rExGuest = await fetch(`${BASE}/b/${itemOk.code}`, { redirect: 'manual' });
+  assert.equal(rExGuest.status, 200);
+  const exHtml = await rExGuest.text();
+  assert.match(exHtml, /Lịch thi môn Tin học/);
+  assert.match(exHtml, /10:00/);
+  assert.match(exHtml, /Đăng nhập xem SBD/);
+  assert.ok(!/mã đề|101|102|103|104/i.test(exHtml), 'Không được lộ mã đề ở trang lịch thi công khai');
+
+  // Đã đăng nhập (HS) -> 302 thẳng vào #/thi (xem SBD & chỗ ngồi của mình)
+  const rExStu = await fetch(`${BASE}/b/${itemOk.code}`, { headers: { Cookie: lgR.cookie }, redirect: 'manual' });
+  assert.equal(rExStu.status, 302);
+  assert.equal(rExStu.headers.get('location'), '/#/thi');
   db.close();
 });

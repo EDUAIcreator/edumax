@@ -7,6 +7,7 @@ import { t, tStr } from './i18n.js';
 import * as S from './student.js';
 import { printDoorList, printSubmitSheet, printSeatingChart, printExamCards, printDeskLabels, printSchoolSchedule, printProctorSchedule, printSbdList } from './thi-print.js';
 import { openUnifiedSbdExportModal } from './thi-sbd-export.js';
+import { openZaloExamModal, wasExamSessionCopied } from './zalo-share.js';
 
 const dlXlsx = r => {
   const bin = atob(r.xlsx), bytes = new Uint8Array(bin.length);
@@ -214,13 +215,13 @@ function renderSessionsView(sessions, viewMode, refDate) {
         <td>${fmtDateVn(s.exam_date)}</td><td>${s.arrive_time}</td><td><b>${s.start_time}</b>${odd ? html` <div>${tag('⚠ Ngoài 06:00–18:00', 'warn')}</div>` : ''}</td><td class="n">${s.duration_min}'</td>
         <td>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</td>
         <td class="mut sm">${s.notes || '—'}</td>
-        <td><div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></td>
+        <td><div class="row"><button type="button" class="btn min" data-a="zaloSess" data-i="${s.id}">Gửi Zalo</button><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></td>
       </tr>`;
       })}
     </tbody></table></div></div>
     <div class="mob-cards">${sessions.map(s => {
       const odd = isOddExamTime(s.arrive_time) || isOddExamTime(s.start_time);
-      return html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${fmtDateVn(s.exam_date)} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${odd ? html`<p class="sm">${tag('⚠ Ngoài 06:00–18:00 — kiểm tra giờ 24h', 'warn')}</p>` : ''}${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`;
+      return html`<div class="card mcard"><div class="row sp"><b class="mcard-t">${s.subject_name}</b>${tag(MODE_LBL(s.mode), s.mode === 'online' ? 'p' : '')}</div><p class="mut sm">${fmtDateVn(s.exam_date)} · <b>${s.start_time}</b> (${s.duration_min}')${s.scope === 'class' && s.class_names?.length ? ` · ${s.class_names.join(', ')}` : ''}</p>${odd ? html`<p class="sm">${tag('⚠ Ngoài 06:00–18:00 — kiểm tra giờ 24h', 'warn')}</p>` : ''}${s.notes ? html`<p class="sm">${s.notes}</p>` : ''}<div class="row"><button type="button" class="btn min" data-a="zaloSess" data-i="${s.id}">Gửi Zalo</button><button type="button" class="btn min" data-a="editSess" data-i="${s.id}">${t('material.sua')}</button><button type="button" class="btn min dan" data-a="delSess" data-i="${s.id}">${t('music.xoa')}</button></div></div>`;
     })}</div>`;
   }
   const byDate = new Map();
@@ -369,7 +370,15 @@ export async function thiPage(m, a, qs) {
         const class_ids = activeClasses.filter(c => f['c_' + c.id]).map(c => c.id);
         const r = await api('saveExamTerm', { id: tm?.id, title: f.title, school_year: f.school_year, start_date: f.start_date, end_date: f.end_date, status: f.status || tm?.status || 'draft', grades, class_ids });
         try { sessionStorage.setItem('edumax-thi-term', r.id); } catch { }
+        const timeChanged = s && (s.exam_date !== f.exam_date || s.start_time !== f.start_time || s.arrive_time !== f.arrive_time);
+        const copiedPrev = s ? wasExamSessionCopied(s.id) : null;
         toast(tStr('thi.saved'));
+        if (timeChanged && copiedPrev) {
+          const oldT = copiedPrev.time || `${s.start_time} (${fmtDateVn(s.exam_date)})`;
+          confirm('Lịch đã đổi, gửi tin đính chính?', `Buổi thi "${f.subject_name}" vừa đổi lịch từ ${oldT} sang ${f.start_time} (${fmtDateVn(f.exam_date)}). Bạn có muốn mở khung soạn tin đính chính gửi nhóm Zalo không?`, 'Mở tin đính chính Zalo', () => {
+            openZaloExamModal({ term_id: curTerm.id, session_id: s.id, defaultTpl: 'exam_fix', oldTime: oldT, heading: 'Lịch đã đổi — Gửi tin đính chính vào Zalo' });
+          });
+        }
         reload();
       },
     });
@@ -483,7 +492,15 @@ export async function thiPage(m, a, qs) {
           confirm_odd_time: !!f.confirm_odd_time,
           notes: f.notes,
         });
+        const timeChanged = s && (s.exam_date !== f.exam_date || s.start_time !== f.start_time || s.arrive_time !== f.arrive_time);
+        const copiedPrev = s ? wasExamSessionCopied(s.id) : null;
         toast(tStr('thi.saved'));
+        if (timeChanged && copiedPrev) {
+          const oldT = copiedPrev.time || `${s.start_time} (${fmtDateVn(s.exam_date)})`;
+          confirm('Lịch đã đổi, gửi tin đính chính?', `Buổi thi "${f.subject_name}" vừa đổi lịch từ ${oldT} sang ${f.start_time} (${fmtDateVn(f.exam_date)}). Bạn có muốn mở khung soạn tin đính chính gửi nhóm Zalo không?`, 'Mở tin đính chính Zalo', () => {
+            openZaloExamModal({ term_id: curTerm.id, session_id: s.id, defaultTpl: 'exam_fix', oldTime: oldT, heading: 'Lịch đã đổi — Gửi tin đính chính vào Zalo' });
+          });
+        }
         reload();
       },
     });
@@ -597,6 +614,7 @@ export async function thiPage(m, a, qs) {
           </div>
           <div class="row">
             <button type="button" class="btn pri min" data-a="newSess">${ic('plus')}${t('thi.new_session')}</button>
+            <button type="button" class="btn min" data-a="zaloTerm">Gửi lịch thi vào Zalo</button>
             <button type="button" class="btn min" data-a="batchClassSess">${t('thi.batch_class_sched')}</button>
             <button type="button" class="btn min" data-a="impSess">${t('thi.import_xlsx')}</button>
             <button type="button" class="btn min" data-a="expSess">${t('thi.export_xlsx')}</button>
@@ -1089,6 +1107,8 @@ export async function thiPage(m, a, qs) {
     cloneTerm: async b => { const r = await api('cloneExamTerm', { id: b.dataset.i }); try { sessionStorage.setItem('edumax-thi-term', r.id); } catch { } toast(tStr('thi.cloned')); reload(); },
     delTerm: b => confirm(tStr('thi.del_term_title'), tStr('thi.del_term_body'), tStr('music.xoa'), async () => { await api('deleteExamTerm', { id: b.dataset.i }); toast(tStr('rubrics.da_xoa')); reload(); }),
     newSess: () => openSessionForm(null),
+    zaloTerm: () => curTerm && openZaloExamModal({ term_id: curTerm.id }),
+    zaloSess: b => curTerm && openZaloExamModal({ term_id: curTerm.id, session_id: b.dataset.i }),
     editSess: b => openSessionForm((termSessData?.sessions || []).find(x => x.id === b.dataset.i)),
     delSess: b => confirm(tStr('thi.del_sess_title'), tStr('thi.del_sess_body'), tStr('music.xoa'), async () => { await api('deleteExamTermSession', { term_id: curTerm.id, id: b.dataset.i }); toast(tStr('rubrics.da_xoa')); reload(); }),
     expSess: async () => { const r = await api('exportExamTermSessions', { term_id: curTerm.id }); dlXlsx(r); },
