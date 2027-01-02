@@ -44,8 +44,9 @@ export function renderDot3Engine(eid, q, rev, canPlay, dis, A) {
   // 18. Mô phỏng thanh trượt (ghi rõ công thức + điều kiện bỏ qua)
   if (eid === 18) {
     const min = q.min ?? 0, max = q.max ?? 100, step = q.step ?? 1;
-    const cur = Number.isFinite(Number(A.val)) ? Number(A.val) : Math.round((min + max) / 2);
-    if (A.val === null) A.val = cur;
+    const rawNum = (A.val !== null && A.val !== undefined && A.val !== '') ? Number(A.val) : NaN;
+    const cur = Number.isFinite(rawNum) ? Math.max(min, Math.min(max, rawNum)) : Math.round((min + max) / 2);
+    if (A.val === null || A.val === undefined || A.val === '') A.val = cur;
     return html`
       <div class="note mt">
         <div>📐 <b>Công thức:</b> <span class="mono">${q.congThuc || '—'}</span></div>
