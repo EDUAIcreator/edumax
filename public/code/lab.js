@@ -407,6 +407,7 @@ async function initCodeLab() {
             </div>`).join('')}</div>
           <div class="lab-acts">
             ${qs.length < 10 ? '<button type="button" class="btn" id="ceAddQ">+ Thêm câu</button>' : ''}
+            <button type="button" class="btn" id="ceImportTxt">Nhập nhanh từ Word / dán chữ</button>
             <button type="button" class="btn run" id="ceSave">Lưu & Giao bài</button>
           </div>
         </div>
@@ -421,6 +422,24 @@ async function initCodeLab() {
       host.querySelectorAll('[data-rmq]').forEach(b => b.addEventListener('click', () => { qs.splice(Number(b.dataset.rmq), 1); drawForm(); }));
       document.getElementById('ceAddQ')?.addEventListener('click', () => {
         qs.push({ id: `q${qs.length + 1}`, no: qs.length + 1, title: `Câu ${qs.length + 1}`, lang: 'python', mode: 'blank', prompt: '', starter_code: '', template_code: '', blanks: [], sample_in: '', sample_out: '', points: 10 });
+        drawForm();
+      });
+      document.getElementById('ceImportTxt')?.addEventListener('click', () => {
+        const raw = window.prompt('Dán nội dung đề (mỗi câu bắt đầu bằng "Câu 1:", "Câu 2:"...):');
+        if (!raw || !raw.trim()) return;
+        const blocks = raw.split(/(?=^Câu\s+\d+\s*[:.])/im).map(s => s.trim()).filter(Boolean);
+        if (!blocks.length) { showMsg('Không tìm thấy dòng bắt đầu bằng "Câu 1:".', true); return; }
+        qs.length = 0;
+        blocks.slice(0, 10).forEach((b, idx) => {
+          const lines = b.split(/\r?\n/);
+          const headLine = lines.shift().replace(/^Câu\s+\d+\s*[:.]\s*/i, '').trim() || `Câu ${idx + 1}`;
+          const body = lines.join('\n').trim();
+          const langM = /\b(sql|html|css|javascript)\b/i.exec(headLine + ' ' + body);
+          const lang = langM ? (langM[1].toLowerCase() === 'sql' ? 'sql' : 'html') : 'python';
+          const ptM = /\((\d+(?:[.,]\d+)?)\s*(?:điểm|đ)\)/i.exec(headLine + ' ' + body);
+          qs.push({ id: `q${idx + 1}`, no: idx + 1, title: headLine.slice(0, 120), lang, mode: 'blank', prompt: body || headLine, starter_code: '', template_code: '', blanks: [], sample_in: '', sample_out: '', points: ptM ? Number(ptM[1].replace(',', '.')) : 10 });
+        });
+        showMsg(`Đã tách được ${qs.length} câu từ văn bản!`);
         drawForm();
       });
       document.getElementById('ceSave')?.addEventListener('click', async () => {
@@ -470,10 +489,15 @@ async function initCodeLab() {
             <select id="csCls">${data.classes.map(c => `<option value="${esc(c.id)}" ${c.id === data.class_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn" id="csBatchTest">Kiểm tra với dữ liệu mẫu</button>
+            <button type="button" class="btn" id="csStopBatch" hidden>Dừng chạy mẫu</button>
+            <button type="button" class="btn" id="csSimBtn">Gợi ý bài giống nhau</button>
             <button type="button" class="btn" id="csZipBtn">Tải bài nộp (ZIP)</button>
             <button type="button" class="btn run" id="csPubBtn">${data.lab.published ? 'Cập nhật sổ điểm chung' : 'Công bố điểm vào sổ điểm'}</button>
           </div>
         </div>
+        <div id="csBatchBox" class="mut sm" style="margin-top:8px"></div>
+        <div id="csSimBox" style="margin-top:8px"></div>
         <div class="lab-tw" style="margin-top:12px">
           <table class="lab-tbl">
             <thead><tr><th>STT</th><th>Học sinh</th><th>Trạng thái</th><th>Số lần nộp</th><th>Giờ nộp</th><th>Điểm</th><th></th></tr></thead>
@@ -506,7 +530,53 @@ async function initCodeLab() {
         const qs = new URLSearchParams({ classes: data.class_id || '', mode: 'latest', drafts: '0' });
         location.href = `/zip/code-lab/${encodeURIComponent(data.lab.id)}?${qs.toString()}`;
       });
+      document.getElementById('csSimBtn')?.addEventListener('click', async () => {
+        const box = document.getElementById('csSimBox');
+        if (!box) return;
+        box.innerHTML = '<p class="mut sm">Đang rà soát gợi ý trong lớp...</p>';
+        try {
+          const r = await api('codeLabSimilarity', { lab_id: data.lab.id, class_id: data.class_id });
+          if (!r.pairs?.length) { box.innerHTML = '<div class="lab-card"><small>Không phát hiện cặp bài nộp nào giống nhau cao trong lớp này.</small></div>'; return; }
+          box.innerHTML = `<div class="lab-card"><b>Gợi ý cần xem lại (${r.pairs.length} cặp)</b> <small class="mut">— ${esc(r.note)}</small><ul>${r.pairs.map(p => `<li>Câu ${p.question_no}: <b>${esc(p.student_a.name)}</b> và <b>${esc(p.student_b.name)}</b> (~${p.similarity}%) <span class="lab-bdg">${esc(p.label)}</span></li>`).join('')}</ul></div>`;
+        } catch (e) { showMsg(e.message, true); }
+      });
+      let stopBatch = false;
+      document.getElementById('csStopBatch')?.addEventListener('click', () => { stopBatch = true; });
+      document.getElementById('csBatchTest')?.addEventListener('click', async () => {
+        const pyQ = data.lab.questions.find(q => q.lang === 'python' && (q.sample_out || '').trim());
+        if (!pyQ) { showMsg('Bài này chưa có câu Python có "Kết quả mẫu" để kiểm tra tự động.', true); return; }
+        const submittedRows = data.rows.filter(r => r.latest_sub_id);
+        if (!submittedRows.length) { showMsg('Chưa có bài nộp nào.', true); return; }
+        const box = document.getElementById('csBatchBox'), stopB = document.getElementById('csStopBatch');
+        stopBatch = false;
+        if (stopB) stopB.hidden = false;
+        let passed = 0, done = 0;
+        const expected = String(pyQ.sample_out || '').trim();
+        for (const r of submittedRows) {
+          if (stopBatch) break;
+          done++;
+          if (box) box.textContent = `Đang chạy gợi ý trên máy giáo viên: ${done}/${submittedRows.length} (${r.name})...`;
+          const code = r.answers?.[pyQ.id]?.code || '';
+          const ok = await new Promise(resolve => {
+            const w = new Worker('/code/py-worker.js');
+            let out = '';
+            const tm = setTimeout(() => { w.terminate(); resolve(false); }, 5000);
+            w.onmessage = ev => {
+              const m = ev.data || {};
+              if (m.type === 'out') out += (m.text || '');
+              if (m.type === 'done' || m.type === 'err') { clearTimeout(tm); w.terminate(); resolve(m.type === 'done' && out.trim() === expected); }
+            };
+            w.onerror = () => { clearTimeout(tm); w.terminate(); resolve(false); };
+            w.postMessage({ type: 'run', code, stdin: pyQ.sample_in || '' });
+          });
+          if (ok) passed++;
+        }
+        if (stopB) stopB.hidden = true;
+        if (box) box.textContent = `${stopBatch ? 'Đã dừng sớm · ' : ''}Kết quả gợi ý câu ${pyQ.no} (giáo viên tự duyệt điểm): ${passed}/${done} bài khớp kết quả mẫu.`;
+      });
       host.querySelectorAll('[data-gradei]').forEach(b => b.addEventListener('click', () => { selStuIdx = Number(b.dataset.gradei); drawSubs(); }));
+      document.getElementById('cgPrev')?.addEventListener('click', () => { if (selStuIdx > 0) { selStuIdx--; drawSubs(); } });
+      document.getElementById('cgNext')?.addEventListener('click', () => { if (selStuIdx < data.rows.length - 1) { selStuIdx++; drawSubs(); } });
       document.getElementById('cgSave')?.addEventListener('click', async () => {
         const r = data.rows[selStuIdx];
         const sc = document.getElementById('cgScore')?.value;
@@ -545,6 +615,8 @@ async function initCodeLab() {
           <label><span>Nhận xét chung / theo dòng</span><input id="cgComment" value="${esc(r.comments?.general || '')}" placeholder="VD: Dòng 5 cần kiểm tra lại điều kiện dừng..."></label>
         </div>
         <div class="lab-acts" style="margin-top:10px">
+          <button type="button" class="btn min" id="cgPrev" ${selStuIdx <= 0 ? 'disabled' : ''}>← Em trước</button>
+          <button type="button" class="btn min" id="cgNext" ${selStuIdx >= data.rows.length - 1 ? 'disabled' : ''}>Em sau →</button>
           <button type="button" class="btn run" id="cgSave">Lưu điểm & nhận xét</button>
           <button type="button" class="btn" id="cgReturn">Trả bài cho học sinh sửa</button>
         </div>

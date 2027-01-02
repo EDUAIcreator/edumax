@@ -801,3 +801,73 @@ export function streamCodeLabZip(u, labId, opts, res) {
 
   log(u, 'tải bài nộp code (ZIP)', `${lab.title} (${classes.map(c => c.name).join(', ')})`);
 }
+
+
+/* ---------- Đợt 3 (Mục D5): Gợi ý bài giống nhau trong lớp (chỉ giáo viên thấy, ghi "Cần xem lại") ---------- */
+function normCodeForSim(src) {
+  return String(src || '')
+    .replace(/#[^\n]*/g, '')
+    .replace(/--[^\n]*/g, '')
+    .replace(/\/\/[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+function codeShingles(s, k = 5) {
+  const set = new Set();
+  for (let i = 0; i <= s.length - k; i++) set.add(s.slice(i, i + k));
+  return set;
+}
+function jaccard(a, b) {
+  if (!a.size || !b.size) return 0;
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter++;
+  return inter / (a.size + b.size - inter);
+}
+
+export function codeLabSimilarity(u, d = {}) {
+  if (u.role !== 'admin' && u.role !== 'teacher') throw new E('Chỉ giáo viên mới xem gợi ý so sánh bài.', 403);
+  const lab = one('SELECT * FROM code_labs WHERE id=?', String(d.lab_id || ''));
+  assertLabOwner(u, lab);
+  const classId = String(d.class_id || '');
+  const qs = J(lab.questions_json, []);
+  const stus = classId
+    ? all(`SELECT u.id, u.name, u.username FROM members m JOIN users u ON u.id=m.user_id WHERE m.class_id=? AND m.status='active' AND u.status<>'deleted'`, classId)
+    : all(`SELECT DISTINCT u.id, u.name, u.username FROM code_lab_submissions s JOIN users u ON u.id=s.user_id WHERE s.lab_id=?`, lab.id);
+
+  const latestByUser = [];
+  for (const s of stus) {
+    const sub = one('SELECT answers_json FROM code_lab_submissions WHERE lab_id=? AND user_id=? ORDER BY submit_no DESC LIMIT 1', lab.id, s.id);
+    if (sub) latestByUser.push({ ...s, ans: J(sub.answers_json, {}) });
+  }
+
+  const hints = [];
+  for (const q of qs) {
+    if (q.mode === 'fill') continue; // Không so sánh điền chỗ trống (đáp án vốn giống nhau)
+    const docs = latestByUser.map(s => {
+      const v = s.ans?.[q.id];
+      const raw = typeof v === 'string' ? v : (q.lang === 'html' ? `${v?.html || ''}\n${v?.css || ''}\n${v?.js || ''}` : (v?.code || ''));
+      const norm = normCodeForSim(raw);
+      return { ...s, norm, sh: norm.length >= 40 ? codeShingles(norm) : null };
+    }).filter(x => x.sh);
+
+    for (let i = 0; i < docs.length; i++) {
+      for (let j = i + 1; j < docs.length; j++) {
+        const sim = jaccard(docs[i].sh, docs[j].sh);
+        if (sim >= 0.85) {
+          hints.push({
+            question_no: q.no,
+            question_title: q.title,
+            student_a: { id: docs[i].id, name: docs[i].name, username: docs[i].username },
+            student_b: { id: docs[j].id, name: docs[j].name, username: docs[j].username },
+            similarity: Math.round(sim * 100),
+            label: 'Cần xem lại',
+          });
+        }
+      }
+    }
+  }
+  hints.sort((a, b) => b.similarity - a.similarity);
+  return { note: 'Đây chỉ là gợi ý để thầy/cô xem lại, hệ thống không kết luận chép bài hay tự trừ điểm.', pairs: hints.slice(0, 60) };
+}

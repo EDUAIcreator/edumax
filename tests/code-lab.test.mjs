@@ -184,6 +184,13 @@ test('Phòng thực hành Code: 48 HS giả đồng thời, 3 ngôn ngữ, ẩn 
   assert.match(htmlOut, /href="style\.css"/);
   assert.match(htmlOut, /src="script\.js"/);
 
+  // 8. Đợt 3 (D5): Gợi ý bài giống nhau trong lớp (chỉ giáo viên thấy, ghi "Cần xem lại", HS bị chặn 403)
+  assert.equal((await call('codeLabSimilarity', { lab_id: labId, class_id: cls.data.id }, students[0].cookie)).status, 403);
+  const sim = await call('codeLabSimilarity', { lab_id: labId, class_id: cls.data.id }, admCk);
+  assert.equal(sim.status, 200);
+  assert.ok(sim.data.pairs.length >= 1, 'Phải phát hiện gợi ý cặp bài giống nhau trong lớp');
+  assert.equal(sim.data.pairs[0].label, 'Cần xem lại');
+
   // Kiểm tra an toàn iframe trong public/code/lab.js (KHÔNG có allow-same-origin trong thuộc tính sandbox)
   const labJs = readFileSync('public/code/lab.js', 'utf8');
   assert.ok(!/sandbox="[^"]*allow-same-origin/i.test(labJs), 'iframe xem trước KHÔNG được chứa allow-same-origin');
