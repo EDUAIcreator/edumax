@@ -1201,13 +1201,16 @@ export function exportSbdXlsx(u, d) {
   const cols = (Array.isArray(d.cols) && d.cols.length ? d.cols : defaultCols).filter(c => ALLOWED[c]);
   if (!cols.length) cols.push(...defaultCols);
 
-  const rows = all(`SELECT ts.user_id, ts.sbd, ts.prev_sbd, ts.support_note, u.name, u.dob, c.name class_name, rm.name room_name, rs.seat_no
+  const filterRoomIds = Array.isArray(d.room_ids) && d.room_ids.length ? new Set(d.room_ids.map(String)) : null;
+  let rows = all(`SELECT ts.user_id, ts.sbd, ts.prev_sbd, ts.support_note, u.name, u.dob, c.name class_name, rm.id room_id, rm.name room_name, rs.seat_no
     FROM exam_term_students ts
     JOIN users u ON u.id=ts.user_id
     LEFT JOIN classes c ON c.id=ts.class_id
     LEFT JOIN exam_term_room_students rs ON rs.term_id=ts.term_id AND rs.session_id='' AND rs.user_id=ts.user_id
     LEFT JOIN exam_term_rooms rm ON rm.id=rs.room_id
     WHERE ts.term_id=? AND ts.removed=0`, term.id);
+  if (filterRoomIds) rows = rows.filter(r => r.room_id && filterRoomIds.has(String(r.room_id)));
+  if (!rows.length) throw new E('Không có học sinh nào khớp phòng thi đã chọn để xuất Excel.');
 
   if (view === 'by_class') rows.sort((a, b) => String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || compareViName(a.name, b.name));
   else rows.sort((a, b) => String(a.sbd || 'zzz').localeCompare(String(b.sbd || 'zzz'), 'vi', { numeric: true }) || compareViName(a.name, b.name));
@@ -1240,7 +1243,7 @@ export function exportSbdXlsx(u, d) {
     monoCols,
     centerCols,
   });
-  return { filename: `edumax-sbd-${view}-${term.id.slice(0, 6)}.xlsx`, xlsx: buf.toString('base64') };
+  return { filename: `edumax-sbd-${view}-${term.id.slice(0, 6)}.xlsx`, row_count: dataRows.length, xlsx: buf.toString('base64') };
 }
 
 export function previewSbd(u, d) {
@@ -2430,6 +2433,17 @@ export function exportTermRoomsXlsx(u, termId, opts = {}) {
       } else {
         stus = r.students;
       }
+      if (!stus.length) {
+        // Fallback an toàn: lấy học sinh trong phòng từ bất kỳ session_id nào nếu session_id='' trống
+        stus = all(`SELECT rs.user_id, rs.seat_no, rs.variant_code, ts.sbd, u.name, u.dob, c.name class_name
+          FROM exam_term_room_students rs
+          JOIN exam_term_students ts ON ts.term_id=rs.term_id AND ts.user_id=rs.user_id AND ts.removed=0
+          JOIN users u ON u.id=rs.user_id
+          LEFT JOIN classes c ON c.id=ts.class_id
+          WHERE rs.term_id=? AND rs.room_id=?
+          GROUP BY rs.user_id
+          ORDER BY coalesce(rs.seat_no, 9999), ts.sbd, u.name`, term.id, r.id);
+      }
       for (const s of stus) {
         stt++;
         rows.push([
@@ -2450,6 +2464,7 @@ export function exportTermRoomsXlsx(u, termId, opts = {}) {
     }
   }
 
+  if (!rows.length) throw new E('Không có học sinh nào trong phòng thi đã chọn để xuất Excel.');
   const buf = xlsxBuffer({
     name: filterRoomId && targetRooms[0] ? `Phong ${targetRooms[0].name}`.slice(0, 31) : 'SBD Phong thi',
     header: ['STT', 'Phòng thi', 'Địa điểm', 'Số chỗ', 'Số báo danh', 'Họ và tên', 'Ngày sinh', 'Lớp', 'Mã đề', 'Buổi thi', 'Giám thị 1', 'Giám thị 2'],
@@ -2459,7 +2474,7 @@ export function exportTermRoomsXlsx(u, termId, opts = {}) {
     rows,
   });
   const suffix = filterRoomId && targetRooms[0] ? targetRooms[0].name.replace(/[^a-zA-Z0-9_-]/g, '') : term.id.slice(0, 6);
-  return { filename: `edumax-sbd-phong-thi-${suffix}.xlsx`, xlsx: buf.toString('base64') };
+  return { filename: `edumax-sbd-phong-thi-${suffix}.xlsx`, row_count: rows.length, xlsx: buf.toString('base64') };
 }
 
 /* ---------- 6. CÔNG BỐ, KIỂM TRA TRƯỚC CÔNG BỐ, ĐIỂM DANH & GIÁM THỊ (Đợt 3) ---------- */

@@ -1183,7 +1183,7 @@ export async function thiPage(m, a, qs) {
         });
       } else confirm(tStr('thi.sbd_restore'), `${tStr('thi.sbd_restore')} ${tStr('thi.sbd_ver_label', { n: vno })}?`, tStr('thi.sbd_restore'), () => runRes(''));
     },
-    sbdExportModal: () => {
+    sbdExportModal: async () => {
       const ALL_COLS = [
         ['stt', 'STT', true],
         ['sbd', tStr('thi.sbd'), true],
@@ -1196,6 +1196,8 @@ export async function thiPage(m, a, qs) {
         ['seat_no', tStr('thi.seat'), true],
         ['notes', tStr('thi.col_notes'), true],
       ];
+      const rmsData = termRoomsData || await api('examTermRooms', { term_id: curTerm.id }).catch(() => ({ rooms: [] }));
+      const allRms = rmsData?.rooms || [];
       modal({
         title: tStr('thi.sbd_export_menu'),
         wide: true,
@@ -1203,7 +1205,8 @@ export async function thiPage(m, a, qs) {
         ok: null,
         body: html`
           <label class="f"><span>${t('thi.sbd_export_menu')}</span><select id="sbdExpView">${opts([['by_sbd', tStr('thi.sbd_exp_by_sbd')], ['by_class', tStr('thi.sbd_exp_by_class')], ['diff', tStr('thi.sbd_exp_diff')]], 'by_sbd')}</select></label>
-          <div class="f"><span>${t('thi.sbd_exp_cols')}</span><div class="row">${ALL_COLS.map(([k, lbl, on]) => html`<label class="chk" style="margin:0 12px 6px 0"><input type="checkbox" name="c_${k}" ${on ? 'checked' : ''}><span>${lbl}</span></label>`)}</div></div>
+          ${allRms.length ? html`<div class="f mt"><span>Chọn phòng thi (để trống = tất cả)</span><div class="row wrap">${allRms.map(r => html`<label class="chk" style="margin:0 12px 6px 0"><input type="checkbox" name="r_${r.id}" checked><span>${r.name} (${r.students.length})</span></label>`)}</div></div>` : ''}
+          <div class="f mt"><span>${t('thi.sbd_exp_cols')}</span><div class="row wrap">${ALL_COLS.map(([k, lbl, on]) => html`<label class="chk" style="margin:0 12px 6px 0"><input type="checkbox" name="c_${k}" ${on ? 'checked' : ''}><span>${lbl}</span></label>`)}</div></div>
           <div class="row mt">
             <button type="button" class="btn pri" data-a="doSbdXlsx">${t('thi.export_xlsx')}</button>
             <button type="button" class="btn" data-a="doSbdPdf">${t('thi.sbd_print_pdf')}</button>
@@ -1212,8 +1215,10 @@ export async function thiPage(m, a, qs) {
           doSbdXlsx: async (b2, e2, dlg2) => {
             const view = $('#sbdExpView', dlg2)?.value || 'by_sbd';
             const cols = ALL_COLS.filter(([k]) => $(`input[name="c_${k}"]`, dlg2)?.checked).map(([k]) => k);
-            const r = await api('exportExamSbdXlsx', { term_id: curTerm.id, view, cols, mark_printed: true });
+            const room_ids = allRms.length ? allRms.filter(r => $(`input[name="r_${r.id}"]`, dlg2)?.checked).map(r => r.id) : undefined;
+            const r = await api('exportExamSbdXlsx', { term_id: curTerm.id, view, cols, room_ids: room_ids?.length === allRms.length ? undefined : room_ids, mark_printed: true });
             dlXlsx(r);
+            toast(`Đã xuất Excel SBD (${r.row_count ?? ''} học sinh).`);
           },
           doSbdPdf: (b2, e2, dlg2) => {
             const view = $('#sbdExpView', dlg2)?.value || 'by_sbd';
@@ -1387,14 +1392,14 @@ export async function thiPage(m, a, qs) {
           if (!room_ids.length) { toast('Hãy chọn ít nhất 1 phòng thi.', true); return false; }
           const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_ids });
           dlXlsx(r);
-          toast(`Đã xuất file Excel SBD cho ${room_ids.length} phòng thi.`);
+          toast(`Đã xuất Excel (${r.row_count ?? 0} học sinh, ${room_ids.length} phòng thi).`);
         },
       });
       $('#exRmAll', dlg)?.addEventListener('click', () => dlg.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = true; }));
       $('#exRmNone', dlg)?.addEventListener('click', () => dlg.querySelectorAll('input[type="checkbox"]').forEach(cb => { cb.checked = false; }));
     },
-    expOneRoom: async b => { const rid = b.dataset.i; const sid = curTerm.seating_mode === 'per_session' ? ((getRoomSessionsMap()[rid] || [])[0] || '') : ''; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: rid, session_id: sid }); dlXlsx(r); toast('Đã xuất file Excel SBD phòng thi.'); },
-    expSeatXlsx: async () => { if (!selRoomId) return; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); dlXlsx(r); toast('Đã xuất file Excel SBD, chỗ ngồi & mã đề.'); },
+    expOneRoom: async b => { const rid = b.dataset.i; const sid = curTerm.seating_mode === 'per_session' ? ((getRoomSessionsMap()[rid] || [])[0] || '') : ''; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: rid, session_id: sid }); dlXlsx(r); toast(`Đã xuất Excel (${r.row_count ?? 0} học sinh).`); },
+    expSeatXlsx: async () => { if (!selRoomId) return; const r = await api('exportExamTermRooms', { term_id: curTerm.id, room_id: selRoomId, session_id: selSessId }); dlXlsx(r); toast(`Đã xuất Excel (${r.row_count ?? 0} học sinh).`); },
     printMenu: b => {
       const rooms = termRoomsData?.rooms || [], sess = termSessData?.sessions || [];
       const checkPop = ok => { if (!ok) toast(tStr('thi.popup_blocked'), true); };

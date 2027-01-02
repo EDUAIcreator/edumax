@@ -75,7 +75,8 @@ function zipStored(files) {
  *   monoCols: [chỉ số cột dùng Consolas + kiểu Văn bản],
  *   centerCols: [chỉ số cột căn giữa] }. */
 export function xlsxBytes(sh) {
-  const name = String(sh.name || 'Bảng').slice(0, 31), created = new Date().toISOString();
+  const name = String(sh.name || 'Bảng').replace(/[:\\/?*\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Bang';
+  const created = new Date().toISOString();
   const qname = name.replace(/'/g, "''");
   return zipStored({
     '[Content_Types].xml': CONTENT_TYPES,
