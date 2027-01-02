@@ -8,6 +8,7 @@
 // - Tạo 1 tài khoản gợi ý tên đăng nhập không dấu + ngày tháng sinh, báo trùng ngay khi gõ.
 // - Dòng gọn ~56px, aria-label="Chọn ..." (sửa lỗi cũ), điện thoại 360px đổi sang thẻ.
 import { $, api, html, put, modal, toast, dt, confirm, opts, grades, tag, empty, ic, menu, st, reload } from './core.js';
+import { avatarHtml } from './avatar.js';
 import { slipsHtml } from './slips.mjs';
 import { renderPermsTab, openCleanupMergeModal } from './rbac-ui.js';
 import { musicAdminCard, musicAdminActions } from './music.js';
@@ -261,9 +262,9 @@ export async function usersHubPage(m) {
     const rows = d?.rows || [];
     const TABS = [
       ['students', `Học sinh (${cnt.students})`],
-      ['teachers', `Giáo viên (${cnt.teachers + (cnt.admins || 0)})`],
+      ['teachers', `Giáo viên (${cnt.teachers}${cnt.admins ? ` + ${cnt.admins} QT` : ''})`],
       ['pending', `Chờ duyệt (${cnt.pending})`],
-      ['perms', 'Quyền'],
+      ['perms', `Quyền (${cnt.teachers} GV)`],
       ['audit', 'Nhật ký'],
       ...(st.me?.role === 'admin' ? [['music', '🎵 Nhạc nền & Sao lưu']] : []),
     ];
@@ -285,7 +286,7 @@ export async function usersHubPage(m) {
       <!-- KPI đầu trang bấm lọc ngay -->
       <div class="uh-kpis mb">
         <button type="button" class="uh-kpi ${state.tab === 'students' && !state.never_logged && !state.status ? 'on' : ''}" data-kpi="students"><span>Học sinh</span><b>${cnt.students}</b></button>
-        <button type="button" class="uh-kpi ${state.tab === 'teachers' ? 'on' : ''}" data-kpi="teachers"><span>Giáo viên</span><b>${cnt.teachers + (cnt.admins || 0)}</b></button>
+        <button type="button" class="uh-kpi ${state.tab === 'teachers' ? 'on' : ''}" data-kpi="teachers"><span>Giáo viên</span><b>${cnt.teachers}</b>${cnt.admins || cnt.teachers_inactive ? html`<small class="mut" style="display:block;font-size:11.5px;margin-top:2px">${[cnt.admins && `+ ${cnt.admins} quản trị`, cnt.teachers_inactive && `${cnt.teachers_inactive} khóa/chờ`].filter(Boolean).join(' · ')}</small>` : ''}</button>
         <button type="button" class="uh-kpi ${state.tab === 'pending' ? 'on' : ''}" data-kpi="pending"><span>Chờ duyệt</span><b style="color:var(--warn)">${cnt.pending}</b></button>
         <button type="button" class="uh-kpi ${state.never_logged ? 'on' : ''}" data-kpi="never"><span>Chưa từng đăng nhập</span><b>${cnt.never_logged}</b></button>
         <button type="button" class="uh-kpi ${state.status === 'locked' ? 'on' : ''}" data-kpi="locked"><span>Đã khóa</span><b style="color:var(--bad)">${cnt.locked}</b></button>
@@ -372,7 +373,13 @@ export async function usersHubPage(m) {
                     <tr class="uh-row">
                       <td><input type="checkbox" data-usel="${u.id}" aria-label="Chọn ${u.name}" ${state.sel.has(u.id) ? 'checked' : ''}></td>
                       <td>
-                        <button type="button" class="cellbtn" data-uopen="${u.id}"><b>${u.name}</b><small class="mono">${u.username} · ${ROLE_LBL[u.role] || u.role}</small></button>
+                        <div class="uh-user-cell">
+                          ${avatarHtml(u.avatar, 36)}
+                          <button type="button" class="uh-name-btn" data-uopen="${u.id}">
+                            <span class="uh-name" lang="vi">${u.name}</span>
+                            <span class="uh-uname mono">${u.username}${state.tab === 'teachers' || u.role !== 'student' ? ' · ' + (ROLE_LBL[u.role] || u.role) : ''}</span>
+                          </button>
+                        </div>
                       </td>
                       ${state.tab === 'teachers' ? html`
                         <td><b>${u.class_count}</b> lớp</td>
@@ -383,7 +390,7 @@ export async function usersHubPage(m) {
                       `}
                       ${state.tab === 'pending' ? html`<td>${u.possible_dups?.length ? html`<span class="tag warn">Trùng: ${u.possible_dups.map(p => p.username).join(', ')}</span>` : '—'}</td>` : ''}
                       ${state.cols.status ? html`<td>${ST_TAG(u.status)}</td>` : ''}
-                      ${state.cols.last_login ? html`<td class="mut sm">${u.last_login ? dt(u.last_login) : 'Chưa vào'}</td>` : ''}
+                      ${state.cols.last_login ? html`<td class="mut sm" title="${u.last_login ? dt(u.last_login) : ''}">${u.last_seen_label || (u.last_login ? dt(u.last_login) : 'Chưa vào')}</td>` : ''}
                       ${state.cols.created ? html`<td class="mut sm">${dt(u.created)}</td>` : ''}
                       <td>
                         <div class="row" style="gap:4px;flex-wrap:nowrap">
@@ -403,17 +410,21 @@ export async function usersHubPage(m) {
             ${rows.map(u => html`
               <div class="card mcard">
                 <div class="row sp">
-                  <label class="row" style="gap:8px;align-items:center">
+                  <div class="uh-user-cell">
                     <input type="checkbox" data-usel="${u.id}" aria-label="Chọn ${u.name}" ${state.sel.has(u.id) ? 'checked' : ''}>
-                    <button type="button" class="cellbtn" data-uopen="${u.id}"><b>${u.name}</b><small class="mono">${u.username}</small></button>
-                  </label>
+                    ${avatarHtml(u.avatar, 36)}
+                    <button type="button" class="uh-name-btn" data-uopen="${u.id}">
+                      <span class="uh-name" lang="vi">${u.name}</span>
+                      <span class="uh-uname mono">${u.username}</span>
+                    </button>
+                  </div>
                   <div class="row" style="gap:4px">
                     ${u.status === 'pending' ? html`<button type="button" class="btn min pri" data-uapp="${u.id}">Duyệt</button>` : ''}
                     <button type="button" class="ic" data-umenu="${u.id}" aria-label="Thao tác với ${u.name}">${ic('dots')}</button>
                   </div>
                 </div>
                 <p class="mut sm mt" style="margin-bottom:0">
-                  ${ST_TAG(u.status)} · ${u.classes.length ? u.classes.map(c => c.name).join(', ') : 'Chưa có lớp'} · ${u.last_login ? dt(u.last_login) : 'Chưa đăng nhập'}
+                  ${ST_TAG(u.status)} · ${u.classes.length ? u.classes.map(c => c.name).join(', ') : 'Chưa có lớp'} · ${u.last_seen_label || (u.last_login ? dt(u.last_login) : 'Chưa vào')}
                 </p>
               </div>
             `)}

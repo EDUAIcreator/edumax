@@ -40,7 +40,7 @@ export async function renderPermsTab(host) {
         <div class="row sp wrap mb" style="gap:8px">
           <div>
             <h2 style="margin:0">Phân quyền giáo viên (${list.length})</h2>
-            <p class="mut sm" style="margin:2px 0 0">Kiểm quyền trực tiếp ở máy chủ, đổi quyền có hiệu lực ngay lập tức. Nhóm <b>g (Hệ thống)</b> và phạm vi <b>Toàn trường</b> mặc định TẮT.</p>
+            <p class="mut sm" style="margin:2px 0 0">Chỉ hiển thị tài khoản có vai trò <b>Giáo viên</b> (tài khoản Quản trị viên mặc định có toàn quyền hệ thống, không cần bật công tắc riêng). Đổi quyền có hiệu lực ngay lập tức.</p>
           </div>
         </div>
         ${!list.length ? empty('Chưa có tài khoản giáo viên nào') : html`

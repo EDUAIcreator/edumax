@@ -8,6 +8,9 @@ import { all, one, run, tx, uid, now } from './db.mjs';
 import { E, log, hash, tempPass } from './auth.mjs';
 import { notify } from './notify.mjs';
 import { checkPerm, allowedClassIdsForPerm, assertCanManageTargetUser, effectivePermsOf } from './rbac-hub.mjs';
+import { lastSeenBatch, lastSeenOf, everLoggedIn, relLabel } from './activity.mjs';
+import { compareViName } from './exam-ops.mjs';
+import { avatarDescriptor } from './avatar.mjs';
 
 /* ---------- Mở rộng nhẹ bảng reports (idempotent, giữ nguyên dữ liệu cũ) ---------- */
 try { run('ALTER TABLE reports ADD COLUMN q_no INTEGER'); } catch { }
@@ -101,13 +104,7 @@ export function resolveExamReport(u, d = {}) {
  * PHẦN 3: TRANG "NGƯỜI DÙNG" — TRUY VẤN MÁY CHỦ NHANH (< 1s VỚI 5.000 TÀI KHOẢN)
  * ========================================================================= */
 function lastLoginMap() {
-  const map = new Map();
-  try {
-    for (const r of all('SELECT user_id, max(at) last_at, count(*) cnt FROM activity_logins GROUP BY user_id')) {
-      map.set(r.user_id, { last_login: r.last_at, login_count: r.cnt });
-    }
-  } catch { }
-  return map;
+  return lastSeenBatch();
 }
 
 function userClassesMap() {
@@ -162,16 +159,16 @@ export function usersQuery(u, d = {}) {
       });
 
   // Tính bộ đếm KPI đầu trang (1 vòng duyệt duy nhất O(N))
-  const counts = { total: visibleUsers.length, students: 0, teachers: 0, admins: 0, pending: 0, never_logged: 0, locked: 0 };
+  const counts = { total: visibleUsers.length, students: 0, teachers: 0, teachers_inactive: 0, admins: 0, pending: 0, never_logged: 0, locked: 0 };
   const activeKeyMap = new Map();
   for (const x of visibleUsers) {
     if (x.role === 'student') counts.students++;
-    else if (x.role === 'teacher') counts.teachers++;
+    else if (x.role === 'teacher') { counts.teachers++; if (x.status !== 'active') counts.teachers_inactive++; }
     else if (x.role === 'admin') counts.admins++;
     if (x.status === 'pending') counts.pending++;
     if (x.status === 'locked') counts.locked++;
     const lg = logins.get(x.id);
-    if (!lg) counts.never_logged++;
+    if (!lg || !lg.has_activity) counts.never_logged++;
     if (x.status === 'active' && x.dob) {
       const k = `${foldVi(x.name)}|${x.dob}`;
       if (!activeKeyMap.has(k)) activeKeyMap.set(k, []);
@@ -181,8 +178,8 @@ export function usersQuery(u, d = {}) {
 
   const filtered = [];
   for (const x of visibleUsers) {
-    // Lọc theo tab
-    if (tab === 'students' && x.role !== 'student') continue;
+    // Lọc theo tab (nếu đang bật bộ lọc never_logged hoặc status='locked' từ thẻ KPI thì không cắt mất GV khi bấm thẻ tổng)
+    if (tab === 'students' && !neverLogged && statusF !== 'locked' && x.role !== 'student') continue;
     if (tab === 'teachers' && !['teacher', 'admin'].includes(x.role)) continue;
     if (tab === 'pending' && x.status !== 'pending') continue;
 
@@ -190,7 +187,7 @@ export function usersQuery(u, d = {}) {
     if (statusF && x.status !== statusF) continue;
 
     const lg = logins.get(x.id);
-    if (neverLogged && lg) continue;
+    if (neverLogged && lg && lg.has_activity) continue;
 
     const clsList = clsMap.get(x.id) || [];
     if (noClass && clsList.length > 0) continue;
@@ -214,8 +211,9 @@ export function usersQuery(u, d = {}) {
       dob: x.dob || null,
       must_change: !!x.must_change,
       created: x.created,
-      last_login: lg?.last_login || null,
-      login_count: lg?.login_count || 0,
+      last_login: lg?.last_seen || null,
+      last_seen_label: lg ? lg.label : 'Chưa vào',
+      has_activity: !!lg?.has_activity,
       classes: clsList,
       class_count: x.role === 'student' ? clsList.length : (teacherClassCnt.get(x.id) || 0),
       perm_template: x.role === 'admin' ? 'Toàn quyền' : x.role === 'teacher' ? ({ teacher: 'Giáo viên', head: 'Tổ trưởng', full: 'Toàn quyền', custom: 'Tùy chỉnh' }[effectivePermsOf(x).template] || 'Giáo viên') : '',
@@ -223,14 +221,14 @@ export function usersQuery(u, d = {}) {
     });
   }
 
-  // Sắp xếp
+  // Sắp xếp (A4: Tên A-Z xếp theo TÊN trước, rồi đệm và họ, đúng bảng chữ cái tiếng Việt)
   const sort = String(d.sort || (tab === 'pending' ? 'created' : 'name'));
   const dir = d.dir === 'desc' ? -1 : 1;
   filtered.sort((a, b) => {
     if (sort === 'created') return ((a.created || 0) - (b.created || 0)) * dir;
     if (sort === 'last_login') return ((a.last_login || 0) - (b.last_login || 0)) * dir;
-    if (sort === 'role') return a.role.localeCompare(b.role) * dir || a.name.localeCompare(b.name, 'vi');
-    return a.name.localeCompare(b.name, 'vi') * dir;
+    if (sort === 'role') return a.role.localeCompare(b.role) * dir || compareViName(a.name, b.name);
+    return compareViName(a.name, b.name) * dir;
   });
 
   const pageSize = [25, 50, 100].includes(Number(d.page_size)) ? Number(d.page_size) : 50;
@@ -238,7 +236,10 @@ export function usersQuery(u, d = {}) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.max(1, Math.min(pages, Number(d.page) || 1));
   const start = (page - 1) * pageSize;
-  const rows = filtered.slice(start, start + pageSize);
+  const rows = filtered.slice(start, start + pageSize).map(r => ({
+    ...r,
+    avatar: avatarDescriptor(u, r.id),
+  }));
 
   return {
     counts,
@@ -265,12 +266,18 @@ export function userProfileDrawer(u, d = {}) {
            WHERE a.user_id=? ORDER BY a.started DESC LIMIT 15`, target.id)
     : [];
   let logins = [];
-  try { logins = all('SELECT at, ua FROM activity_logins WHERE user_id=? ORDER BY at DESC LIMIT 10', target.id); } catch { }
+  try {
+    const r = one('SELECT last_login FROM activity_logins WHERE user_id=?', target.id);
+    if (r?.last_login) logins.push({ at: r.last_login, ua: 'Đăng nhập gần nhất' });
+  } catch { }
+  const lastSeen = lastSeenOf(target.id);
+  const hasAct = !!lastSeen || everLoggedIn(target.id);
+  const lastSeenLabel = lastSeen ? relLabel(lastSeen) : (hasAct ? 'Có hoạt động' : 'Chưa vào');
   const sessions = one('SELECT count(*) n FROM sessions WHERE user_id=? AND expires>?', target.id, now()).n;
   const history = all(`SELECT a.*, u2.name actor_name FROM audit a LEFT JOIN users u2 ON u2.id=a.user_id
     WHERE a.target LIKE ? OR a.user_id=? ORDER BY a.at DESC LIMIT 20`, `%${target.id}%`, target.id);
   return {
-    user: { ...target, must_change: !!target.must_change, perm_template: target.role === 'admin' ? 'Toàn quyền' : target.role === 'teacher' ? 'Giáo viên' : '' },
+    user: { ...target, avatar: avatarDescriptor(u, target.id), last_login: lastSeen, last_seen_label: lastSeenLabel, must_change: !!target.must_change, perm_template: target.role === 'admin' ? 'Toàn quyền' : target.role === 'teacher' ? 'Giáo viên' : '' },
     classes,
     attempts,
     logins,
