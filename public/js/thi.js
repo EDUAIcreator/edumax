@@ -272,7 +272,7 @@ export async function thiPage(m, a, qs) {
   if (termId) try { sessionStorage.setItem('edumax-thi-term', termId); } catch { }
   const curTerm = terms.find(x => x.id === termId) || null;
   let viewMode = qs.get('xem') || (window.innerWidth < 640 ? 'list' : 'month'), sessScopeFilter = 'all';
-  let sbdPreview = null, sbdVersions = [];
+  let sbdPreview = null, sbdVersions = [], sbdDirty = false, sbdSort = 'sbd', sbdSaving = false;
   let sbdSelClasses = null, sbdOrder = null, sbdFormat = 'seq', sbdPrefix = '', sbdStart = 1, sbdDigits = 3, sbdStep = 1, sbdSuffix = '';
   let termSessData = null, termStuData = null, termRoomsData = null, catRooms = [], seatData = null, audit4x5 = null;
   let selRoomId = qs.get('phong') || sessionStorage.getItem('edumax-thi-room') || '';
@@ -316,7 +316,14 @@ export async function thiPage(m, a, qs) {
     ]);
     const cc = termStuData.class_counts || [];
     sbdSelClasses = new Set(cc.map(c => c.class_id));
-    sbdOrder = cc.length > 1 ? 'interleave' : 'shuffle_in_class';
+    const activeVer = sbdVersions[0] || null;
+    sbdOrder = (activeVer?.order_mode && ['name_az', 'by_class', 'shuffle_in_class', 'shuffle_all', 'interleave', 'reverse', 'custom'].includes(activeVer.order_mode))
+      ? activeVer.order_mode
+      : (cc.length > 1 ? 'interleave' : 'shuffle_in_class');
+    sbdFormat = (activeVer?.format_mode && ['seq', 'grade', 'class', 'room', 'custom'].includes(activeVer.format_mode))
+      ? activeVer.format_mode
+      : 'seq';
+    sbdDirty = false;
     sbdPrefix = curTerm.sbd_prefix || '';
     sbdStart = curTerm.sbd_start || 1;
     sbdDigits = curTerm.sbd_digits || Math.max(3, String(termStuData.students.length || 1).length);
@@ -648,11 +655,30 @@ export async function thiPage(m, a, qs) {
         ['room', tStr('thi.sbd_fmt_room'), !hasRooms],
         ['custom', tStr('thi.sbd_fmt_custom'), false],
       ];
-      const fmtDt = ms => ms ? new Date(ms + 7 * 36e5).toISOString().replace('T', ' ').slice(0, 16) : '';
-      const displayRows = sbdPreview ? sbdPreview.rows : filteredStu.map(s => ({ ...s, old_sbd: s.sbd, new_sbd: s.sbd, pinned: s.sbd_pin }));
+      const fmtDt = ms => {
+        if (!ms) return '';
+        const d = new Date(ms + 7 * 36e5);
+        return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} ${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+      };
+      const activeVer = sbdVersions[0] || null;
+      const seatStep = curTerm?.steps?.[4] || {};
+      const seatedTotal = Number(seatStep.count || 0);
+      const codedTotal = Number(seatStep.coded || 0);
+      const missingVariants = seatedTotal > 0 && codedTotal < seatedTotal;
+      const baseRows = sbdPreview ? sbdPreview.rows : filteredStu.map(s => ({ ...s, old_sbd: s.prev_sbd || '', new_sbd: s.sbd || '', pinned: s.sbd_pin }));
+      const displayRows = [...baseRows].sort((a, b) => {
+        if (sbdPreview) return 0; // Khi đang xem trước giữ đúng thứ tự vừa xếp/đảo
+        if (sbdSort === 'name') return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+        if (sbdSort === 'class') return String(a.class_name || '').localeCompare(String(b.class_name || ''), 'vi') || String(a.new_sbd || '').localeCompare(String(b.new_sbd || ''), 'vi', { numeric: true });
+        return String(a.new_sbd || 'ZZZZ').localeCompare(String(b.new_sbd || 'ZZZZ'), 'vi', { numeric: true });
+      });
       body = curTerm ? html`
         ${stepsBarHtml(curTerm)}
         ${hasActivity ? html`<div class="note bad" role="alert">${t('thi.sbd_activity_lock')}</div>` : ''}
+        ${missingVariants ? html`<div class="note bad row sp wrap" role="alert" style="gap:8px">
+          <span><b>⚠ Chưa có mã đề (${codedTotal}/${seatedTotal}).</b> Một số chỗ ngồi chưa được gán mã đề.</span>
+          <a class="btn min pri" href="#/thi?tab=so-do">Gán lại mã đề</a>
+        </div>` : ''}
         ${curTerm.sbd_locked && !hasActivity ? html`<div class="note warn">${t('thi.sbd_locked_note')}</div>` : ''}
 
         <div class="card sbd-step-card">
@@ -671,7 +697,11 @@ export async function thiPage(m, a, qs) {
         </div>
 
         <div class="card sbd-step-card">
-          <div class="sbd-step-head"><span class="sbd-step-num">2</span><h2>${t('thi.sbd_step2')}</h2></div>
+          <div class="row sp wrap mb" style="gap:8px">
+            <div class="sbd-step-head" style="margin-bottom:0"><span class="sbd-step-num">2</span><h2>${t('thi.sbd_step2')}</h2></div>
+            ${sbdDirty || sbdPreview ? tag('Chưa lưu', 'warn') : ''}
+          </div>
+          ${activeVer ? html`<div class="note ok mb" style="padding:10px 12px"><b>Đang dùng:</b> Lần ${activeVer.ver_no}, ${activeVer.order_label || activeVer.order_mode}, lúc ${fmtDt(activeVer.created_at)} (${activeVer.format_label || activeVer.format_mode})</div>` : ''}
           <div class="sbd-step2-grid">
             <div>
               <p class="mut sm" style="margin-bottom:6px"><b>${t('thi.sbd_order_title')}</b></p>
@@ -693,18 +723,24 @@ export async function thiPage(m, a, qs) {
             ${sbdFormat === 'custom' ? html`<label class="f"><span>${t('thi.sbd_step_n')}</span><input id="sbdStep" type="number" min="1" max="1000" value="${sbdStep}"></label><label class="f"><span>${t('thi.sbd_suffix')}</span><input id="sbdSuffix" value="${sbdSuffix}" maxlength="12"></label>` : ''}
           </div>` : ''}
           <div class="row">
-            <button type="button" class="btn pri" data-a="sbdShuffle" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_shuffle_btn')}</button>
+            <button type="button" class="btn pri" data-a="sbdShuffle" ${hasActivity ? 'disabled' : ''}>Xem trước (chưa lưu)</button>
             <button type="button" class="btn" data-a="impSbd" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_import')}</button>
           </div>
         </div>
 
         <div class="card sbd-step-card sbd-safe-foot">
-          <div class="row sp mb">
+          <div class="row sp wrap mb" style="gap:8px">
             <div class="sbd-step-head" style="margin-bottom:0"><span class="sbd-step-num">3</span><h2>${t('thi.sbd_step3')}</h2></div>
-            ${sbdPreview ? html`<div class="row">
-              <button type="button" class="btn" data-a="sbdReshuffle" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_reshuffle_btn')}</button>
-              <button type="button" class="btn pri" data-a="sbdApply" ${hasActivity || sbdPreview.digitsWarning ? 'disabled' : ''}>${t('thi.sbd_apply_btn')}</button>
-            </div>` : ''}
+            <div class="row wrap" style="gap:6px">
+              ${!sbdPreview ? html`<select data-change="pickSbdSort" aria-label="Sắp xếp bảng SBD" style="width:auto">
+                <option value="sbd" ${sbdSort === 'sbd' ? 'selected' : ''}>Xếp theo SBD</option>
+                <option value="name" ${sbdSort === 'name' ? 'selected' : ''}>Xếp theo tên</option>
+                <option value="class" ${sbdSort === 'class' ? 'selected' : ''}>Xếp theo lớp</option>
+              </select>` : html`
+                <button type="button" class="btn" data-a="sbdReshuffle" ${hasActivity || sbdSaving ? 'disabled' : ''}>Đảo lại (xem trước)</button>
+                <button type="button" class="btn pri" data-a="sbdApply" ${hasActivity || sbdSaving || sbdPreview.digitsWarning ? 'disabled' : ''}>${sbdSaving ? 'Đang lưu...' : 'Lưu số mới'}</button>
+              `}
+            </div>
           </div>
           ${sbdPreview ? html`
             ${sbdPreview.digitsWarning ? html`<div class="note bad" role="alert">${sbdPreview.digitsWarning}</div>` : ''}
@@ -732,8 +768,8 @@ export async function thiPage(m, a, qs) {
             </div>`)}
           </div>
 
-          ${sbdVersions.length ? html`<div class="mt"><h3>${t('thi.sbd_versions')}</h3><div class="tw"><table><thead><tr><th>#</th><th>${t('thi.col_notes')}</th><th>${t('teacher.ho_ten')}</th><th>${t('thi.col_date')}</th><th></th></tr></thead><tbody>
-            ${sbdVersions.map(v => html`<tr><td><b>${t('thi.sbd_ver_label', { n: v.ver_no })}</b></td><td class="sm">${v.summary}</td><td>${v.created_name || '—'}</td><td class="sm mut">${fmtDt(v.created_at)}</td><td><button type="button" class="btn min" data-a="restoreSbd" data-i="${v.id}" data-n="${v.ver_no}" ${hasActivity ? 'disabled' : ''}>${t('thi.sbd_restore')}</button></td></tr>`)}
+          ${sbdVersions.length ? html`<div class="mt"><h3>Lịch sử các lần cấp SBD</h3><div class="tw"><table><thead><tr><th>Phiên bản</th><th>Kiểu xếp &amp; định dạng</th><th>Người thao tác</th><th>Thời gian cấp số</th><th>Thao tác</th></tr></thead><tbody>
+            ${sbdVersions.map((v, vi) => html`<tr><td><b>Lần ${v.ver_no}</b>${vi === 0 ? html` ${tag('Đang dùng', 'ok')}` : ''}</td><td class="sm">${v.summary}</td><td>${v.created_name || '—'}</td><td class="sm mut">${fmtDt(v.created_at)}</td><td>${vi === 0 ? html`<span class="mut sm">Bản hiện tại</span>` : html`<button type="button" class="btn min" data-a="restoreSbd" data-i="${v.id}" data-n="${v.ver_no}" ${hasActivity ? 'disabled' : ''}>Khôi phục</button>`}</td></tr>`)}
           </tbody></table></div></div>` : ''}
         </div>` : empty(tStr('thi.pick_term_first'), tStr('thi.empty_terms_sub'));
     } else if (tab === 'phong-thi') {
@@ -1137,8 +1173,9 @@ export async function thiPage(m, a, qs) {
       curTerm.seating_mode = b.checked ? 'per_session' : 'shared';
       toast(tStr('thi.saved'));
     },
-    pickSbdOrder: b => { sbdOrder = b.value; sbdPreview = null; renderMain(); },
-    pickSbdFmt: b => { sbdFormat = b.value; sbdPreview = null; renderMain(); },
+    pickSbdOrder: b => { sbdOrder = b.value; sbdDirty = true; sbdPreview = null; renderMain(); },
+    pickSbdFmt: b => { sbdFormat = b.value; sbdDirty = true; sbdPreview = null; renderMain(); },
+    pickSbdSort: b => { sbdSort = b.value; renderMain(); },
     sbdShuffle: async () => {
       sbdPrefix = $('#sbdPref')?.value ?? sbdPrefix;
       sbdStart = Number($('#sbdStart')?.value) || sbdStart;
@@ -1171,10 +1208,13 @@ export async function thiPage(m, a, qs) {
       } catch (e) { toast(e.message || tStr('common.error'), true); }
     },
     sbdApply: () => {
-      if (!sbdPreview) return;
+      if (!sbdPreview || sbdSaving) return;
       const pv = sbdPreview;
-      const needModal = pv.hasRooms || pv.requirePhrase;
+      const needModal = pv.hasRooms || pv.requirePhrase || curTerm.status === 'published';
       const doCommit = async (roomAction = 'keep', phrase = '') => {
+        if (sbdSaving) return;
+        sbdSaving = true;
+        renderMain();
         try {
           const r = await api('applyExamSbdV2', {
             term_id: curTerm.id,
@@ -1187,23 +1227,41 @@ export async function thiPage(m, a, qs) {
             room_action: roomAction,
             confirm_phrase: phrase,
           });
-          toast(tStr('thi.sbd_done', { count: r.count, first: r.first, last: r.last }));
           sbdPreview = null;
-          reload();
+          sbdDirty = false;
+          toast(`Đã đổi SBD của ${r.changedCount || r.count} em (Lần ${r.version}).`);
+          const changedIds = pv.rows.filter(x => x.old_sbd && x.old_sbd !== x.new_sbd).map(x => x.user_id);
+          await reload();
+          setTimeout(() => document.getElementById('sbdTbl')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+          if (curTerm.status === 'published' && changedIds.length > 0) {
+            confirm('Gửi thông báo SBD đã thay đổi?', `Có ${changedIds.length} em bị đổi SBD. Hệ thống KHÔNG tự gửi thông báo. Bạn có muốn gửi thông báo "SBD đã thay đổi" tới ${changedIds.length} em này không?`, 'Gửi thông báo', async () => {
+              await api('notifyExamTermChange', { term_id: curTerm.id, user_ids: changedIds, message: 'Số báo danh của em đã được cập nhật. Hãy mở mục "Lịch thi của tôi" để xem số báo danh mới.' });
+              toast(`Đã gửi thông báo tới ${changedIds.length} em.`);
+            });
+          }
         } catch (e) { toast(e.message || tStr('common.error'), true); }
+        finally { sbdSaving = false; }
       };
       if (!needModal) { doCommit('keep', ''); return; }
       modal({
-        title: tStr('thi.sbd_apply_btn'),
+        title: 'Xác nhận lưu SBD mới',
         wide: true,
         body: html`
-          ${pv.hasRooms ? html`<div class="f"><span><b>${t('thi.sbd_room_choice_title')}</b></span>
-            <label class="chk"><input type="radio" name="room_action" value="keep" checked><span>${t('thi.sbd_room_keep')}</span></label>
-            <label class="chk"><input type="radio" name="room_action" value="reassign"><span>${t('thi.sbd_room_reassign')}</span></label>
+          <div class="note warn mb">
+            <b>Tóm tắt thay đổi:</b>
+            <ul style="margin:6px 0 0;padding-left:18px">
+              <li>Số học sinh bị đổi SBD: <b>${pv.changedCount || 0} / ${pv.rows.length} em</b>.</li>
+              <li>Danh sách SBD, danh sách dán cửa hoặc thẻ dự thi đã xuất trước đây sẽ bị cũ — cần xuất lại sau khi lưu.</li>
+              <li>Mặc định hệ thống <b>GIỮ NGUYÊN chỗ ngồi và mã đề</b> (không xóa mã đề).</li>
+            </ul>
+          </div>
+          ${pv.hasRooms ? html`<div class="f"><span><b>Xử lý phòng thi, chỗ ngồi và mã đề:</b></span>
+            <label class="chk"><input type="radio" name="room_action" value="keep" checked><span>Giữ nguyên phòng, chỗ ngồi và mã đề hiện tại (Khuyên dùng)</span></label>
+            <label class="chk"><input type="radio" name="room_action" value="reassign"><span>Chia lại phòng theo SBD mới (Lưu ý: sẽ xóa chỗ ngồi &amp; mã đề cũ, cần gán lại mã đề)</span></label>
           </div>` : ''}
-          ${pv.requirePhrase ? html`<div class="note warn mt">${t('thi.sbd_phrase_warn', { n: pv.changedCount })}</div>
-            <label class="f"><span>ĐỔI SỐ</span><input name="confirm_phrase" placeholder="ĐỔI SỐ" required></label>` : ''}`,
-        okText: tStr('thi.sbd_apply_btn'),
+          ${pv.requirePhrase ? html`<div class="note bad mt">${t('thi.sbd_phrase_warn', { n: pv.changedCount })}</div>
+            <label class="f"><span>Gõ chính xác: ĐỔI SỐ</span><input name="confirm_phrase" placeholder="ĐỔI SỐ" required></label>` : ''}`,
+        okText: 'Lưu số mới',
         ok: async f => { await doCommit(f.room_action || 'keep', f.confirm_phrase || ''); },
       });
     },
@@ -1223,8 +1281,8 @@ export async function thiPage(m, a, qs) {
       const needPhrase = curTerm.status === 'published' || curTerm.sbd_printed;
       const runRes = async (phrase = '') => {
         try {
-          await api('restoreExamSbdVersion', { term_id: curTerm.id, version_id: vid, confirm_phrase: phrase });
-          toast(tStr('thi.sbd_restored', { n: vno }));
+          const r = await api('restoreExamSbdVersion', { term_id: curTerm.id, version_id: vid, confirm_phrase: phrase });
+          toast(r.missing_note ? `Đã khôi phục Lần ${vno}. Lưu ý: ${r.missing_note}` : `Đã khôi phục Lần ${vno} (gồm cả chỗ ngồi & mã đề).`);
           sbdPreview = null;
           reload();
         } catch (e) { toast(e.message || tStr('common.error'), true); }
