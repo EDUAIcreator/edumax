@@ -7,9 +7,10 @@
 // - Hồ sơ mở ở khung bên phải (Thông tin, Lớp, Bài làm, Đăng nhập, Quyền, Lịch sử).
 // - Tạo 1 tài khoản gợi ý tên đăng nhập không dấu + ngày tháng sinh, báo trùng ngay khi gõ.
 // - Dòng gọn ~56px, aria-label="Chọn ..." (sửa lỗi cũ), điện thoại 360px đổi sang thẻ.
-import { $, api, html, put, modal, toast, dt, confirm, opts, grades, tag, empty, ic, menu } from './core.js';
+import { $, api, html, put, modal, toast, dt, confirm, opts, grades, tag, empty, ic, menu, st, reload } from './core.js';
 import { slipsHtml } from './slips.mjs';
 import { renderPermsTab, openCleanupMergeModal } from './rbac-ui.js';
+import { musicAdminCard, musicAdminActions } from './music.js';
 
 const COL_KEY = 'edumax-users-cols-v1';
 const DEF_STU_COLS = { dob: true, classes: true, status: true, last_login: true, created: false };
@@ -23,6 +24,8 @@ const ST_TAG = st => st === 'active' ? tag('Hoạt động', 'ok') : st === 'pen
 export async function usersHubPage(m) {
   const classes = (await api('classes').catch(() => [])).filter(c => !c.archived);
   const trashList = await api('deletedUsers').catch(() => []);
+  const MU = st.me?.role === 'admin' ? await api('musicList').catch(() => null) : null;
+  const B = st.me?.role === 'admin' ? await api('backups').catch(() => []) : [];
 
   const state = {
     tab: 'students', // students | teachers | pending | perms | audit
@@ -55,7 +58,7 @@ export async function usersHubPage(m) {
       draw();
       return;
     }
-    if (state.tab === 'perms') {
+    if (state.tab === 'perms' || state.tab === 'music') {
       draw();
       return;
     }
@@ -262,6 +265,7 @@ export async function usersHubPage(m) {
       ['pending', `Chờ duyệt (${cnt.pending})`],
       ['perms', 'Quyền'],
       ['audit', 'Nhật ký'],
+      ...(st.me?.role === 'admin' ? [['music', '🎵 Nhạc nền & Sao lưu']] : []),
     ];
 
     put(m, html`
@@ -292,6 +296,14 @@ export async function usersHubPage(m) {
       </div>
 
       ${state.tab === 'perms' ? html`<div id="uhPermsHost"></div>`
+      : state.tab === 'music' ? html`
+        ${musicAdminCard(MU)}
+        <div class="card mt">
+          <div class="row sp"><h2>Sao lưu dữ liệu</h2><button type="button" class="btn" data-a="bk">Sao lưu ngay</button></div>
+          <p class="mut sm">Tự động sao lưu mỗi ngày, giữ 7 bản gần nhất.</p>
+          ${B.length ? html`<ul class="list">${B.map(b => html`<li><div class="grow"><b>${b.name}</b><span class="sub">${b.created ? dt(b.created) : ''}</span></div></li>`)}</ul>` : html`<p class="mut">Chưa có bản sao lưu nào.</p>`}
+        </div>
+      `
       : state.tab === 'audit' ? html`
         <div class="card">
           <div class="row sp wrap mb" style="gap:8px">
@@ -522,4 +534,8 @@ export async function usersHubPage(m) {
   };
 
   await fetchList();
+  return {
+    bk: async () => { await api('backupNow'); toast('Đã sao lưu.'); reload(); },
+    ...musicAdminActions(),
+  };
 }
