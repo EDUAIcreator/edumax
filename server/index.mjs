@@ -6,6 +6,7 @@ import { recordLogin } from './activity.mjs';
 import { publicGoldenBoard } from './golden.mjs';
 import { publicSchoolBoard, publicSchoolDetail } from './schools.mjs';
 import { startScheduleSweep } from './schedule.mjs';
+import { parentVerify, parentOverview, parentSendMessage, parentAckMonth } from './parent-portal.mjs';
 /* serverTarget() định nghĩa cục bộ phía dưới (bản đợt 1 mục 4 + gộp Xếp hạng);
  * nhóm này KHÔNG import serverTarget từ routes.js nữa. */
 /* --- Ảnh đại diện: cache riêng theo trạng thái duyệt (xem server/avatar.mjs) --- */
@@ -62,7 +63,33 @@ const server = createServer(async (req, res) => {
   const json = (s, d, h = {}) => { if (!res.headersSent) res.writeHead(s, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...h }).end(JSON.stringify(d ?? {})); };
   try {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname), https = PROXY && req.headers['x-forwarded-proto'] === 'https', ip = (PROXY && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
-    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) { if (!['GET', 'HEAD'].includes(req.method)) return json(405, {}); if (path === '/mau-de.docx' || path === '/mau-de-tu-luan.docx') { res.writeHead(302, { Location: '/mau-de-edumax.docx' }).end(); return; } const tgt = serverTarget(path); if (tgt) { res.writeHead(302, { Location: '/' + tgt + (url.search ? (tgt.includes('?') ? '&' : '?') + url.search.slice(1) : '') }).end(); return; } return statics(req, res, path); }
+    if (!/^\/(api|file|csv|xlsx|word)\//.test(path)) {
+      if (!['GET', 'HEAD'].includes(req.method)) return json(405, {});
+      if (path.startsWith('/ph/')) {
+        const b = readFileSync(join(PUB, 'ph.html'));
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store, private',
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+        }).end(req.method === 'HEAD' ? undefined : b);
+        return;
+      }
+      if (path === '/mau-de.docx' || path === '/mau-de-tu-luan.docx') { res.writeHead(302, { Location: '/mau-de-edumax.docx' }).end(); return; }
+      const tgt = serverTarget(path);
+      if (tgt) { res.writeHead(302, { Location: '/' + tgt + (url.search ? (tgt.includes('?') ? '&' : '?') + url.search.slice(1) : '') }).end(); return; }
+      return statics(req, res, path);
+    }
+    if (path.startsWith('/api/ph/') && req.method === 'POST') {
+      const phEp = path.slice(8), phBody = await body(req);
+      const phHdrs = { 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' };
+      if (phEp === 'verify') return json(200, parentVerify(phBody, req.headers['user-agent'] || ''), phHdrs);
+      if (phEp === 'overview') return json(200, parentOverview(phBody), phHdrs);
+      if (phEp === 'message') return json(200, parentSendMessage(phBody), phHdrs);
+      if (phEp === 'ack') return json(200, parentAckMonth(phBody), phHdrs);
+      return json(404, { error: 'Không có chức năng này.' }, phHdrs);
+    }
     const u = userOf(/(?:^|;\s*)edumax=([^;]+)/.exec(req.headers.cookie || '')?.[1]), ck = (v, age) => ({ 'Set-Cookie': `edumax=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}` });
     const full = u && u.status === 'active' && !u.must_change;
     if (path.startsWith('/file/') || path.startsWith('/csv/') || path.startsWith('/xlsx/') || path.startsWith('/word/')) {
